@@ -1,0 +1,24 @@
+{
+  "kalmex_create_workspace_with_settings": {
+    "23514": {
+      "first_business_used": "first_business_used"
+    },
+    "22023": "business_name_invalid",
+    "54000": "business_limit"
+  },
+  "kalmex_use_workspace": {
+    "42501": "business_unavailable"
+  },
+  "kalmex_rename_workspace": {
+    "22023": "business_name_invalid"
+  },
+  "kalmex_delete_workspace": {
+    "23514": {
+      "last_business": "last_business"
+    },
+    "22023": "business_name_mismatch"
+  },
+  "kalmex_restore_workspace": {
+    "22023": "business_restore_expired"
+  }
+}

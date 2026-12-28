@@ -1,0 +1,22 @@
+{
+  "about": "The picture models an answer may use, by company, the first one first; one without a price in services/usage/prices.json is never used. `new` makes a picture, `change` starts from one that exists. `sizes`: what each shape is called there and how large it comes, in pixels. `output_tokens`: what one picture takes at this quality, for the money held before the call and for a call that was cut off; a finished one is counted by the numbers the company reports. `complexity` (OpenAI) is left at the company's own setting. A real picture was made with the first model of each list on 26 December 2026.",
+  "read_on": "2026-12-26",
+  "openai": {
+    "source": "https://developers.openai.com/api/docs/guides/image-generation",
+    "new": ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"],
+    "change": ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare"],
+    "quality": "medium",
+    "sizes": {"square": ["1024x1024", 1024, 1024], "wide": ["1536x1024", 1536, 1024], "tall": ["1024x1536", 1024, 1536]},
+    "output_tokens": {"square": 1449, "wide": 1132, "tall": 1132},
+    "text_output_tokens": 0
+  },
+  "google": {
+    "source": "https://aistudio.google.com/docs/image-generation",
+    "new": ["gemini-nano-banana-3"],
+    "change": ["gemini-nano-banana-3"],
+    "quality": "1K",
+    "sizes": {"square": ["1:1", 1024, 1024], "wide": ["3:2", 1248, 832], "tall": ["2:3", 832, 1248]},
+    "output_tokens": {"square": 1120, "wide": 1120, "tall": 1120},
+    "text_output_tokens": 3000
+  }
+}

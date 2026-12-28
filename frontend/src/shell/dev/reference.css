@@ -1,0 +1,4 @@
+[data-reference-page] { background: var(--k-stage-glow), var(--k-stage-edge); background-attachment: fixed; }
+/* The untitled section only nests the samples one heading level under the page title; it adds no box of its own,
+   so the samples keep the page's spacing. */
+[data-reference-page] > .k-section:not([aria-labelledby]) { display: contents; }

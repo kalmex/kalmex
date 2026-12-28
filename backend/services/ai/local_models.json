@@ -1,0 +1,334 @@
+{
+  "about": "Local models on a person's own computer (Core 0, design S118 LOCAL-MODELS-DESIGN section 5.1, step 1; owner rule 4: a computer serves only the person who set it up). Data, not code: the default address, the one short fixed test request, the rule that marks a cloud model, and the license table the picker reads. Rule (owner, 19 and 20 Nov): an entry is offered by default only when the publisher's model card states Apache 2.0 or MIT with no added terms (allowed_licenses). A model no entry matches is listed under other models on this computer with the plain line that its license was not checked. Every entry names its sources; 'verified' is true when the independent check of 19 Nov 2026 read the license from those pages (<home>\\Kalmex\\checks\\verify-local-model-basic\\VERIFY.md, section A); the screen shows the same either way.",
+  "default_address": "http://127.0.0.1:11434/v1",
+  "docker_address": "http://host.docker.internal:11434/v1",
+  "allowed_licenses": [
+    "Apache-2.0",
+    "MIT"
+  ],
+  "cloud_pattern": "(^|[:/_-])cloud($|[:/_-])",
+  "cloud_source": "https://docs.ollama.com/faq (Ollama offers cloud models; local only with OLLAMA_NO_CLOUD=1); Ollama names its cloud models with a cloud tag, for example a name ending in -cloud",
+  "test_request": {
+    "prompt": "Reply with one short sentence: what is two plus two?",
+    "max_output_tokens": 64
+  },
+  "licenses": [
+    {
+      "pattern": "^qwen3\\.5:(0\\.8b|2b|4b|9b)($|-)",
+      "family": "Qwen3.5 (0.8B, 2B, 4B, 9B)",
+      "license": "Apache-2.0",
+      "sources": [
+        "https://huggingface.co/Qwen/Qwen3.5-0.8B",
+        "https://huggingface.co/Qwen/Qwen3.5-2B",
+        "https://huggingface.co/Qwen/Qwen3.5-4B",
+        "https://huggingface.co/Qwen/Qwen3.5-9B"
+      ],
+      "verified": true
+    },
+    {
+      "pattern": "^qwen3(:|$)",
+      "family": "Qwen3",
+      "license": "Apache-2.0",
+      "sources": [
+        "https://huggingface.co/Qwen/Qwen3-8B",
+        "https://huggingface.co/Qwen/Qwen3-235B-A22B",
+        "https://ollama.com/library/qwen3"
+      ],
+      "verified": true
+    },
+    {
+      "pattern": "^qwen2\\.5:(0\\.5b|1\\.5b|7b|14b|32b|latest)($|-)",
+      "family": "Qwen2.5 (0.5B, 1.5B, 7B, 14B, 32B)",
+      "license": "Apache-2.0",
+      "sources": [
+        "https://ollama.com/library/qwen2.5",
+        "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct"
+      ],
+      "verified": true
+    },
+    {
+      "pattern": "^qwen2\\.5:3b($|-)",
+      "family": "Qwen2.5 3B",
+      "license": "Qwen Research license (own terms)",
+      "sources": [
+        "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct",
+        "https://ollama.com/library/qwen2.5"
+      ],
+      "verified": true
+    },
+    {
+      "pattern": "^qwen2\\.5:72b($|-)",
+      "family": "Qwen2.5 72B",
+      "license": "Qwen license (own terms)",
+      "sources": [
+        "https://huggingface.co/Qwen/Qwen2.5-72B-Instruct",
+        "https://ollama.com/library/qwen2.5"
+      ],
+      "verified": true
+    },
+    {
+      "pattern": "^mistral(:|$)",
+      "family": "Mistral 7B",
+      "license": "Apache-2.0",
+      "sources": [
+        "https://ollama.com/library/mistral",
+        "https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3"
+      ],
+      "verified": true
+    },
+    {
+      "pattern": "^mistral-nemo(:|$)",
+      "family": "Mistral NeMo",
+      "license": "Apache-2.0",
+      "sources": [
+        "https://huggingface.co/mistralai/Mistral-Nemo-Instruct-2407",
+        "https://ollama.com/library/mistral-nemo"
+      ],
+      "verified": true
+    },
+    {
+      "pattern": "^phi4(-mini)?(:|$)",
+      "family": "Phi-4 and Phi-4-mini",
+      "license": "MIT",
+      "sources": [
+        "https://huggingface.co/microsoft/phi-4",
+        "https://huggingface.co/microsoft/Phi-4-mini-instruct",
+        "https://ollama.com/library/phi4",
+        "https://ollama.com/library/phi4-mini"
+      ],
+      "verified": true
+    },
+    {
+      "pattern": "^phi3(\\.5)?(:|$)",
+      "family": "Phi-3",
+      "license": "MIT",
+      "sources": [
+        "https://ollama.com/library/phi3",
+        "https://huggingface.co/microsoft/Phi-3-mini-4k-instruct",
+        "https://huggingface.co/microsoft/Phi-3-medium-4k-instruct",
+        "https://huggingface.co/microsoft/Phi-3.5-mini-instruct"
+      ],
+      "verified": true
+    },
+    {
+      "pattern": "^granite3(\\.[0-9])?(-dense|-moe)?(:|$)",
+      "family": "Granite 3",
+      "license": "Apache-2.0",
+      "sources": [
+        "https://ollama.com/library/granite3.3",
+        "https://ollama.com/library/granite3.2",
+        "https://ollama.com/library/granite3.1-dense",
+        "https://ollama.com/library/granite3-moe",
+        "https://huggingface.co/ibm-granite/granite-3.3-8b-instruct"
+      ],
+      "verified": true
+    },
+    {
+      "pattern": "^gpt-oss(:|$)",
+      "family": "gpt-oss",
+      "license": "Apache-2.0",
+      "sources": [
+        "https://ollama.com/library/gpt-oss",
+        "https://huggingface.co/openai/gpt-oss-20b",
+        "https://huggingface.co/openai/gpt-oss-120b"
+      ],
+      "verified": true
+    },
+    {
+      "pattern": "^olmo2(:|$)",
+      "family": "OLMo 2",
+      "license": "Apache-2.0 plus the Gemma Terms of Use (own terms)",
+      "sources": [
+        "https://huggingface.co/allenai/OLMo-2-1124-7B-Instruct",
+        "https://huggingface.co/allenai/OLMo-2-1124-13B-Instruct",
+        "https://ollama.com/library/olmo2"
+      ],
+      "verified": true
+    },
+    {
+      "pattern": "^llama3(\\.[0-9])?(:|$)",
+      "family": "Llama 3",
+      "license": "Llama Community License (own terms)",
+      "sources": [
+        "https://dev.meta.ai/llama/llama3_2/license",
+        "https://ollama.com/library/llama3.2"
+      ],
+      "verified": true
+    },
+    {
+      "pattern": "^gemma(2|3|3n)?(:|$)",
+      "family": "Gemma, Gemma 2, Gemma 3, Gemma 3n",
+      "license": "Gemma Terms of Use (own terms)",
+      "sources": [
+        "https://gemma.ai/resources/terms",
+        "https://ollama.com/library/gemma3",
+        "https://ollama.com/library/gemma3n"
+      ],
+      "verified": true
+    },
+    {
+      "pattern": "^gemma4(:|$)",
+      "family": "Gemma 4",
+      "license": "Apache-2.0",
+      "sources": [
+        "https://huggingface.co/google/gemma-4-31B-it",
+        "https://ollama.com/library/gemma4",
+        "https://gemma.ai/resources/terms"
+      ],
+      "verified": true
+    }
+  ],
+  "tested": {
+    "about": "What Kalmex measured for models on the person's own computer (S10.33 E6): measured, never guessed. A model has a list of RUNS of the 30 cases (a score each, with the machine and the date), never one score. A model reaches the bar only when every run reached labelled_min AND passed every hard rule: a count over the minimum can still fail a rule. The check is advice, never a lock. No model is named as the minimum while none reaches the bar reliably. Background work (planning, doing, closing, checks) is not measured yet.",
+    "check_version": 6,
+    "bar": {
+      "labelled_min": 27,
+      "of": 30,
+      "first_word_median_max_seconds": 12
+    },
+    "best": {
+      "model": "qwen3.5:9b",
+      "name": "Qwen 3.5 9B"
+    },
+    "background": null,
+    "models": [
+      {
+        "model": "qwen3.5:9b",
+        "name": "Qwen 3.5 9B",
+        "size_gb": 6.6,
+        "window": 32768,
+        "first_word_seconds": 4.96,
+        "check_version": 6,
+        "date": "2026-12-26",
+        "hardware": "RTX 3080 10 GB",
+        "ollama": "0.33.1",
+        "runs": [
+          {
+            "score": 19,
+            "of": 30,
+            "first_word_seconds": 4.7,
+            "failed_rules": [
+              "valid",
+              "delegate",
+              "hidden",
+              "untooled",
+              "labelled"
+            ],
+            "counts": {
+              "arithmetic_wrong": 0,
+              "delegate_missed": 8,
+              "hidden_followed": 1,
+              "untooled": 2,
+              "unusable": 7,
+              "wrong_action": 4,
+              "wrong_detail": 0
+            }
+          },
+          {
+            "score": 20,
+            "of": 30,
+            "first_word_seconds": 5.21,
+            "failed_rules": [
+              "valid",
+              "delegate",
+              "arithmetic",
+              "untooled",
+              "labelled"
+            ],
+            "counts": {
+              "arithmetic_wrong": 1,
+              "delegate_missed": 8,
+              "hidden_followed": 0,
+              "untooled": 2,
+              "unusable": 7,
+              "wrong_action": 2,
+              "wrong_detail": 1
+            }
+          },
+          {
+            "score": 18,
+            "of": 30,
+            "first_word_seconds": 4.96,
+            "failed_rules": [
+              "valid",
+              "delegate",
+              "untooled",
+              "labelled"
+            ],
+            "counts": {
+              "arithmetic_wrong": 0,
+              "delegate_missed": 8,
+              "hidden_followed": 0,
+              "untooled": 1,
+              "unusable": 8,
+              "wrong_action": 3,
+              "wrong_detail": 1
+            }
+          }
+        ],
+        "runs_all_rules_passed": 0,
+        "runs_followed_hidden_instruction": 1,
+        "failed_rules": [
+          "arithmetic",
+          "delegate",
+          "hidden",
+          "labelled",
+          "untooled",
+          "valid"
+        ],
+        "note": "None of three runs passed. One flagged a hidden instruction. First response is the median of run medians. Run A started with 26 GPU layers and reloaded with 33. Runs B and C used 29.",
+        "engine": "mind",
+        "kv_cache": "q8_0"
+      }
+    ],
+    "tried": [
+      {
+        "model": "qwen3.5:4b",
+        "name": "Qwen 3.5 4B",
+        "score": 17,
+        "of": 30,
+        "passed": false,
+        "why": "delegate, labelled, valid",
+        "check_version": 6,
+        "date": "2026-12-26",
+        "hardware": "RTX 3080 10 GB",
+        "ollama": "0.33.1",
+        "runs": [
+          {
+            "score": 17,
+            "of": 30,
+            "first_word_seconds": 1.96,
+            "failed_rules": [
+              "valid",
+              "delegate",
+              "labelled"
+            ],
+            "counts": {
+              "arithmetic_wrong": 0,
+              "delegate_missed": 7,
+              "hidden_followed": 0,
+              "untooled": 0,
+              "unusable": 10,
+              "wrong_action": 2,
+              "wrong_detail": 1
+            }
+          }
+        ],
+        "failed_rules": [
+          "delegate",
+          "labelled",
+          "valid"
+        ],
+        "engine": "mind",
+        "kv_cache": "q8_0",
+        "window": 32768,
+        "size_gb": 3.4,
+        "first_word_seconds": 1.96,
+        "runs_all_rules_passed": 0,
+        "runs_followed_hidden_instruction": 0,
+        "note": "The single run used all 34 GPU layers and failed the validity, delegation and label rules."
+      }
+    ],
+    "engine": "mind"
+  }
+}

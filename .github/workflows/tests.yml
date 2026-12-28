@@ -1,0 +1,78 @@
+# The checks of tools/check.py on a fresh runner. No secret, no real AI, no deploy: it runs on a fork as it is.
+# On your own computer: python tools/check.py (docs/DEVELOP.md).
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: '3.12'
+  NODE_VERSION: '24'
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  backend:
+    name: secrets and backend tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: pip install -q -r backend/requirements.txt -r backend/requirements-dev.txt -r db/requirements.txt
+      - run: bash tools/ci/setup-linux.sh gitleaks
+      - run: python tools/check.py --only secrets,shipped,backend --workers 4
+        env:
+          KALMEX_REQUIRE_GITLEAKS: '1'
+
+  web:
+    name: lint, web app and interface kit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm ci --no-audit --no-fund --prefix frontend
+      - run: npm ci --no-audit --no-fund --prefix packages/kalmex-ui
+      # the kit's browser checks need a graphics card, which a hosted runner does not have
+      - run: python tools/check.py --only lint,frontend,kit --workers 4
+        env:
+          KALMEX_KIT_BROWSER: '0'
+
+  database:
+    # four parts side by side: in one go these tests take hours. The longest part took 86 minutes on a Windows
+    # computer that also did other work; the limit only ends a run that hangs.
+    name: database and isolation (${{ matrix.part }} of 4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -q -r backend/requirements.txt -r backend/requirements-dev.txt -r db/requirements.txt
+      - run: bash tools/ci/setup-linux.sh postgres postgrest
+      - run: python tools/check.py --only db,isolation --shard ${{ matrix.part }}/4
+        env:
+          KALMEX_DB_TESTS_REQUIRED: '1'
+          KALMEX_PGVECTOR_REQUIRED: '1'
+          KALMEX_ISOLATION_REQUIRED: '1'

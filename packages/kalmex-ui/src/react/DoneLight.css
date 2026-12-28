@@ -1,0 +1,7 @@
+.k-done-light {
+  --k-tone: var(--k-ok);
+  color: var(--k-ok);
+  font-size: 1rem;
+  white-space: nowrap;
+}
+.k-done-light .k-dot { width: .55em; height: .55em; }

@@ -1,0 +1,10 @@
+# Database tests (db/tests) and the schema tools (db/*.py). The backend's own requirements
+# (backend/requirements.txt, backend/requirements-dev.txt) are needed too: the smoke test runs the backend.
+psycopg[binary,pool]>=3.2,<4
+pytest>=8.2,<9
+PyJWT==2.15.0
+# PostgreSQL 16 with pgvector for throwaway test clusters, no Docker needed. CI may instead set
+# KALMEX_PG_BIN to any PostgreSQL bin folder whose server has the pgvector extension.
+pgserver==0.1.4
+# db/pgvector_windows.py: unpacks the conda-forge pgvector package (Windows only, optional).
+zstandard==0.25.0

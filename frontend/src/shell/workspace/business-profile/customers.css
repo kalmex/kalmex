@@ -1,0 +1,63 @@
+/* The Customers windows: the searchable list and one customer. Only kit tokens. */
+:is(.k-page--screen, .k-layer) [data-k-id="customers"] > .k-in {
+  max-block-size: calc(100dvh - 3 * var(--k-control-height) - 2 * var(--k-gutter));
+}
+[data-k-id="customers"] .k-win__body:has(form),
+[data-k-id="customers"] form {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+[data-k-id="customers"] [data-customer-fields] {
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: var(--k-gap-inline);
+  scrollbar-width: thin;
+  scrollbar-color: var(--k-scrollbar) transparent;
+}
+[data-k-id="customers"] .k-actions { flex: none; }
+[data-k-id="customers"] form .k-actions { justify-content: flex-end; }
+[data-k-id="customers"] .k-actions [data-remove-customer] { margin-inline-end: auto; }
+[data-k-id="customers"] [data-customer-same] { padding-inline: var(--k-gap-inline); }
+[data-k-id="customers"] [data-problems] li { color: var(--k-bad); font-weight: 600; }
+[data-k-id="customers"] [data-line-data="business"] { overflow-wrap: anywhere; }
+
+[data-customers-list] { display: flex; flex-direction: column; gap: var(--k-gap-row); min-block-size: 0; }
+[data-customers-bar] { display: flex; gap: var(--k-gap-inline); align-items: center; }
+[data-customers-bar] > .k-field { flex: 1 1 0; max-width: none; }
+[data-customers-bar] > .k-choice { flex: 0 1 28%; min-width: 0; }
+[data-customers-bar] > .k-btn { flex: none; }
+[data-customer-name] { display: flex; flex-direction: column; min-width: 0; }
+[data-customer-name] > span { font-weight: 600; }
+[data-customer-name] > small { color: var(--k-muted); font-size: var(--k-size-foot); overflow: hidden; text-overflow: ellipsis; }
+[data-customers-table] .k-table__row { cursor: pointer; }
+/* one straight line under a row, also when one cell holds two lines and another is empty */
+[data-customers-table] { column-gap: 0; }
+[data-customers-table] .k-table__row > * { align-self: stretch; align-content: center; justify-self: stretch; padding-inline-end: var(--k-gap-inline); }
+[data-customers-table] .k-table__row > [data-customer-name] { justify-content: center; }
+[data-customers-table] .k-table__head > * { justify-self: stretch; }
+[data-customers-table] .k-ico { color: var(--k-muted); }
+[data-customers-empty] { display: flex; flex-direction: column; align-items: center; gap: var(--k-gap-row); text-align: center; padding-block: var(--k-gap-row); }
+
+@media (max-width: 540px) {
+  /* on a phone the row keeps the name and the phone; the email is one press away, in the customer */
+  [data-customers-table] { --k-table-cols: minmax(0, 1fr) auto auto !important; }
+  [data-customers-table] .k-table__head > :nth-child(3),
+  [data-customers-table] .k-table__row > :nth-child(3) { display: none; }
+  [data-customers-bar] { flex-wrap: wrap; }
+  [data-customers-bar] > .k-field { flex: 1 1 100%; }
+  [data-k-id="customers"] [data-customer-fields] { padding-inline: 0; }
+}
+
+[data-phone-input] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--k-gap-inline);
+  width: 100%;
+}
+[data-phone-input] > * { min-width: 0; max-width: none; }
+[data-field-error] .k-formrow__note { color: var(--k-bad); }
+@media (max-width: 540px) {
+  [data-phone-input] { grid-template-columns: minmax(0, 1fr); }
+  [data-customers-bar] > .k-choice { flex: 1; min-width: 0; }
+}

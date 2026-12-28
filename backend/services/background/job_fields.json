@@ -1,0 +1,23 @@
+{
+  "about": "S23 - CONNECTIONS-LIST fix 4 (DECISIONS.md D17): whose authority each job kind runs with, and every field of a job's context its runner reads. A field that points at another row (a chat or a turn) is a pointer: it names the check that row must pass against the job's stamped author, and the runner reads it only after that check (services/background/job_fields.py verify). A plain field is a value. A field this table does not list for a kind is never given to its runner. runs_as: author (the job's stamped author_id), nobody (a routine of the server; a job of it that a person wrote is refused). A runner that starts to read a new context field, or a new kind, fails backend/tests/test_job_fields.py until it is listed here.",
+  "kinds": {
+    "agent_task": {
+      "runs_as": "author",
+      "pointers": {
+        "conversation_id": {"row": "kalmex_chat_sessions", "check": "chat_the_author_reads"},
+        "turn_id": {"row": "kalmex_chat_turns", "check": "turn_of_the_chat"}
+      },
+      "values": ["task", "asked", "language", "read_so_far", "ledger", "checkpoint", "outside_read", "outside_seen"]
+    },
+    "agent_run": {
+      "runs_as": "author",
+      "pointers": {},
+      "values": []
+    },
+    "schedule:*": {
+      "runs_as": "nobody",
+      "pointers": {},
+      "values": ["schedule", "period", "what", "quiet_exempt"]
+    }
+  }
+}

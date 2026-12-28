@@ -1,0 +1,26 @@
+{
+  "business": "Fictional Alder Span Engineering",
+  "profile": {
+    "services": [
+      {
+        "name": "Design review",
+        "description": "Review a mechanical drawing package",
+        "price": 950,
+        "price_unit": "per job",
+        "duration_minutes": 120
+      }
+    ],
+    "customers": {
+      "area": "country",
+      "typical_customer": "Small manufacturing teams"
+    },
+    "tone": {
+      "style": "formal",
+      "address": "formal",
+      "sign_off": "Regards",
+      "words_to_avoid": [
+        "guaranteed"
+      ]
+    }
+  }
+}

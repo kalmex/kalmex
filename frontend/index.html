@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Kalmex, the AI chief of staff for your business." />
+    <!-- which build this is (the deploy sets VITE_KALMEX_APP_VERSION); the post-deploy check reads it -->
+    <meta name="kalmex-build" content="%VITE_KALMEX_APP_VERSION%" />
+    <title>Kalmex</title>
+  </head>
+  <body class="k-stage">
+    <div id="root"></div>
+    <script src="/runtime-config.js"></script>
+    <script type="module" src="/src/shell/main.jsx"></script>
+  </body>
+</html>

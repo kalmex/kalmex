@@ -1,0 +1,30 @@
+{
+ "candidates": [
+  {
+   "content": {
+    "parts": [
+     {
+      "text": "1, 2, 3, 4, 5, 6, 7"
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "MAX_TOKENS",
+   "index": 0
+  }
+ ],
+ "usageMetadata": {
+  "promptTokenCount": 14,
+  "candidatesTokenCount": 20,
+  "totalTokenCount": 38,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 14
+   }
+  ],
+  "thoughtsTokenCount": 4
+ },
+ "modelVersion": "gemini-3.8-flash",
+ "responseId": "acac86c0e609ca906f632b"
+}

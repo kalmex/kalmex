@@ -1,0 +1,62 @@
+{
+ "id": "resp_148de9c5a7a44d19e56cd9ae1a554bf67847afb0c58f6e12",
+ "object": "response",
+ "created_at": 1761134400,
+ "status": "completed",
+ "background": false,
+ "error": null,
+ "incomplete_details": null,
+ "instructions": null,
+ "max_output_tokens": 2048,
+ "model": "gpt-6-luna",
+ "output": [
+  {
+   "id": "rs_148de9c5a7a44d19e56cd9ae1a554bf67847afb0",
+   "type": "reasoning",
+   "summary": []
+  },
+  {
+   "id": "msg_148de9c5a7a44d19e56cd9ae1a554bf67847afb0",
+   "type": "message",
+   "status": "completed",
+   "role": "assistant",
+   "content": [
+    {
+     "type": "output_text",
+     "annotations": [],
+     "logprobs": [],
+     "text": "The capital of France is Paris."
+    }
+   ]
+  }
+ ],
+ "parallel_tool_calls": true,
+ "previous_response_id": null,
+ "reasoning": {
+  "effort": "low",
+  "summary": null
+ },
+ "store": false,
+ "text": {
+  "format": {
+   "type": "text"
+  },
+  "verbosity": "medium"
+ },
+ "tool_choice": "auto",
+ "tools": [],
+ "usage": {
+  "input_tokens": 21,
+  "input_tokens_details": {
+   "cached_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  "output_tokens": 34,
+  "output_tokens_details": {
+   "reasoning_tokens": 22
+  },
+  "total_tokens": 55
+ },
+ "user": null,
+ "metadata": {}
+}

@@ -1,0 +1,163 @@
+/*
+  The log-in page built around the orb (build S112, OrbGate.jsx). Colors are kit settings (--k-hud-*, the HUD's
+  colors from packages/kalmex-ui/src/tokens.css); this file names them and never writes a color. Only
+  opacity and transform move, so every motion stays on the compositor.
+*/
+
+main[data-orb-gate] {
+  min-height: 100vh; min-height: 100dvh;
+  display: grid; grid-template-rows: 1fr auto; row-gap: 0; place-items: center;
+  padding: 40px 16px 12px;
+  overflow: clip;       /* the rim's outer traces never make the page scroll; a taller form still does */
+}
+[data-orb-stage] { display: grid; place-items: center; width: 100%; }
+
+/* who holds the rights: small and quiet, the last line of the page */
+[data-orb-legal] { position: relative; z-index: 1; margin-top: 12px; text-align: center; font: 300 var(--k-size-label) var(--k-font-sans); color: var(--k-muted); transition: opacity .3s ease; }
+
+/* ---------- the disc: the orb itself ---------- */
+[data-orb-disc] {
+  position: relative;
+  width: var(--orb-d, 620px); height: var(--orb-d, 620px);
+  display: grid; place-items: center;
+  transition: transform .8s cubic-bezier(.62, 0, .18, 1) .12s;
+}
+[data-orb-halo] {
+  position: absolute; inset: -16%; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side,
+    color-mix(in srgb, var(--k-hud-cyan) 13%, transparent) 0%,
+    color-mix(in srgb, var(--k-hud-gold) 6%, transparent) 64%,
+    transparent 76%);
+  animation: orbGateBreathe 6s ease-in-out infinite;
+  transition: opacity .6s ease;
+}
+[data-orb-glass] {
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 50% 24%,
+    color-mix(in srgb, var(--k-hud-ground-center) 86%, transparent) 0%,
+    color-mix(in srgb, var(--k-hud-ground-deep) 92%, transparent) 58%,
+    color-mix(in srgb, var(--k-hud-ground-edge) 96%, transparent) 100%);
+  backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 0 70px color-mix(in srgb, var(--k-hud-cyan) 9%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--k-hud-ring-cream) 18%, transparent),
+    0 40px 120px color-mix(in srgb, var(--k-hud-shade) 60%, transparent);
+  transition: opacity .55s ease;
+}
+[data-orb-spin], [data-orb-orbits] { position: absolute; inset: -64px; pointer-events: none; }
+[data-orb-spin] svg, [data-orb-orbits] svg { display: block; width: 100%; height: 100%; overflow: visible; }
+[data-orb-spin] { animation: orbGateSpin 32s linear infinite; }
+[data-orb-trace="0"] { stroke-opacity: .2; }
+[data-orb-trace="1"] { stroke-opacity: .14; }
+[data-orb-trace="2"] { stroke-opacity: .08; }
+[data-orb-rim-glow] { opacity: .55; transition: opacity .4s ease; }
+[data-orb-rim] { opacity: .95; }
+
+/* the cyan orbit and the thinking orbit turn about the disc's centre */
+[data-orb-orbit], [data-orb-think] { transform-box: view-box; transform-origin: 50% 50%; }
+[data-orb-orbit] { opacity: .28; animation: orbGateSpin 16s linear infinite reverse; transition: opacity .45s ease; }
+[data-orb-think] { opacity: 0; animation: orbGateSpin 3.2s linear infinite; transition: opacity .3s ease; }
+
+/* ---------- the orb answers ---------- */
+[data-orb-state="focus"] [data-orb-orbit] { opacity: .95; animation-duration: 5.5s; }
+[data-orb-state="focus"] [data-orb-rim-glow] { opacity: .9; }
+[data-orb-state="focus"] [data-orb-halo] { opacity: 1.0; animation-duration: 3s; }
+[data-orb-state="busy"] [data-orb-think] { opacity: .65; }
+[data-orb-state="busy"] [data-orb-orbit] { opacity: .95; animation-duration: 2.4s; }
+[data-orb-state="busy"] [data-orb-rim-glow] { opacity: 1; }
+[data-orb-state="error"] [data-orb-rim], [data-orb-state="error"] [data-orb-rim-glow] { stroke: var(--k-hud-red); }
+[data-orb-state="error"] [data-orb-disc] { animation: orbGateRefuse .42s ease-out; }
+
+/* a keystroke: one ripple out of the rim */
+[data-orb-pulse] {
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  border: 1px solid color-mix(in srgb, var(--k-hud-cyan) 55%, transparent);
+  animation: orbGatePulse .8s ease-out forwards;
+}
+
+/* ---------- the form inside ---------- */
+[data-orb-content] { position: relative; z-index: 1; width: min(400px, calc(100vw - 32px)); transition: opacity .38s ease, transform .5s ease; }
+[data-orb-content] .k-section__head { justify-items: center; text-align: center; }
+/* one quiet button on its own row stands in the middle, like everything else in the circle*/
+[data-orb-content] [data-orb-actions] { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--k-gap-inline); }
+/* buttons in one column: one width and one height, whatever their words*/
+[data-orb-content] [data-orb-submit] { display: grid; grid-auto-rows: 1fr; gap: var(--k-gap-inline); }
+[data-orb-content] [data-orb-submit] .k-btn { width: 100%; }
+[data-orb-content] [data-orb-submit] .k-btn > .k-in { justify-content: center; }
+[data-orb-content] [data-orb-signup] { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--k-gap-inline); }
+[data-orb-content] .k-cluster { justify-content: center; }
+[data-orb-content] [role="group"]:not(.k-picks, .k-segments) { display: grid; justify-items: stretch; text-align: center; gap: var(--k-gap-row); }
+
+/* the first setup with a model on this computer: one column, every part with room around it, rows and halves on its edges */
+[data-setup-local] { display: grid; gap: 20px; }
+[data-orb-content]:has([data-setup-local]) .k-stack { row-gap: 20px; }
+[data-setup-models] { max-height: 236px; overflow-y: auto; display: grid; gap: 8px; margin-block-start: 8px; }
+[data-setup-address] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--k-gap-inline); align-items: center; }
+[data-setup-local] > .k-wfoot { margin-block-start: 6px; }
+[data-setup-failed] { display: grid; justify-items: start; gap: 8px; }
+
+/* a forgotten password without mail: the command with its Copy, between the numbered steps */
+[data-reset-command] { inline-size: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--k-gap-inline); align-items: center; }
+[data-reset-command] .k-field > .k-in > input { font-size: 13px; padding-inline: 12px; }
+@media (max-width: 520px) { [data-reset-command] { grid-template-columns: minmax(0, 1fr); } }
+[data-orb-content]:has([data-reset-command]) { width: min(490px, calc(100vw - 32px)); }
+
+/* a long form (sign-up): two columns of fields, so the disc stays inside the screen */
+[data-orb-content]:has([data-orb-fields]) { width: min(540px, calc(100vw - 32px)); }
+[data-orb-fields] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--k-gap-row) var(--k-gap); }
+[data-orb-fields] > :is(.k-hint, p) { grid-column: 1 / -1; }
+/* its disc fills a small screen: the last line stands on the empty glass under the form, not below the screen */
+@media (min-width: 640px) { [data-orb-stage]:has([data-orb-fields]) { margin-bottom: -64px; } }
+@media (max-height: 820px) and (min-width: 640px) { main[data-orb-gate] { padding-block: 16px 12px; } }
+
+/* the language choice: the page's top corner, as on the main view */
+[data-orb-language] { position: fixed; top: 14px; inset-inline-end: 20px; z-index: 2; width: min(340px, calc(100vw - 40px)); --k-formrow-label: max-content; }
+
+/* ---------- the fold: into the orb, and the orb to its place in the main view ---------- */
+[data-orb-state="fold"] [data-orb-content] { opacity: 0; transform: scale(.84); }
+[data-orb-state="fold"] [data-orb-glass] { opacity: 0; transition-delay: .25s; }
+[data-orb-state="fold"] [data-orb-halo] { opacity: 0; }
+[data-orb-state="fold"] [data-orb-orbits] { opacity: 0; transition: opacity .3s ease; }
+[data-orb-state="fold"] :is([data-orb-language], [data-orb-legal]) { opacity: 0; transition: opacity .3s ease; }
+[data-orb-state="fold"] [data-orb-disc] {
+  transform: translate(var(--orb-fold-x, 0px), var(--orb-fold-y, 0px)) scale(var(--orb-fold-s, .5));
+}
+[data-orb-state="fold"] [data-orb-rim-glow] { opacity: 1; }
+
+/* ---------- the bridge: from the end of the fold until the main view's ring is drawn (orbBridge.js) ---------- */
+[data-orb-bridge] {
+  position: fixed; inset: 0; z-index: 200; pointer-events: none; display: grid; place-items: center;
+  background: radial-gradient(ellipse at center, var(--k-hud-ground-center), var(--k-hud-ground-edge));
+  animation: orbBridgeIn .22s ease-out both; transition: opacity .4s ease;
+}
+[data-orb-bridge][data-leaving] { opacity: 0; }
+[data-orb-bridge] > i {
+  width: var(--orb-bridge-d, 310px); height: var(--orb-bridge-d, 310px); border-radius: 50%;
+  border: 1.5px solid var(--k-hud-gold);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--k-hud-gold) 45%, transparent), inset 0 0 22px color-mix(in srgb, var(--k-hud-gold) 25%, transparent);
+}
+@keyframes orbBridgeIn { from { opacity: 0; } to { opacity: 1; } }
+
+@keyframes orbGateSpin { to { transform: rotate(360deg); } }
+@keyframes orbGateBreathe { 0%, 100% { opacity: .75; } 50% { opacity: 1; } }
+@keyframes orbGatePulse { from { opacity: .75; transform: scale(1); } to { opacity: 0; transform: scale(1.09); } }
+@keyframes orbGateRefuse { 0%, 100% { translate: 0; } 25% { translate: -7px; } 50% { translate: 6px; } 75% { translate: -3px; } }
+
+/* ---------- a phone: the orb crowns the form ---------- */
+@media (max-width: 639px) {
+  main[data-orb-gate] { place-items: start center; padding: 64px 0 12px; }
+  [data-orb-disc] { width: 100%; height: auto; place-items: start center; padding: 0 16px; }
+  [data-orb-glass], [data-orb-halo] { inset: auto; left: 50%; top: 0; width: 248px; height: 248px; margin-left: -124px; }
+  [data-orb-spin], [data-orb-orbits] { inset: auto; left: 50%; top: -64px; width: 376px; height: 376px; margin-left: -188px; }
+  [data-orb-content] { width: 100%; max-width: 420px; }
+  [data-orb-content] .k-section__head { min-height: 248px; align-content: center; padding: 0 56px; }
+  [data-orb-pulse] { inset: auto; left: 50%; top: 0; width: 248px; height: 248px; margin-left: -124px; }
+  [data-orb-fields] { grid-template-columns: minmax(0, 1fr); }
+  [data-orb-language] { position: static; margin-top: var(--k-gap); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-orb-spin], [data-orb-orbit], [data-orb-think], [data-orb-halo] { animation: none; }
+  [data-orb-pulse] { display: none; }
+  [data-orb-state="error"] [data-orb-disc] { animation: none; }
+}

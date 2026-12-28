@@ -1,0 +1,31 @@
+{
+  "about": "One or more look slips per lookup item, as the model would write them, each run end to end through the conversation's real argument check (services/ai/arguments.py accept and accept_closed) and the slip check (services/registry/look.py check): tests/test_registry_prices.py test_every_lookup_item_has_a_slip_through_the_real_argument_check. Every askable item needs an entry and every filter key an item declares must appear in one of its slips, so a rule an item declares can never be refused by a shape another item needs (S18 - FIGURES-PRICE-SOURCE fix 2, check 2 M2).",
+  "slips": {
+    "costs.charges": [{"item": "costs.charges", "op": "one", "of": "last"},
+                      {"item": "costs.charges", "op": "list", "period": "this_month",
+                       "filter": {"part": "work", "feature": "chat", "model": "claude-sonnet-5-5"}}],
+    "costs.cap": [{"item": "costs.cap", "op": "one"}],
+    "work.open_items": [{"item": "work.open_items", "op": "list"}],
+    "settings.features": [{"item": "settings.features", "op": "list"}],
+    "settings.check": [{"item": "settings.check", "op": "one"}],
+    "actions.done": [{"item": "actions.done", "op": "list", "filter": {"outcome": "failed"}}, {"item": "actions.done", "op": "one"}],
+    "work.items": [{"item": "work.items", "op": "list", "filter": {"state": "finished"}}],
+    "settings.permissions": [{"item": "settings.permissions", "op": "one"}],
+    "settings.models": [{"item": "settings.models", "op": "one"}],
+    "connections.accounts": [{"item": "connections.accounts", "op": "list"}],
+    "connections.keys": [{"item": "connections.keys", "op": "list"}],
+    "settings.answer_rules": [{"item": "settings.answer_rules", "op": "list"}],
+    "settings.security": [{"item": "settings.security", "op": "one"}],
+    "team.members": [{"item": "team.members", "op": "list", "filter": {"role": "admin"}}],
+    "business.profile": [{"item": "business.profile", "op": "one"}],
+    "business.facts": [{"item": "business.facts", "op": "list", "filter": {"scope": "business"}}],
+    "results.results": [{"item": "results.results", "op": "list", "filter": {"words": "tender report"}}],
+    "chats.chats": [{"item": "chats.chats", "op": "list", "filter": {"words": "supplier meeting"}}],
+    "prices.outside": [{"item": "prices.outside", "op": "list",
+                        "filter": {"what": "ai_model", "class": "light", "provider": "openai", "status": "legacy"}},
+                       {"item": "prices.outside", "op": "list", "filter": {"words": "GPT 6 Sol"}},
+                       {"item": "prices.outside", "op": "list", "filter": {"words": "Claude Sonnet 4.6"}},
+                       {"item": "prices.outside", "op": "list", "filter": {"words": "gpt-6.1-sol"}},
+                       {"item": "prices.outside", "op": "list", "filter": {"words": "eleven_v3"}}]
+  }
+}

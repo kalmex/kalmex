@@ -1,0 +1,158 @@
+{
+  "what": "The words that read a person's answer rule from their own quoted words, in English (S18 - CAUSE-G-SHORT-ANSWERS; services/brain/answer_rules.py). A rule is read only from the source_quote of a chat style the person stated (never the model's label or value). kinds: the closed list of rule kinds; other is followed by the model and never measured. Phrases are matched whole, lower case, apostrophes as '. number_words: a number written as words. A number counts when it ends at most number_window words before its unit word, or comes right after the unit and one after_unit word (a sentence or two). units: the words that name what a number counts. short_words: a length wish with no number (short_default sentences, owner question Q-B), counted only when it closes its clause (the next word is an answer word, a joining word or the end), so 'a short story' and 'short sentences' make no rule. per_unit: a word before a unit that makes the shape per sentence, not a count (followed by the model). strict: a number after these is a strict bound (under 50 words: at most 49). negations and list_words, table_words: a negation before a list or table word is a no_lists or no_tables rule. answer_words: words that name Kalmex's answers. max_lines: a text line counts one line per line_words words (the screen wraps a longer one). plain: the rule in plain words for the retry note.",
+  "kinds": [
+    "max_sentences",
+    "max_words",
+    "max_lines",
+    "no_lists",
+    "no_tables",
+    "other"
+  ],
+  "short_default": 3,
+  "bare_words": 4,
+  "line_words": 20,
+  "number_words": {
+    "a single": 1,
+    "one": 1,
+    "two": 2,
+    "a couple of": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "twenty": 20,
+    "thirty": 30,
+    "forty": 40,
+    "fifty": 50,
+    "sixty": 60,
+    "seventy": 70,
+    "eighty": 80,
+    "ninety": 90,
+    "a hundred": 100,
+    "one hundred": 100
+  },
+  "units": {
+    "max_sentences": [
+      "sentence",
+      "sentences",
+      "liner",
+      "liners"
+    ],
+    "max_words": [
+      "word",
+      "words"
+    ],
+    "max_lines": [
+      "line",
+      "lines"
+    ]
+  },
+  "number_window": 3,
+  "short_words": [
+    "short",
+    "shorter",
+    "brief",
+    "briefer",
+    "concise",
+    "succinct",
+    "terse",
+    "to the point",
+    "briefly",
+    "concisely",
+    "succinctly",
+    "tersely"
+  ],
+  "closes_clause": [
+    "and",
+    "please",
+    "from",
+    "now",
+    "going",
+    "always",
+    "with",
+    "in",
+    "so",
+    "but",
+    "or",
+    "then",
+    "thanks",
+    "thank",
+    "for",
+    "when",
+    "unless",
+    "like",
+    "as",
+    "if",
+    "at"
+  ],
+  "per_unit": [
+    "each",
+    "every",
+    "per"
+  ],
+  "strict": [
+    "under",
+    "less than",
+    "fewer than",
+    "below",
+    "shorter than"
+  ],
+  "negations": [
+    "no",
+    "without",
+    "don't",
+    "dont",
+    "do not",
+    "never",
+    "avoid",
+    "stop",
+    "not",
+    "skip",
+    "none of the",
+    "no more"
+  ],
+  "negation_window": 3,
+  "list_words": [
+    "list",
+    "lists",
+    "bullet",
+    "bullets",
+    "bulleted",
+    "numbered",
+    "bullet points",
+    "bullet point",
+    "dot points"
+  ],
+  "table_words": [
+    "table",
+    "tables"
+  ],
+  "answer_words": [
+    "answer",
+    "answers",
+    "reply",
+    "replies",
+    "response",
+    "responses",
+    "respond",
+    "you",
+    "your",
+    "messages"
+  ],
+  "plain": {
+    "max_sentences": "at most {n} sentences",
+    "max_sentences_one": "one sentence",
+    "max_words": "at most {n} words",
+    "no_lists": "no lists",
+    "no_tables": "no tables",
+    "joiner": "; ",
+    "max_lines": "at most {n} lines"
+  },
+  "after_unit": [
+    "or"
+  ]
+}

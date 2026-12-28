@@ -1,0 +1,6 @@
+data: {"candidates":[{"content":{"parts":[{"text":"One, two"}],"role":"model"},"index":0}],"usageMetadata":{"promptTokenCount":15,"totalTokenCount":53,"thoughtsTokenCount":38,"promptTokensDetails":[{"modality":"TEXT","tokenCount":15}]},"modelVersion":"gemini-3.8-flash","responseId":"7a5443b6636713baa6350c"}
+
+data: {"candidates":[{"content":{"parts":[{"text":", three, four"}],"role":"model"},"index":0}],"usageMetadata":{"promptTokenCount":15,"totalTokenCount":53,"thoughtsTokenCount":38,"promptTokensDetails":[{"modality":"TEXT","tokenCount":15}]},"modelVersion":"gemini-3.8-flash","responseId":"7a5443b6636713baa6350c"}
+
+data: {"candidates":[{"content":{"parts":[{"text":", five.","thoughtSignature":"elRDtmNnE7qmNQwc8+xiCydxqNQR6jGAxdRrUCuat316VEO2Y2cTuqY1DBzz7GILJ3Go1BHqMYDF1GtQK5q3fXpUQ7ZjZxO6pjUMHPPsYgsncajUEeoxgMXUa1Armrd9"}],"role":"model"},"index":0,"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":15,"candidatesTokenCount":9,"totalTokenCount":62,"promptTokensDetails":[{"modality":"TEXT","tokenCount":15}],"thoughtsTokenCount":38},"modelVersion":"gemini-3.8-flash","responseId":"7a5443b6636713baa6350c"}
+

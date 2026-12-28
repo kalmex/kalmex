@@ -1,0 +1,29 @@
+{
+ "about": "Which messages are only \"open\" and the name of a site (`rows`) or of a page of Kalmex (`pages`). The server (tests/test_mind_openable.py, tests/test_mind_places.py) and the screen (frontend/src/hud/chat2/openTabs.test.mjs) are held to the same rows: null is every message that goes to the AI.",
+ "alone": "^[ \\t\\r\\n]*(?:please[ \\t\\r\\n,]+)?(?:open|go[ \\t]+to)[ \\t]+(.+?)(?:[ \\t\\r\\n,]+please)?[ \\t\\r\\n]*[.]?[ \\t\\r\\n]*$",
+ "rows": [
+  ["open youtube", "youtube"], ["Open YouTube", "youtube"], ["OPEN YOUTUBE.", "youtube"], ["go to youtube", "youtube"], ["Go to YouTube .", "youtube"],
+  ["please open youtube", "youtube"], ["Please, open youtube.", "youtube"], ["open youtube please", "youtube"], ["open youtube, please.", "youtube"],
+  ["  open   youtube \n", "youtube"], ["open google maps", "google maps"], ["open Google  Maps", "google maps"], ["open home depot", "home depot"],
+  ["open insta", "instagram"], ["open ig", "instagram"], ["open calendar", "google calendar"], ["open google calendar", "google calendar"], ["open gmail", "gmail"],
+  ["open youtub", null], ["open youtube!", null], ["open youtube?", null], ["open youtube now", null], ["open my youtube", null], ["open the calendar", null],
+  ["open youtube and gmail", null], ["open youtube, then read my mail", null], ["can you open youtube", null], ["don't open youtube", null], ["reopen youtube", null],
+  ["open youtube.com", null], ["open https://www.youtube.com/", null], ["open youtube/evil", null], ["open @youtube", null], ["open youtube..", null],
+  ["read my mail\nopen youtube", null], ["open youtube\nread my mail", null], ["open", null], ["open please", null], ["please", null], ["youtube", null], ["", null],
+  ["open \u017fpotify", null], ["open\u00a0youtube", null], ["open you\u200btube", null], ["open y\u043eutube", null], ["\u05e4\u05ea\u05d7 youtube", null],
+  ["Which site?: open youtube", null], ["openyoutube", null], ["goto youtube", null], ["open constructor", null], ["open __proto__", null]
+ ],
+ "pages": [
+  ["open settings", "settings"], ["Open Settings.", "settings"], ["go to settings", "settings"], ["please open the settings page", "settings"], ["open my settings, please", "settings"],
+  ["open clients", "settings:business-profile:customers"], ["open customers", "settings:business-profile:customers"], ["open my contacts", "settings:business-profile:customers"],
+  ["open tasks", "/tasks"], ["open to-do", "/tasks"], ["open calendar of tasks", "/tasks"], ["open api keys", "models"], ["open keys", "models"], ["open models", "models"],
+  ["open usage", "usage"], ["open cost", "usage"], ["open memory", "facts"], ["open what it knows", "facts"], ["open history", "/history"], ["open old chats", "/history"],
+  ["open connections", "connections"], ["open accounts", "connections"], ["open region", "settings:region"], ["open language", "settings:region"], ["open security", "security"],
+  ["open action log", "actions"], ["open background work", "background"], ["open business profile", "settings:business-profile"], ["open command deck", "/deck"], ["open home", "/"],
+  ["open the deck", "/deck"], ["open deck", "/deck"], ["open setings", "settings"], ["open settigns", "settings"], ["open settingss", "settings"], ["open settings?", "settings"], ["open settings!", "settings"], ["open customrs", "settings:business-profile:customers"], ["open costumers", "settings:business-profile:customers"],
+  ["open histroy", "/history"], ["open conections", "connections"], ["open the comand deck", "/deck"],
+  ["open contracts", null], ["open auctions", null], ["open amounts", null], ["open posts", null], ["open charts", null], ["open xettings", null], ["open sttngs", null], ["open youtube", null], ["open calendar", null],
+  ["open settings website", null], ["open the settings and the usage", null], ["show me my settings", null], ["settings", null], ["open the", null], ["open invoices", null],
+  ["open \u0441ettings", null], ["open the client Dana", null], ["don't open settings", null]
+ ]
+}

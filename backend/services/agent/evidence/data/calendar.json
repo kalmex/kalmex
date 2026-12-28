@@ -1,0 +1,9 @@
+{
+  "about": "Calendar factors between a calendar unit and a duration unit (the values unit table keys), language-neutral: the operand rule's unit constants beside the exact factors of values.UNITS (S18 - TRUTH-SCOPE DESIGN 7.3 point 3).",
+  "factors": [
+    {"from": "year", "to": "week", "factors": [52]},
+    {"from": "year", "to": "day", "factors": [365, 366]},
+    {"from": "month", "to": "day", "factors": [30, 31]},
+    {"from": "year", "to": "month", "factors": [12]}
+  ]
+}

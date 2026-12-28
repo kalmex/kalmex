@@ -1,0 +1,39 @@
+{
+ "pages": [
+  {
+   "models": [
+    {"name": "models/gemini-4-argon", "baseModelId": "gemini-4-argon", "version": "001", "displayName": "Gemini 4 Argon",
+     "description": "Most capable Gemini model.", "inputTokenLimit": 1048576, "outputTokenLimit": 65536,
+     "supportedGenerationMethods": ["generateContent", "countTokens", "createCachedContent"], "thinking": true,
+     "temperature": 1, "maxTemperature": 2, "topP": 0.95, "topK": 64},
+    {"name": "models/gemini-3.8-flash", "baseModelId": "gemini-3.8-flash", "version": "001", "displayName": "Gemini 3.8 Flash",
+     "description": "Fast and capable.", "inputTokenLimit": 1048576, "outputTokenLimit": 65536,
+     "supportedGenerationMethods": ["generateContent", "countTokens", "createCachedContent"], "thinking": true,
+     "temperature": 1, "maxTemperature": 2, "topP": 0.95, "topK": 64},
+    {"name": "models/gemini-3.6-flash", "baseModelId": "gemini-3.6-flash", "version": "001", "displayName": "Gemini 3.6 Flash",
+     "description": "Fast.", "inputTokenLimit": 1048576, "outputTokenLimit": 65536,
+     "supportedGenerationMethods": ["generateContent", "countTokens"], "thinking": true,
+     "temperature": 1, "maxTemperature": 2, "topP": 0.95, "topK": 64}
+   ],
+   "nextPageToken": "page-2"
+  },
+  {
+   "models": [
+    {"name": "models/gemini-3.5-flash-lite", "baseModelId": "gemini-3.5-flash-lite", "version": "001", "displayName": "Gemini 3.5 Flash-Lite",
+     "description": "Smallest and cheapest.", "inputTokenLimit": 1048576, "outputTokenLimit": 65536,
+     "supportedGenerationMethods": ["generateContent", "countTokens"], "thinking": false,
+     "temperature": 1, "maxTemperature": 2, "topP": 0.95, "topK": 64},
+    {"name": "models/gemini-3.1-pro-preview", "baseModelId": "gemini-3.1-pro-preview", "version": "001", "displayName": "Gemini 3.1 Pro Preview",
+     "description": "Preview.", "inputTokenLimit": 1048576, "outputTokenLimit": 65536,
+     "supportedGenerationMethods": ["generateContent", "countTokens"], "thinking": true,
+     "temperature": 1, "maxTemperature": 2, "topP": 0.95, "topK": 64},
+    {"name": "models/gemini-embedding-2", "baseModelId": "gemini-embedding-2", "version": "001", "displayName": "Gemini Embedding 2",
+     "description": "Embeddings.", "inputTokenLimit": 8192, "outputTokenLimit": 1,
+     "supportedGenerationMethods": ["embedContent", "countTextTokens"]},
+    {"name": "models/gemini-3.8-flash-image", "baseModelId": "gemini-3.8-flash-image", "version": "001", "displayName": "Gemini 3.8 Flash Image",
+     "description": "Images.", "inputTokenLimit": 65536, "outputTokenLimit": 32768,
+     "supportedGenerationMethods": ["generateContent", "countTokens"]}
+   ]
+  }
+ ]
+}

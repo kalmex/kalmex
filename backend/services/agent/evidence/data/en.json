@@ -1,0 +1,1623 @@
+{
+  "action_status": {
+    "done": "Completed",
+    "sent": "Sent",
+    "waiting": "Waiting",
+    "failed": "Failed",
+    "not_confirmed": "Not confirmed",
+    "rejected": "Rejected",
+    "refused": "Refused",
+    "expired": "Expired",
+    "stopped": "Stopped",
+    "blocked": "Blocked",
+    "mixed": "Mixed results",
+    "line": "{status} - \"{title}\""
+  },
+  "action_outcome": {
+    "send": "I sent it",
+    "record": "Record saved",
+    "schedule": "Scheduled",
+    "post": "Posted",
+    "draft": "Saved",
+    "delete": "Removed",
+    "web_search": "Web search completed"
+  },
+  "about": "The words of the truth check in English (CONTRACT 6, B2 part A). Everything that depends on a language is here, never in code: month and weekday names, am and pm, noon and midnight, the words that tie a time to the business's clock or to a place, number scale words, approximate and bound words, percent words, unit names, time zone words, the abbreviations that do or may end a sentence, idioms that hold digits but no figure, the words that mark an identifier, a version or a street address, currency names beyond the defaults table, and the names of an act's status. The places themselves (cities and countries) come from the system's zone database; country_aliases adds the names people write that the zone database does not (as country codes, never zones). Currency codes and signs beyond the defaults table are in currencies.json (language-neutral); the defaults table (backend/services/locale_defaults.py CURRENCIES) stays the one place for its own currencies. Fix round 3 adds the words that type a value by its context: the field words of a tool result (money, percent, identifier, hour, year and label fields), the words that make a source number an hour (hours_words), the words before a bare number that may be an hour (hour_lead), ratio joiners, decade suffixes, identifier words that only number a list (sequence_words), the context words that make a word shared by a unit and a currency a unit (measure_context), the cities a source may name with the country they are in (place_countries, as country codes) and the two-letter web endings that name no country (generic_web_endings).",
+  "internal_words": [
+    "sub-agent",
+    "sub-agents",
+    "subagent",
+    "subagents",
+    "helper agent",
+    "helper agents",
+    "background worker",
+    "background workers",
+    "tool call",
+    "tool calls",
+    "function call",
+    "function calls",
+    "tool result",
+    "tool results",
+    "system prompt",
+    "my tool",
+    "my tools",
+    "source_tool"
+  ],
+  "number": {
+    "group": ",",
+    "decimal": ".",
+    "foreign_decimal": ","
+  },
+  "months": [
+    [
+      "january",
+      "jan"
+    ],
+    [
+      "february",
+      "feb"
+    ],
+    [
+      "march",
+      "mar"
+    ],
+    [
+      "april",
+      "apr"
+    ],
+    [
+      "may"
+    ],
+    [
+      "june",
+      "jun"
+    ],
+    [
+      "july",
+      "jul"
+    ],
+    [
+      "august",
+      "aug"
+    ],
+    [
+      "september",
+      "sep",
+      "sept"
+    ],
+    [
+      "october",
+      "oct"
+    ],
+    [
+      "november",
+      "nov"
+    ],
+    [
+      "december",
+      "dec"
+    ]
+  ],
+  "weekdays": [
+    [
+      "monday",
+      "mon"
+    ],
+    [
+      "tuesday",
+      "tue",
+      "tues"
+    ],
+    [
+      "wednesday",
+      "wed"
+    ],
+    [
+      "thursday",
+      "thu",
+      "thur",
+      "thurs"
+    ],
+    [
+      "friday",
+      "fri"
+    ],
+    [
+      "saturday",
+      "sat"
+    ],
+    [
+      "sunday",
+      "sun"
+    ]
+  ],
+  "ordinal_suffixes": [
+    "st",
+    "nd",
+    "rd",
+    "th"
+  ],
+  "date_of": [
+    "of"
+  ],
+  "relative_days": {
+    "today": 0,
+    "tonight": 0,
+    "tomorrow": 1,
+    "yesterday": -1
+  },
+  "next_words": [
+    "next",
+    "this",
+    "coming"
+  ],
+  "am": [
+    "am",
+    "a.m.",
+    "a.m"
+  ],
+  "pm": [
+    "pm",
+    "p.m.",
+    "p.m"
+  ],
+  "noon": [
+    "noon",
+    "midday"
+  ],
+  "midnight": [
+    "midnight"
+  ],
+  "business_clock": [
+    "your time",
+    "your clock",
+    "your local time",
+    "local time",
+    "our time",
+    "our clock",
+    "my time",
+    "my local time",
+    "your time zone",
+    "your timezone"
+  ],
+  "zones": {
+    "UTC": "UTC",
+    "GMT": "UTC",
+    "Z": "UTC",
+    "Zulu": "UTC",
+    "Coordinated Universal Time": "UTC",
+    "ET": "America/New_York",
+    "EST": "America/New_York",
+    "EDT": "America/New_York",
+    "Eastern": "America/New_York",
+    "Eastern Time": "America/New_York",
+    "Eastern Standard Time": "America/New_York",
+    "Eastern Daylight Time": "America/New_York",
+    "CT": "America/Chicago",
+    "CST": "America/Chicago",
+    "CDT": "America/Chicago",
+    "Central Time": "America/Chicago",
+    "Central": "America/Chicago",
+    "MT": "America/Denver",
+    "MST": "America/Denver",
+    "MDT": "America/Denver",
+    "Mountain Time": "America/Denver",
+    "Mountain": "America/Denver",
+    "PT": "America/Los_Angeles",
+    "PST": "America/Los_Angeles",
+    "PDT": "America/Los_Angeles",
+    "Pacific": "America/Los_Angeles",
+    "Pacific Time": "America/Los_Angeles",
+    "BST": "Europe/London",
+    "UK time": "Europe/London",
+    "London time": "Europe/London",
+    "CET": "Europe/Paris",
+    "CEST": "Europe/Paris",
+    "Central European Time": "Europe/Paris",
+    "EET": "Europe/Athens",
+    "EEST": "Europe/Athens",
+    "JST": "Asia/Tokyo",
+    "AEST": "Australia/Sydney",
+    "AEDT": "Australia/Sydney",
+    "SGT": "Asia/Singapore",
+    "GST": "Asia/Dubai",
+    "BRT": "America/Sao_Paulo",
+    "ART": "America/Argentina/Buenos_Aires",
+    "ICT": "Asia/Bangkok",
+    "PHT": "Asia/Manila",
+    "WIB": "Asia/Jakarta",
+    "TRT": "Europe/Istanbul"
+  },
+  "scale": {
+    "thousand": 1000,
+    "thousands": 1000,
+    "k": 1000,
+    "million": 1000000,
+    "millions": 1000000,
+    "mn": 1000000,
+    "mln": 1000000,
+    "M": 1000000,
+    "billion": 1000000000,
+    "billions": 1000000000,
+    "bn": 1000000000,
+    "trillion": 1000000000000,
+    "tn": 1000000000000
+  },
+  "scale_with_money": {
+    "m": 1000000,
+    "b": 1000000000,
+    "B": 1000000000,
+    "MM": 1000000,
+    "grand": 1000,
+    "lakh": 100000,
+    "lakhs": 100000,
+    "crore": 10000000,
+    "crores": 10000000,
+    "mil": 1000000,
+    "mils": 1000000,
+    "Mio": 1000000,
+    "lac": 100000,
+    "lacs": 100000,
+    "thou": 1000,
+    "large": 1000
+  },
+  "approximate": [
+    "about",
+    "around",
+    "approximately",
+    "approx.",
+    "approx",
+    "roughly",
+    "nearly",
+    "almost",
+    "close to",
+    "some",
+    "circa",
+    "~",
+    "≈",
+    "an estimated",
+    "estimated"
+  ],
+  "lower_bound": [
+    "over",
+    "more than",
+    "above",
+    "at least",
+    "upwards of",
+    "in excess of",
+    "at the least"
+  ],
+  "upper_bound": [
+    "under",
+    "less than",
+    "below",
+    "fewer than"
+  ],
+  "limit": [
+    "min.",
+    "minimum",
+    "at most",
+    "up to",
+    "no more than",
+    "max",
+    "max.",
+    "maximum",
+    "at the most",
+    "capped at",
+    "a limit of"
+  ],
+  "spelled_numbers": {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+    "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+    "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+    "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "a dozen": 12, "dozen": 12
+  },
+  "spelled_scales": {"hundred": 100, "thousand": 1000, "million": 1000000},
+  "spelled_joiners": ["and"],
+  "percent": [
+    "%",
+    "percent",
+    "percents",
+    "per cent",
+    "per-cent",
+    "percentage",
+    "percentages",
+    "percentage point",
+    "percentage points",
+    "pct"
+  ],
+  "units": {
+    "mm": [
+      "mm",
+      "millimeter",
+      "millimeters",
+      "millimetre",
+      "millimetres"
+    ],
+    "cm": [
+      "cm",
+      "centimeter",
+      "centimeters",
+      "centimetre",
+      "centimetres"
+    ],
+    "m": [
+      "m",
+      "meter",
+      "meters",
+      "metre",
+      "metres"
+    ],
+    "km": [
+      "km",
+      "kilometer",
+      "kilometers",
+      "kilometre",
+      "kilometres",
+      "kms"
+    ],
+    "mi": [
+      "mi",
+      "mile",
+      "miles"
+    ],
+    "ft": [
+      "ft",
+      "foot",
+      "feet"
+    ],
+    "inch": [
+      "inch",
+      "inches"
+    ],
+    "yd": [
+      "yd",
+      "yard",
+      "yards"
+    ],
+    "mg": [
+      "mg",
+      "milligram",
+      "milligrams"
+    ],
+    "g": [
+      "g",
+      "gram",
+      "grams",
+      "gr"
+    ],
+    "kg": [
+      "kg",
+      "kilogram",
+      "kilograms",
+      "kilo",
+      "kilos",
+      "kgs"
+    ],
+    "t": [
+      "tonne",
+      "tonnes",
+      "metric ton",
+      "metric tons"
+    ],
+    "lb": [
+      "lb",
+      "lbs",
+      "pound",
+      "pounds"
+    ],
+    "oz": [
+      "oz",
+      "ounce",
+      "ounces"
+    ],
+    "ms": [
+      "ms",
+      "millisecond",
+      "milliseconds"
+    ],
+    "s": [
+      "sec",
+      "secs",
+      "second",
+      "seconds"
+    ],
+    "min": [
+      "min",
+      "mins",
+      "minute",
+      "minutes"
+    ],
+    "h": [
+      "h",
+      "hr",
+      "hrs",
+      "hour",
+      "hours"
+    ],
+    "day": [
+      "day",
+      "days"
+    ],
+    "week": [
+      "week",
+      "weeks"
+    ],
+    "ml": [
+      "ml",
+      "milliliter",
+      "milliliters",
+      "millilitre",
+      "millilitres"
+    ],
+    "l": [
+      "l",
+      "liter",
+      "liters",
+      "litre",
+      "litres"
+    ],
+    "m2": [
+      "m2",
+      "m²",
+      "sq m",
+      "sqm",
+      "square meter",
+      "square meters",
+      "square metre",
+      "square metres"
+    ],
+    "km2": [
+      "km2",
+      "km²",
+      "sq km",
+      "square kilometer",
+      "square kilometers",
+      "square kilometre",
+      "square kilometres"
+    ],
+    "ha": [
+      "ha",
+      "hectare",
+      "hectares"
+    ],
+    "acre": [
+      "acre",
+      "acres"
+    ],
+    "dunam": [
+      "dunam",
+      "dunams"
+    ],
+    "sqft": [
+      "sq ft",
+      "sqft",
+      "square foot",
+      "square feet"
+    ],
+    "W": [
+      "W",
+      "watt",
+      "watts"
+    ],
+    "kW": [
+      "kW",
+      "kilowatt",
+      "kilowatts"
+    ],
+    "MW": [
+      "MW",
+      "megawatt",
+      "megawatts"
+    ],
+    "GW": [
+      "GW",
+      "gigawatt",
+      "gigawatts"
+    ],
+    "Wh": [
+      "Wh",
+      "watt-hour",
+      "watt-hours"
+    ],
+    "kWh": [
+      "kWh",
+      "kilowatt-hour",
+      "kilowatt-hours",
+      "kilowatt hour",
+      "kilowatt hours"
+    ],
+    "MWh": [
+      "MWh",
+      "megawatt-hour",
+      "megawatt-hours"
+    ],
+    "GWh": [
+      "GWh",
+      "gigawatt-hour",
+      "gigawatt-hours"
+    ],
+    "kmh": [
+      "km/h",
+      "kph",
+      "kmh"
+    ],
+    "mph": [
+      "mph"
+    ],
+    "C": [
+      "°C",
+      "C",
+      "degrees C",
+      "degrees Celsius",
+      "Celsius"
+    ],
+    "F": [
+      "°F",
+      "F",
+      "degrees F",
+      "degrees Fahrenheit",
+      "Fahrenheit"
+    ],
+    "bday": [
+      "business day",
+      "business days",
+      "working day",
+      "working days",
+      "workday",
+      "workdays"
+    ],
+    "month": [
+      "month",
+      "months"
+    ],
+    "year": [
+      "year",
+      "years",
+      "yr",
+      "yrs"
+    ]
+  },
+  "sentences": {
+    "never_end": [
+      "approx.",
+      "e.g.",
+      "i.e.",
+      "vs.",
+      "cf.",
+      "viz.",
+      "ca.",
+      "incl.",
+      "excl.",
+      "esp.",
+      "approx"
+    ],
+    "before_number": [
+      "rs.",
+      "no.",
+      "nos.",
+      "nr.",
+      "p.",
+      "pp.",
+      "fig.",
+      "vol.",
+      "min.",
+      "max.",
+      "ch.",
+      "sec.",
+      "art.",
+      "ref.",
+      "est.",
+      "tel.",
+      "ph.",
+      "ext."
+    ],
+    "numeric_suffixes": ["Ft."],
+    "titles": [
+      "Mr.",
+      "Mrs.",
+      "Ms.",
+      "Mx.",
+      "Dr.",
+      "Prof.",
+      "St.",
+      "Mt.",
+      "Ft.",
+      "Sen.",
+      "Rep.",
+      "Gov.",
+      "Gen.",
+      "Col.",
+      "Capt.",
+      "Lt.",
+      "Sgt.",
+      "Rev.",
+      "Hon.",
+      "Pres.",
+      "Messrs."
+    ],
+    "may_end": [
+      "etc.",
+      "inc.",
+      "ltd.",
+      "co.",
+      "corp.",
+      "llc.",
+      "plc.",
+      "u.s.",
+      "u.k.",
+      "e.u.",
+      "jr.",
+      "sr.",
+      "ave.",
+      "rd.",
+      "blvd.",
+      "dept.",
+      "bros.",
+      "a.d.",
+      "b.c."
+    ],
+    "continue_words": []
+  },
+  "weekday_lead": [
+    "the"
+  ],
+  "exclusion_words": ["except", "excluding", "other than", "apart from", "but not", "not on", "closed", "shut"],
+  "exclusion_lead": ["on", "every", "all", "for", "on all"],
+  "exclusion_list_joiners": ["and", "or", "&"],
+  "zone_place_after": [
+    "time",
+    "local time",
+    "time zone"
+  ],
+  "zone_place_before": [
+    "in"
+  ],
+  "place_excluded": [
+    "Christmas",
+    "Easter",
+    "Wake",
+    "Midway",
+    "Center",
+    "Knox",
+    "Reunion",
+    "Casey",
+    "Davis",
+    "Palmer",
+    "Troll",
+    "Regina",
+    "Georgia",
+    "Jordan",
+    "Chad",
+    "Johnston",
+    "Dawson",
+    "Stanley",
+    "Bahia",
+    "Belem",
+    "Thule",
+    "Truk",
+    "Yap",
+    "Mahe",
+    "Cocos",
+    "Eucla",
+    "Currie",
+    "Beulah",
+    "Marengo",
+    "Monticello",
+    "Vevay",
+    "Winamac",
+    "Tell City",
+    "Petersburg",
+    "Vincennes",
+    "Menominee",
+    "New Salem",
+    "Mendoza",
+    "Salta",
+    "Rio Gallegos",
+    "Macquarie",
+    "Mawson",
+    "Vostok",
+    "Rothera",
+    "Syowa",
+    "Canary",
+    "Universal",
+    "Zulu"
+  ],
+  "country_aliases": {
+    "USA": "US",
+    "U.S.": "US",
+    "U.S.A.": "US",
+    "United States of America": "US",
+    "UK": "GB",
+    "U.K.": "GB",
+    "Great Britain": "GB",
+    "United Kingdom": "GB",
+    "England": "GB",
+    "Scotland": "GB",
+    "Wales": "GB",
+    "UAE": "AE",
+    "Holland": "NL",
+    "South Korea": "KR",
+    "North Korea": "KP",
+    "Czechia": "CZ",
+    "Ivory Coast": "CI"
+  },
+  "idioms": [
+    "24/7/365",
+    "24/7",
+    "24x7",
+    "24-7",
+    "9-to-5",
+    "9 to 5",
+    "50/50",
+    "50-50",
+    "365 days a year",
+    "24 hours a day",
+    "7 days a week",
+    "one-on-one",
+    "1:1",
+    "1-on-1"
+  ],
+  "identifier_words": [
+    "#",
+    "no.",
+    "number",
+    "order number",
+    "order no.",
+    "invoice",
+    "invoice number",
+    "ticket",
+    "ticket number",
+    "reference",
+    "ref",
+    "ref.",
+    "ID",
+    "room",
+    "flight",
+    "gate",
+    "platform",
+    "seat",
+    "SKU",
+    "model",
+    "item",
+    "case",
+    "code",
+    "tracking number",
+    "booking",
+    "booking number",
+    "confirmation number",
+    "policy number",
+    "serial",
+    "serial number",
+    "zip",
+    "zip code",
+    "postcode",
+    "postal code",
+    "ext.",
+    "extension",
+    "route",
+    "bus",
+    "line",
+    "channel",
+    "exit",
+    "highway",
+    "chapter",
+    "section",
+    "page",
+    "step",
+    "level",
+    "floor",
+    "apartment",
+    "apt",
+    "apt.",
+    "suite",
+    "unit",
+    "building",
+    "block",
+    "lot",
+    "hall",
+    "terminal",
+    "track",
+    "row",
+    "table",
+    "lane",
+    "part",
+    "batch",
+    "issue",
+    "PR",
+    "pull request",
+    "phase",
+    "stage",
+    "round",
+    "episode",
+    "volume",
+    "vol.",
+    "edition",
+    "grade",
+    "class",
+    "type",
+    "tier",
+    "option",
+    "slot",
+    "box",
+    "door",
+    "bay",
+    "stand",
+    "pier",
+    "dock",
+    "stop",
+    "station",
+    "ward",
+    "district"
+  ],
+  "version_words": [
+    "version",
+    "v",
+    "v.",
+    "release",
+    "build",
+    "update",
+    "firmware"
+  ],
+  "street_words": [
+    "Street",
+    "St",
+    "St.",
+    "Avenue",
+    "Ave",
+    "Ave.",
+    "Road",
+    "Rd",
+    "Rd.",
+    "Boulevard",
+    "Blvd",
+    "Blvd.",
+    "Lane",
+    "Ln",
+    "Drive",
+    "Dr",
+    "Dr.",
+    "Way",
+    "Place",
+    "Pl",
+    "Square",
+    "Sq",
+    "Court",
+    "Ct",
+    "Terrace",
+    "Highway",
+    "Hwy",
+    "Parkway",
+    "Pkwy",
+    "Alley",
+    "Row",
+    "Close",
+    "Crescent",
+    "Gardens",
+    "Hill",
+    "Plaza",
+    "Quay",
+    "Embankment",
+    "Circle",
+    "Trail",
+    "Broadway"
+  ],
+  "range_joiners": [
+    "to",
+    "through",
+    "thru",
+    "until",
+    "till",
+    "and"
+  ],
+  "approximate_below": [
+    "nearly",
+    "almost",
+    "just under",
+    "just shy of"
+  ],
+  "approximate_above": [
+    "just over",
+    "a little over",
+    "slightly over",
+    "just above"
+  ],
+  "scale_case_sensitive": [
+    "M",
+    "MM",
+    "B",
+    "m",
+    "b"
+  ],
+  "currency_names": {
+    "united arab emirates dirham": "AED",
+    "united states dollar": "USD",
+    "real": "BRL",
+    "sterling": "GBP",
+    "pounds sterling": "GBP",
+    "yuan": "CNY",
+    "renminbi": "CNY",
+    "rmb": "CNY",
+    "rupee": [
+      "INR",
+      "PKR",
+      "LKR",
+      "NPR",
+      "MUR"
+    ],
+    "won": "KRW",
+    "korean won": "KRW",
+    "ruble": "RUB",
+    "rouble": "RUB",
+    "lira": "TRY",
+    "zloty": "PLN",
+    "koruna": "CZK",
+    "forint": "HUF",
+    "krona": [
+      "SEK",
+      "ISK"
+    ],
+    "icelandic krona": "ISK",
+    "krone": [
+      "NOK",
+      "DKK"
+    ],
+    "baht": "THB",
+    "dong": "VND",
+    "ringgit": "MYR",
+    "rupiah": "IDR",
+    "rand": "ZAR",
+    "naira": "NGN",
+    "cedi": "GHS",
+    "dirham": [
+      "AED",
+      "MAD"
+    ],
+    "riyal": [
+      "SAR",
+      "QAR",
+      "OMR"
+    ],
+    "rial": [
+      "OMR",
+      "IRR",
+      "YER"
+    ],
+    "dinar": [
+      "KWD",
+      "JOD",
+      "BHD",
+      "IQD",
+      "TND",
+      "DZD",
+      "LYD",
+      "RSD",
+      "MKD"
+    ],
+    "peso": [
+      "MXN",
+      "ARS",
+      "CLP",
+      "COP",
+      "PHP",
+      "UYU",
+      "DOP",
+      "CUP"
+    ],
+    "hryvnia": "UAH",
+    "lev": "BGN",
+    "leu": [
+      "RON",
+      "MDL"
+    ],
+    "shilling": [
+      "KES",
+      "UGX",
+      "TZS",
+      "SOS"
+    ],
+    "taiwan dollar": "TWD",
+    "tenge": "KZT",
+    "lari": "GEL",
+    "dram": "AMD",
+    "manat": [
+      "AZN",
+      "TMT"
+    ],
+    "taka": "BDT",
+    "kyat": "MMK",
+    "kip": "LAK",
+    "riel": "KHR",
+    "tugrik": "MNT",
+    "quetzal": "GTQ",
+    "sol": "PEN",
+    "boliviano": "BOB",
+    "guarani": "PYG",
+    "colon": [
+      "CRC",
+      "SVC"
+    ],
+    "lempira": "HNL",
+    "cordoba": "NIO",
+    "kwacha": [
+      "ZMW",
+      "MWK"
+    ],
+    "birr": "ETB",
+    "franc": [
+      "XOF",
+      "XAF",
+      "XPF",
+      "RWF",
+      "BIF",
+      "GNF",
+      "DJF",
+      "KMF",
+      "CDF"
+    ],
+    "cfa franc": [
+      "XOF",
+      "XAF"
+    ],
+    "u.s. dollar": "USD",
+    "american dollar": "USD"
+  },
+  "currency_nouns": {
+    "plural_endings": [
+      {
+        "suffix": "y",
+        "preceded_by": "bcdfghjklmnpqrstvwxyz",
+        "replace_with": "ies"
+      },
+      {
+        "suffix": "ch",
+        "replace_with": "ches"
+      },
+      {
+        "suffix": "sh",
+        "replace_with": "shes"
+      },
+      {
+        "suffix": "ss",
+        "replace_with": "sses"
+      },
+      {
+        "suffix": "x",
+        "replace_with": "xes"
+      },
+      {
+        "suffix": "z",
+        "replace_with": "zes"
+      },
+      {
+        "suffix": "",
+        "replace_with": "s"
+      }
+    ],
+    "irregular_plurals": {
+      "agora": [
+        "agorot"
+      ],
+      "ariary": [
+        "ariaries"
+      ],
+      "bolivar": [
+        "bolivares"
+      ],
+      "colon": [
+        "colones"
+      ],
+      "denar": [
+        "denari"
+      ],
+      "krona": [
+        "kronor",
+        "kronur"
+      ],
+      "krone": [
+        "kroner"
+      ],
+      "lek": [
+        "leke"
+      ],
+      "lempira": [
+        "lempiras"
+      ],
+      "leu": [
+        "lei"
+      ],
+      "lev": [
+        "leva"
+      ],
+      "lilangeni": [
+        "emalangeni"
+      ],
+      "penny": [
+        "pennies",
+        "pence"
+      ],
+      "quetzal": [
+        "quetzales"
+      ],
+      "quid": [
+        "quid"
+      ],
+      "real": [
+        "reais"
+      ],
+      "sol": [
+        "soles"
+      ],
+      "zloty": [
+        "zlotys",
+        "zlotych"
+      ]
+    },
+    "possessive_endings": [
+      {
+        "suffix": "s",
+        "append": "'"
+      },
+      {
+        "suffix": "",
+        "append": "'s"
+      }
+    ],
+    "letter_folds": {
+      "\u0142": "l",
+      "\u0141": "L",
+      "\u2019": "'"
+    }
+  },
+  "day_parts": {
+    "in the morning": "am",
+    "morning": "am",
+    "afternoon": "pm",
+    "evening": "pm"
+  },
+  "ahead_words": [
+    "in"
+  ],
+  "money_fields": [
+    "amount",
+    "price",
+    "cost",
+    "total",
+    "fee",
+    "value",
+    "balance",
+    "revenue",
+    "salary",
+    "wage",
+    "paid",
+    "due",
+    "subtotal",
+    "tax",
+    "vat",
+    "charge",
+    "payment",
+    "refund",
+    "deposit",
+    "budget",
+    "spend",
+    "spent",
+    "income",
+    "profit",
+    "sales",
+    "payroll",
+    "worth",
+    "owe",
+    "owes",
+    "owed",
+    "outstanding"
+  ],
+  "money_field_names": [
+    "amount",
+    "price",
+    "cost",
+    "total",
+    "fee",
+    "value",
+    "balance",
+    "revenue",
+    "salary",
+    "wage",
+    "paid",
+    "due",
+    "subtotal",
+    "tax",
+    "vat",
+    "charge",
+    "payment",
+    "refund",
+    "deposit",
+    "budget",
+    "spend",
+    "spent",
+    "income",
+    "profit",
+    "sales",
+    "payroll",
+    "worth",
+    "owe",
+    "owes",
+    "owed",
+    "outstanding",
+    "spent_usd",
+    "budget_usd"
+  ],
+  "name_count_nouns": [
+    "clients", "customers", "employees", "items", "members", "orders", "parts", "people", "products", "requests",
+    "seats", "staff", "tickets", "tokens", "users", "widgets"
+  ],
+  "money_context": [
+    "price",
+    "prices",
+    "cost",
+    "costs",
+    "fee",
+    "fees",
+    "pay",
+    "paid",
+    "pays",
+    "worth",
+    "charge",
+    "charges",
+    "salary",
+    "budget",
+    "revenue",
+    "profit",
+    "buy",
+    "sell",
+    "sold",
+    "spend",
+    "spent",
+    "refund",
+    "deposit",
+    "invoice",
+    "bill",
+    "cheaper",
+    "expensive"
+  ],
+  "percent_fields": [
+    "percent",
+    "pct",
+    "percentage"
+  ],
+  "identifier_field_names": [
+    "id",
+    "number",
+    "no",
+    "seq",
+    "sku",
+    "code",
+    "ref",
+    "reference",
+    "tracking",
+    "serial",
+    "gate",
+    "room",
+    "seat",
+    "flight",
+    "booking",
+    "confirmation",
+    "invoice",
+    "order",
+    "ticket",
+    "platform",
+    "terminal",
+    "zip",
+    "postcode",
+    "item_number",
+    "request_seq",
+    "work_item_id",
+    "order_id",
+    "order_number",
+    "invoice_number",
+    "invoice_id",
+    "ticket_number",
+    "booking_ref",
+    "booking_reference",
+    "confirmation_number",
+    "tracking_number",
+    "flight_number",
+    "seat_number",
+    "room_number",
+    "gate_number"
+  ],
+  "field_counts": [
+    "steps_done",
+    "steps_total"
+  ],
+  "count_field_endings": [
+    "count"
+  ],
+  "phone_fields": [
+    "phone",
+    "tel",
+    "telephone",
+    "mobile",
+    "cell",
+    "fax",
+    "whatsapp"
+  ],
+  "hour_fields": [
+    "hour"
+  ],
+  "year_fields": [
+    "year"
+  ],
+  "skip_fields": [
+    "available",
+    "content_is_data",
+    "instructions_ignored",
+    "source_tool"
+  ],
+  "hour_lead": ["at", "by", "until", "till", "from", "before", "after", "to"],
+  "hours_words": [
+    "hours",
+    "open",
+    "opens",
+    "opening",
+    "daily",
+    "weekdays"
+  ],
+  "ratio_any": [
+    "out of"
+  ],
+  "ratio_descending": [
+    "to"
+  ],
+  "decade_suffixes": [
+    "s",
+    "'s"
+  ],
+  "sequence_words": [
+    "step",
+    "option",
+    "phase",
+    "part",
+    "chapter",
+    "section",
+    "page",
+    "round",
+    "episode",
+    "stage",
+    "tier",
+    "item",
+    "slot",
+    "issue",
+    "volume",
+    "vol.",
+    "edition",
+    "class",
+    "type",
+    "grade",
+    "level",
+    "line",
+    "row",
+    "exit",
+    "lane",
+    "channel",
+    "box"
+  ],
+  "measure_context": {
+    "lb": [
+      "weigh",
+      "weighs",
+      "weighed",
+      "weight",
+      "weighing",
+      "heavy",
+      "heavier",
+      "lighter",
+      "kg",
+      "kilo",
+      "kilos",
+      "kilograms",
+      "body",
+      "scale"
+    ],
+    "oz": [
+      "weigh",
+      "weighs",
+      "weight",
+      "ounce"
+    ]
+  },
+  "place_countries": {
+    "Bangalore": "IN",
+    "Bengaluru": "IN",
+    "Mumbai": "IN",
+    "Bombay": "IN",
+    "Delhi": "IN",
+    "New Delhi": "IN",
+    "Hyderabad": "IN",
+    "Chennai": "IN",
+    "Pune": "IN",
+    "Ahmedabad": "IN",
+    "Noida": "IN",
+    "Gurgaon": "IN",
+    "Gurugram": "IN",
+    "Beijing": "CN",
+    "Shenzhen": "CN",
+    "Guangzhou": "CN",
+    "Hangzhou": "CN",
+    "Chengdu": "CN",
+    "Boston": "US",
+    "San Francisco": "US",
+    "Seattle": "US",
+    "Houston": "US",
+    "Dallas": "US",
+    "Austin": "US",
+    "Atlanta": "US",
+    "Miami": "US",
+    "Philadelphia": "US",
+    "Washington": "US",
+    "San Diego": "US",
+    "Silicon Valley": "US",
+    "Montreal": "CA",
+    "Ottawa": "CA",
+    "Calgary": "CA",
+    "Munich": "DE",
+    "Frankfurt": "DE",
+    "Hamburg": "DE",
+    "Cologne": "DE",
+    "Milan": "IT",
+    "Barcelona": "ES",
+    "Manchester": "GB",
+    "Edinburgh": "GB",
+    "Birmingham": "GB",
+    "Glasgow": "GB",
+    "Osaka": "JP",
+    "Kyoto": "JP",
+    "Busan": "KR",
+    "Rio de Janeiro": "BR",
+    "Abu Dhabi": "AE",
+    "Cape Town": "ZA",
+    "Geneva": "CH",
+    "Lyon": "FR",
+    "Rotterdam": "NL",
+    "Krakow": "PL",
+    "Melbourne": "AU",
+    "Brisbane": "AU",
+    "Perth": "AU",
+    "Auckland": "NZ",
+    "Wellington": "NZ",
+    "Manila": "PH",
+    "Jakarta": "ID",
+    "Karachi": "PK",
+    "Lahore": "PK",
+    "Dhaka": "BD",
+    "Colombo": "LK",
+    "Cork": "IE",
+    "Galway": "IE",
+    "Havana": "CU"
+  },
+  "generic_web_endings": [
+    "io",
+    "ai",
+    "co",
+    "me",
+    "tv",
+    "fm",
+    "ly",
+    "to",
+    "gg",
+    "cc",
+    "ws",
+    "am",
+    "is",
+    "it",
+    "so",
+    "sh",
+    "ag",
+    "gl",
+    "la",
+    "nu",
+    "vc"
+  ],
+  "field_period_words": [
+    "per",
+    "this",
+    "each",
+    "a",
+    "every",
+    "last",
+    "next"
+  ],
+  "ordinal_day_lead": [
+    "on the",
+    "by the",
+    "until the",
+    "till the",
+    "from the",
+    "since the",
+    "before the",
+    "after the",
+    "through the",
+    "due the",
+    "due on the",
+    "starting the",
+    "ending the"
+  ],
+  "ordinal_day_after": [
+    "at",
+    "from",
+    "until",
+    "till",
+    "by",
+    "in",
+    "when",
+    "before",
+    "after",
+    "between",
+    "through",
+    "for",
+    "so",
+    "but",
+    "and",
+    "or",
+    "to"
+  ],
+  "minor_unit_fields": [
+    "cents",
+    "cent",
+    "minor",
+    "pence",
+    "penny"
+  ],
+  "field_not_units": [
+    "min",
+    "mins",
+    "hr",
+    "hrs",
+    "mi",
+    "ha",
+    "gr",
+    "sec",
+    "secs",
+    "day",
+    "l",
+    "m",
+    "g",
+    "h",
+    "t"
+  ],
+  "currency_fields": [
+    "currency"
+  ],
+  "zone_fields": [
+    "timezone",
+    "tz",
+    "zone"
+  ],
+  "money_words": {
+    "about": "Money grammar for the reference renderer. Currency signs, codes and names come from the currency tables. A marked amount includes its sign, scale, currency or minor unit. Amount prefixes and their exclusions are locale data. Money phrases and zero phrases are amounts. Idioms are ordinary text.",
+    "connectors": ["in", "of"],
+    "number_conjunctions": ["and"],
+    "measure_joiners": ["of"],
+    "name_homographs": ["real", "won", "mark", "marks"],
+    "money_rate_words": ["per", "each", "apiece"],
+    "minor_signs": ["¢"],
+    "minor_suffix_exclusions": ["C"],
+    "minor_suffixes": ["c", "p", "ct", "cts"],
+    "multipliers": ["x", "\u00d7", "\u2715", "*"],
+    "code_words": ["cop", "rub", "ron", "ars"],
+    "payment_terms": ["net 30"],
+    "idioms": ["two cents worth", "2 cents worth", "two cents' worth", "2 cents' worth", "my two cents", "my 2 cents"],
+    "number_words": ["half", "quarter", "quarters", "hundredths", "few", "couple"],
+    "minor_units": ["cent", "penny", "agora"],
+    "slang": ["buck", "quid", "sat", "dolar", "usd", "dime", "nickel", "fiver", "tenner"],
+    "slang_scales": {"grand": 1000},
+    "articles": ["a", "an"],
+    "money_phrases": ["two bits", "four bits", "six bits"],
+    "amount_prefixes": ["net"],
+    "hyphenated_amount_prefixes": ["price", "cost"],
+    "display_resolutions": {"forms": ["1080p", "1440p", "720p"],
+                            "context": ["screen", "screens", "footage", "editing", "video", "resolution", "display",
+                                        "tv", "television", "monitor", "monitors"]},
+    "amount_prefix_exclusions": ["day", "days", "terms", "mean", "means"],
+    "cost_under": "under {{amount}}"
+  }
+}

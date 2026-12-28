@@ -1,0 +1,3 @@
+Kalmex Core 0. Copyright 2026 Reznikov Engineering, the licensor.
+
+Kalmex Core includes third-party components that are licensed under their own licenses, listed in THIRD-PARTY-LICENSES. The Functional Source License covers only Kalmex's own code. Nothing in it limits your rights under those other licenses, including your right to modify LGPL-licensed libraries and to reverse engineer Kalmex to debug such modifications.

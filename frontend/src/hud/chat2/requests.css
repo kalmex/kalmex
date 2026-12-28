@@ -1,0 +1,196 @@
+.cb { font-family: var(--k-font-sans); color: var(--k-hud-text); --k-ibtn-size: 30px; }
+.cb :is(h2, ol, ul, dl, dd, p) { margin: 0; padding: 0; list-style: none; }
+.cb button[data-cb-other], .cb button[data-cb-more], .cb button[data-cb-made] { font: inherit; color: inherit; margin: 0; background: none; border: 0; cursor: pointer; }
+.cb svg:not(.k-fr) { width: 16px; height: 16px; display: block; flex: none; }
+.cb button[data-cb-other] { font-size: var(--k-size-chip); color: var(--k-flow-done); padding: 5px 0; white-space: nowrap; }
+.cb button[data-cb-other]:hover { color: var(--k-white); }
+.cb button:focus-visible { outline: 2px solid var(--k-focus); outline-offset: 2px; border-radius: 4px; }
+
+/* the line in the chat */
+.cb-line { font-size: var(--k-size-small); line-height: 1.4; }
+.cb.cb-line button[data-records] { font: inherit; text-align: start; display: inline-flex; align-items: center; gap: 9px; padding: 3px 0; color: var(--k-flow-quiet); }
+.cb.cb-line button[data-records]:hover { color: var(--k-white); }
+.cb-line__mark { display: grid; place-items: center; inline-size: 16px; block-size: 16px; flex: none; color: var(--k-flow-done); }
+.cb-line__mark svg { width: 14px; height: 14px; }
+.cb-line__mark[data-state="waiting"]::before { content: ""; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--k-gold); }
+.cb-turn svg { width: 13px; height: 13px; opacity: .7; }
+[aria-expanded="true"] > .cb-turn svg { transform: rotate(180deg); }
+.cb-entry { display: flex; align-items: center; gap: 9px; padding: 3px 0; padding-inline-start: 25px; }
+.cb-line li i { font-style: normal; color: var(--k-flow-quiet); margin-inline-start: 10px; }
+.cb-line li .k-link { padding-block: 0; margin-inline-start: 8px; }
+
+/* the free column beside the chat, at its start, from under the Overview panel to the bottom: the cards on the bare ground,
+   no box of its own. useCardPlaces.js moves them to their messages and knows the 8px between them. */
+.cb-block { position: fixed; z-index: 40; inset-inline-start: 14px; inline-size: calc(var(--hud-chat-start) - 28px); inset-block: 60px 24px;
+  display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
+.cb-block, .cb-block [data-message] { transition-property: none; }     /* they keep to their message in the same frame, also where less motion shortens every transition */
+.cb-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-block-size: 26px; }
+.cb-head h2 { font-size: var(--k-size-small); font-weight: 600; line-height: 1.35; color: var(--k-gold-ice); }
+.cb-cards { display: grid; gap: 8px; }
+/* a card: the ground, the line and the corners of the exchange beside it (the kit's k-exchange-card); its words at the top, its buttons at the bottom */
+.cb-card { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; box-sizing: border-box; padding: 14px; }
+.cb-card__top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 9px; align-items: start; }
+.cb-card__icon { color: var(--k-gold); padding-block-start: 2px; }
+.cb-card__words { display: grid; gap: 1px; min-inline-size: 0; text-wrap: balance; }      /* a time stays on one line: "08:00 - 09:00" */
+.cb-card__words b { font-size: var(--k-size-row); font-weight: 600; line-height: 1.35; color: var(--k-white); }
+.cb-card__words b i { font-style: normal; font-weight: 400; color: var(--k-flow-quiet); margin-inline-end: 6px; }
+.cb-card__words span { font-size: var(--k-size-chip); line-height: 1.4; color: var(--k-flow-quiet); }
+.cb button[data-cb-more] { padding: 3px; margin: -1px 0 0; margin-inline-end: -3px; color: var(--k-flow-quiet); }
+.cb button[data-cb-more][aria-expanded="true"] svg { transform: rotate(180deg); }
+.cb-card__do { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cb-card__do .k-btn { inline-size: 100%; font-size: var(--k-size-chip); }
+.cb-card__do .k-btn > .k-in { justify-content: center; }
+.cb-card[data-lit]::before { background: var(--k-gold); }
+.cb-card[data-state="done"] :is(.cb-card__icon, [role="status"]) { color: var(--k-flow-done); }
+.cb-card .k-ico--arrow:dir(rtl) { transform: scaleX(-1); }
+.cb-mail dl { grid-column: 1 / -1; display: grid; gap: 4px; font-size: var(--k-size-chip); line-height: 1.4; }
+.cb dt { color: var(--k-flow-quiet); }
+/* the one glowing button is the next yes; the others keep its colour without the light (the task week's button) */
+.cb .k-btn--main { --k-corners: 0; --k-btn-main-fill: var(--k-week-cta); --k-back-opacity: 0; }
+.cb .k-btn--main[data-first] { --k-back-opacity: var(--k-week-cta-light); }
+[data-cb-other] { align-self: flex-start; }
+
+.cb .k-link:not(:hover):not(:focus-visible) { text-decoration: none; }
+.cb .k-link__out { display: inline-flex; vertical-align: middle; }
+.cb .cb-entry .k-link { display: inline-flex; align-items: center; }
+.cb-origin { display: flex; gap: 16px; }
+
+/* the way to the steps of the answer, at the end of the sheet */
+.cb button[data-cb-made] { display: flex; align-items: center; gap: 9px; inline-size: 100%; padding: 9px 11px; font-size: var(--k-size-small); text-align: start;
+  background: var(--k-flow-fill); border: 1px solid var(--k-flow-edge); border-radius: calc(var(--k-radius-button) * 1px); }
+[data-cb-made] svg { color: var(--k-flow-done); }
+[data-cb-made] > span:not(.cb-turn) { flex: 1; }
+[data-cb-made] i { font-style: normal; font-size: var(--k-size-chip); color: var(--k-flow-done); }
+
+/* the mail, over the chat and standing on its text box, in the chat's full width */
+.cb-mail { margin-block: 8px; box-sizing: border-box; display: grid; gap: 12px; padding: 12px 20px 18px;
+  background: var(--k-hud-popover-glass); border: 1px solid var(--k-flow-line); border-radius: var(--k-card-radius);
+  box-shadow: var(--k-glass-shadow); }
+.cb-mail > header { display: flex; align-items: center; justify-content: space-between; }
+/* its buttons stand on its own ground: there is nothing behind them to blur. With a blur the browser painted a button that turned from
+   disabled to enabled without its round corners, until the pointer came over it (Send, once the name was chosen). */
+.cb-mail :is(.k-btn, .k-ibtn) > .k-in { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.cb-mail h2 { font-size: var(--k-size-body); font-weight: 600; }
+.cb-mail dl { font-size: var(--k-size-small); }
+.cb-mail dl > div { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 10px; }
+.cb-mail dl:has([data-box]) dd:not(:has(.cb-box)) { padding-inline-start: 11px; }
+/* a row with a box: one line, its text where the plain rows have theirs, the arrow at its end; long names of places have room */
+.cb-mail dl:has([data-box] ~ [data-box]) > div { grid-template-columns: minmax(62px, 120px) minmax(0, 1fr); }
+.cb-mail [data-box] { align-items: center; }
+.cb-box { position: relative; display: block; max-inline-size: 340px; }
+.cb-mail .cb-box .k-field > .k-in > input { block-size: 30px; padding: 0 30px 0 10px; font-size: var(--k-size-small); }
+.cb-mail .cb-box .k-field > .k-in > input:dir(rtl) { padding: 0 10px 0 30px; }
+.cb-box > .k-ico { position: absolute; inset-inline-end: 10px; inset-block-start: 50%; translate: 0 -50%; inline-size: 12px; block-size: 12px; pointer-events: none; color: var(--k-flow-quiet); }
+.cb-box[data-fixed] input { cursor: pointer; }
+.cb-options { overflow-y: auto; overscroll-behavior: contain; max-block-size: 330px; min-block-size: 0; scrollbar-width: thin; scrollbar-color: var(--k-rule) transparent; }
+.cb-mail .k-field { max-inline-size: none; }
+.cb-mail .k-field > .k-in > textarea { font-size: var(--k-size-row); line-height: 1.6; padding: 12px 14px; }
+.cb-mail footer { display: flex; align-items: center; gap: 12px; }
+.cb-mail .k-btn { font-size: var(--k-size-small); }
+
+.cb-mail .k-field > svg.k-fr :is(.k-spot, .k-spot-glow, .k-rim) { display: none; }
+.cb-mail footer .k-btn { --k-ibtn-size: 34px; }
+[data-testid="chat2-answer"] .k-markdown > :last-child { margin-block-end: 0; }
+
+/* the phone */
+button.k-link[data-cb-bar] { text-decoration: none; flex: none; margin: 0 10px 8px; min-block-size: 44px; padding: 0 14px; display: flex; align-items: center; gap: 9px; font: 500 var(--k-size-small)/1.3 var(--k-font-sans); text-align: start;
+  color: var(--k-gold-ice); background: var(--k-hud-popover-glass); border: 1px solid var(--k-week-line-late); border-radius: calc(var(--k-radius-button) * 1px); }
+/* a low window on a computer: the answer needs the room, and the line under it opens the same sheet */
+@media (min-width: 640px) and (max-height: 720px) { button.k-link[data-cb-bar] { display: none; } }
+[data-cb-bar] svg { width: 16px; height: 16px; display: block; }
+[data-cb-bar] b { font-weight: 600; flex: 1; }
+.cb-bar__run { font-size: var(--k-size-chip); color: var(--k-flow-quiet); }
+.cb-sheet { position: fixed; z-index: 51; inset-inline: 0; inset-block-end: 0; box-sizing: border-box; padding: 8px 14px 20px; display: grid; gap: 10px;
+  background: var(--k-hud-popover-glass); border-block-start: 1px solid var(--k-flow-line); border-radius: 18px 18px 0 0; --k-ibtn-size: 44px; }
+.cb-grip { justify-self: center; inline-size: 36px; block-size: 4px; border-radius: 4px; background: var(--k-flow-line); }
+.cb-sheet .cb-head h2 { font-size: var(--k-size-row); flex: 1; }
+.cb-sheet .cb-head .k-link { padding: 12px 6px; }
+.cb-sheet button[data-cb-more] { padding: 10px; margin: -8px 0 0; margin-inline-end: -8px; }
+
+.cb-turn--up svg { transform: rotate(180deg); }
+[data-cb-bar] .cb-turn svg { width: 16px; height: 16px; opacity: 1; }
+.cb .k-dot--pulse { animation: none; opacity: 1; box-shadow: 0 0 8px var(--k-cyan); }
+/* many cards: the list scrolls, Approve all and the way to the other chats stay */
+.cb-foot { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 10px; }
+.cb-block .cb-cards { flex: 0 1 auto; min-block-size: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--k-flow-line) transparent; margin: -5px -14px; padding: 5px 0 5px 14px;
+  grid-template-columns: calc(var(--hud-chat-start) - 28px); overscroll-behavior: contain; }
+.cb-block[data-scrolls] .cb-cards { margin-block-start: -12px; padding-block: 12px 24px; scroll-padding-block: 12px 24px;
+  mask-image: linear-gradient(to bottom, transparent, var(--k-hud-mask) 12px calc(100% - 24px), transparent); }
+.cb-content { display: contents; }
+.cb :is(.cb-head, .cb-foot, .cb-entry) .k-link { color: var(--k-flow-done); font-size: var(--k-size-chip); white-space: nowrap; }
+.cb .cb-foot .k-link { font: inherit; font-size: var(--k-size-chip); padding: 4px 0; }
+.cb .cb-entry button[data-cb-name] {
+  flex: 0 1 230px; min-inline-size: 0; color: var(--k-hud-text); display: block;
+  font: inherit; padding: 0; margin: 0; white-space: normal; text-align: start;
+}
+.cb .cb-entry button[data-cb-name]:disabled { cursor: default; }
+.cb .cb-entry button[data-cb-name]:hover:not(:disabled) { color: var(--k-flow-done); }
+.cb-entry { flex-wrap: wrap; }
+.cb-entry + .k-stack { padding: 6px 0 10px 25px; }
+.cb, .cb-card__words, .cb-mail dd { overflow-wrap: anywhere; min-inline-size: 0; }
+.cb-card__do .k-in { white-space: nowrap; }
+.cb .cb-host { display: inline-block; max-inline-size: 100%; font: inherit; color: inherit; }
+.cb-feedback, .cb-details { grid-column: 1 / -1; display: grid; gap: 8px; margin-top: 9px; border-top: 1px solid var(--k-divider); padding-top: 9px; font-size: var(--k-size-chip); }
+.cb-details .k-link { justify-self: start; white-space: normal; }
+.cb-block .cb-details .k-cluster { row-gap: 1px; }
+.cb-bulk { display: flex; flex-wrap: wrap; gap: 10px; }
+.cb-card__do .cb-bulk { grid-column: 1 / -1; justify-content: center; }
+.cb-foot { position: relative; z-index: 1; }
+.cb-block .cb-card:not([data-state="waiting"]) .cb-card__words { grid-column: 2 / -1; }
+.cb-shade { position: fixed; inset: 0; z-index: 150; background: color-mix(in srgb, var(--k-hud-ground-edge) 62%, transparent); }
+.cb-sheet { max-block-size: 92dvh; overflow-y: auto; overscroll-behavior: contain; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+.cb-sheet .cb-head { position: sticky; top: -8px; z-index: 2; background: var(--k-hud-popover-glass); }
+.cb-sheet .cb-card__do { grid-template-columns: repeat(2, minmax(0, 170px)); }
+.cb-sheet .cb-card__do .k-btn { min-block-size: 44px; }
+[data-cb-bar] .cb-turn { margin-inline-start: auto; }
+.cb-mail { flex: 0 1 auto; min-block-size: 0; max-block-size: 72%; overflow-y: auto; overscroll-behavior: contain; outline: none; }
+.cb-mail > header, .cb-mail footer { flex-wrap: wrap; }
+.cb-mail footer .k-ibtn { margin-inline-start: auto; }
+.cb-mail footer .k-ibtn ~ .k-ibtn { margin-inline-start: 0; }
+/* a customer's name that is chosen inside a line: the line's own letters, a small arrow beside them */
+.cb-client .k-link { font: inherit; }
+.cb-client .k-link svg { display: inline-block; inline-size: .85em; block-size: .85em; margin-inline-start: .2em; vertical-align: -.1em; }
+.cb-mail textarea { max-block-size: 35dvh; }
+@media (max-width: 959px) {
+  .cb-mail { margin-inline: 10px; padding: 12px; max-block-size: 76%; }
+  .cb-mail footer { gap: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cb-sheet { animation: cb-rise .2s var(--k-ease); }
+  @keyframes cb-rise { from { transform: translateY(100%); } }
+}
+
+/* the models beside Send: one line each, where a model runs or what it costs is never cut in two */
+[data-hud="model-menu"] .k-menu__item[data-wrap-name] .k-menu__note { flex: none; white-space: nowrap; }
+
+/* the mails of an answer: one row each, the whole row opens its mail */
+.cb-mails { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; }
+.cb-mailrow { display: grid; grid-template-columns: minmax(110px, 170px) minmax(0, 1fr) auto 14px; gap: 2px 14px; align-items: baseline; padding: 9px 10px;
+  border-block-end: 1px solid var(--k-divider); border-radius: var(--k-row-radius); color: var(--k-muted); text-decoration: none; font: 400 var(--k-size-list)/1.4 var(--k-font-sans); }
+.cb-mails li:last-child .cb-mailrow { border-block-end-color: transparent; }
+.cb-mailrow[data-unread] { color: var(--k-text); font-weight: 600; }
+.cb-mailrow:hover, .cb-mailrow:focus-visible { background: var(--k-hour-fill); color: var(--k-text); }
+.cb-mailrow__who, .cb-mailrow__what { min-inline-size: 0; overflow-wrap: anywhere; }
+.cb-mailrow small { display: block; font: 400 var(--k-size-small)/1.4 var(--k-font-sans); color: var(--k-muted); }
+.cb-mailrow time { white-space: nowrap; font-size: var(--k-size-small); font-variant-numeric: tabular-nums; }
+.cb-mailrow svg { inline-size: 14px; block-size: 14px; color: var(--k-cyan); align-self: center; }
+@media (max-width: 640px) { .cb-mailrow { grid-template-columns: minmax(0, 1fr) auto 14px; } .cb-mailrow__what { grid-column: 1 / -1; grid-row: 2; } }
+
+/* every page and window under an answer: groups side by side, one link in a line */
+.cb-places { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px 24px; margin-block: 4px 6px; }
+.cb-places > div { display: grid; align-content: start; justify-items: start; gap: 6px; min-width: 0; }
+
+/* the strings from the cards to their messages (CardStrings.jsx): over the chat's glass, under every window */
+.cb-strings { position: fixed; inset: 0; inline-size: 100vw; block-size: 100vh; z-index: 41; pointer-events: none; overflow: visible; }
+.cb-strings [data-off] { display: none; }
+.cb-string, .cb-string__light { fill: none; stroke-linecap: round; stroke: var(--k-gold); }
+.cb-string { stroke-width: 2; opacity: .8; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--k-gold) 55%, transparent)); }
+.cb-string__light { stroke: var(--k-gold-ice); stroke-width: 2.4; stroke-dasharray: 9 91; opacity: .95;
+  filter: drop-shadow(0 0 5px var(--k-gold)); animation: cbStringLight 2.6s linear infinite; }
+.cb-string__end { fill: var(--k-hud-ground-center); stroke: var(--k-gold); stroke-width: 1.6; }
+.cb-strings [data-away] > :is(.cb-string, .cb-string__light) { opacity: .4; }
+.cb-strings [data-away] > .cb-string { stroke-dasharray: 5 5; }
+.cb-strings [data-away] > .cb-string__light, .cb-strings [data-away] > .cb-string__end:nth-of-type(1) { display: none; }
+.cb-strings [data-state="done"] > :is(.cb-string, .cb-string__light, .cb-string__end) { stroke: var(--k-flow-done); }
+@keyframes cbStringLight { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .cb-string__light { display: none; } }

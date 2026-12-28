@@ -1,0 +1,26 @@
+{
+  "business": "Fictional Basalt Padel Club",
+  "profile": {
+    "services": [
+      {
+        "name": "Court booking",
+        "description": "Indoor court with rackets available",
+        "price": 48,
+        "price_unit": "per hour",
+        "duration_minutes": 60
+      }
+    ],
+    "customers": {
+      "area": "city",
+      "typical_customer": "Local recreational players"
+    },
+    "tone": {
+      "style": "warm",
+      "address": "first names",
+      "sign_off": "See you on court",
+      "words_to_avoid": [
+        "guaranteed"
+      ]
+    }
+  }
+}

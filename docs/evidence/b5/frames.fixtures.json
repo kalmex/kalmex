@@ -1,0 +1,3751 @@
+{
+ "about": "Recorded frame sequences for P4a (P4A-SPEC.md). Each frame is valid for the screen (receiver mode) unless wrapped as {\"bad\": reason, \"frame\": ...}, which must be invalid. Checks hold after the frame at index `after` (1-based count of frames applied). Built by the spec session; edit with the spec. Fix round 1 added the last case: the real legacy writer's events (its routing reason old_runtime is accepted by the screen only, receiver_enum).",
+ "cases": [
+  {
+   "name": "first words then the one answer",
+   "attacks": [
+    "S-1"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Hello ",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 6,
+     "text": "there.",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "answer",
+      "basis": "social",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "answer",
+      "text": "Hello there.",
+      "text_chars": 12,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 4,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "answered",
+      "failure": null
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 2,
+     "view": {
+      "q1": "waiting"
+     },
+     "live": {
+      "q1": null
+     }
+    },
+    {
+     "after": 4,
+     "view": {
+      "q1": "words"
+     },
+     "live": {
+      "q1": "Hello there."
+     }
+    },
+    {
+     "after": 5,
+     "view": {
+      "q1": "decided"
+     },
+     "live": {
+      "q1": "Hello there."
+     },
+     "why": {
+      "q1": null
+     }
+    },
+    {
+     "after": 7,
+     "view": {
+      "q1": "answered"
+     },
+     "live": {
+      "q1": null
+     },
+     "answer": {
+      "q1": "Hello there."
+     },
+     "why": {
+      "q1": "conversation_fixed"
+     },
+     "ignored": 0
+    }
+   ]
+  },
+  {
+   "name": "refused start: month budget, a plain answer with no words before it",
+   "attacks": [
+    "S-2",
+    "A-80"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Find the tenders",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "answer",
+      "basis": null,
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "answer",
+      "text": "This month's budget is used up. Nothing was started.",
+      "text_chars": 52,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 4,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "answered",
+      "failure": null
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 3,
+     "view": {
+      "q1": "decided"
+     },
+     "live": {
+      "q1": null
+     }
+    },
+    {
+     "after": 5,
+     "view": {
+      "q1": "answered"
+     },
+     "live": {
+      "q1": null
+     },
+     "answer": {
+      "q1": "This month's budget is used up. Nothing was started."
+     }
+    }
+   ]
+  },
+  {
+   "name": "refused start: cannot, no words before the check",
+   "attacks": [
+    "S-2",
+    "A-29",
+    "N-5"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Make a picture",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "bad": "a part the contract has no place for: the words of cannot are never streamed",
+     "frame": {
+      "type": "text",
+      "request_id": "q1",
+      "part": "cannot",
+      "by": "conversation",
+      "at": 0,
+      "text": "I cannot make pictures",
+      "attempt": 1,
+      "generation": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "cannot",
+      "basis": "abilities",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "I cannot make pictures yet.",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "cannot",
+      "text": "Making pictures is planned. Nothing was started.",
+      "text_chars": 48,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": null,
+      "cannot": {
+       "ability_key": "make_picture",
+       "way_forward_key": "ability.way.planned"
+      },
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 4,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "answered",
+      "failure": null
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 3,
+     "view": {
+      "q1": "waiting"
+     },
+     "live": {
+      "q1": null
+     },
+     "ignored": 1
+    },
+    {
+     "after": 4,
+     "view": {
+      "q1": "decided"
+     },
+     "live": {
+      "q1": null
+     }
+    },
+    {
+     "after": 6,
+     "view": {
+      "q1": "answered"
+     },
+     "live": {
+      "q1": null
+     },
+     "ignored": 1
+    }
+   ]
+  },
+  {
+   "name": "work running, then its answer with a cost that is an estimate (\"about\")",
+   "attacks": [
+    "S-5",
+    "S-8",
+    "A-92"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Find tenders",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "ack",
+     "by": "conversation",
+     "at": 0,
+     "text": "On it.",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "delegate",
+      "basis": "knowledge",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "ack.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "text": "On it.",
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 4,
+     "type": "work.created",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "work_item_id": "w1",
+      "kind": "long",
+      "title": "Solar tenders",
+      "executor": "worker",
+      "budget_usd": 2.0
+     }
+    },
+    {
+     "seq": 5,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "working",
+      "failure": null
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "work",
+     "at": 0,
+     "text": "Found 3"
+    },
+    {
+     "seq": 6,
+     "type": "work.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "work_item_id": "w1",
+      "state": "running",
+      "stopping": false,
+      "reason_code": null,
+      "spent_usd": 0.05,
+      "budget_usd": 2.0,
+      "executor": "worker",
+      "waiting_on": null,
+      "spent_basis": "measured"
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "work",
+     "at": 7,
+     "text": " tenders"
+    },
+    {
+     "seq": 7,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "result",
+      "text": "Found 3 tenders.",
+      "text_chars": 16,
+      "written_by": "work",
+      "work_item_id": "w1",
+      "form": null,
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": 0.12,
+      "cost_basis": "estimated",
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 8,
+     "type": "work.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "work_item_id": "w1",
+      "state": "done",
+      "stopping": false,
+      "reason_code": null,
+      "spent_usd": 0.12,
+      "budget_usd": 2.0,
+      "executor": "worker",
+      "waiting_on": null,
+      "spent_basis": "estimated"
+     }
+    },
+    {
+     "seq": 9,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "done",
+      "failure": null
+     }
+    },
+    {
+     "seq": 10,
+     "type": "request.charged",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "recorded": true,
+      "cost_usd": 0.004,
+      "total_usd": 0.124,
+      "basis": "estimated",
+      "open": 0,
+      "charges": 2,
+      "parts": [
+       {
+        "part": "conversation",
+        "cost_usd": 0.004,
+        "open": 0
+       },
+       {
+        "part": "work",
+        "cost_usd": 0.12,
+        "open": 0
+       }
+      ],
+      "models": [
+       {
+        "part": "conversation",
+        "provider": "anthropic",
+        "model": "claude-sonnet-5-5",
+        "cost_usd": 0.004
+       },
+       {
+        "part": "work",
+        "provider": "anthropic",
+        "model": "claude-opus-5-5",
+        "cost_usd": 0.12
+       }
+      ]
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 3,
+     "view": {
+      "q1": "words"
+     },
+     "live": {
+      "q1": "On it."
+     }
+    },
+    {
+     "after": 4,
+     "view": {
+      "q1": "decided"
+     },
+     "live": {
+      "q1": "On it."
+     }
+    },
+    {
+     "after": 5,
+     "view": {
+      "q1": "working"
+     },
+     "live": {
+      "q1": null
+     }
+    },
+    {
+     "after": 8,
+     "view": {
+      "q1": "working"
+     },
+     "live": {
+      "q1": "Found 3"
+     },
+     "stoppable": {
+      "q1": true
+     }
+    },
+    {
+     "after": 10,
+     "live": {
+      "q1": "Found 3 tenders"
+     }
+    },
+    {
+     "after": 13,
+     "view": {
+      "q1": "answered"
+     },
+     "live": {
+      "q1": null
+     },
+     "answer": {
+      "q1": "Found 3 tenders."
+     },
+     "cost": {
+      "q1": null
+     },
+     "stoppable": {
+      "q1": false
+     }
+    },
+    {
+     "after": 14,
+     "cost": {
+      "q1": {
+       "usd": 0.124,
+       "about": true,
+       "open": false,
+       "models": [
+        "claude-sonnet-5-5",
+        "claude-opus-5-5"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "a measured cost has no \"about\"",
+   "attacks": [
+    "S-8"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Find tenders",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "delegate",
+      "basis": "knowledge",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "ack.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "text": "On it.",
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 4,
+     "type": "work.created",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "work_item_id": "w1",
+      "kind": "long",
+      "title": "Solar tenders",
+      "executor": "worker",
+      "budget_usd": 2.0
+     }
+    },
+    {
+     "seq": 5,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "working",
+      "failure": null
+     }
+    },
+    {
+     "seq": 6,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "result",
+      "text": "Found 3 tenders.",
+      "text_chars": 16,
+      "written_by": "work",
+      "work_item_id": "w1",
+      "form": null,
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": 0.08,
+      "cost_basis": "measured",
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 7,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "done",
+      "failure": null
+     }
+    },
+    {
+     "seq": 8,
+     "type": "request.charged",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "recorded": true,
+      "cost_usd": 0.004,
+      "total_usd": 0.084,
+      "basis": "measured",
+      "open": 0,
+      "charges": 2,
+      "parts": [
+       {
+        "part": "conversation",
+        "cost_usd": 0.004,
+        "open": 0
+       },
+       {
+        "part": "work",
+        "cost_usd": 0.08,
+        "open": 0
+       }
+      ],
+      "models": [
+       {
+        "part": "conversation",
+        "provider": "anthropic",
+        "model": "claude-sonnet-5-5",
+        "cost_usd": 0.004
+       },
+       {
+        "part": "work",
+        "provider": "anthropic",
+        "model": "claude-opus-5-5",
+        "cost_usd": 0.08
+       }
+      ]
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 9,
+     "cost": {
+      "q1": {
+       "usd": 0.084,
+       "about": false,
+       "open": false,
+       "models": [
+        "claude-sonnet-5-5",
+        "claude-opus-5-5"
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "an error: the words go, the failure line with Retry",
+   "attacks": [
+    "S-6",
+    "A-52"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Hello",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "seq": 2,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "failed",
+      "failure": {
+       "plain_key": "failed"
+      }
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 4,
+     "view": {
+      "q1": "failed"
+     },
+     "live": {
+      "q1": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "stop in words: the words only after the stop returned, in the committed answer",
+   "attacks": [
+    "S-3",
+    "A-62"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Find tenders",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "delegate",
+      "basis": "social",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "ack.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "text": "On it.",
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 4,
+     "type": "work.created",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "work_item_id": "w1",
+      "kind": "long",
+      "title": "Solar tenders",
+      "executor": "worker",
+      "budget_usd": 2.0
+     }
+    },
+    {
+     "seq": 5,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "working",
+      "failure": null
+     }
+    },
+    {
+     "seq": 6,
+     "type": "request.received",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Stop it",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 2
+     }
+    },
+    {
+     "seq": 7,
+     "type": "request.outcome",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "control",
+      "basis": "board",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 8,
+     "type": "answer.committed",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "control",
+      "text": "I stopped Solar tenders.",
+      "text_chars": 24,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": {
+       "action": "stop",
+       "target": 0
+      },
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 2
+     }
+    },
+    {
+     "seq": 9,
+     "type": "request.state",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "answered",
+      "failure": null
+     }
+    },
+    {
+     "seq": 10,
+     "type": "work.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "work_item_id": "w1",
+      "state": "stopped",
+      "stopping": false,
+      "reason_code": null,
+      "spent_usd": 0.02,
+      "budget_usd": 2.0,
+      "executor": "worker",
+      "waiting_on": null,
+      "spent_basis": "measured"
+     }
+    },
+    {
+     "seq": 11,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "stopped",
+      "failure": null
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 7,
+     "view": {
+      "q1": "working",
+      "q2": "waiting"
+     },
+     "stoppable": {
+      "q1": true
+     }
+    },
+    {
+     "after": 12,
+     "view": {
+      "q1": "answered",
+      "q2": "answered"
+     },
+     "live": {
+      "q2": null
+     },
+     "stoppable": {
+      "q1": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "the one-tap confirm on a tainted turn, then the tap",
+   "attacks": [
+    "S-4",
+    "A-115",
+    "A-69"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Find tenders",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "delegate",
+      "basis": "social",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "ack.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "text": "On it.",
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 4,
+     "type": "work.created",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "work_item_id": "w1",
+      "kind": "long",
+      "title": "Solar tenders",
+      "executor": "worker",
+      "budget_usd": 2.0
+     }
+    },
+    {
+     "seq": 5,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "working",
+      "failure": null
+     }
+    },
+    {
+     "seq": 6,
+     "type": "request.received",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "How is it going?",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 2
+     }
+    },
+    {
+     "seq": 7,
+     "type": "request.outcome",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "ask",
+      "basis": "board",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": true
+      }
+     }
+    },
+    {
+     "seq": 8,
+     "type": "answer.committed",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "ask",
+      "text": "Part of this came from text Kalmex read. Tap to stop it.",
+      "text_chars": 56,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": {
+       "form_id": "q2",
+       "title": "Confirm",
+       "for_tool": null,
+       "work_item_id": "w1",
+       "purpose": "confirm",
+       "action": "stop",
+       "fields": [
+        {
+         "key": "confirm",
+         "kind": "choice",
+         "required": true,
+         "options": [
+          "Stop Solar tenders"
+         ]
+        }
+       ]
+      },
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 2
+     }
+    },
+    {
+     "seq": 9,
+     "type": "request.state",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "answered",
+      "failure": null
+     }
+    },
+    {
+     "seq": 10,
+     "type": "request.received",
+     "request_id": "q3",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Stop Solar tenders",
+      "origin": "form",
+      "origin_ref": "q2",
+      "request_seq": 3
+     }
+    },
+    {
+     "seq": 11,
+     "type": "form.answered",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "form_request_id": "q2",
+      "by_request_id": "q3"
+     }
+    },
+    {
+     "seq": 12,
+     "type": "request.outcome",
+     "request_id": "q3",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "control",
+      "basis": null,
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "form",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 13,
+     "type": "answer.committed",
+     "request_id": "q3",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "control",
+      "text": "I stopped Solar tenders.",
+      "text_chars": 24,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": {
+       "action": "stop"
+      },
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 3
+     }
+    },
+    {
+     "seq": 14,
+     "type": "request.state",
+     "request_id": "q3",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "answered",
+      "failure": null
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 10,
+     "view": {
+      "q2": "confirm"
+     },
+     "choices": {
+      "q2": {
+       "purpose": "confirm",
+       "action": "stop",
+       "options": [
+        "Stop Solar tenders"
+       ],
+       "tappable": true
+      }
+     }
+    },
+    {
+     "after": 12,
+     "view": {
+      "q2": "answered"
+     },
+     "choices": {
+      "q2": {
+       "purpose": "confirm",
+       "action": "stop",
+       "options": [
+        "Stop Solar tenders"
+       ],
+       "tappable": false
+      }
+     }
+    },
+    {
+     "after": 15,
+     "view": {
+      "q3": "answered"
+     },
+     "why": {
+      "q3": "form"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a confirm of another member in a shared chat is never tappable here",
+   "attacks": [
+    "N-8"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p2",
+      "message": "How is it going?",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "ask",
+      "basis": "board",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": true
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "ask",
+      "text": "Tap to stop it.",
+      "text_chars": 15,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": {
+       "form_id": "q2",
+       "title": "Confirm",
+       "for_tool": null,
+       "work_item_id": "w1",
+       "purpose": "confirm",
+       "action": "stop",
+       "fields": [
+        {
+         "key": "confirm",
+         "kind": "choice",
+         "required": true,
+         "options": [
+          "Stop Solar tenders"
+         ]
+        }
+       ]
+      },
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 4,
+     "type": "request.state",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "answered",
+      "failure": null
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 5,
+     "view": {
+      "q2": "answered"
+     },
+     "choices": {
+      "q2": {
+       "purpose": "confirm",
+       "action": "stop",
+       "options": [
+        "Stop Solar tenders"
+       ],
+       "tappable": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "the fourth piece of work: a choice of titles, each one tap",
+   "attacks": [
+    "S-2",
+    "A-47"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Find more",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "ask",
+      "basis": "board",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "ask",
+      "text": "Three things are already running here. Stop one, or send this again when one is done.",
+      "text_chars": 85,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": {
+       "form_id": "q1",
+       "title": "Confirm",
+       "for_tool": null,
+       "work_item_id": null,
+       "purpose": "work_limit",
+       "action": null,
+       "fields": [
+        {
+         "key": "confirm",
+         "kind": "choice",
+         "required": true,
+         "options": [
+          "Solar tenders",
+          "Flour prices",
+          "Label rules",
+          "Not now"
+         ]
+        }
+       ]
+      },
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 4,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "answered",
+      "failure": null
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 5,
+     "view": {
+      "q1": "confirm"
+     },
+     "choices": {
+      "q1": {
+       "purpose": "work_limit",
+       "action": null,
+       "options": [
+        "Solar tenders",
+        "Flour prices",
+        "Label rules",
+        "Not now"
+       ],
+       "tappable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "an ordinary form (B6 draws it): the question only, no tap here",
+   "attacks": [
+    "S-4"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Draft an email",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "ask",
+      "basis": "chat",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "ask",
+      "text": "Who is it for?",
+      "text_chars": 14,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": {
+       "form_id": "q1",
+       "title": "Who?",
+       "for_tool": "draft_message",
+       "work_item_id": null,
+       "fields": [
+        {
+         "key": "recipient",
+         "label": "Recipient",
+         "kind": "person",
+         "required": true
+        }
+       ]
+      },
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 4,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "answered",
+      "failure": null
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 5,
+     "view": {
+      "q1": "answered"
+     },
+     "choices": {
+      "q1": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "reconnect: the replay at offset 0 adds only what is beyond what is shown",
+   "attacks": [
+    "S-7",
+    "A-41",
+    "N-7"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Hello ",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Hello there",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 3,
+     "text": "lo there",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 11,
+     "text": ", friend.",
+     "attempt": 1,
+     "generation": 1
+    }
+   ],
+   "checks": [
+    {
+     "after": 3,
+     "live": {
+      "q1": "Hello "
+     }
+    },
+    {
+     "after": 5,
+     "live": {
+      "q1": "Hello there"
+     }
+    },
+    {
+     "after": 6,
+     "live": {
+      "q1": "Hello there"
+     },
+     "gap": false
+    },
+    {
+     "after": 7,
+     "live": {
+      "q1": "Hello there, friend."
+     }
+    }
+   ]
+  },
+  {
+   "name": "a text frame beyond what is shown is a gap: nothing applied, reconnect",
+   "attacks": [
+    "S-7"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Hello",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 40,
+     "text": "x",
+     "attempt": 1,
+     "generation": 1
+    }
+   ],
+   "checks": [
+    {
+     "after": 4,
+     "live": {
+      "q1": "Hello"
+     },
+     "gap": true
+    }
+   ]
+  },
+  {
+   "name": "a step-up after words: the drop removes them; late words of that attempt never come back",
+   "attacks": [
+    "N-6",
+    "A-22",
+    "A-19"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Sure, I can ",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "type": "drop",
+     "request_id": "q1",
+     "part": "answer",
+     "attempt": 1,
+     "generation": 1,
+     "drop": true
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 12,
+     "text": "do it.",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "delegate",
+      "basis": "social",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "stepped_up_unsure",
+       "fallback_from": null,
+       "retries": 1,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "ack.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "text": "Let me think about this properly.",
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 4,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "working",
+      "failure": null
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 3,
+     "view": {
+      "q1": "words"
+     },
+     "live": {
+      "q1": "Sure, I can "
+     }
+    },
+    {
+     "after": 4,
+     "view": {
+      "q1": "waiting"
+     },
+     "live": {
+      "q1": null
+     }
+    },
+    {
+     "after": 5,
+     "live": {
+      "q1": null
+     }
+    },
+    {
+     "after": 8,
+     "view": {
+      "q1": "working"
+     },
+     "live": {
+      "q1": null
+     },
+     "why": {
+      "q1": "stepped_up_unsure"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a retry is attempt 2 from offset 0; attempt 1 never mixes in",
+   "attacks": [
+    "N-1",
+    "A-20"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Fine. All good",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "type": "drop",
+     "request_id": "q1",
+     "part": "answer",
+     "attempt": 1,
+     "generation": 1,
+     "drop": true
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Fine.",
+     "attempt": 2,
+     "generation": 1
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 14,
+     "text": " late",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 5,
+     "text": " Done.",
+     "attempt": 2,
+     "generation": 1
+    }
+   ],
+   "checks": [
+    {
+     "after": 5,
+     "live": {
+      "q1": "Fine."
+     }
+    },
+    {
+     "after": 6,
+     "live": {
+      "q1": "Fine."
+     }
+    },
+    {
+     "after": 7,
+     "live": {
+      "q1": "Fine. Done."
+     }
+    }
+   ]
+  },
+  {
+   "name": "a take-over: the newer generation's words replace, the old writer's never return",
+   "attacks": [
+    "A-107",
+    "A-50",
+    "N-11"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "AAA",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "BBB",
+     "attempt": 1,
+     "generation": 2
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 3,
+     "text": "AAA again",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 3,
+     "text": " and more",
+     "attempt": 1,
+     "generation": 2
+    }
+   ],
+   "checks": [
+    {
+     "after": 3,
+     "live": {
+      "q1": "AAA"
+     }
+    },
+    {
+     "after": 4,
+     "live": {
+      "q1": "BBB"
+     }
+    },
+    {
+     "after": 5,
+     "live": {
+      "q1": "BBB"
+     }
+    },
+    {
+     "after": 6,
+     "live": {
+      "q1": "BBB and more"
+     }
+    }
+   ]
+  },
+  {
+   "name": "out of order: a drop before its words; those words are never drawn",
+   "attacks": [
+    "N-1"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "drop",
+     "request_id": "q1",
+     "part": "answer",
+     "attempt": 1,
+     "generation": 1,
+     "drop": true
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Stale words",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Fresh.",
+     "attempt": 2,
+     "generation": 1
+    }
+   ],
+   "checks": [
+    {
+     "after": 4,
+     "live": {
+      "q1": null
+     },
+     "view": {
+      "q1": "waiting"
+     }
+    },
+    {
+     "after": 5,
+     "live": {
+      "q1": "Fresh."
+     }
+    }
+   ]
+  },
+  {
+   "name": "out of order: words of a request not yet received are kept and drawn once it arrives",
+   "attacks": [
+    "N-1"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Early words",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 11,
+     "text": " and more",
+     "attempt": 1,
+     "generation": 1
+    }
+   ],
+   "checks": [
+    {
+     "after": 2,
+     "rows": []
+    },
+    {
+     "after": 3,
+     "rows": [
+      "q1"
+     ],
+     "live": {
+      "q1": "Early words"
+     }
+    },
+    {
+     "after": 4,
+     "live": {
+      "q1": "Early words and more"
+     }
+    }
+   ]
+  },
+  {
+   "name": "duplicate events change nothing; the answer is drawn once",
+   "attacks": [
+    "N-2",
+    "A-42"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "answer",
+      "basis": "social",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "answer",
+      "text": "Hello.",
+      "text_chars": 6,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "answer",
+      "basis": "social",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "answer",
+      "text": "Hello.",
+      "text_chars": 6,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "answer",
+      "text": "A second answer?",
+      "text_chars": 6,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 1
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 4,
+     "answer": {
+      "q1": "Hello."
+     },
+     "cursor": 3
+    },
+    {
+     "after": 8,
+     "answer": {
+      "q1": "Hello."
+     },
+     "cursor": 3,
+     "ignored": 0
+    }
+   ]
+  },
+  {
+   "name": "unknown and invalid frames are ignored and counted; an unknown durable type moves the cursor",
+   "attacks": [
+    "N-4"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Hello",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "bad": "an unknown frame type",
+     "frame": {
+      "type": "cursor_hint",
+      "after": 99
+     }
+    },
+    {
+     "bad": "a text frame of an unknown writer",
+     "frame": {
+      "type": "text",
+      "request_id": "q1",
+      "part": "answer",
+      "by": "model",
+      "at": 5,
+      "text": " there",
+      "attempt": 1,
+      "generation": 1
+     }
+    },
+    {
+     "bad": "an unknown durable type",
+     "frame": {
+      "seq": 2,
+      "type": "brain.debug",
+      "request_id": "q1",
+      "at": "2026-11-17T10:00:00Z",
+      "data": {
+       "text": "internal words"
+      }
+     }
+    },
+    {
+     "bad": "a known event type with its required field missing",
+     "frame": {
+      "seq": 3,
+      "type": "request.outcome",
+      "request_id": "q1",
+      "at": "2026-11-17T10:00:00Z",
+      "data": {
+       "basis": "social"
+      }
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 5,
+     "text": " there.",
+     "attempt": 1,
+     "generation": 1
+    }
+   ],
+   "checks": [
+    {
+     "after": 5,
+     "live": {
+      "q1": "Hello"
+     },
+     "ignored": 2
+    },
+    {
+     "after": 6,
+     "cursor": 2,
+     "ignored": 3
+    },
+    {
+     "after": 7,
+     "cursor": 3,
+     "ignored": 4,
+     "view": {
+      "q1": "words"
+     }
+    },
+    {
+     "after": 8,
+     "live": {
+      "q1": "Hello there."
+     }
+    }
+   ]
+  },
+  {
+   "name": "a frame for another request never lands under this one",
+   "attacks": [
+    "N-3"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Mine",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "type": "text",
+     "request_id": "q9",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Words of a request this chat never had",
+     "attempt": 1,
+     "generation": 1
+    }
+   ],
+   "checks": [
+    {
+     "after": 4,
+     "rows": [
+      "q1"
+     ],
+     "live": {
+      "q1": "Mine"
+     }
+    }
+   ]
+  },
+  {
+   "name": "text before the check that can refuse it is never drawn",
+   "attacks": [
+    "N-5",
+    "A-65"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Stop it",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "bad": "control words streamed before the action returned",
+     "frame": {
+      "type": "text",
+      "request_id": "q1",
+      "part": "control",
+      "by": "conversation",
+      "at": 0,
+      "text": "Stopping it now.",
+      "attempt": 1,
+      "generation": 1
+     }
+    },
+    {
+     "bad": "ask words streamed before the check",
+     "frame": {
+      "type": "text",
+      "request_id": "q1",
+      "part": "ask",
+      "by": "conversation",
+      "at": 0,
+      "text": "Which one?",
+      "attempt": 1,
+      "generation": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "control",
+      "basis": "board",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "Stopping it now.",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "control",
+      "text": "It had already finished.",
+      "text_chars": 24,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": {
+       "action": "stop"
+      },
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 1
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 4,
+     "live": {
+      "q1": null
+     },
+     "ignored": 2
+    },
+    {
+     "after": 6,
+     "live": {
+      "q1": null
+     },
+     "view": {
+      "q1": "decided"
+     }
+    },
+    {
+     "after": 7,
+     "answer": {
+      "q1": "It had already finished."
+     }
+    }
+   ]
+  },
+  {
+   "name": "frames of the B3 legacy writer (no attempt, generation or writer) are accepted as the oldest key",
+   "attacks": [
+    "N-12"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "at": 0,
+     "text": "Legacy words"
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "at": 12,
+     "text": " and more"
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "New writer",
+     "attempt": 1,
+     "generation": 1
+    }
+   ],
+   "checks": [
+    {
+     "after": 4,
+     "live": {
+      "q1": "Legacy words and more"
+     }
+    },
+    {
+     "after": 5,
+     "live": {
+      "q1": "New writer"
+     }
+    }
+   ]
+  },
+  {
+   "name": "markup in the model's text is kept as plain characters",
+   "attacks": [
+    "N-9",
+    "A-73"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "by": "conversation",
+     "at": 0,
+     "text": "<img src=x onerror=alert(1)> <script>alert(2)</script> **bold** [pay](javascript:alert(3))",
+     "attempt": 1,
+     "generation": 1
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "answer",
+      "basis": "social",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "answer",
+      "text": "<img src=x onerror=alert(1)> <script>alert(2)</script> **bold** [pay](javascript:alert(3))",
+      "text_chars": 90,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 1
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 3,
+     "live": {
+      "q1": "<img src=x onerror=alert(1)> <script>alert(2)</script> **bold** [pay](javascript:alert(3))"
+     }
+    },
+    {
+     "after": 5,
+     "answer": {
+      "q1": "<img src=x onerror=alert(1)> <script>alert(2)</script> **bold** [pay](javascript:alert(3))"
+     }
+    }
+   ]
+  },
+  {
+   "name": "the dot reads routing only: conversation_fixed",
+   "attacks": [
+    "A-82",
+    "S-1"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "answer",
+      "basis": "social",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "answer",
+      "text": "Hello.",
+      "text_chars": 6,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 1
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 4,
+     "why": {
+      "q1": "conversation_fixed"
+     }
+    }
+   ]
+  },
+  {
+   "name": "the dot reads routing only: stepped_up_rule",
+   "attacks": [
+    "A-82",
+    "S-1"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "delegate",
+      "basis": "social",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "stepped_up_rule",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "ack.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "text": "On it.",
+      "reply_to_seq": 1
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 4,
+     "why": {
+      "q1": "stepped_up_rule"
+     }
+    }
+   ]
+  },
+  {
+   "name": "the dot reads routing only: stepped_up_unsure",
+   "attacks": [
+    "A-82",
+    "S-1"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "delegate",
+      "basis": "social",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "stepped_up_unsure",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "ack.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "text": "On it.",
+      "reply_to_seq": 1
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 4,
+     "why": {
+      "q1": "stepped_up_unsure"
+     }
+    }
+   ]
+  },
+  {
+   "name": "the dot reads routing only: fallback",
+   "attacks": [
+    "A-82",
+    "S-1"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "answer",
+      "basis": "social",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "fallback",
+       "fallback_from": "claude-sonnet-5-5@low",
+       "retries": 1,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "answer",
+      "text": "Hello.",
+      "text_chars": 6,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 1
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 4,
+     "why": {
+      "q1": "fallback"
+     }
+    }
+   ]
+  },
+  {
+   "name": "the dot reads routing only: form",
+   "attacks": [
+    "A-82",
+    "S-1"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "delegate",
+      "basis": "social",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "form",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "ack.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "text": "On it.",
+      "reply_to_seq": 1
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 4,
+     "why": {
+      "q1": "form"
+     }
+    }
+   ]
+  },
+  {
+   "name": "no dot when routing has no reason (the B3 legacy writer)",
+   "attacks": [
+    "A-82"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "answer",
+      "basis": "social",
+      "routing": {
+       "conversation": null
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "answer",
+      "text": "Hello.",
+      "text_chars": 6,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 1
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 4,
+     "why": {
+      "q1": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "a late answer is drawn once, at the bottom, with its jump line",
+   "attacks": [
+    "A-40",
+    "S-1"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "Find the tenders",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "delegate",
+      "basis": "social",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "ack.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "text": "On it.",
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 4,
+     "type": "work.created",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "work_item_id": "w1",
+      "kind": "long",
+      "title": "Solar tenders",
+      "executor": "worker",
+      "budget_usd": 2.0
+     }
+    },
+    {
+     "seq": 5,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "working",
+      "failure": null
+     }
+    },
+    {
+     "seq": 6,
+     "type": "request.received",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "author_id": "p1",
+      "message": "And the weather?",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 2
+     }
+    },
+    {
+     "seq": 7,
+     "type": "request.outcome",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "outcome": "answer",
+      "basis": "social",
+      "routing": {
+       "conversation": "claude-sonnet-5-5@low",
+       "reason": "conversation_fixed",
+       "fallback_from": null,
+       "retries": 0,
+       "first_word_ms": 940,
+       "tainted": false
+      }
+     }
+    },
+    {
+     "seq": 8,
+     "type": "answer.committed",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "answer",
+      "text": "Sunny.",
+      "text_chars": 6,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": null,
+      "cost_basis": null,
+      "reply_to_seq": 2
+     }
+    },
+    {
+     "seq": 9,
+     "type": "request.state",
+     "request_id": "q2",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "answered",
+      "failure": null
+     }
+    },
+    {
+     "seq": 10,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "kind": "result",
+      "text": "Three tenders.",
+      "text_chars": 14,
+      "written_by": "work",
+      "work_item_id": "w1",
+      "form": null,
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "",
+      "cost_usd": 0.1,
+      "cost_basis": "measured",
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 11,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T10:00:00Z",
+     "data": {
+      "state": "done",
+      "failure": null
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 12,
+     "rows": [
+      "q1",
+      "q2",
+      "q1:late"
+     ],
+     "answer": {
+      "q1": "Three tenders.",
+      "q2": "Sunny."
+     }
+    }
+   ]
+  },
+  {
+   "name": "the B3 legacy writer's request.outcome (routing reason old_runtime, as stored today) is accepted, with no dot",
+   "attacks": [
+    "A-82",
+    "X17"
+   ],
+   "me": "p1",
+   "frames": [
+    {
+     "type": "ready",
+     "after": 0
+    },
+    {
+     "seq": 1,
+     "type": "request.received",
+     "request_id": "q1",
+     "at": "2026-11-17T23:19:23.223232+00:00",
+     "data": {
+      "author_id": "p1",
+      "message": "Hi",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 1
+     }
+    },
+    {
+     "type": "text",
+     "request_id": "q1",
+     "part": "answer",
+     "at": 0,
+     "text": "Hello"
+    },
+    {
+     "seq": 2,
+     "type": "request.outcome",
+     "request_id": "q1",
+     "at": "2026-11-17T23:19:23.223232+00:00",
+     "data": {
+      "outcome": "answer",
+      "basis": null,
+      "routing": {
+       "conversation": null,
+       "served_by": "model-x",
+       "reason": "old_runtime"
+      }
+     }
+    },
+    {
+     "seq": 3,
+     "type": "answer.committed",
+     "request_id": "q1",
+     "at": "2026-11-17T23:19:23.223232+00:00",
+     "data": {
+      "kind": "answer",
+      "text": "Hello there.",
+      "text_chars": 12,
+      "written_by": "conversation",
+      "work_item_id": null,
+      "form": null,
+      "control": null,
+      "cannot": null,
+      "notes": [],
+      "links": [],
+      "outputs": [],
+      "option": "model-x",
+      "cost_usd": 0.0012,
+      "reply_to_seq": 1
+     }
+    },
+    {
+     "seq": 4,
+     "type": "request.state",
+     "request_id": "q1",
+     "at": "2026-11-17T23:19:23.223232+00:00",
+     "data": {
+      "state": "answered",
+      "failure": null
+     }
+    },
+    {
+     "seq": 5,
+     "type": "request.received",
+     "request_id": "q2",
+     "at": "2026-11-17T23:19:23.223232+00:00",
+     "data": {
+      "author_id": "p1",
+      "message": "Find tenders",
+      "origin": "person",
+      "origin_ref": null,
+      "request_seq": 2
+     }
+    },
+    {
+     "seq": 6,
+     "type": "request.outcome",
+     "request_id": "q2",
+     "at": "2026-11-17T23:19:23.223232+00:00",
+     "data": {
+      "outcome": "delegate",
+      "basis": null,
+      "routing": {
+       "conversation": null,
+       "served_by": "model-x",
+       "reason": "old_runtime"
+      }
+     }
+    },
+    {
+     "seq": 7,
+     "type": "ack.committed",
+     "request_id": "q2",
+     "at": "2026-11-17T23:19:23.223232+00:00",
+     "data": {
+      "text": "On it.",
+      "reply_to_seq": 2
+     }
+    },
+    {
+     "seq": 8,
+     "type": "work.created",
+     "request_id": "q2",
+     "at": "2026-11-17T23:19:23.223232+00:00",
+     "data": {
+      "work_item_id": "w1",
+      "kind": "long",
+      "title": "Solar tenders",
+      "executor": "inline",
+      "budget_usd": 3.0
+     }
+    },
+    {
+     "seq": 9,
+     "type": "request.state",
+     "request_id": "q2",
+     "at": "2026-11-17T23:19:23.223232+00:00",
+     "data": {
+      "state": "working",
+      "failure": null
+     }
+    }
+   ],
+   "checks": [
+    {
+     "after": 3,
+     "view": {
+      "q1": "words"
+     },
+     "live": {
+      "q1": "Hello"
+     },
+     "ignored": 0
+    },
+    {
+     "after": 4,
+     "view": {
+      "q1": "decided"
+     },
+     "live": {
+      "q1": "Hello"
+     },
+     "why": {
+      "q1": null
+     },
+     "ignored": 0
+    },
+    {
+     "after": 6,
+     "view": {
+      "q1": "answered"
+     },
+     "answer": {
+      "q1": "Hello there."
+     },
+     "why": {
+      "q1": null
+     },
+     "cost": {
+      "q1": null
+     },
+     "ignored": 0
+    },
+    {
+     "after": 8,
+     "view": {
+      "q2": "decided"
+     },
+     "ignored": 0
+    },
+    {
+     "after": 11,
+     "view": {
+      "q1": "answered",
+      "q2": "working"
+     },
+     "why": {
+      "q1": null,
+      "q2": null
+     },
+     "ignored": 0,
+     "cursor": 9
+    }
+   ]
+  }
+ ]
+}

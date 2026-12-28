@@ -1,0 +1,30 @@
+{
+  "max_read": 5,
+  "max_listed": 12,
+  "min_side": 40,
+  "empty_chars": 40,
+  "skip_in_address": [
+    "track",
+    "tracking",
+    "tracker",
+    "pixel",
+    "beacon",
+    "spacer",
+    "open.gif",
+    "analytics",
+    "impression",
+    "unsub"
+  ],
+  "skip_lines": [
+    "unsubscribe",
+    "view in browser",
+    "view this email",
+    "view it in your browser",
+    "view online",
+    "privacy policy",
+    "manage preferences",
+    "update your preferences"
+  ],
+  "content_in_pictures": "The words of this mail are mostly in its pictures, not in its text.",
+  "not_read": "Some pictures of this mail were not read. Say so, and offer to read them."
+}

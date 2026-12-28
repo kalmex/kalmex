@@ -1,0 +1,138 @@
+{
+  "services": {
+    "type": "array",
+    "max": 50,
+    "item": {
+      "type": "object",
+      "fields": {
+        "price_unit": {
+          "type": "choice",
+          "options": [
+            "per session",
+            "per job",
+            "per item",
+            "per hour",
+            "per month",
+            "per year",
+            "from"
+          ],
+          "nullable": true
+        },
+        "name": {
+          "type": "string",
+          "min": 1,
+          "max": 120
+        },
+        "description": {
+          "type": "string",
+          "min": 0,
+          "max": 500
+        },
+        "price": {
+          "type": "number",
+          "min": 0,
+          "max": 10000000,
+          "nullable": true
+        },
+        "currency": {
+          "type": "choice",
+          "options": [],
+          "nullable": true
+        },
+        "starting_price": {
+          "type": "choice",
+          "options": [
+            "yes",
+            "no"
+          ],
+          "nullable": true
+        },
+        "duration_minutes": {
+          "type": "integer",
+          "min": 15,
+          "max": 480,
+          "step": 15,
+          "nullable": true
+        },
+        "job_time": {
+          "type": "number",
+          "min": 0.01,
+          "max": 10000000,
+          "nullable": true
+        },
+        "job_unit": {
+          "type": "choice",
+          "options": [
+            "hours",
+            "days",
+            "weeks"
+          ],
+          "nullable": true
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  "customers": {
+    "type": "object",
+    "fields": {
+      "area": {
+        "type": "choice",
+        "options": [
+          "neighbourhood",
+          "city",
+          "region",
+          "country",
+          "several countries",
+          "online worldwide"
+        ],
+        "nullable": true
+      },
+      "typical_customer": {
+        "type": "string",
+        "min": 0,
+        "max": 300
+      }
+    }
+  },
+  "tone": {
+    "type": "object",
+    "fields": {
+      "style": {
+        "type": "choice",
+        "options": [
+          "warm",
+          "formal",
+          "direct",
+          "playful",
+          "calm"
+        ],
+        "nullable": true
+      },
+      "address": {
+        "type": "choice",
+        "options": [
+          "first names",
+          "formal"
+        ],
+        "nullable": true
+      },
+      "sign_off": {
+        "type": "string",
+        "min": 0,
+        "max": 120
+      },
+      "words_to_avoid": {
+        "type": "array",
+        "max": 20,
+        "item": {
+          "type": "string",
+          "min": 1,
+          "max": 40
+        }
+      }
+    }
+  }
+}

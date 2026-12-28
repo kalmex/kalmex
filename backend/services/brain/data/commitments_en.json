@@ -1,0 +1,83 @@
+{
+  "what": "How a draft is read for values the person did not give: numbers written as words, where older quoted mail starts, and the ways an amount of money is written.",
+  "list_and": "and",
+  "fraction_percent": {
+    "half": 50,
+    "a third": 33,
+    "a quarter": 25,
+    "two thirds": 67,
+    "three quarters": 75
+  },
+  "price_source": {
+    "history": [
+      "^\\s*>",
+      "^[\\s\\W]*(?:from|von|de|sent|gesendet|date|datum|מאת|נשלח|תאריך)[\\W]*:",
+      "(?:wrote|schrieb|כתב|a écrit|escribió)[^\\n]{0,80}:?\\s*$",
+      "<[^>\\n]*@[^>\\n]*>\\s*:\\s*$",
+      "^\\W*(?:begin forwarded message|forwarded message|original message)",
+      "^\\s*(?:-{3,}|_{5,}|={5,})"
+    ],
+    "per": [
+      "per",
+      "a",
+      "an",
+      "each",
+      "every",
+      "/"
+    ],
+    "money_symbols": [
+      "$",
+      "€",
+      "£",
+      "¥",
+      "₪",
+      "₹"
+    ],
+    "money_codes": [
+      "USD",
+      "EUR",
+      "GBP",
+      "CAD",
+      "AUD",
+      "NZD",
+      "CHF",
+      "JPY",
+      "CNY",
+      "ILS",
+      "NIS",
+      "HKD",
+      "SEK",
+      "NOK",
+      "DKK",
+      "PLN",
+      "CZK",
+      "INR",
+      "MXN",
+      "BRL",
+      "ZAR",
+      "SGD",
+      "RUB",
+      "TRY",
+      "AED"
+    ],
+    "money_words": [
+      "dollar",
+      "dollars",
+      "euro",
+      "euros",
+      "shekel",
+      "shekels",
+      "cent",
+      "cents",
+      "buck",
+      "bucks",
+      "quid",
+      "franc",
+      "francs",
+      "yen",
+      "rupee",
+      "rupees"
+    ],
+    "name_max": 40
+  }
+}

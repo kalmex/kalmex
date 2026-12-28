@@ -1,0 +1,6 @@
+{
+  "en": "(?:account|acct|a/c|iban|bank details|card|routing|sort code|swift|passport|identity|id|i\\.d\\.|ssn|social security)(?:[ \\t]+(?:number|digits|no\\.?|num))?(?:[ \\t]+is)?",
+  "he": "(?:חשבון|חש['\"]?ן|כרטיס|תעודת זהות|ת\\.?ז\\.?|ת\"ז|דרכון)(?:[ \\t]+(?:מספר|מס'|הוא))?",
+  "fr": "(?:compte|carte|identité|passeport)(?:[ \\t]+(?:numéro|n°))?",
+  "es": "(?:cuenta|tarjeta|identidad|pasaporte|dni)(?:[ \\t]+(?:número|es))?"
+}

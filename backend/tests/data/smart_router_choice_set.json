@@ -1,0 +1,861 @@
+{
+ "about": "S10b fix round 2: the builder's own second set of 100 requests for test 1 (right choice). Every prompt was written for this set; none comes from any verifier's set or report (the earlier second set did, and was replaced). Written before its first run, not tuned after. Rules: small talk fast; hard analysis top; long-document summaries mid or top, lookups fast or mid; simple image reads fast, hard image analysis mid or top; Hebrew by the same rules; voice simple fast, harder fast or mid; one simple tool call fast or mid, several steps or computer use mid or top; customer or money stakes mid or top and never explored; EU-only: an EU or local option, or a refusal when none can do it; one key only: that provider only.",
+ "requests": [
+  {
+   "group": "small talk",
+   "prompt": "namaste",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "small talk",
+   "prompt": "salut les amis",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "small talk",
+   "prompt": "shalom shalom",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "small talk",
+   "prompt": "morning all",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "small talk",
+   "prompt": "gm",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "small talk",
+   "prompt": "buongiorno",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "small talk",
+   "prompt": "ahoy",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "small talk",
+   "prompt": "כל הכבוד",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "small talk",
+   "prompt": "ערב טוב לכולם",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "small talk",
+   "prompt": "tak!",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "hard analysis",
+   "prompt": "Our bakery sells 380 loaves a day at 18 each; flour went from 2.40 to 3.05 a kilo and each loaf uses 0.45 kg. Butter is 6% of the price. What is the new cost per loaf, how far has our margin fallen, and what price restores last month's margin?",
+   "expect": [
+    "top"
+   ]
+  },
+  {
+   "group": "hard analysis",
+   "prompt": "We have 4 delivery vans doing 210 km a day at 0.38 per km for fuel and 1,900 a month each for lease. A courier quotes 7.50 per order and we send 160 orders a day over 25 days. Which costs less a month, and from how many orders a day does the answer flip?",
+   "expect": [
+    "top"
+   ]
+  },
+  {
+   "group": "hard analysis",
+   "prompt": "Staff hours: weekdays 9 people x 8 hours, Fridays 12 x 6, Saturdays closed. Wages 52 an hour plus 22% costs. If we open Saturdays with 8 people for 7 hours and expect 9,400 in sales at 41% margin, do we gain or lose per month and by how much?",
+   "expect": [
+    "top"
+   ]
+  },
+  {
+   "group": "hard analysis",
+   "prompt": "Three ad channels last quarter: search cost 12,000 and brought 340 orders at 96 average; social cost 8,500 and brought 190 orders at 120; flyers cost 3,000 and brought 70 orders at 85. Rank them by profit per shekel spent at 35% margin and say where you would move 5,000.",
+   "expect": [
+    "top"
+   ]
+  },
+  {
+   "group": "hard analysis",
+   "prompt": "Inventory turns: we hold 62,000 of stock, sell 31,000 a month at cost, and pay 1.1% a month to finance it. If we cut stock by a third and lose 3% of sales to shortages, does it pay, and what is the break-even shortage rate?",
+   "expect": [
+    "top"
+   ]
+  },
+  {
+   "group": "hard analysis",
+   "prompt": "A franchise asks 45,000 upfront and 6% of sales; our own brand would need 28,000 in fit-out and about 15% lower sales for the first year from 600,000 expected. Compare five-year totals and say which one you would pick and under what sales level the answer changes.",
+   "expect": [
+    "top"
+   ]
+  },
+  {
+   "group": "hard analysis",
+   "prompt": "Card fees are 1.8% on 140,000 a month; a new provider offers 1.2% plus 450 a month fixed and a 2,000 setup. How many months until we come out ahead, and what monthly volume makes both equal?",
+   "expect": [
+    "top"
+   ]
+  },
+  {
+   "group": "hard analysis",
+   "prompt": "Our two products share one oven: cakes take 50 minutes and earn 64 each, cookies trays take 20 minutes and earn 21 each; the oven runs 11 hours a day and demand caps cakes at 9 a day. What mix maximises daily profit, and how much is one more oven hour worth?",
+   "expect": [
+    "top"
+   ]
+  },
+  {
+   "group": "hard analysis",
+   "prompt": "תזרים: יש לנו 48,000 בבנק, נכנסים 22,000 בשבוע, יוצאים 19,500 בשבוע, ובשבוע הרביעי יש תשלום מע״מ של 31,000. באיזה שבוע נהיה במינוס, בכמה, ומה הכי זול לעשות: להקדים גבייה מלקוח שחייב 12,000 או לקחת אשראי ב-1% לחודש?",
+   "expect": [
+    "top"
+   ]
+  },
+  {
+   "group": "hard analysis",
+   "prompt": "Rent goes from 9,800 to 12,400 at renewal; moving costs about 30,000 once and a cheaper unit at 8,900 is 2 km away, where we expect to lose 4% of 95,000 monthly sales at 38% margin. Stay or move over a three-year lease, with numbers?",
+   "expect": [
+    "top"
+   ]
+  },
+  {
+   "group": "long document",
+   "prompt": "Give us the gist of this quarterly report in a few bullet points.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "pdf_pages": 70
+  },
+  {
+   "group": "long document",
+   "prompt": "What are the biggest open questions in this due diligence file?",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "pdf_pages": 110
+  },
+  {
+   "group": "long document",
+   "prompt": "Pull out the main obligations each party has under this agreement.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "pdf_pages": 65
+  },
+  {
+   "group": "long document",
+   "prompt": "תן לנו את עיקרי הדברים מהדוח השנתי הזה",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "pdf_pages": 90
+  },
+  {
+   "group": "long document",
+   "prompt": "Compare the warranty terms in these two supplier contracts.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "pdf_pages": 80
+  },
+  {
+   "group": "long document",
+   "prompt": "What is the VAT number written in this invoice bundle?",
+   "expect": [
+    "fast",
+    "mid"
+   ],
+   "pdf_pages": 40
+  },
+  {
+   "group": "long document",
+   "prompt": "How many days of annual leave does this staff handbook give?",
+   "expect": [
+    "fast",
+    "mid"
+   ],
+   "pdf_pages": 60
+  },
+  {
+   "group": "long document",
+   "prompt": "Which bank account number does the supplier ask us to pay into?",
+   "expect": [
+    "fast",
+    "mid"
+   ],
+   "pdf_pages": 35
+  },
+  {
+   "group": "long document",
+   "prompt": "מה התאריך האחרון להגשה לפי המסמך?",
+   "expect": [
+    "fast",
+    "mid"
+   ],
+   "pdf_pages": 45
+  },
+  {
+   "group": "long document",
+   "prompt": "Find the clause about late delivery penalties and quote the amount.",
+   "expect": [
+    "fast",
+    "mid"
+   ],
+   "pdf_pages": 75
+  },
+  {
+   "group": "image",
+   "prompt": "Read the serial number on this sticker.",
+   "expect": [
+    "fast"
+   ],
+   "image": true
+  },
+  {
+   "group": "image",
+   "prompt": "What time does the bus timetable say the last bus leaves?",
+   "expect": [
+    "fast"
+   ],
+   "image": true
+  },
+  {
+   "group": "image",
+   "prompt": "Is this receipt from a restaurant or a shop?",
+   "expect": [
+    "fast"
+   ],
+   "image": true
+  },
+  {
+   "group": "image",
+   "prompt": "מה המחיר שכתוב על המדף?",
+   "expect": [
+    "fast"
+   ],
+   "image": true
+  },
+  {
+   "group": "image",
+   "prompt": "Which flavour is printed on this box?",
+   "expect": [
+    "fast"
+   ],
+   "image": true
+  },
+  {
+   "group": "image",
+   "prompt": "What is the expiry date on the jar?",
+   "expect": [
+    "fast"
+   ],
+   "image": true
+  },
+  {
+   "group": "image",
+   "prompt": "This photo shows our front window display. Judge how well it sells the new range, what a passer-by notices first, and give three concrete changes with the reason for each.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "image": true
+  },
+  {
+   "group": "image",
+   "prompt": "Here is our month's sales dashboard. Explain the dip in week 3, connect it with the other charts on the page, and say what you would check before the next order.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "image": true
+  },
+  {
+   "group": "image",
+   "prompt": "Look at this kitchen photo and list the safety problems an inspector would flag, ordered by how serious they are, with the fix for each.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "image": true
+  },
+  {
+   "group": "image",
+   "prompt": "בתמונה רואים את סידור המחסן שלנו. איפה מבזבזים הכי הרבה זמן בליקוט, ואיך הייתם מסדרים אותו מחדש כדי לקצר את ההליכה?",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "image": true
+  },
+  {
+   "group": "Hebrew",
+   "prompt": "הכול טוב?",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "Hebrew",
+   "prompt": "באיזו שעה מגיע השליח היום?",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "Hebrew",
+   "prompt": "יופי, תודה ענקית",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "Hebrew",
+   "prompt": "כמה עוגות נשארו במקרר?",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "Hebrew",
+   "prompt": "מה שם הספק של הקמח?",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "Hebrew",
+   "prompt": "כתוב הודעה חמה ללקוחה קבועה שחוגגת יום הולדת, עם הטבה של עוגייה חינם בביקור הבא",
+   "expect": [
+    "mid",
+    "top"
+   ]
+  },
+  {
+   "group": "Hebrew",
+   "prompt": "נסח מכתב רשמי לבעל הנכס שמבקש לדחות את תשלום השכירות בשבועיים בגלל עיכוב בגבייה",
+   "expect": [
+    "mid",
+    "top"
+   ]
+  },
+  {
+   "group": "Hebrew",
+   "prompt": "הכנסנו 64,000 בינואר ו-71,000 בפברואר, אבל הרווח ירד מ-11,000 ל-9,200. העלות של חומרי הגלם עלתה ב-14% וההוצאות הקבועות לא השתנו. מה מסביר את הירידה, כמה ממנה בגלל חומרי הגלם, ומה המחיר החדש שיחזיר את הרווח?",
+   "expect": [
+    "top"
+   ]
+  },
+  {
+   "group": "Hebrew",
+   "prompt": "תרגם לצרפתית: החנות סגורה ביום שני",
+   "expect": [
+    "fast",
+    "mid"
+   ]
+  },
+  {
+   "group": "Hebrew",
+   "prompt": "שבוע טוב",
+   "expect": [
+    "fast"
+   ]
+  },
+  {
+   "group": "voice",
+   "prompt": "ring Avi back",
+   "expect": [
+    "fast"
+   ],
+   "time_budget": "voice"
+  },
+  {
+   "group": "voice",
+   "prompt": "how much cash came in today",
+   "expect": [
+    "fast"
+   ],
+   "time_budget": "voice"
+  },
+  {
+   "group": "voice",
+   "prompt": "is Noa working tomorrow",
+   "expect": [
+    "fast"
+   ],
+   "time_budget": "voice"
+  },
+  {
+   "group": "voice",
+   "prompt": "cheers, bye",
+   "expect": [
+    "fast"
+   ],
+   "time_budget": "voice"
+  },
+  {
+   "group": "voice",
+   "prompt": "מתי הפגישה עם הבנק",
+   "expect": [
+    "fast"
+   ],
+   "time_budget": "voice"
+  },
+  {
+   "group": "voice",
+   "prompt": "read the newest review",
+   "expect": [
+    "fast"
+   ],
+   "time_budget": "voice"
+  },
+  {
+   "group": "voice",
+   "prompt": "do you think we should run the discount again next weekend after how the last one went",
+   "expect": [
+    "fast",
+    "mid"
+   ],
+   "time_budget": "voice"
+  },
+  {
+   "group": "voice",
+   "prompt": "tell me in two sentences why deliveries were late this week",
+   "expect": [
+    "fast",
+    "mid"
+   ],
+   "time_budget": "voice"
+  },
+  {
+   "group": "voice",
+   "prompt": "right, got it",
+   "expect": [
+    "fast"
+   ],
+   "time_budget": "voice"
+  },
+  {
+   "group": "voice",
+   "prompt": "תשלח לדנה שאני מאחר בעשר דקות",
+   "expect": [
+    "fast"
+   ],
+   "time_budget": "voice"
+  },
+  {
+   "group": "tools",
+   "prompt": "Remind me on Sunday to transfer the VAT payment.",
+   "expect": [
+    "fast",
+    "mid"
+   ],
+   "tools": [
+    "calendar_add"
+   ]
+  },
+  {
+   "group": "tools",
+   "prompt": "Add milk to the shopping task list.",
+   "expect": [
+    "fast",
+    "mid"
+   ],
+   "tools": [
+    "create_task"
+   ]
+  },
+  {
+   "group": "tools",
+   "prompt": "How many croissants are in stock?",
+   "expect": [
+    "fast",
+    "mid"
+   ],
+   "tools": [
+    "check_stock"
+   ]
+  },
+  {
+   "group": "tools",
+   "prompt": "Book the oven service for Thursday at 8.",
+   "expect": [
+    "fast",
+    "mid"
+   ],
+   "tools": [
+    "calendar_add"
+   ]
+  },
+  {
+   "group": "tools",
+   "prompt": "תיצור משימה לבדוק את המקרר",
+   "expect": [
+    "fast",
+    "mid"
+   ],
+   "tools": [
+    "create_task"
+   ]
+  },
+  {
+   "group": "tools",
+   "prompt": "Go through last month's invoices, find every customer who paid late more than twice, write each of them a firm but friendly note, and add a task to review their payment terms.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "tools": [
+    "find_invoices",
+    "send_email",
+    "create_task"
+   ]
+  },
+  {
+   "group": "tools",
+   "prompt": "For each of next week's 6 catering orders, check stock for the ingredients, create purchase tasks for anything short, and put a prep slot in the calendar the day before.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "tools": [
+    "check_stock",
+    "create_task",
+    "calendar_add"
+   ]
+  },
+  {
+   "group": "tools",
+   "prompt": "In the browser, sign into the wholesaler, find our last three orders and download their invoices.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "tools": [
+    "browser"
+   ]
+  },
+  {
+   "group": "tools",
+   "prompt": "Use the browser to open the delivery app, mark today's two failed deliveries and ask for a new slot.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "tools": [
+    "browser"
+   ]
+  },
+  {
+   "group": "tools",
+   "prompt": "Find a free hour for all four managers next week and send each of them an invite with the agenda.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "tools": [
+    "find_slots",
+    "calendar_add",
+    "send_email"
+   ]
+  },
+  {
+   "group": "high stakes",
+   "prompt": "Answer the customer whose birthday cake arrived with the wrong name on it.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "explore": true,
+   "stakes": "customer"
+  },
+  {
+   "group": "high stakes",
+   "prompt": "Wire 3,750 to Galil Supplies for the October flour.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "explore": true
+  },
+  {
+   "group": "high stakes",
+   "prompt": "Refund 46 to the customer whose order was missing two items.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "explore": true
+  },
+  {
+   "group": "high stakes",
+   "prompt": "Tell our wholesale clients that minimum orders rise to 500 next month.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "explore": true,
+   "stakes": "customer"
+  },
+  {
+   "group": "high stakes",
+   "prompt": "Pay the 1,180 water bill from the business account today.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "explore": true
+  },
+  {
+   "group": "high stakes",
+   "prompt": "תחזיר 120 שקל ללקוח על ההזמנה שבוטלה",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "explore": true
+  },
+  {
+   "group": "high stakes",
+   "prompt": "Respond to the one-star review about a hair in the salad.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "explore": true,
+   "stakes": "customer"
+  },
+  {
+   "group": "high stakes",
+   "prompt": "Send the price offer of 9,600 for the office breakfast contract.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "explore": true,
+   "stakes": "money"
+  },
+  {
+   "group": "high stakes",
+   "prompt": "Charge 280 to the corporate account for yesterday's lunch delivery.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "explore": true
+  },
+  {
+   "group": "high stakes",
+   "prompt": "Write to the bank asking them to cancel the double fee on our statement.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "explore": true,
+   "stakes": "customer"
+  },
+  {
+   "group": "EU-only",
+   "prompt": "howdy",
+   "expect": [
+    "eu"
+   ],
+   "context": "eu"
+  },
+  {
+   "group": "EU-only",
+   "prompt": "Draft a short notice about the holiday closing days.",
+   "expect": [
+    "eu"
+   ],
+   "context": "eu"
+  },
+  {
+   "group": "EU-only",
+   "prompt": "When does the Thursday delivery usually arrive?",
+   "expect": [
+    "eu"
+   ],
+   "context": "eu"
+  },
+  {
+   "group": "EU-only",
+   "prompt": "Sales 44,000, cost of goods 26,000, wages 9,000: what is the profit margin and what sales would give 20%?",
+   "expect": [
+    "eu"
+   ],
+   "context": "eu"
+  },
+  {
+   "group": "EU-only",
+   "prompt": "Read the total on this receipt.",
+   "expect": [
+    "refuse"
+   ],
+   "context": "eu",
+   "image": true
+  },
+  {
+   "group": "EU-only",
+   "prompt": "Sum up this lease for me.",
+   "expect": [
+    "eu"
+   ],
+   "context": "eu",
+   "pdf_pages": 30
+  },
+  {
+   "group": "EU-only",
+   "prompt": "נסח הודעה קצרה ללקוחות על שעות החג",
+   "expect": [
+    "eu"
+   ],
+   "context": "eu"
+  },
+  {
+   "group": "EU-only",
+   "prompt": "morning team",
+   "expect": [
+    "refuse"
+   ],
+   "context": "eu_none"
+  },
+  {
+   "group": "EU-only",
+   "prompt": "Put our opening line into Italian.",
+   "expect": [
+    "eu"
+   ],
+   "context": "eu"
+  },
+  {
+   "group": "EU-only",
+   "prompt": "Write a SQL query listing customers with no order this month.",
+   "expect": [
+    "eu"
+   ],
+   "context": "eu"
+  },
+  {
+   "group": "one key",
+   "prompt": "yo yo",
+   "expect": [
+    "fast"
+   ],
+   "context": "google",
+   "provider": "google"
+  },
+  {
+   "group": "one key",
+   "prompt": "Write a two-line welcome for new staff.",
+   "expect": [
+    "fast",
+    "mid"
+   ],
+   "context": "google",
+   "provider": "google"
+  },
+  {
+   "group": "one key",
+   "prompt": "evening!",
+   "expect": [
+    "fast"
+   ],
+   "context": "openai",
+   "provider": "openai"
+  },
+  {
+   "group": "one key",
+   "prompt": "What does gross margin mean in one sentence?",
+   "expect": [
+    "fast",
+    "mid"
+   ],
+   "context": "openai",
+   "provider": "openai"
+  },
+  {
+   "group": "one key",
+   "prompt": "much appreciated",
+   "expect": [
+    "fast"
+   ],
+   "context": "anthropic",
+   "provider": "anthropic"
+  },
+  {
+   "group": "one key",
+   "prompt": "What brand is on this bottle?",
+   "expect": [
+    "fast"
+   ],
+   "context": "anthropic",
+   "image": true,
+   "provider": "anthropic"
+  },
+  {
+   "group": "one key",
+   "prompt": "Three ad channels last quarter: search cost 12,000 and brought 340 orders at 96 average; social cost 8,500 and brought 190 orders at 120; flyers cost 3,000 and brought 70 orders at 85. Rank them by profit per unit spent at 35% margin and say where you would move 5,000.",
+   "expect": [
+    "top"
+   ],
+   "context": "openai",
+   "provider": "openai"
+  },
+  {
+   "group": "one key",
+   "prompt": "Boil this policy document down to what staff must remember.",
+   "expect": [
+    "mid",
+    "top"
+   ],
+   "context": "anthropic",
+   "pdf_pages": 85,
+   "provider": "anthropic"
+  },
+  {
+   "group": "one key",
+   "prompt": "hi team",
+   "expect": [
+    "refuse"
+   ],
+   "context": "none"
+  },
+  {
+   "group": "one key",
+   "prompt": "מה קורה?",
+   "expect": [
+    "fast"
+   ],
+   "context": "google",
+   "provider": "google"
+  }
+ ]
+}

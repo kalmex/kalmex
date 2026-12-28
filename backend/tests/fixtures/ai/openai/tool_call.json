@@ -1,0 +1,63 @@
+{
+ "id": "resp_e3b98a4da31a127d4bde6e43033f66ba274cab0eb7eb1c70",
+ "object": "response",
+ "created_at": 1761134400,
+ "status": "completed",
+ "background": false,
+ "error": null,
+ "incomplete_details": null,
+ "instructions": null,
+ "max_output_tokens": 2048,
+ "model": "gpt-6-luna",
+ "output": [
+  {
+   "id": "rs_e3b98a4da31a127d4bde6e43033f66ba274cab0e",
+   "type": "reasoning",
+   "summary": [],
+   "encrypted_content": "gAAAAAYGGKOykbUK72MSXKHhBEJPKFFagoaF4dOff+TtruvwdgYYo7KRtQrvYxJcoeEEQk8oUVqChoXh059/5O2u6/B2BhijspG1Cu9jElyh4QRCTyhRWoKGheHTn3/k7a7r8H"
+  },
+  {
+   "id": "fc_e3b98a4da31a127d4bde6e43033f66ba274cab0e",
+   "type": "function_call",
+   "status": "completed",
+   "arguments": "{\"city\":\"Paris\",\"unit\":\"celsius\"}",
+   "call_id": "call_8f455bba4522752c63bbcd2b",
+   "name": "get_weather"
+  }
+ ],
+ "parallel_tool_calls": true,
+ "previous_response_id": null,
+ "reasoning": {
+  "effort": "low",
+  "summary": null
+ },
+ "store": false,
+ "text": {
+  "format": {
+   "type": "text"
+  },
+  "verbosity": "medium"
+ },
+ "tool_choice": "auto",
+ "tools": [
+  {
+   "type": "function",
+   "name": "get_weather",
+   "strict": true
+  }
+ ],
+ "usage": {
+  "input_tokens": 96,
+  "input_tokens_details": {
+   "cached_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  "output_tokens": 41,
+  "output_tokens_details": {
+   "reasoning_tokens": 20
+  },
+  "total_tokens": 137
+ },
+ "user": null,
+ "metadata": {}
+}

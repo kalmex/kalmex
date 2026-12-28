@@ -1,0 +1,46 @@
+# dependencies, builds and caches
+node_modules/
+dist/
+# the kit's built script is part of the source: its demo page, its package and a test open it
+!/packages/kalmex-ui/dist/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# never commit an environment file; only the *.env.example placeholders are tracked
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# local logs
+/logs/
+/backend/logs/
+# local caches: reference copies, browser builds, test output (never committed)
+.cache/
+/.cache-*.log
+frontend/test-results/
+frontend/playwright-report/
+
+# Local check transcripts (may contain machine paths).
+.s27-*.log
+.vercel/
+.local-checks/
+
+# Offline results-view production fixture.
+/frontend/dist-results-test/
+/backups/
+/.self-host/
+
+# Screenshots, logs and run output under docs/evidence stay outside the repository.
+/docs/evidence/**/*.png
+!/docs/evidence/N2-CHAT-MANY/*.png
+/docs/evidence/**/*.jpg
+/docs/evidence/**/*.jpeg
+/docs/evidence/**/*.webp
+/docs/evidence/**/*.log
+/docs/evidence/**/*.txt
+/docs/evidence/**/*.jsonl
+/docs/evidence/**/*.webm
+/docs/evidence/**/*.mp4

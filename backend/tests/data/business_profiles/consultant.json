@@ -1,0 +1,26 @@
+{
+  "business": "Fictional Larch Compass Consulting",
+  "profile": {
+    "services": [
+      {
+        "name": "Planning session",
+        "description": "Prioritize the next quarter of work",
+        "price": 300,
+        "price_unit": "per session",
+        "duration_minutes": 90
+      }
+    ],
+    "customers": {
+      "area": "several countries",
+      "typical_customer": "Owners of small service teams"
+    },
+    "tone": {
+      "style": "direct",
+      "address": "first names",
+      "sign_off": "Best",
+      "words_to_avoid": [
+        "guaranteed"
+      ]
+    }
+  }
+}

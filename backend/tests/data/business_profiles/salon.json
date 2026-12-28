@@ -1,0 +1,26 @@
+{
+  "business": "Fictional Copper Fern Salon",
+  "profile": {
+    "services": [
+      {
+        "name": "Hair styling",
+        "description": "Consultation and styling",
+        "price": 75,
+        "price_unit": "per session",
+        "duration_minutes": 45
+      }
+    ],
+    "customers": {
+      "area": "neighbourhood",
+      "typical_customer": "Clients booking routine styling"
+    },
+    "tone": {
+      "style": "calm",
+      "address": "first names",
+      "sign_off": "Take care",
+      "words_to_avoid": [
+        "guaranteed"
+      ]
+    }
+  }
+}

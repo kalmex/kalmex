@@ -1,0 +1,1139 @@
+{
+ "about": "The rights of the browser roles (anon, authenticated) on every public table and sequence of the staging database, and the default privileges of the migration role in public, read from its catalog on 13 Nov 2026 (information_schema.role_table_grants and role_column_grants, has_sequence_privilege, pg_default_acl; read-only, core-dev 3996b69c applied there). db/shim/supabase_local.sql gives the test databases the same defaults; db/tests/test_staging_grants.py checks a migration-built database against this file and reads every table with a rule under these rights. Table privileges as information_schema names them; the default ACL letters as PostgreSQL writes them (x REFERENCES, t TRIGGER, m MAINTAIN, which PostgreSQL 16 does not have). A table or sequence whose name the residue guard (tools/guards/residue_scan.py) refuses is written as sha256: and the hex digest of its name; the test matches it by the same digest. columns: the rights given on single columns only (beyond the table's own rights).",
+ "read_on": "2026-11-13",
+ "applied_head": "3996b69c",
+ "default_privileges_in_public": {
+  "sequences": {},
+  "functions": {},
+  "tables": {
+   "anon": "xtm",
+   "authenticated": "xtm"
+  }
+ },
+ "tables": {
+  "activity": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "advice": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "agent_guides": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "agent_questions": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "agent_reports": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "agent_state": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "agents": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "ai_model_choices": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "SELECT"
+   ]
+  },
+  "ai_provider_models": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "ai_request_log": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "ai_router_cards": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "SELECT"
+   ]
+  },
+  "ai_router_decisions": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "ai_router_outcomes": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "ai_router_policy": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "analytics_daily": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "analytics_events": {
+   "anon": [],
+   "authenticated": [
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER"
+   ]
+  },
+  "campaigns": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "competitors": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "content_calendar": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "conversations": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "deleted_loop_keys": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "dev_log": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "email_reply_controls": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "email_reply_jobs": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "engagements": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "expenses": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "fire_claims": {
+   "anon": [],
+   "authenticated": []
+  },
+  "follower_snapshots": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "guide_heads": {
+   "anon": [],
+   "authenticated": [
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER"
+   ]
+  },
+  "guide_revisions": {
+   "anon": [],
+   "authenticated": [
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER"
+   ]
+  },
+  "inbox_mail": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "kalmex_agent_receipts": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_agent_schedules": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_agent_settings": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_brain_comparisons": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "kalmex_browser_presence": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "kalmex_call_events": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_call_permissions": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_calls": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_chat_approvals": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_chat_blob_cleanup": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_chat_directory": {
+   "anon": [],
+   "authenticated": [
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "kalmex_chat_requests": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_chat_results": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_chat_reviews": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "kalmex_chat_sessions": {
+   "anon": [],
+   "authenticated": [
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "kalmex_chat_summary_parts": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "kalmex_chat_turns": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "kalmex_connection_attempts": {
+   "anon": [],
+   "authenticated": []
+  },
+  "kalmex_connections": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_conversation_fact_events": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_conversation_facts": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "kalmex_conversation_sources": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "kalmex_deck_versions": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_decks": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_email_reviews": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "kalmex_feature_flags": {
+   "anon": [],
+   "authenticated": []
+  },
+  "kalmex_flag_changes": {
+   "anon": [],
+   "authenticated": []
+  },
+  "kalmex_flag_group_members": {
+   "anon": [],
+   "authenticated": []
+  },
+  "kalmex_flag_groups": {
+   "anon": [],
+   "authenticated": []
+  },
+  "kalmex_flag_workspaces": {
+   "anon": [],
+   "authenticated": []
+  },
+  "kalmex_job_actions": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_job_settings": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_jobs": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "kalmex_memory_sources": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "kalmex_memory_vectors": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "sha256:a8f5efd1d7db60dd33b1a480b46b9152e17323466f188143f19002c4c8fb7218": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "kalmex_outbox": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_owner_loop_receipts": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_owner_record_receipts": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_owner_task_receipts": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_proof_records": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "kalmex_research_records": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_service_logs": {
+   "anon": [],
+   "authenticated": []
+  },
+  "kalmex_session_receipts": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_session_spend_scopes": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_spend_caps": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_spend_sessions": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_spending_decisions": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_stated_facts": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_usage_ledger": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_work_allowances": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "kalmex_work_context": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "kalmex_work_events": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "kalmex_work_spend": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "knowledge": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "lead_messages": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "leads": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "learning_events": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "loop_heartbeats": {
+   "anon": [],
+   "authenticated": []
+  },
+  "loop_runs": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "loops": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "meetings": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "memories": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "meta_deletion_requests": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "mission_progress_receipts": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "missions": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "on_this_day": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "people": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "person_preferences": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "platform_strategy": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "platform_strategy_log": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "post_metric_snapshots": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "post_metrics": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "product_analytics_consent": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "product_analytics_events": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "projects": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "push_tokens": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "replied_comments": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "social_posts": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "stock": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "tasks": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "user_settings": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "working_memory": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  },
+  "workspace_access_events": {
+   "anon": [],
+   "authenticated": []
+  },
+  "workspace_invites": {
+   "anon": [],
+   "authenticated": [
+    "REFERENCES",
+    "TRIGGER"
+   ]
+  },
+  "workspace_members": {
+   "anon": [],
+   "authenticated": [
+    "REFERENCES",
+    "TRIGGER"
+   ]
+  },
+  "workspace_secrets": {
+   "anon": [],
+   "authenticated": [
+    "DELETE"
+   ]
+  },
+  "workspace_settings": {
+   "anon": [],
+   "authenticated": [
+    "INSERT",
+    "SELECT",
+    "UPDATE"
+   ]
+  },
+  "workspace_team_events": {
+   "anon": [],
+   "authenticated": [
+    "SELECT"
+   ]
+  },
+  "workspaces": {
+   "anon": [],
+   "authenticated": [
+    "REFERENCES",
+    "TRIGGER"
+   ]
+  },
+  "world_model": {
+   "anon": [],
+   "authenticated": [
+    "DELETE",
+    "INSERT",
+    "REFERENCES",
+    "SELECT",
+    "TRIGGER",
+    "UPDATE"
+   ]
+  }
+ },
+ "columns": {
+  "ai_model_choices": {
+   "authenticated": {
+    "INSERT": [
+     "effort",
+     "job_type",
+     "model",
+     "user_id"
+    ],
+    "UPDATE": [
+     "effort",
+     "model",
+     "notice_seen_at"
+    ]
+   }
+  },
+  "ai_router_outcomes": {
+   "authenticated": {
+    "INSERT": [
+     "decision_id",
+     "good",
+     "option_id",
+     "signal",
+     "user_id",
+     "value"
+    ]
+   }
+  },
+  "ai_router_policy": {
+   "authenticated": {
+    "INSERT": [
+     "allowed_providers",
+     "cascade",
+     "eu_only",
+     "exploration",
+     "no_retention",
+     "slider",
+     "user_id"
+    ],
+    "UPDATE": [
+     "allowed_providers",
+     "cascade",
+     "eu_only",
+     "exploration",
+     "no_retention",
+     "slider"
+    ]
+   }
+  },
+  "kalmex_agent_settings": {
+   "authenticated": {
+    "INSERT": [
+     "modes",
+     "paused",
+     "user_id"
+    ],
+    "UPDATE": [
+     "modes",
+     "paused"
+    ]
+   }
+  },
+  "kalmex_connection_attempts": {
+   "authenticated": {
+    "SELECT": [
+     "claimed_at",
+     "connection_id",
+     "created_at",
+     "expires_at",
+     "finished_at",
+     "id",
+     "label",
+     "login_hint",
+     "outcome",
+     "person_id",
+     "provider",
+     "scopes",
+     "services",
+     "user_id"
+    ]
+   }
+  },
+  "workspace_secrets": {
+   "authenticated": {
+    "SELECT": [
+     "created_at",
+     "hint",
+     "id",
+     "key_id",
+     "name",
+     "status",
+     "updated_at",
+     "updated_by",
+     "user_id"
+    ]
+   }
+  }
+ },
+ "sequences": {
+  "analytics_events_id_seq": {
+   "anon": [],
+   "authenticated": []
+  },
+  "kalmex_call_events_id_seq": {
+   "anon": [],
+   "authenticated": [
+    "SELECT",
+    "USAGE"
+   ]
+  },
+  "kalmex_conversation_fact_events_id_seq": {
+   "anon": [],
+   "authenticated": [
+    "SELECT",
+    "USAGE"
+   ]
+  },
+  "kalmex_flag_changes_id_seq": {
+   "anon": [],
+   "authenticated": []
+  },
+  "kalmex_service_logs_id_seq": {
+   "anon": [],
+   "authenticated": []
+  },
+  "workspace_access_events_id_seq": {
+   "anon": [],
+   "authenticated": []
+  }
+ }
+}

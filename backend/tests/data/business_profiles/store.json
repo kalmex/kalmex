@@ -1,0 +1,26 @@
+{
+  "business": "Fictional Marble Finch Goods",
+  "profile": {
+    "services": [
+      {
+        "name": "Desk tray",
+        "description": "Machined organizer for small desks",
+        "price": 35,
+        "price_unit": "per item",
+        "duration_minutes": null
+      }
+    ],
+    "customers": {
+      "area": "online worldwide",
+      "typical_customer": "Remote workers shopping for desk accessories"
+    },
+    "tone": {
+      "style": "playful",
+      "address": "first names",
+      "sign_off": "Happy organizing",
+      "words_to_avoid": [
+        "guaranteed"
+      ]
+    }
+  }
+}

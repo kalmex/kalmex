@@ -1,0 +1,31 @@
+{
+ "candidates": [
+  {
+   "content": {
+    "parts": [
+     {
+      "text": "Red",
+      "thoughtSignature": "3n0bchoeBjK3zwTt9QMsjs/6n5oISSFSuSbxpafnZdfefRtyGh4GMrfPBO31AyyOz/qfmghJIVK5JvGlp+dl1959G3IaHgYyt88E7fUDLI7P+p+aCEkhUrkm8aWn52XX"
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
+  }
+ ],
+ "usageMetadata": {
+  "promptTokenCount": 279,
+  "candidatesTokenCount": 1,
+  "totalTokenCount": 302,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 279
+   }
+  ],
+  "thoughtsTokenCount": 22
+ },
+ "modelVersion": "gemini-3.8-flash",
+ "responseId": "de7d1b721a1e0632b7cf04"
+}

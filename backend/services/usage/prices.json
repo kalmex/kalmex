@@ -1,0 +1,81 @@
+{
+  "about": "Feature 2.3: the dated price table of every paid provider the backend calls, read from each provider's public price page on the date below (US dollars, standard pay-as-you-go tier). AI model token prices live in services/ai/models.json, the one table of the adapters, the model router and this ledger (checked in docs/evidence/s10/PRICES.md); this file holds the rest (speech, video, images, embeddings) and the tool fees. Changing a price: change it here with the new date and its page.",
+  "checked_on": "2026-10-25",
+  "example_request": {"input_tokens": 1000, "output_tokens": 300},
+  "not_prices": ["fallback_per_million", "image_estimate_usd"],
+  "sources": {
+    "anthropic": "https://claude.com/pricing (anthropic.com/pricing redirects there)",
+    "openai": "https://developers.openai.com/api/docs/pricing (openai.com/api/pricing answered 403 to the reader)",
+    "google": "https://ai.google.dev/gemini-api/docs/pricing",
+    "deepgram": "https://deepgram.com/pricing",
+    "elevenlabs": "https://elevenlabs.io/pricing/api",
+    "fal": "https://fal.ai/models/fal-ai/kling-video/v3/pro/text-to-video",
+    "perplexity": "https://docs.perplexity.ai/getting-started/pricing and https://docs.perplexity.ai/docs/router/models.md: neither lists the sonar models' rates; the API returns each request's own cost, which the ledger records"
+  },
+  "providers": {
+    "deepgram": {
+      "unit": "minute of audio",
+      "prerecorded_per_minute": {"nova-3": 0.0043, "nova-3-multilingual": 0.0052, "whisper-large": 0.0048},
+      "streaming_per_minute": {"flux-general-en": 0.0065, "flux-multilingual": 0.0078, "nova-3": 0.0048,
+                               "nova-3-multilingual": 0.0058},
+      "notes": "Add-ons (redaction, entity detection) are not used by Kalmex.",
+      "tts_per_1k_characters": {"aura-2": 0.030, "aura-1": 0.015}
+    },
+    "elevenlabs": {
+      "unit": "1,000 characters of text",
+      "tts_per_1k_characters": {"eleven_multilingual_v2": 0.08, "eleven_v3": 0.08, "eleven_flash_v2_5": 0.04,
+                                "eleven_turbo_v2_5": 0.04, "eleven_flash_v2": 0.04, "eleven_turbo_v2": 0.04},
+      "stt_per_hour": {"scribe_v2": 0.22, "scribe_v2_realtime": 0.39},
+      "agents_per_minute": 0.08,
+      "notes": "The voice account is billed by plan credits with an automatic paid top-up; the per-character API rate is the ledger's price. Plans: Starter $6, Creator $22, Pro $99, Scale $299, Business $990 a month."
+    },
+    "fal": {
+      "unit": "second of generated video",
+      "per_second": {"fal-ai/kling-video/v3/pro": 0.112, "fal-ai/kling-video/v3/pro:audio": 0.168},
+      "notes": "Audio with voice control: $0.196 a second."
+    },
+    "perplexity": {
+      "unit": "request",
+      "uses_response_cost": true,
+      "fallback_per_million": {"input": 3.0, "output": 15.0},
+      "notes": "The ledger records the cost each response reports (usage.cost.total_cost). Without it the call is charged at the fallback token rate and marked estimated."
+    },
+    "openai": {
+      "images_per_million": {"gpt-image-2.6-flare": {"text_input": 5.0, "image_input": 8.0, "output": 30.0},
+                             "gpt-image-2.6-sunburst": {"text_input": 5.0, "image_input": 8.0, "output": 30.0}},
+      "images_checked_on": "2026-12-26",
+      "embeddings_per_million": {"text-embedding-3-small": 0.02, "text-embedding-3-large": 0.13},
+      "image_estimate_usd": 0.25
+    },
+    "google": {
+      "images_per_million": {"gemini-nano-banana-3": {"text_input": 1.5, "image_input": 1.5, "text_output": 7.5, "output": 30.0}},
+      "images_checked_on": "2026-12-26",
+      "embeddings_per_million": {"gemini-embedding-2": 0.20}
+    }
+  },
+  "tools": {
+    "anthropic:web_search": {"per_call": 0.010, "source": "anthropic", "text": "$10 per 1,000 searches"},
+    "anthropic:code_execution": {"per_hour": 0.05, "source": "anthropic", "text": "$0.05 per container hour after 50 free hours a day"},
+    "openai:web_search": {"per_call": 0.010, "source": "openai", "text": "$10 per 1,000 calls, plus content tokens"},
+    "google:search_grounding": {"per_call": 0.014, "source": "google", "text": "Google Search and Maps grounding, 5,000 free a month, then $14 per 1,000 (charged from the first: the free allowance is per account, not per business)"}
+  },
+  "model_table_differences_found": {
+    "Claude Sonnet 5.5": "cache read $0.10 per million on the page; models.json had $0.20 (corrected in models.json)",
+    "every other catalog model": "the same as models.json on this date (Anthropic, OpenAI and Google pages)"
+  },
+  "meter_defaults": {
+    "about": "MONEY-GATE-AFTER-LANDING fix round 1: every number the meter and a work's reservation use when a call names none, in one data home (no price, count or default of a reservation lives in code). unpriced_model_per_million: a model the catalog does not price, charged deliberately high and marked estimated. output_tokens: a call that names no output limit and whose model has no max_output_tokens. searches_per_tool: a search tool that names no limit. picture_input_tokens: about what a picture that a new one starts from takes (the chat keeps them at most 1,568 pixels long); the call holds twice as much. search_api: the search APIs' published pay-as-you-go price per credit and the credits a request takes by its depth (checked 2026-10-29, docs/WEB-SEARCH.md; the database prices the same request in work_call_amount_v2). month_cap_usd: the month cap when KALMEX_MONTHLY_AI_BUDGET_USD is unset, and the most it may be (CONTRACT 18.48 L2). audio and video: the size the meter assumes for a recording or a clip it cannot measure. other_call_usd: a priced call of no known kind.",
+    "unpriced_model_per_million": {"input": 15.0, "output": 75.0},
+    "output_tokens": {"anthropic": 8192, "openai": 16384, "google": 8192, "perplexity": 4096, "other": 8192},
+    "searches_per_tool": 5,
+    "picture_input_tokens": 1600,
+    "search_api": {
+      "perplexity": {"per_credit": 0.005, "credits": {"basic": 1}},
+      "tavily": {"per_credit": 0.008, "credits": {"basic": 1, "advanced": 2}}
+    },
+    "month_cap_usd": {"default": 150.0, "most": 100000.0},
+    "audio": {"least_seconds": 60.0, "bytes_per_second": 4000.0, "unknown_seconds": 600.0},
+    "video": {"seconds": 10},
+    "other_call_usd": 0.01
+  }
+}

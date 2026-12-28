@@ -1,0 +1,71 @@
+/* The flow chart (react/FlowChart.jsx). Its colours and strengths are settings (tokens.css, "a flow of steps"). */
+.k-flow { list-style: none; margin: 0; padding: 0; font-family: var(--k-font-sans); }
+.k-flow__row { margin: 0; padding: 0; }
+
+.k-flow__lines { display: block; width: 100%; height: var(--k-flow-gap); overflow: visible; }
+.k-flow__line, .k-flow__light { fill: none; stroke: var(--k-flow-line); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+.k-flow__light { stroke: var(--k-flow-light); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 7 9; }
+
+.k-flow .k-flow__row .k-flow__nodes:not([data-many]) { gap: 0; }
+.k-flow__nodes { display: grid; justify-items: center; }
+.k-flow__nodes[data-across="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.k-flow__nodes[data-across="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.k-flow__nodes[data-many] {
+  gap: 6px 0; padding: 8px 4px; border: 1px solid var(--k-flow-line); border-radius: calc(var(--k-radius-button) * 1px);
+}
+.k-flow__label { grid-column: 1 / -1; font-size: var(--k-size-chip); color: var(--k-flow-quiet); }
+
+.k-flow__node {
+  position: relative; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  column-gap: 9px; width: min(100%, var(--k-flow-width)); min-height: var(--k-flow-height); margin: 0; padding: 5px 11px 5px 7px;
+  font: inherit; text-align: start; cursor: pointer; color: var(--k-flow-text);
+  background: var(--k-flow-fill); border: 1px solid var(--k-flow-edge); border-radius: calc(var(--k-radius-button) * 1px);
+  transition: border-color .16s ease, background-color .16s ease; scroll-margin-block: 18px;
+}
+.k-flow__node > * { position: relative; }
+.k-flow__node[data-state] { --k-flow-tone: var(--k-flow-done); }
+.k-flow__node[data-state="running"] { --k-flow-tone: var(--k-flow-light); border-color: var(--k-flow-light); }
+.k-flow__node[data-state="waiting"] { --k-flow-tone: var(--k-gold); border-color: var(--k-flow-edge-gold); }
+.k-flow__node[data-state="failed"] { --k-flow-tone: var(--k-bad); border-color: var(--k-flow-edge-bad); }
+.k-flow__node[data-state="stopped"] { --k-flow-tone: var(--k-flow-quiet); border-style: dashed; }
+.k-flow__node[aria-expanded="true"] { background: var(--k-flow-fill-open); border-color: var(--k-flow-tone); }
+.k-flow__node:focus-visible { outline: 2px solid var(--k-focus); outline-offset: 2px; }
+
+.k-flow__icon { display: grid; place-items: center; width: 24px; height: 24px; color: var(--k-flow-tone); }
+.k-flow__icon svg { width: 16px; height: 16px; display: block; }
+.k-flow__words { display: grid; min-width: 0; }
+.k-flow__title { font-size: var(--k-size-small); line-height: 1.3; overflow-wrap: anywhere; }
+.k-flow__note { font-size: var(--k-size-chip); line-height: 1.35; color: var(--k-flow-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-flow__time { font-size: var(--k-size-chip); font-variant-numeric: tabular-nums; color: var(--k-flow-tone); white-space: nowrap; }
+
+/* side by side: the icon and the time on one line, the words under them */
+.k-flow__nodes:not([data-across="1"]) { padding-inline: 0; }
+.k-flow__nodes:not([data-across="1"]) > .k-flow__node {
+  width: calc(100% - 8px); height: 100%; grid-template-columns: auto minmax(0, 1fr); align-content: start; row-gap: 2px; padding: 5px 8px 7px;
+}
+.k-flow__nodes:not([data-across="1"]) .k-flow__time { grid-area: 1 / 2; justify-self: end; }
+.k-flow__nodes:not([data-across="1"]) .k-flow__icon { grid-area: 1 / 1; }
+.k-flow__nodes:not([data-across="1"]) .k-flow__words { grid-area: 2 / 1 / auto / span 2; padding-inline-start: 4px; }
+.k-flow__nodes[data-many] { padding-block: 8px; }
+
+/* the running step: a still glow on its own layer, only its opacity breathes */
+.k-flow__node[data-state="running"]::before {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; box-shadow: var(--k-flow-glow);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .k-flow__node:hover { background: var(--k-flow-fill-open); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-k-motion="reduce"]) .k-flow__node[data-state="running"]::before { animation: k-flow-breathe 1.8s ease-in-out infinite; }
+  :root:not([data-k-motion="reduce"]) .k-flow__light { animation: k-flow-light .7s linear infinite; }
+  :root:not([data-k-motion="reduce"]) .k-flow[data-live] .k-flow__node { animation: k-flow-in .24s var(--k-ease) backwards; }
+  :root:not([data-k-motion="reduce"]) .k-flow[data-live] .k-flow__node:nth-of-type(2) { animation-delay: .05s; }
+  :root:not([data-k-motion="reduce"]) .k-flow[data-live] .k-flow__node:nth-of-type(3) { animation-delay: .1s; }
+  :root:not([data-k-motion="reduce"]) .k-flow[data-live] .k-flow__line { animation: k-flow-line .24s var(--k-ease); }
+}
+@keyframes k-flow-breathe { 50% { opacity: .35; } }
+@keyframes k-flow-light { from { stroke-dashoffset: 16; } to { stroke-dashoffset: 0; } }
+@keyframes k-flow-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } }
+@keyframes k-flow-line { from { opacity: 0; } }
+@media (forced-colors: active) { .k-flow__line { stroke: CanvasText; } }

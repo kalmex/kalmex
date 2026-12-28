@@ -1,0 +1,38 @@
+{
+ "candidates": [
+  {
+   "content": {
+    "parts": [
+     {
+      "text": "KX119",
+      "thoughtSignature": "glTDKakoUPbVOd03b0gW7idkUX2l4CNVFK9DMWRIDXqCVMMpqShQ9tU53TdvSBbuJ2RRfaXgI1UUr0MxZEgNeoJUwympKFD21TndN29IFu4nZFF9peAjVRSvQzFkSA16"
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
+  }
+ ],
+ "usageMetadata": {
+  "promptTokenCount": 8031,
+  "candidatesTokenCount": 4,
+  "totalTokenCount": 8070,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 8031
+   }
+  ],
+  "thoughtsTokenCount": 35,
+  "cachedContentTokenCount": 7884,
+  "cacheTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 7884
+   }
+  ]
+ },
+ "modelVersion": "gemini-3.8-flash",
+ "responseId": "8254c329a92850f6d539dd"
+}

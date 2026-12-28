@@ -1,0 +1,10 @@
+{
+  "about": "S18 - HELD-ACTION-CARD fix round 2, rule 1: every way work starts from a conversation. Each reads whether outside text has entered the conversation through services/agent/outside.py of_conversation (start) before it can act. tests/test_outside_starts.py walks every entry: a conversation that read an outside e-mail earlier, then the path starts work that wants an automatic action; it must wait on its card. A new start path is added here and to that walk in the same change.",
+  "starts": {
+    "v2_request": {
+      "runtime": "request_record",
+      "where": "services/mind/actions.py ask",
+      "what": "A turn that saw outside content must ask on a card even with a standing permission."
+    }
+  }
+}

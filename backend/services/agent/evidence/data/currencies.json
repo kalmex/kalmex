@@ -1,0 +1,39 @@
+{
+  "about": "Currencies beyond the defaults table (backend/services/locale_defaults.py CURRENCIES, which keeps its own codes, signs and names): the active ISO 4217 codes, the signs that name one currency, and the signs several currencies share (the first is the reading when neither the business's currency nor a source decides). Language-neutral: the names people write are in <lang>.json currency_names. A code is read only in upper case beside a number; codes that are also common words are read only after the number (after_only). A sign that is not in either table is never read as another currency.",
+  "codes": [
+    "AED", "AFN", "ALL", "AMD", "ANG", "AOA", "ARS", "AWG", "AZN", "BAM", "BBD", "BDT", "BGN", "BHD", "BIF", "BMD", "BND",
+    "BOB", "BRL", "BSD", "BTN", "BWP", "BYN", "BZD", "CDF", "CLP", "CNY", "COP", "CRC", "CUP", "CVE", "CZK", "DJF", "DKK",
+    "DOP", "DZD", "EGP", "ERN", "ETB", "FJD", "FKP", "GEL", "GHS", "GIP", "GMD", "GNF", "GTQ", "GYD", "HKD", "HNL", "HTG",
+    "HUF", "IDR", "INR", "IQD", "IRR", "ISK", "JMD", "JOD", "KES", "KGS", "KHR", "KMF", "KPW", "KRW", "KWD", "KYD", "KZT",
+    "LAK", "LBP", "LKR", "LRD", "LSL", "LYD", "MAD", "MDL", "MGA", "MKD", "MMK", "MNT", "MOP", "MRU", "MUR", "MVR", "MWK",
+    "MXN", "MYR", "MZN", "NAD", "NGN", "NIO", "NOK", "NPR", "NZD", "OMR", "PAB", "PEN", "PGK", "PHP", "PKR", "PLN", "PYG",
+    "QAR", "RON", "RSD", "RUB", "RWF", "SAR", "SBD", "SCR", "SDG", "SEK", "SGD", "SHP", "SLE", "SOS", "SRD", "SSP", "STN",
+    "SVC", "SYP", "SZL", "THB", "TJS", "TMT", "TND", "TOP", "TRY", "TTD", "TWD", "TZS", "UAH", "UGX", "UYU", "UZS", "VES",
+    "VND", "VUV", "WST", "XAF", "XCD", "XOF", "XPF", "YER", "ZAR", "ZMW", "ZWL"
+  ],
+  "other_codes": ["BTC", "USDT"],
+  "after_only": ["ALL", "TOP", "CUP", "MOP", "BAM", "PEN", "SOS", "TRY", "MAD", "GEL", "NAD", "LAK", "AMD", "ERN", "SHP", "PHP", "BOB"],
+  "signs": {
+    "R$": "BRL", "HK$": "HKD", "NZ$": "NZD", "S$": "SGD", "MX$": "MXN", "NT$": "TWD", "RD$": "DOP", "J$": "JMD", "TT$": "TTD",
+    "₹": "INR", "₩": "KRW", "₽": "RUB", "₺": "TRY", "₫": "VND", "₱": "PHP", "₦": "NGN",
+    "₴": "UAH", "₸": "KZT", "₮": "MNT", "฿": "THB", "₵": "GHS", "₲": "PYG", "₡": "CRC",
+    "₼": "AZN", "₾": "GEL", "৳": "BDT", "₭": "LAK", "zł": "PLN", "Kč": "CZK", "E£": "EGP",
+    "RM": "MYR", "Rp": "IDR", "Rs": "INR", "Rs.": "INR", "Nis": "ILS", "Ft": "HUF", "KM": "BAM",
+    "Fr.": "CHF", "B/.": "PAB", "L.E.": "EGP", "Kc": "CZK", "zl": "PLN", "MT": "MZN", "TL": "TRY", "Ks": "MMK", "KSh": "KES", "Ksh": "KES",
+    "TSh": "TZS", "Bs": "BOB", "Gs": "PYG", "R": "ZAR"
+  },
+  "shared_signs": {
+    "Br": ["ETB", "BYN"],
+    "L": ["ALL", "HNL"],
+    "Dh": ["MAD", "AED"],
+    "Dhs": ["MAD", "AED"],
+    "Sh": ["KES", "UGX", "TZS", "SOS"],
+    "$": ["USD", "CAD", "AUD", "NZD", "SGD", "HKD", "MXN", "ARS", "CLP", "COP", "TWD", "BSD", "BBD", "BMD", "BND", "BZD",
+          "FJD", "GYD", "JMD", "KYD", "LRD", "NAD", "SBD", "SRD", "TTD", "XCD", "UYU", "DOP", "CUP"],
+    "¥": ["JPY", "CNY"],
+    "£": ["GBP", "EGP", "FKP", "GIP", "SHP", "SYP", "LBP"],
+    "kr": ["SEK", "NOK", "DKK", "ISK"],
+    "C$": ["CAD", "NIO"],
+    "₨": ["PKR", "LKR", "NPR", "MUR", "SCR"]
+  }
+}

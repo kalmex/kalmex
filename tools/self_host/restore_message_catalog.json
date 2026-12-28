@@ -1,0 +1,277 @@
+{
+  "integrity": {
+    "text": "Backup refused: a file is missing or its checksum does not match. See docs/self-host/RECOVERY.md#integrity.",
+    "group": "backup",
+    "states": ["installed"]
+  },
+  "manifest": {
+    "text": "Backup refused: its database inventory is missing or invalid. See docs/self-host/RECOVERY.md#manifest.",
+    "group": "backup",
+    "states": ["installed"]
+  },
+  "schema": {
+    "text": "Backup refused: a database schema is missing. See docs/self-host/RECOVERY.md#schema.",
+    "group": "backup",
+    "states": ["installed"]
+  },
+  "table": {
+    "text": "Backup refused: a database table is missing. See docs/self-host/RECOVERY.md#table.",
+    "group": "backup",
+    "states": ["installed"]
+  },
+  "rows": {
+    "text": "Backup refused: a database table has a different row count. See docs/self-host/RECOVERY.md#rows.",
+    "group": "backup",
+    "states": ["installed"]
+  },
+  "version": {
+    "text": "Backup refused: its database does not match the installed Kalmex version. See docs/self-host/RECOVERY.md#version.",
+    "group": "backup",
+    "states": ["installed"]
+  },
+  "archive": {
+    "text": "Backup refused: the database archive could not be restored. See docs/self-host/RECOVERY.md#archive.",
+    "group": "backup",
+    "states": ["installed"]
+  },
+  "contents": {
+    "text": "Backup refused: the restored database differs from the inventory. See docs/self-host/RECOVERY.md#contents.",
+    "group": "backup",
+    "states": ["installed"]
+  },
+  "installation": {
+    "text": "Backup refused: its installation state is missing or invalid. See docs/self-host/RECOVERY.md#installation.",
+    "group": "backup",
+    "states": ["installed"]
+  },
+  "newer": {
+    "text": "This backup is from a newer Kalmex. Install that version first. See docs/self-host/RECOVERY.md#newer.",
+    "group": "backup",
+    "states": ["installed"]
+  },
+  "finished": {
+    "text": "Finished the interrupted restore after the database switched. Open Kalmex after startup.",
+    "group": "outcome",
+    "states": ["installed"]
+  },
+  "undone": {
+    "text": "Cleared the interrupted restore staging data. Open the original installation after startup.",
+    "group": "outcome",
+    "states": ["installed"]
+  },
+  "not_started": {
+    "text": "The interrupted restore left no staged data. Open the original installation after startup.",
+    "group": "outcome",
+    "states": ["installed"]
+  },
+  "committed_cleanup": {
+    "text": "Cleared the restore journal after a completed switch. Open the restored installation after startup.",
+    "group": "outcome",
+    "states": ["installed"]
+  },
+  "orphans_cleared": {
+    "text": "Cleared leftover staging data from an earlier restore. Open Kalmex after startup.",
+    "group": "outcome",
+    "states": ["installed"]
+  },
+  "journal_invalid": {
+    "text": "Restore recovery stopped because the journal is unreadable or has unexpected fields. See docs/self-host/RECOVERY.md#journal-invalid.",
+    "group": "recovery",
+    "states": ["invalid_journal"]
+  },
+  "journal_foreign": {
+    "text": "Restore recovery stopped because the journal does not match this installation. See docs/self-host/RECOVERY.md#journal-foreign.",
+    "group": "recovery",
+    "states": ["journal_only", "journal_staged"]
+  },
+  "journal_exists": {
+    "text": "A restore journal already exists. See docs/self-host/RECOVERY.md#journal-exists.",
+    "group": "recovery",
+    "states": ["journal_only", "journal_staged"]
+  },
+  "decision": {
+    "text": "Restore recovery stopped because the database switch could not be confirmed. See docs/self-host/RECOVERY.md#decision.",
+    "group": "recovery",
+    "states": ["installed", "journal_only", "journal_staged", "stage_database_only"]
+  },
+  "staged_missing": {
+    "text": "Restore recovery stopped because the staged copies are missing or the restore folders are inconsistent. See docs/self-host/RECOVERY.md#staged-missing.",
+    "group": "recovery",
+    "states": ["journal_only", "journal_staged", "journal_archived"]
+  },
+  "state_missing": {
+    "text": "Restore recovery stopped because the staged installation state is missing. See docs/self-host/RECOVERY.md#state-missing.",
+    "group": "recovery",
+    "states": ["journal_only", "journal_archived"]
+  },
+  "files_incomplete": {
+    "text": "Restore recovery stopped because a staged file or its inventory is missing, changed or unreadable. See docs/self-host/RECOVERY.md#files-incomplete.",
+    "group": "recovery",
+    "states": ["journal_staged", "journal_archived"]
+  },
+  "orphan_committed": {
+    "text": "The database switch already committed, but its restore journal is missing. See docs/self-host/RECOVERY.md#orphan-committed.",
+    "group": "recovery",
+    "states": ["staged", "archived"]
+  },
+  "orphan_uncertain": {
+    "text": "The restore journal is missing and leftover staging may belong to a committed database switch. See docs/self-host/RECOVERY.md#orphan-uncertain.",
+    "group": "recovery",
+    "states": ["staged", "archived"]
+  },
+  "db_unavailable": {
+    "text": "PostgreSQL is unavailable to maintenance. See docs/self-host/RECOVERY.md#db-unavailable.",
+    "group": "maintenance",
+    "states": ["empty", "installed", "journal_only", "staged", "archived"]
+  },
+  "db_access": {
+    "text": "Maintenance could not sign in to PostgreSQL with the installation credentials. See docs/self-host/RECOVERY.md#db-access.",
+    "group": "maintenance",
+    "states": ["empty", "installed", "journal_only", "journal_staged", "staged"]
+  },
+  "lock_held": {
+    "text": "Another maintenance command holds the lock. See docs/self-host/RECOVERY.md#lock-held.",
+    "group": "maintenance",
+    "states": ["locked_empty", "locked_installed"]
+  },
+  "switch_undone": {
+    "text": "The database switch failed and its staging data was cleared. See docs/self-host/RECOVERY.md#switch-undone.",
+    "group": "maintenance",
+    "states": ["installed"]
+  },
+  "staging_undone": {
+    "text": "A PostgreSQL error stopped restore staging. Its staging data was cleared. See docs/self-host/RECOVERY.md#staging-undone.",
+    "group": "maintenance",
+    "states": ["installed"]
+  },
+  "db_operation_failed": {
+    "text": "A PostgreSQL operation failed during maintenance. See docs/self-host/RECOVERY.md#db-operation-failed.",
+    "group": "maintenance",
+    "states": ["any"]
+  },
+  "committed_pending": {
+    "text": "The database switch committed, but maintenance could not finish. See docs/self-host/RECOVERY.md#committed-pending.",
+    "group": "maintenance",
+    "states": ["journal_only", "journal_staged", "journal_archived", "installed"]
+  },
+  "storage_failed": {
+    "text": "Maintenance could not read or write an installation or backup path. See docs/self-host/RECOVERY.md#storage-failed.",
+    "group": "maintenance",
+    "states": ["any"]
+  },
+  "maintenance_failed": {
+    "text": "Maintenance stopped before it could complete the requested operation. See docs/self-host/RECOVERY.md#maintenance-failed.",
+    "group": "maintenance",
+    "states": ["any"]
+  },
+  "invalid_backup_name": {
+    "text": "The backup name is invalid. See docs/self-host/RECOVERY.md#invalid-backup-name.",
+    "group": "maintenance",
+    "states": ["any"]
+  },
+  "invalid_maintenance": {
+    "text": "The maintenance command is invalid. See docs/self-host/RECOVERY.md#invalid-maintenance.",
+    "group": "maintenance",
+    "states": ["any"]
+  },
+  "docker_failed": {
+    "text": "Docker operation failed. See docs/self-host/RECOVERY.md#docker-failed.",
+    "group": "host",
+    "states": ["any"]
+  },
+  "docker_unavailable": {
+    "text": "Docker could not be started by Kalmex. See docs/self-host/RECOVERY.md#docker-unavailable.",
+    "group": "host",
+    "states": ["any"]
+  },
+  "db_start_failed": {
+    "text": "Docker could not start PostgreSQL and wait for it to become healthy. See docs/self-host/RECOVERY.md#db-start-failed.",
+    "group": "host",
+    "states": ["any"]
+  },
+  "port_busy": {
+    "text": "Web port {port} is busy. See docs/self-host/RECOVERY.md#port-busy.",
+    "group": "host",
+    "states": ["any"]
+  },
+  "port_invalid": {
+    "text": "The web port is invalid. See docs/self-host/RECOVERY.md#port-invalid.",
+    "group": "host",
+    "states": ["any"]
+  },
+  "upgrade_source": {
+    "text": "The upgrade source is missing compose.yaml. See docs/self-host/RECOVERY.md#upgrade-source.",
+    "group": "host",
+    "states": ["any"]
+  },
+  "upgrade_name": {
+    "text": "The next release's folder belongs to another installation. Nothing was changed. See docs/self-host/RECOVERY.md#upgrade-name.",
+    "group": "host",
+    "states": ["any"]
+  },
+  "folder_foreign": {
+    "text": "This name belongs to the installation of another folder. Its data was not touched. See docs/self-host/RECOVERY.md#folder-foreign.",
+    "group": "startup",
+    "states": ["any"]
+  },
+  "service_recovery": {
+    "text": "Restore recovery must finish before services start. Run kalmex up.",
+    "group": "service",
+    "states": ["journal_only", "journal_staged", "staged", "archived", "pending_only"]
+  },
+  "ready": {
+    "text": "Kalmex is ready at {origin}",
+    "group": "host",
+    "states": ["installed"]
+  },
+  "already_running": {
+    "text": "Kalmex is already running at {origin}",
+    "group": "host",
+    "states": ["installed"]
+  },
+  "backup_complete": {
+    "text": "Completed. Verified backup: backups/{snapshot}",
+    "group": "host",
+    "states": ["installed"]
+  },
+  "installation_missing": {
+    "text": "The active installation state is missing. See docs/self-host/RECOVERY.md#installation-missing.",
+    "group": "startup",
+    "states": ["empty", "missing_installation"]
+  },
+  "provision_failed": {
+    "text": "Database preparation failed. See docs/self-host/RECOVERY.md#provision-failed.",
+    "group": "startup",
+    "states": ["installed"]
+  },
+  "password_changed": {
+    "text": "The password is changed and every device is signed out. Log in with the new one.",
+    "group": "host",
+    "states": ["installed"]
+  },
+  "passwords_differ": {
+    "text": "The two passwords are not the same. Nothing was changed.",
+    "group": "host",
+    "states": ["installed"]
+  },
+  "password_no_account": {
+    "text": "No account of this installation has that email. Nothing was changed.",
+    "group": "host",
+    "states": ["installed"]
+  },
+  "password_refused": {
+    "text": "The new password is too short or too simple. Nothing was changed.",
+    "group": "host",
+    "states": ["installed"]
+  },
+  "password_failed": {
+    "text": "The password was not changed. See docs/self-host/RECOVERY.md#password-failed.",
+    "group": "host",
+    "states": ["installed"]
+  },
+  "maintenance_result": {
+    "text": "{result}",
+    "group": "result",
+    "states": ["installed"]
+  }
+}

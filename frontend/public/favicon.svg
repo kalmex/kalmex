@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <defs>
+    <radialGradient id="core" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#bff4ff"/>
+      <stop offset="42%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ringGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="58%" stop-color="#f5a623" stop-opacity="0"/>
+      <stop offset="82%" stop-color="#f5a623" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#f5a623" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- dark tile so the mark reads in any browser theme -->
+  <rect x="0" y="0" width="48" height="48" rx="11" fill="#0a1622"/>
+  <!-- soft gold ring glow -->
+  <circle cx="24" cy="24" r="16.5" fill="url(#ringGlow)"/>
+  <!-- the gold ring -->
+  <circle cx="24" cy="24" r="14.5" fill="none" stroke="#f5a623" stroke-width="2.6"/>
+  <!-- cyan core + bright center -->
+  <circle cx="24" cy="24" r="10" fill="url(#core)"/>
+  <circle cx="24" cy="24" r="4.4" fill="#eafdff"/>
+</svg>

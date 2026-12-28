@@ -1,0 +1,88 @@
+[data-hud="approval-summary"] { white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-testid="chat2-approval"], [data-testid="chat2-approval-outcome"] { min-inline-size: 0; overflow-wrap: anywhere; }
+[data-testid="chat2-open-items"] .k-link { color: var(--k-hud-text); }
+@media (max-width: 719px) {
+  [data-testid="chat2-open-items"] a { display: inline-block; min-block-size: var(--k-touch); max-inline-size: 100%; margin-block: 4px; }
+}
+[data-testid="chat2-answer"] { scroll-margin-block-start: 28px; }
+[data-hud="msg-user"] { color: var(--k-gold-soft); }
+[data-hud="msg-table"], [data-hud="msg-table"] :is(.k-table__head > *, .k-kv__key),
+[data-hud="msg-text"] :is(h1, h2, h3, blockquote) { color: var(--k-cyan-ice); }
+[data-hud="msg-kalmex"] .k-link { color: var(--k-cyan-bright); text-decoration: underline; }
+[data-hud="msg-list"], [data-hud="msg-table"] { min-inline-size: 0; overflow-wrap: anywhere; }
+[data-hud="msg-text"], [data-hud="msg-user"] { min-width: 0; overflow-wrap: anywhere; }
+/* the writing caret is a character (a thin bar in the HUD's cyan), not a drawn block: inside an exchange window only the
+   kit's declared parts draw a ground of their own*/
+[data-hud="msg-text"][data-writing] .k-markdown > :last-child::after {
+  content: "\258F"; margin-inline-start: 2px; color: var(--k-hud-cyan); font-style: normal; animation: blink 1s step-end infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-hud="msg-text"][data-writing] .k-markdown > :last-child::after { animation: none; }
+}
+[data-phone="true"] [data-hud="composer"] textarea { order: -1; flex: 1 0 100% !important; min-height: 30px; }
+
+/* Hebrew labels: the kit's own rule (kit.css, :lang(he) .k-label) */
+
+/* the chats list: a title takes up to two lines and then ends in "..."; the row with the focus, or the one a
+   finger rested on, shows its whole title (no hover-only title). The title is its own isolate (dir="auto"), so an
+   English title in Hebrew ends in "..." on its own end side. */
+[data-hud="chats-window"] .k-menu__name { white-space: normal; }
+[data-hud="chats-window"] .k-menu__name > [data-title] {
+  overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+}
+[data-hud="chats-window"] [data-whole="true"] .k-menu__name > [data-title],
+[data-hud="chats-window"] .k-menu__item:focus-visible .k-menu__name > [data-title] { display: block; -webkit-line-clamp: unset; line-clamp: none; }
+
+/* the composer: no hard ring on the textarea; the whole chat box takes a soft 2px glow when the field has keyboard
+   focus. The longer selector beats hud.css ".hud-root :focus-visible". */
+.hud-root .hud-chat-input:focus-visible, .hud-chat-input:focus-visible { outline: none; }
+
+[data-hud="composer"]:has(.hud-chat-input:focus-visible) {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--k-hud-cyan) 60%, transparent), 0 0 18px color-mix(in srgb, var(--k-hud-cyan) 40%, transparent);
+}
+
+/* the reply's model and price stay closed behind one small glowing dot; the button is a 44px target around it */
+.chat-cost-dot { display: grid; place-items: center; width: var(--k-touch); height: var(--k-touch); margin-inline-start: -10px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.chat-cost-dot:focus-visible { outline: 2px solid var(--k-focus); outline-offset: 0; border-radius: 50%; }
+/* the new chat's price dot draws the kit's Dot inside the plain button, the same look*/
+.chat-cost-dot[data-dot] > .k-dot { width: 6px; height: 6px; box-shadow: 0 0 7px var(--k-hud-cyan); transition: box-shadow .2s ease; }
+.chat-cost-dot[data-dot]:hover > .k-dot, .chat-cost-dot[data-dot][aria-expanded="true"] > .k-dot { box-shadow: 0 0 12px 2px var(--k-hud-cyan); }
+
+/* a chat's row and its opened actions (Rename, Delete) keep the menu's own gap, so no two frames touch */
+[data-hud="chats-window"] [data-chat-item] { display: grid; gap: 8px; }
+[data-hud="chats-window"] [data-chat-row] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+/* a control on the transcript's status line (Stop) is no taller than the line: the kit's compact button takes its
+   height from --k-ibtn-size, so the line sets that token to its own line height; the line does not grow (S18 lows, 2)*/
+[data-hud="status-line"] { --k-ibtn-size: 1lh; --k-btn-height-compact: 1lh; }
+[data-hud="status-line"] .k-btn, [data-hud="status-line"] .k-btn > .k-in { font-size: inherit; }
+[data-hud="status-line"] .k-btn--compact > .k-in { padding-block: 0; }
+/* Stop looks as small as its line, but a finger still gets the kit's full touch target: an invisible hit area, no visual change. */
+[data-hud="status-line"] .k-btn { position: relative; }
+[data-hud="status-line"] .k-btn::after { content: ""; position: absolute; inset-inline-start: 50%; inset-block-start: 50%;
+  inline-size: max(100%, var(--k-touch)); block-size: var(--k-touch); transform: translate(-50%, -50%); }
+[dir="rtl"] [data-hud="status-line"] .k-btn::after { transform: translate(50%, -50%); }
+
+[data-hud="chat-panel"] [data-hud="composer"] {
+  margin-inline-start: var(--chat-inset, 0px);
+  margin-inline-end: calc(var(--chat-inset, 0px) + var(--chat-scrollbar, 0px));
+}
+[data-phone="true"] { --chat-inset: 10px; }
+[data-hud="composer-model"] { min-inline-size: 0; }
+[data-hud="model-choice"] { display: inline-flex; align-items: center; gap: 8px; min-inline-size: 0; }
+/* on a phone the model that answers instead stands under the chosen one: beside it there is no room for both names */
+[data-phone="true"] [data-hud="model-choice"]:has([data-testid="chat-model-instead"]) { flex-direction: column; align-items: flex-start; gap: 2px; }
+[data-hud="composer"] [data-testid="chat-model"] {
+  min-inline-size: 0;
+  max-inline-size: min(14rem, 36vw);
+  font-size: var(--k-size-chip);
+}
+[data-testid="chat-model"] > .k-in { min-inline-size: 0; }
+[data-testid="chat-model"] > .k-in > :last-child {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}

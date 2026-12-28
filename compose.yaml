@@ -1,0 +1,544 @@
+{
+  "services": {
+    "init": {
+      "build": {
+        "context": ".",
+        "dockerfile": "deploy/self-host/Bootstrap.Dockerfile"
+      },
+      "volumes": [
+        "secrets:/secrets",
+        "startup-tools:/startup",
+        "storage:/storage:ro",
+        "database:/pgdata:ro",
+        "public:/public",
+        "./.self-host:/folder"
+      ],
+      "restart": "no"
+    },
+    "db": {
+      "image": "supabase/postgres:15.8.1.085@sha256:af083ef64d0408c8f098ee6f5c364a59b26f36fbc0f3a334a62c5c1d57362e9b",
+      "user": "0:0",
+      "entrypoint": [
+        "/startup/sh",
+        "/startup-entrypoint.sh",
+        "db",
+        "docker-entrypoint.sh"
+      ],
+      "command": [
+        "postgres",
+        "-c",
+        "config_file=/etc/postgresql/postgresql.conf",
+        "-c",
+        "log_statement=none"
+      ],
+      "depends_on": {
+        "init": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "volumes": [
+        "secrets:/secrets:ro",
+        "startup-tools:/startup:ro",
+        "./tools/self_host:/startup-code/tools/self_host:ro",
+        "./deploy/self-host/entrypoint.sh:/startup-entrypoint.sh:ro",
+        "storage:/storage:ro",
+        "database:/var/lib/postgresql/data"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "pg_isready -U postgres -d postgres -h localhost"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 30,
+        "start_period": "60s"
+      },
+      "restart": "unless-stopped"
+    },
+    "provision": {
+      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-local}",
+      "pull_policy": "never",
+      "build": {
+        "context": ".",
+        "dockerfile": "deploy/self-host/Backend.Dockerfile"
+      },
+      "entrypoint": [
+        "/startup/sh",
+        "/startup-entrypoint.sh",
+        "backend"
+      ],
+      "volumes": [
+        "startup-tools:/startup:ro",
+        "./tools/self_host:/startup-code/tools/self_host:ro",
+        "./deploy/self-host/entrypoint.sh:/startup-entrypoint.sh:ro",
+        "storage:/storage:ro",
+        "secrets:/secrets:ro"
+      ],
+      "environment": {
+        "ALLOWED_ORIGIN": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}",
+        "SITE_ORIGINS": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}"
+      },
+      "command": [
+        "python",
+        "/app/deploy/self-host/provision.py",
+        "provision"
+      ],
+      "depends_on": {
+        "recover": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "restart": "no"
+    },
+    "auth": {
+      "image": "supabase/gotrue:v2.199.0@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f",
+      "user": "0:0",
+      "entrypoint": [
+        "/startup/sh",
+        "/startup-entrypoint.sh",
+        "auth",
+        "/usr/local/bin/auth"
+      ],
+      "depends_on": {
+        "provision": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "volumes": [
+        "secrets:/secrets:ro",
+        "startup-tools:/startup:ro",
+        "./tools/self_host:/startup-code/tools/self_host:ro",
+        "./deploy/self-host/entrypoint.sh:/startup-entrypoint.sh:ro",
+        "storage:/storage:ro",
+        "./frontend/src/shell/auth/minimum.json:/password-minimum:ro"
+      ],
+      "environment": {
+        "GOTRUE_API_HOST": "0.0.0.0",
+        "GOTRUE_API_PORT": 9999,
+        "GOTRUE_DB_DRIVER": "postgres",
+        "GOTRUE_SITE_URL": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}",
+        "API_EXTERNAL_URL": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}/supabase",
+        "GOTRUE_JWT_ADMIN_ROLES": "service_role",
+        "GOTRUE_JWT_AUD": "authenticated",
+        "GOTRUE_JWT_DEFAULT_GROUP_NAME": "authenticated",
+        "GOTRUE_JWT_EXP": 3600,
+        "GOTRUE_EXTERNAL_EMAIL_ENABLED": "true",
+        "GOTRUE_MAILER_AUTOCONFIRM": "true",
+        "GOTRUE_MAILER_OTP_EXP": 3600,
+        "GOTRUE_MAILER_OTP_LENGTH": 10,
+        "GOTRUE_RATE_LIMIT_HEADER": "X-Forwarded-For",
+        "GOTRUE_DISABLE_SIGNUP": "false",
+        "GOTRUE_SMTP_HOST": "${KALMEX_SMTP_HOST:-}",
+        "GOTRUE_SMTP_PORT": "${KALMEX_SMTP_PORT:-587}",
+        "GOTRUE_SMTP_USER": "${KALMEX_SMTP_USER:-}",
+        "GOTRUE_SMTP_PASS": "${KALMEX_SMTP_PASSWORD:-}",
+        "GOTRUE_SMTP_ADMIN_EMAIL": "${KALMEX_SMTP_FROM:-noreply@localhost}",
+        "GOTRUE_SMTP_SENDER_NAME": "Kalmex",
+        "GOTRUE_MAILER_NOTIFICATIONS_PASSWORD_CHANGED_ENABLED": "true",
+        "GOTRUE_MAILER_TEMPLATES_PASSWORD_CHANGED_NOTIFICATION": "http://gateway:8000/mail-templates/password-changed.html",
+        "GOTRUE_MAILER_SUBJECTS_PASSWORD_CHANGED_NOTIFICATION": "Your Kalmex password was changed",
+        "GOTRUE_MAILER_NOTIFICATIONS_MFA_FACTOR_ENROLLED_ENABLED": "true",
+        "GOTRUE_MAILER_TEMPLATES_MFA_FACTOR_ENROLLED_NOTIFICATION": "http://gateway:8000/mail-templates/mfa-enrolled.html",
+        "GOTRUE_MAILER_SUBJECTS_MFA_FACTOR_ENROLLED_NOTIFICATION": "Two-step verification was added to your Kalmex account",
+        "GOTRUE_MAILER_NOTIFICATIONS_MFA_FACTOR_UNENROLLED_ENABLED": "true",
+        "GOTRUE_MAILER_TEMPLATES_MFA_FACTOR_UNENROLLED_NOTIFICATION": "http://gateway:8000/mail-templates/mfa-unenrolled.html",
+        "GOTRUE_MAILER_SUBJECTS_MFA_FACTOR_UNENROLLED_NOTIFICATION": "Two-step verification was removed from your Kalmex account",
+        "GOTRUE_MAILER_TEMPLATES_CONFIRMATION": "http://gateway:8000/mail-templates/confirm-signup.html",
+        "GOTRUE_MAILER_SUBJECTS_CONFIRMATION": "Confirm your email",
+        "GOTRUE_MAILER_TEMPLATES_RECOVERY": "http://gateway:8000/mail-templates/reset-password.html",
+        "GOTRUE_MAILER_SUBJECTS_RECOVERY": "Choose a new password",
+        "GOTRUE_MAILER_TEMPLATES_MAGIC_LINK": "http://gateway:8000/mail-templates/magic-link.html",
+        "GOTRUE_MAILER_SUBJECTS_MAGIC_LINK": "Sign in to Kalmex",
+        "GOTRUE_MAILER_TEMPLATES_INVITE": "http://gateway:8000/mail-templates/invite.html",
+        "GOTRUE_MAILER_SUBJECTS_INVITE": "You are invited to Kalmex",
+        "GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED": "true",
+        "GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_URI": "pg-functions://postgres/kalmex_private/sign_in_try_hook",
+        "GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED": "true",
+        "GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_URI": "pg-functions://postgres/kalmex_private/sign_in_try_hook"
+      },
+      "restart": "unless-stopped",
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://localhost:9999/health"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 30
+      }
+    },
+    "rest": {
+      "image": "postgrest/postgrest:v16.3@sha256:ec0e25a4e24b0a3bc5e4f011369bfc736bd1b19f513bd01079b86329a7636962",
+      "user": "0:0",
+      "entrypoint": [
+        "/startup/sh",
+        "/startup-entrypoint.sh",
+        "rest",
+        "/bin/postgrest"
+      ],
+      "depends_on": {
+        "provision": {
+          "condition": "service_completed_successfully"
+        }
+      },
+      "volumes": [
+        "secrets:/secrets:ro",
+        "startup-tools:/startup:ro",
+        "./tools/self_host:/startup-code/tools/self_host:ro",
+        "./deploy/self-host/entrypoint.sh:/startup-entrypoint.sh:ro",
+        "storage:/storage:ro"
+      ],
+      "environment": {
+        "PGRST_DB_SCHEMAS": "public",
+        "PGRST_DB_ANON_ROLE": "anon",
+        "PGRST_DB_EXTRA_SEARCH_PATH": "public,extensions"
+      },
+      "restart": "unless-stopped"
+    },
+    "storage": {
+      "image": "supabase/storage-api:v1.25.7@sha256:018be0ff5342008ba8fa1db2f093c4554094d8915ab2b9d4a339f9d1e30dae19",
+      "user": "0:0",
+      "entrypoint": [
+        "/startup/sh",
+        "/startup-entrypoint.sh",
+        "storage",
+        "docker-entrypoint.sh"
+      ],
+      "command": [
+        "node",
+        "dist/start/server.js"
+      ],
+      "depends_on": {
+        "provision": {
+          "condition": "service_completed_successfully"
+        },
+        "rest": {
+          "condition": "service_started"
+        }
+      },
+      "volumes": [
+        "secrets:/secrets:ro",
+        "startup-tools:/startup:ro",
+        "./tools/self_host:/startup-code/tools/self_host:ro",
+        "./deploy/self-host/entrypoint.sh:/startup-entrypoint.sh:ro",
+        "storage:/storage:ro",
+        "storage:/var/lib/storage"
+      ],
+      "environment": {
+        "POSTGREST_URL": "http://rest:3000",
+        "STORAGE_BACKEND": "file",
+        "FILE_STORAGE_BACKEND_PATH": "/var/lib/storage",
+        "TENANT_ID": "kalmex",
+        "REGION": "local",
+        "GLOBAL_S3_BUCKET": "kalmex",
+        "FILE_SIZE_LIMIT": 52428800,
+        "ENABLE_IMAGE_TRANSFORMATION": "false",
+        "TUS_USE_FILE_VERSION_SEPARATOR": "true"
+      },
+      "restart": "unless-stopped",
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:5000/status').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+        ],
+        "interval": "5s",
+        "timeout": "5s",
+        "retries": 30
+      }
+    },
+    "migrate": {
+      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-local}",
+      "pull_policy": "never",
+      "build": {
+        "context": ".",
+        "dockerfile": "deploy/self-host/Backend.Dockerfile"
+      },
+      "entrypoint": [
+        "/startup/sh",
+        "/startup-entrypoint.sh",
+        "backend"
+      ],
+      "volumes": [
+        "startup-tools:/startup:ro",
+        "./tools/self_host:/startup-code/tools/self_host:ro",
+        "./deploy/self-host/entrypoint.sh:/startup-entrypoint.sh:ro",
+        "storage:/storage:ro",
+        "secrets:/secrets:ro"
+      ],
+      "environment": {
+        "ALLOWED_ORIGIN": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}",
+        "SITE_ORIGINS": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}",
+        "KALMEX_ALLOW_SIGNUP": "${KALMEX_ALLOW_SIGNUP:-}"
+      },
+      "command": [
+        "python",
+        "/app/deploy/self-host/provision.py",
+        "migrate"
+      ],
+      "depends_on": {
+        "auth": {
+          "condition": "service_healthy"
+        },
+        "storage": {
+          "condition": "service_healthy"
+        }
+      },
+      "restart": "no"
+    },
+    "gateway": {
+      "image": "nginx:1.28.0-alpine@sha256:30f1c0d78e0ad60901648be663a710bdadf19e4c10ac6782c235200619158284",
+      "volumes": [
+        "./deploy/self-host/gateway.conf:/etc/nginx/conf.d/default.conf:ro",
+        "./deploy/self-host/mail:/mail-templates:ro"
+      ],
+      "depends_on": {
+        "auth": {
+          "condition": "service_started"
+        },
+        "storage": {
+          "condition": "service_started"
+        },
+        "rest": {
+          "condition": "service_started"
+        }
+      },
+      "restart": "unless-stopped"
+    },
+    "backend": {
+      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-local}",
+      "pull_policy": "never",
+      "build": {
+        "context": ".",
+        "dockerfile": "deploy/self-host/Backend.Dockerfile"
+      },
+      "entrypoint": [
+        "/startup/sh",
+        "/startup-entrypoint.sh",
+        "backend"
+      ],
+      "volumes": [
+        "startup-tools:/startup:ro",
+        "./tools/self_host:/startup-code/tools/self_host:ro",
+        "./deploy/self-host/entrypoint.sh:/startup-entrypoint.sh:ro",
+        "storage:/storage:ro",
+        "secrets:/secrets:ro",
+        "./backend/custom_tools:/app/backend/custom_tools:ro"
+      ],
+      "environment": {
+        "ALLOWED_ORIGIN": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}",
+        "SITE_ORIGINS": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}",
+        "KALMEX_PASSWORD_COUNT": "hook",
+        "KALMEX_TRUST_PROXY": "1",
+        "KALMEX_APP_URL": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}",
+        "KALMEX_BACKEND_URL": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}/api",
+        "KALMEX_CUSTOM_TOOLS": "${KALMEX_CUSTOM_TOOLS:-}",
+        "GOOGLE_OAUTH_CLIENT_ID": "${GOOGLE_OAUTH_CLIENT_ID:-}",
+        "GOOGLE_OAUTH_CLIENT_SECRET": "${GOOGLE_OAUTH_CLIENT_SECRET:-}",
+        "KALMEX_EMAIL_LOGO_URL": "${KALMEX_EMAIL_LOGO_URL:-}",
+        "KALMEX_ALLOW_SIGNUP": "${KALMEX_ALLOW_SIGNUP:-}",
+        "KALMEX_SMTP_HOST": "${KALMEX_SMTP_HOST:-}",
+        "KALMEX_SMTP_PORT": "${KALMEX_SMTP_PORT:-587}",
+        "KALMEX_SMTP_USER": "${KALMEX_SMTP_USER:-}",
+        "KALMEX_SMTP_PASSWORD": "${KALMEX_SMTP_PASSWORD:-}",
+        "KALMEX_SMTP_FROM": "${KALMEX_SMTP_FROM:-}",
+        "KALMEX_SMTP_PLAIN_HOSTS": "${KALMEX_SMTP_PLAIN_HOSTS:-}",
+        "KALMEX_MAIL_API_URL": "${KALMEX_MAIL_API_URL:-}",
+        "KALMEX_MAIL_API_KEY": "${KALMEX_MAIL_API_KEY:-}"
+      },
+      "command": ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"],
+      "extra_hosts": [
+        "host.docker.internal:host-gateway"
+      ],
+      "depends_on": {
+        "migrate": {
+          "condition": "service_completed_successfully"
+        },
+        "gateway": {
+          "condition": "service_started"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 30
+      },
+      "restart": "unless-stopped"
+    },
+    "worker": {
+      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-local}",
+      "pull_policy": "never",
+      "build": {
+        "context": ".",
+        "dockerfile": "deploy/self-host/Backend.Dockerfile"
+      },
+      "entrypoint": [
+        "/startup/sh",
+        "/startup-entrypoint.sh",
+        "backend"
+      ],
+      "volumes": [
+        "startup-tools:/startup:ro",
+        "./tools/self_host:/startup-code/tools/self_host:ro",
+        "./deploy/self-host/entrypoint.sh:/startup-entrypoint.sh:ro",
+        "storage:/storage:ro",
+        "secrets:/secrets:ro",
+        "./backend/custom_tools:/app/backend/custom_tools:ro"
+      ],
+      "environment": {
+        "KALMEX_PROCESS": "worker",
+        "KALMEX_APP_URL": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}",
+        "KALMEX_BACKEND_URL": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}/api",
+        "KALMEX_CUSTOM_TOOLS": "${KALMEX_CUSTOM_TOOLS:-}",
+        "GOOGLE_OAUTH_CLIENT_ID": "${GOOGLE_OAUTH_CLIENT_ID:-}",
+        "GOOGLE_OAUTH_CLIENT_SECRET": "${GOOGLE_OAUTH_CLIENT_SECRET:-}",
+        "KALMEX_EMAIL_LOGO_URL": "${KALMEX_EMAIL_LOGO_URL:-}",
+        "KALMEX_SMTP_HOST": "${KALMEX_SMTP_HOST:-}",
+        "KALMEX_SMTP_PORT": "${KALMEX_SMTP_PORT:-587}",
+        "KALMEX_SMTP_USER": "${KALMEX_SMTP_USER:-}",
+        "KALMEX_SMTP_PASSWORD": "${KALMEX_SMTP_PASSWORD:-}",
+        "KALMEX_SMTP_FROM": "${KALMEX_SMTP_FROM:-}",
+        "KALMEX_SMTP_PLAIN_HOSTS": "${KALMEX_SMTP_PLAIN_HOSTS:-}",
+        "KALMEX_MAIL_API_URL": "${KALMEX_MAIL_API_URL:-}",
+        "KALMEX_MAIL_API_KEY": "${KALMEX_MAIL_API_KEY:-}"
+      },
+      "extra_hosts": [
+        "host.docker.internal:host-gateway"
+      ],
+      "command": [
+        "python",
+        "worker.py"
+      ],
+      "depends_on": {
+        "migrate": {
+          "condition": "service_completed_successfully"
+        },
+        "gateway": {
+          "condition": "service_started"
+        }
+      },
+      "restart": "unless-stopped",
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "/startup/sh",
+          "/startup-entrypoint.sh",
+          "backend",
+          "python",
+          "-m",
+          "tools.self_host.worker_health"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 30
+      }
+    },
+    "web": {
+      "build": {
+        "context": ".",
+        "dockerfile": "deploy/self-host/Web.Dockerfile"
+      },
+      "environment": {
+        "KALMEX_TRUSTED_PROXY": "${KALMEX_TRUSTED_PROXY:-127.0.0.1}"
+      },
+      "ports": [
+        "127.0.0.1:${KALMEX_PORT:-8080}:8080"
+      ],
+      "networks": [
+        "default",
+        "edge"
+      ],
+      "volumes": [
+        "public:/public:ro"
+      ],
+      "depends_on": {
+        "backend": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://127.0.0.1:8080/"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 6
+      },
+      "restart": "unless-stopped"
+    },
+    "recover": {
+      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-local}",
+      "pull_policy": "never",
+      "build": {
+        "context": ".",
+        "dockerfile": "deploy/self-host/Backend.Dockerfile"
+      },
+      "volumes": [
+        "secrets:/secrets",
+        "storage:/storage",
+        "public:/public",
+        "${KALMEX_BACKUP_DIR:-./backups}:/backups"
+      ],
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy"
+        }
+      },
+      "restart": "no",
+      "command": ["python", "-m", "tools.self_host.maintenance", "recover"]
+    },
+    "maintenance": {
+      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-local}",
+      "pull_policy": "never",
+      "build": {
+        "context": ".",
+        "dockerfile": "deploy/self-host/Backend.Dockerfile"
+      },
+      "volumes": [
+        "secrets:/secrets",
+        "storage:/storage",
+        "public:/public",
+        "${KALMEX_BACKUP_DIR:-./backups}:/backups"
+      ],
+      "environment": {
+        "KALMEX_RELEASE": "${KALMEX_RELEASE:-}"
+      },
+      "profiles": [
+        "tools"
+      ],
+      "command": [
+        "python",
+        "-m",
+        "tools.self_host.maintenance"
+      ]
+    }
+  },
+  "networks": {
+    "default": null,
+    "edge": null
+  },
+  "volumes": {
+    "secrets": null,
+    "startup-tools": null,
+    "public": null,
+    "database": null,
+    "storage": null
+  }
+}

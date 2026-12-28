@@ -1,0 +1,23 @@
+{
+ "rule": "the amount's shortest decimal form rounded half away from zero to the currency's decimals; the web app (lib/format.js) and the server (services/locale_format.round_money) both read these cases in their tests",
+ "cases": [
+  ["JPY", 1234.5, "¥1,235"],
+  ["JPY", 2.5, "¥3"],
+  ["JPY", 0.5, "¥1"],
+  ["JPY", -0.5, "-¥1"],
+  ["JPY", -2.5, "-¥3"],
+  ["JPY", 1234.4, "¥1,234"],
+  ["JPY", 1235.5, "¥1,236"],
+  ["USD", 2.675, "$2.68"],
+  ["USD", 1.005, "$1.01"],
+  ["USD", 0.125, "$0.13"],
+  ["USD", -0.125, "-$0.13"],
+  ["USD", 1.045, "$1.05"],
+  ["USD", 1234.5, "$1,234.50"],
+  ["BHD", 1234.5, "BHD 1,234.500"],
+  ["BHD", 1.0005, "BHD 1.001"],
+  ["BHD", 2.0015, "BHD 2.002"],
+  ["BHD", -0.0005, "-BHD 0.001"],
+  ["KWD", 0.0125, "KWD 0.013"]
+ ]
+}

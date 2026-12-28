@@ -1,0 +1,223 @@
+# Store text with LF line endings in the repository, whatever the checkout machine uses.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.ttf binary
+*.woff2 binary
+*.wasm binary
+*.pdf binary
+
+# The release starts empty. Only explicitly selected root paths and subtrees ship.
+/* export-ignore
+
+# License, contribution and installation files, and local backup and configuration protection.
+/README.md -export-ignore
+/AGENTS.md -export-ignore
+/CLAUDE.md -export-ignore
+/TRADEMARKS.md -export-ignore
+/CONTRIBUTING.md -export-ignore
+/CONTRIBUTOR-AGREEMENT.md -export-ignore
+/SECURITY.md -export-ignore
+/LICENSE -export-ignore
+# `git archive` writes the release's tag and commit into this file; in a checkout it stays the unfilled pattern.
+/VERSION -export-ignore export-subst
+/NOTICE -export-ignore
+/THIRD-PARTY-LICENSES -text -export-ignore
+/compose.yaml -export-ignore
+/.dockerignore -export-ignore
+/.gitignore -export-ignore
+/.gitattributes -export-ignore
+/kalmex -export-ignore
+/kalmex.cmd -export-ignore
+
+# Application sources, their tests and the database schema. The baseline ships with the migrations needed
+# for upgrades. The generator writes supabase/migrations/.gitattributes to omit earlier files.
+/backend -export-ignore
+/frontend -export-ignore
+/db -export-ignore
+/supabase -export-ignore
+/supabase/* export-ignore
+/supabase/migrations -export-ignore
+/supabase/baseline -export-ignore
+/packages -export-ignore
+/packages/* export-ignore
+/packages/kalmex-ui -export-ignore
+
+# The CI a fork runs: no secret, no deploy. The hosted workflows stay private.
+/.github -export-ignore
+/.github/* export-ignore
+/.github/workflows -export-ignore
+/.github/workflows/* export-ignore
+/.github/workflows/tests.yml -export-ignore
+
+# Self-hosting inputs and the documents a developer reads. Hosted config, approvals, provider IDs, evidence and logs stay private.
+/deploy -export-ignore
+/deploy/* export-ignore
+/deploy/self-host -export-ignore
+/docs -export-ignore
+/docs/* export-ignore
+/docs/README.md -export-ignore
+/docs/DEVELOP.md -export-ignore
+/docs/EXTENDING.md -export-ignore
+/docs/ARCHITECTURE.md -export-ignore
+/docs/self-host -export-ignore
+# The chat and live-line contracts, and the list of what a forget must reach, that the tests read.
+/docs/evidence -export-ignore
+/docs/evidence/* export-ignore
+/docs/evidence/b5 -export-ignore
+/docs/evidence/b5/* export-ignore
+/docs/evidence/b5/frames.schema.json -export-ignore
+/docs/evidence/b5/frames.fixtures.json -export-ignore
+/docs/evidence/forget-f3 -export-ignore
+/docs/evidence/forget-f3/* export-ignore
+/docs/evidence/forget-f3/READER_COLUMNS.json -export-ignore
+/docs/evidence/live -export-ignore
+/docs/evidence/live/* export-ignore
+/docs/evidence/live/frames.schema.json -export-ignore
+
+# The check command and what it calls. Guards that only serve the maintainers' own process stay private.
+/tools -export-ignore
+/tools/* export-ignore
+/tools/check.py -export-ignore
+/tools/shipped_check.py -export-ignore
+/tools/known-failures.json -export-ignore
+/tools/test-times-reporter.mjs -export-ignore
+/tools/cpu_limit.py -export-ignore
+/tools/__init__.py -export-ignore
+/tools/self_host -export-ignore
+/tools/recovery -export-ignore
+/tools/ci -export-ignore
+/tools/ci/* export-ignore
+/tools/ci/setup-linux.sh -export-ignore
+/tools/guards -export-ignore
+/tools/guards/* export-ignore
+/tools/guards/secret_scan.py -export-ignore
+/tools/guards/test_secret_scan.py -export-ignore
+/tools/guards/secret-allowlist.json -export-ignore
+/tools/oauth_standin -export-ignore
+# Measurement scripts that the tests also use to read a turn.
+/tools/measure -export-ignore
+/tools/locale -export-ignore
+/tools/journeys -export-ignore
+/tools/journeys/* export-ignore
+/tools/journeys/b5_front_fake.py -export-ignore
+# Small tools that tests of the product run.
+/tools/journeys/seed_usage.py -export-ignore
+/tools/logs -export-ignore
+/tools/guards/locale_scan.py -export-ignore
+
+# Maintainer-only files inside the shipped folders.
+/backend/Procfile export-ignore
+/backend/railpack.json export-ignore
+# Snapshots of the hosted database, and the tests that compare with them; only the list of vector functions is general.
+/db/live/* export-ignore
+/db/live/pgvector-functions.txt -export-ignore
+# The rights the database platform gives its roles, which many database tests apply.
+/db/live/staging-grants-2026-11-13.json -export-ignore
+/db/parity.py export-ignore
+/db/tests/test_schema_parity.py export-ignore
+# Tests of the maintainers' own release, acceptance and review tools, or of their internal design records.
+/db/tests/test_acceptance_rights.py export-ignore
+/db/tests/test_b5_p5_r1_walk_db.py export-ignore
+/db/tests/test_fact_trail_guard.py export-ignore
+/db/tests/test_migration_baseline.py export-ignore
+/db/tests/test_migration_guard.py export-ignore
+/db/tests/test_registry_work_one_path.py export-ignore
+/db/tests/test_work_life_s1_fix2_guard.py export-ignore
+# The hosted voice worker log wrapper is unused by self-host Compose.
+/backend/voice_worker/safe_logs.py export-ignore
+# The clean-machine inventory comparison and its table classes run from the maintainers' checkout.
+/tools/self_host/inventory_check.py export-ignore
+/tools/self_host/table_classes.json export-ignore
+/frontend/vercel.json export-ignore
+/frontend/middleware.js export-ignore
+/frontend/middleware-policy.js export-ignore
+# The staging edge gate's page script is loaded only by the hosted edge (middleware.js).
+/frontend/public/_staging-gate.js export-ignore
+/frontend/*-preview.html export-ignore
+# This one preview page is what the System check browser test opens.
+/frontend/system-check-preview.html -export-ignore
+# These test the hosted access gate, compare against our own history, or read a specification kept with our records.
+/frontend/middleware.test.mjs export-ignore
+/frontend/src/hud/orb/particleParity.test.mjs export-ignore
+/frontend/src/hud/orb/streamParity.test.mjs export-ignore
+/frontend/src/hud/chat2/p4a.table.test.mjs export-ignore
+/frontend/src/hud/chat2/outgoing.table.test.mjs export-ignore
+/frontend/kit-reference.config.mjs export-ignore
+/frontend/kit-reference-tests export-ignore
+/packages/kalmex-ui/.gitattributes export-ignore
+# Pages and scripts that only the maintainers' own screenshot and audit tools open.
+/frontend/chat-checking-test.html export-ignore
+/frontend/chat-dropped-test.html export-ignore
+/frontend/chat2-p3b-test.html export-ignore
+/frontend/results-view-test.html export-ignore
+/frontend/kit-vite.config.mjs export-ignore
+/frontend/scripts/kit-baseline.mjs export-ignore
+# The mistakes we plant on purpose to test our own tests, with their runner.
+/db/tools/*_mutations.py export-ignore
+/db/tools/mutation_*.py export-ignore
+/db/tools/mutation_areas.json export-ignore
+/db/tools/business_profile export-ignore
+/db/tests/test_mutation_selection.py export-ignore
+/db/tests/test_mutation_selection_drills.py export-ignore
+# The same screen tests once more, each under a name that runner can point at, and its browser journeys. The screen
+# tests themselves ship with the web app.
+/db/tests/test_live_reader_probe.py export-ignore
+/db/tests/test_region_offset_probe.py export-ignore
+/db/tests/test_work_handoff_s3_probe.py export-ignore
+/db/tests/test_work_life_s1_probe.py export-ignore
+/db/tests/test_work_screen_probe.py export-ignore
+/db/tests/region_browser_probe.py export-ignore
+/db/tests/acceptance_controls.py export-ignore
+/db/tests/password_lock_browser.py export-ignore
+/db/tests/profile_picture_browser.py export-ignore
+/db/tests/business_profile/browser.py export-ignore
+# With the old work engine gone, these two hold only checks of database changes from before the start file.
+/db/tests/test_money_gate_amount_db.py export-ignore
+/db/tests/test_money_overrun_stop_db.py export-ignore
+# Compares with a release from before the first public one.
+/db/tools/list_audit.py export-ignore
+
+# Generated dependencies, caches, local installation data and credentials stay private.
+.git export-ignore
+node_modules export-ignore
+.venv export-ignore
+__pycache__ export-ignore
+.cache export-ignore
+dist export-ignore
+# The kit's committed script: its demo page and its package entry open it.
+/packages/kalmex-ui/dist -export-ignore
+.self-host export-ignore
+backups export-ignore
+.env* export-ignore
+/.env.example -export-ignore
+/backend/.env.example -export-ignore
+/frontend/.env.example -export-ignore
+
+# Tests of the maintainers' guards, acceptance tool, release files and hosted-only parts.
+/backend/tests/test_acceptance_judge.py export-ignore
+/backend/tests/test_acceptance_standin.py export-ignore
+/backend/tests/test_truth_ladder.py export-ignore
+/backend/tests/test_registry_runner.py export-ignore
+/backend/tests/test_registry_guard.py export-ignore
+/backend/tests/test_registry_slice4.py export-ignore
+/backend/tests/test_old_code_guard.py export-ignore
+/backend/tests/test_residue_brain_paths.py export-ignore
+/backend/tests/test_residue_context_terms.py export-ignore
+/backend/tests/test_residue_guard.py export-ignore
+/backend/tests/test_parity_guard.py export-ignore
+/backend/tests/test_guard_check_steps.py export-ignore
+/backend/tests/test_jsx_scan_calls.py export-ignore
+/backend/tests/test_sealed_model_text.py export-ignore
+/backend/tests/test_site_gate.py export-ignore
+/backend/tests/test_no_tests_in_production.py export-ignore
+/backend/tests/test_business_read_fix2.py export-ignore
+/backend/tests/test_facts_check_runner.py export-ignore
+/backend/tests/test_model_catalogue.py export-ignore
+
+# Only the hosted server loads the staging edge gate and release verdict.
+/backend/hosted.py export-ignore
+/backend/routers/site_gate.py export-ignore
+/backend/services/site_gate.py export-ignore
+/backend/services/release_health.py export-ignore

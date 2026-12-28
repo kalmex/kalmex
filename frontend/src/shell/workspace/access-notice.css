@@ -1,0 +1,15 @@
+/* The line that says why the person sees something else now (WorkspaceGate.jsx). On a computer it lies over the free middle
+   of the top edge. A phone has no free edge: there it takes its own room above the page, and what is fixed to the top of
+   the screen starts below it (--notice-room, its measured height). */
+[data-testid="access-notice"] {
+  position: fixed; inset-block-start: max(8px, env(safe-area-inset-top)); inset-inline: 8px; margin-inline: auto;
+  width: fit-content; max-width: min(560px, calc(100% - 16px)); z-index: 250;
+}
+@media (max-width: 639px) {
+  [data-testid="access-notice"] {
+    position: sticky; inset-block-start: 0; inset-inline: 0; width: auto; padding-block: max(8px, env(safe-area-inset-top)) 8px;
+  }
+  :root:has([data-testid="access-notice"]) .hud-root.hud-phone { height: calc(100dvh - var(--notice-room)); }
+  :root:has([data-testid="access-notice"]) :is(.k-stage.fixed, .k-layer) { inset-block-start: var(--notice-room); }
+  :root:has([data-testid="access-notice"]) [data-k-id="deck"] > .k-in > .k-win__bar { inset-block-start: var(--notice-room); }
+}

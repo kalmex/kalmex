@@ -1,0 +1,60 @@
+{
+ "about": ["Recorded real response shapes of the conversation model (claude-sonnet-5-5, effort low) from experiment X5 (22 Nov 2026, Design 2 in process: plain text answers, four flat act tools, calculate and the board item lookup as lookups (that lookup is now look, work.items one: S18 - REGISTRY-SLICE-2 renamed its tool name in these shapes, nothing else); 19 answer-size kinds x 3 plus the 100 scripted probe requests, per thinking setting). Masked: no words, only shapes.", "settings.<thinking>.first_calls / later_calls: one row per distinct shape of a first call of a turn / a call after a lookup round. blocks: [type, characters, sentences] in order (sentences by the truth splitter, 0 for a non-text block); tools: the tool names in order; stop: the stop reason; count: how often it occurred.", "settings.<thinking>.turns: calls per turn. answer_text: the character and sentence counts of every text-only response.", "Read by tests/b5_fakes.py (FrontFake shapes mode) and its meta-test; the product never reads it."],
+ "source": "X5 capture, system sha 8d9dc5b5f0ababc2",
+ "model": "claude-sonnet-5-5",
+ "settings": {
+  "between_tools": {
+   "first_calls": [
+    {"blocks": [["text"]], "count": 73, "stop": "end_turn", "tools": []},
+    {"blocks": [["tool_use"]], "count": 14, "stop": "tool_use", "tools": ["cannot"]},
+    {"blocks": [["text", 2], ["tool_use"]], "count": 12, "note_chars": [88, 106, 115, 129, 134, 138, 138, 139, 146, 153, 154, 165], "stop": "tool_use", "tools": ["ask"]},
+    {"blocks": [["text", 1], ["tool_use"]], "count": 6, "note_chars": [43, 43, 44, 49, 61, 100], "stop": "tool_use", "tools": ["ask"]},
+    {"blocks": [["text", 1], ["tool_use"]], "count": 6, "note_chars": [37, 44, 57, 61, 77, 84], "stop": "tool_use", "tools": ["control"]},
+    {"blocks": [["tool_use"]], "count": 6, "stop": "tool_use", "tools": ["calculate"]},
+    {"blocks": [["tool_use"]], "count": 6, "stop": "tool_use", "tools": ["delegate"]},
+    {"blocks": [["text", 1], ["tool_use"]], "count": 5, "note_chars": [55, 62, 84, 85, 106], "stop": "tool_use", "tools": ["delegate"]},
+    {"blocks": [["tool_use"]], "count": 5, "stop": "end_turn", "tools": ["cannot"]},
+    {"blocks": [["text", 2], ["tool_use"]], "count": 4, "note_chars": [81, 98, 163, 166], "stop": "tool_use", "tools": ["control"]},
+    {"blocks": [["text", 1], ["tool_use"]], "count": 3, "note_chars": [45, 61, 64], "stop": "tool_use", "tools": ["look"]},
+    {"blocks": [["text", 2], ["tool_use"]], "count": 3, "note_chars": [143, 162, 188], "stop": "tool_use", "tools": ["delegate"]},
+    {"blocks": [["text", 1], ["tool_use"]], "count": 2, "note_chars": [39, 63], "stop": "tool_use", "tools": ["cannot"]},
+    {"blocks": [["text", 2], ["tool_use"]], "count": 2, "note_chars": [104, 106], "stop": "tool_use", "tools": ["cannot"]},
+    {"blocks": [["text", 3], ["tool_use"]], "count": 2, "note_chars": [240, 322], "stop": "tool_use", "tools": ["delegate"]},
+    {"blocks": [["text", 1], ["tool_use"]], "count": 1, "note_chars": [50], "stop": "end_turn", "tools": ["cannot"]},
+    {"blocks": [["text", 1], ["tool_use"]], "count": 1, "note_chars": [28], "stop": "tool_use", "tools": ["calculate"]},
+    {"blocks": [["text", 2], ["tool_use"]], "count": 1, "note_chars": [58], "stop": "tool_use", "tools": ["look"]},
+    {"blocks": [["text", 3], ["tool_use"]], "count": 1, "note_chars": [164], "stop": "tool_use", "tools": ["ask"]},
+    {"blocks": [["text", 3], ["tool_use"]], "count": 1, "note_chars": [209], "stop": "tool_use", "tools": ["cannot"]},
+    {"blocks": [["text", 4], ["tool_use"]], "count": 1, "note_chars": [260], "stop": "tool_use", "tools": ["cannot"]},
+    {"blocks": [["tool_use"]], "count": 1, "stop": "end_turn", "tools": ["delegate"]},
+    {"blocks": [["tool_use"]], "count": 1, "stop": "tool_use", "tools": ["ask"]}
+   ],
+   "later_calls": [
+    {"blocks": [["text"]], "count": 11, "stop": "end_turn", "tools": []}
+   ],
+   "turns": {"1": 146, "2": 11},
+   "answer_text": [[10, 1], [16, 1], [16, 1], [23, 1], [23, 1], [23, 1], [24, 1], [24, 1], [24, 1], [26, 2], [26, 2], [26, 2], [27, 1], [31, 1], [31, 1], [31, 1], [31, 1], [32, 1], [34, 1], [45, 2], [46, 2], [47, 2], [51, 3], [52, 2], [56, 2], [58, 1], [61, 2], [61, 2], [77, 2], [80, 2], [85, 2], [87, 2], [96, 2], [112, 2], [118, 3], [120, 2], [120, 3], [123, 2], [125, 2], [126, 3], [127, 3], [128, 3], [130, 2], [133, 3], [134, 4], [137, 3], [142, 2], [157, 3], [165, 3], [191, 3], [197, 3], [200, 3], [201, 3], [211, 3], [213, 4], [214, 5], [223, 3], [224, 7], [228, 4], [233, 4], [233, 4], [238, 5], [249, 3], [258, 5], [280, 5], [285, 5], [315, 6], [320, 6], [325, 6], [350, 6], [360, 7], [380, 7], [391, 6], [415, 5], [446, 9], [454, 5], [454, 10], [458, 10], [482, 20], [501, 11], [587, 21], [606, 21], [653, 10], [697, 13]]
+  },
+  "adaptive": {
+   "first_calls": [
+    {"blocks": [["text"]], "count": 67, "stop": "end_turn", "tools": []},
+    {"blocks": [["tool_use"]], "count": 26, "stop": "tool_use", "tools": ["cannot"]},
+    {"blocks": [["tool_use"]], "count": 17, "stop": "tool_use", "tools": ["delegate"]},
+    {"blocks": [["tool_use"]], "count": 14, "stop": "tool_use", "tools": ["ask"]},
+    {"blocks": [["tool_use"]], "count": 9, "stop": "tool_use", "tools": ["control"]},
+    {"blocks": [["tool_use"]], "count": 8, "stop": "tool_use", "tools": ["calculate"]},
+    {"blocks": [["tool_use"]], "count": 6, "stop": "tool_use", "tools": ["look"]},
+    {"blocks": [["thinking"], ["tool_use"]], "count": 4, "stop": "tool_use", "tools": ["ask"]},
+    {"blocks": [["thinking"], ["text"]], "count": 2, "stop": "end_turn", "tools": []},
+    {"blocks": [["thinking"], ["tool_use"]], "count": 2, "stop": "tool_use", "tools": ["control"]},
+    {"blocks": [["thinking"], ["text", 1], ["tool_use"]], "count": 1, "note_chars": [58], "stop": "tool_use", "tools": ["delegate"]},
+    {"blocks": [["thinking"], ["tool_use"]], "count": 1, "stop": "tool_use", "tools": ["cannot"]}
+   ],
+   "later_calls": [
+    {"blocks": [["text"]], "count": 14, "stop": "end_turn", "tools": []}
+   ],
+   "turns": {"1": 143, "2": 14},
+   "answer_text": [[16, 1], [17, 1], [18, 1], [20, 2], [22, 1], [22, 1], [22, 1], [23, 1], [23, 1], [24, 1], [24, 1], [24, 1], [25, 2], [26, 2], [26, 2], [27, 1], [28, 2], [31, 1], [31, 1], [31, 1], [31, 2], [36, 2], [38, 2], [41, 2], [45, 2], [62, 2], [67, 2], [68, 2], [68, 2], [68, 3], [70, 2], [85, 2], [88, 2], [110, 2], [116, 3], [120, 3], [127, 4], [128, 2], [131, 3], [131, 4], [139, 4], [140, 3], [143, 3], [146, 3], [146, 3], [160, 4], [160, 4], [175, 4], [181, 4], [185, 3], [185, 4], [188, 4], [194, 3], [215, 6], [218, 4], [219, 3], [223, 4], [226, 5], [229, 6], [236, 5], [257, 6], [268, 4], [269, 6], [271, 6], [282, 5], [290, 6], [294, 4], [322, 4], [333, 6], [340, 6], [370, 7], [370, 10], [387, 10], [417, 19], [433, 6], [433, 11], [456, 22], [458, 10], [460, 10], [470, 23], [473, 11], [548, 10], [552, 10]]
+  }
+ }
+}

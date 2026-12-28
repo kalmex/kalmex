@@ -1,0 +1,9 @@
+[
+  { "text": "Invoice [invoice number] of $[amount] was due on [Due  Date].", "places": ["invoice number", "amount", "due date"] },
+  { "subject": "Your [service] on [date]", "text": "See you on [date].", "places": ["service", "date"] },
+  { "subject": "Re: [Ticket 12] Offer", "text": "The price is [price].", "places": ["price"] },
+  { "text": "Done: [x], see [1] and [ ], [our page](https://example.com), [https://example.com], [dana@example.com], []", "places": [] },
+  { "text": "[any service mentioned] and [ANY SERVICE MENTIONED]", "places": ["any service mentioned"] },
+  { "text": "an open [bracket\nand its end]", "places": [] },
+  { "text": "\u05e2\u05d3 [\u05ea\u05d0\u05e8\u05d9\u05da]", "places": ["\u05ea\u05d0\u05e8\u05d9\u05da"] }
+]

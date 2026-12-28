@@ -1,0 +1,184 @@
+/* Where the parts of the task week stand. Its light, glass and shapes are the kit's (kit.css, "the task week"). */
+[data-week-page] { padding: var(--k-gutter); }
+[data-k-id="tasks"] > .k-in > .k-win__bar { background: transparent; }
+
+/* the window: one row at its top, then the week */
+[data-k-id="tasks"] { --days: 7; --week-gutter: 3.625rem; --week-pad: 22px; font-variant-numeric: tabular-nums; }
+[data-k-id="tasks"][data-phone] { --days: 1; }
+[data-k-id="tasks"] > .k-in { height: calc(100dvh - 2 * var(--k-gutter)); }
+[data-k-id="tasks"] > .k-in > .k-win__bar { padding: 10px var(--week-pad); gap: 16px; }
+[data-k-id="tasks"] > .k-in > .k-win__body { grid-template-rows: minmax(0, 1fr); padding: 0 var(--week-pad); margin-bottom: 18px; }
+[data-k-id="tasks"] .k-win__handle .k-label { color: var(--k-cyan-ice); }
+[data-k-id="tasks"] .k-win__tools { gap: 16px; }
+[data-k-id="tasks"] .k-win__tools::before { content: ""; width: 1px; height: 16px; background: var(--k-week-line); }
+[data-week-range] { color: var(--k-text); font-size: var(--k-size-body); font-weight: 500; }
+[data-week-range] small { color: var(--k-muted); font-size: inherit; font-weight: 400; }
+[data-week-nav] { display: flex; gap: 4px; }
+[data-week-count] { margin-inline-start: auto; color: var(--k-muted); font-size: var(--k-size-fine); }
+[data-week-count] b { color: var(--k-gold); font-weight: 500; }
+[data-k-id="tasks"] .k-win__tools .k-btn > .k-in { padding-inline: 12px; font-size: var(--k-size-fine); }
+[data-k-id="tasks"] .k-win__tools .k-btn--main > .k-in { padding-inline: 16px 12px; font-size: var(--k-size-chip); }
+@media (min-width: 720px) and (pointer: fine) {
+  [data-k-id="tasks"] .k-win__tools { --k-ibtn-size: 28px; --k-btn-height-compact: 28px; }
+  [data-k-id="tasks"] .k-win__tools .k-btn--main { --k-btn-height-compact: 32px; }
+}
+
+[data-testid="tasks-screen"] {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+  color: var(--k-text);
+  font-size: var(--k-size-fine);
+}
+[data-undated] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--k-scrollbar) transparent;
+  padding: 6px;
+  border-block-start: 1px solid var(--k-rule);
+}
+[data-undated] > * { flex: none; max-width: 16rem; }
+[data-undated] > .k-label { color: var(--k-muted); margin-inline-end: 4px; }
+
+/* three grids with the same columns: the days, the tasks without an hour, the hours */
+[data-task-scroll], [data-anytime], [data-week-heading] {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--k-scrollbar) transparent;
+}
+[data-anytime], [data-week-heading], [data-hour] {
+  display: grid;
+  grid-template-columns: var(--week-gutter) repeat(var(--days), minmax(0, 1fr));
+}
+[data-anytime], [data-week-heading] { flex: none; border-block-start: 1px solid var(--k-week-line); }
+[data-week-heading] { overflow: hidden; }
+[data-task-day] {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  padding-block: 10px 7px;
+}
+[data-task-day] .k-label { color: var(--k-muted); }
+[data-task-day] strong { color: var(--k-text); font-size: var(--k-size-field); font-weight: 500; }
+[data-task-day][data-past] strong { color: var(--k-muted); font-weight: 400; }
+[data-task-day][aria-current] :is(.k-label, strong) { color: var(--k-cyan); }
+[data-anytime] { max-height: 18vh; border-block-end: 1px solid var(--k-week-line); }
+[data-anytime] > :first-child { place-self: center; color: var(--k-muted); white-space: nowrap; }
+[data-task-scroll] { flex: 1; min-height: 6rem; }
+
+[data-hour] { min-height: 2.75rem; scroll-margin-block-start: 8px; }
+[data-hour-label] { position: relative; color: var(--k-muted); text-align: center; }
+[data-hour-label] > * { position: absolute; inset-inline: 0; top: 0; line-height: 1; translate: 0 -50%; }
+[data-hour] [data-now-time] { top: calc(var(--minute) * 100%); color: var(--k-cyan); font-weight: 600; }
+[data-now] { position: absolute; inset-inline: 0; top: calc(var(--minute) * 100%); height: 1px; pointer-events: none; }
+[data-task-slot] {
+  position: relative;
+  border-inline-start: 1px solid var(--k-rule);
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 3px 6px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+[data-hour] > [data-task-slot] { border-block-start: 1px solid var(--k-rule); }
+[data-anytime] > [data-task-slot] { align-items: start; padding-block: 5px; }
+[data-anytime] > [data-task-slot] > * { max-width: 100%; }
+
+/* an empty hour offers a place for a task under the pointer or the keyboard */
+[data-task-slot] [data-add-slot] { position: absolute; inset: 4px 6px; opacity: 0; }
+[data-task-slot] [data-add-slot]:is(:hover, :focus-visible) { opacity: 1; }
+[data-task-slot]:has([draggable]) [data-add-slot] { display: none; }
+[data-week-page] [data-add-slot] > .k-in { height: 100%; min-height: 0; padding: 0; justify-content: center; }
+[data-add-slot] .k-ico { width: 14px; height: 14px; }
+
+/* a task: a ring for its state and at most two lines; the line for now passes behind it */
+[data-task-slot] > [draggable] { position: relative; }
+[data-task-id] { display: block; width: 100%; cursor: grab; }
+[data-week-page] [data-task-id] > .k-in {
+  min-height: 26px;
+  padding-block: 5px;
+  padding-inline: 8px 6px;
+  align-items: start;
+  gap: 8px;
+  text-align: start;
+  font-size: var(--k-size-fine);
+  line-height: 14px;
+}
+[data-task-ring] { position: relative; flex: none; width: 10px; height: 10px; margin-block-start: 2px; }
+[data-complete] [data-task-ring]::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 2px;
+  top: 0;
+  width: 3px;
+  height: 5px;
+  border: solid var(--k-body);
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+}
+[data-task-text] {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+[data-task-text] [data-line-data="business"] { color: var(--k-cyan-ice); font-weight: 400; }
+[data-late] [data-task-text] [data-line-data="business"], [data-complete] [data-task-text] [data-line-data="business"] { color: inherit; }
+[data-complete] [data-task-text] [data-line-data="model"] { text-decoration: line-through; }
+/* which of their calendars: a value, not a warning */
+[data-task-account] { color: var(--k-muted); overflow-wrap: anywhere; }
+/* its entry in the calendar still stands where the task was */
+[data-task-behind] { flex: none; margin-inline-start: auto; color: var(--k-gold); }
+[data-task-behind] .k-ico { display: block; width: 12px; height: 12px; }
+/* on one line a title runs to the end of its row and is cut at the letter, not at the word before it */
+[data-undated] [data-task-text] { display: block; white-space: nowrap; text-overflow: ellipsis; }
+
+/* two in one hour share its height, one line each, so the day keeps its length */
+@media (min-width: 720px) and (pointer: fine) {
+  [data-hour] > [data-task-slot]:has([draggable] + [draggable]) { gap: 1px; padding-block-start: 1px; }
+  [data-week-page] [data-hour] > [data-task-slot]:has([draggable] + [draggable]) [data-task-id] > .k-in {
+    min-height: 20px;
+    padding-block: 2px;
+    padding-inline-end: 4px;
+    gap: 6px;
+  }
+  [data-task-slot]:has([draggable] + [draggable]) [data-task-text] { display: block; white-space: nowrap; text-overflow: ellipsis; }
+}
+
+/* a phone: one day, and what a finger presses is 44 px high */
+[data-phone] > .k-in > .k-win__bar { flex-wrap: wrap; align-items: center; gap: 8px; }
+[data-phone] .k-win__bar > .k-win__handle { flex: 1; }
+[data-phone] .k-win__bar > .k-win__tools { order: 1; flex: 1 0 100%; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+[data-phone] .k-win__bar > .k-win__tools::before { display: none; }
+[data-phone] [data-week-range][aria-current] { color: var(--k-cyan); }
+[data-phone] [data-week-count] { margin-inline-start: 0; }
+[data-phone] [data-week-heading] { display: none; }
+[data-week-page] [data-phone] [data-task-id] > .k-in { min-height: var(--k-touch); align-items: center; font-size: var(--k-size-chip); line-height: 16px; }
+[data-phone] [data-task-ring] { margin-block-start: 0; }
+[data-phone] [data-hour] { min-height: 3.25rem; }
+[data-phone] [data-task-slot] { padding-block-end: 3px; }
+@media (max-width: 959px) {
+  [data-week-page] { padding: 8px; }
+  [data-task-day] { gap: 4px; white-space: nowrap; }
+  [data-task-day] .k-label { letter-spacing: 0.04em; }
+  [data-k-id="tasks"] .k-win__tools { white-space: nowrap; }
+  [data-k-id="tasks"] { --week-pad: 12px; }
+  [data-k-id="tasks"] > .k-in { height: calc(100dvh - 16px); }
+}
+@media (max-width: 799px) {
+  [data-k-id="tasks"]:not([data-phone]) [data-week-count] { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-week-page] * { transition: none; animation: none; scroll-behavior: auto; }
+}

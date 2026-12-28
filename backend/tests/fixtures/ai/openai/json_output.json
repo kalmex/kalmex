@@ -1,0 +1,64 @@
+{
+ "id": "resp_189f40034be7a199f1fa9891668ee3ab6049f82d38c68be7",
+ "object": "response",
+ "created_at": 1761134400,
+ "status": "completed",
+ "background": false,
+ "error": null,
+ "incomplete_details": null,
+ "instructions": null,
+ "max_output_tokens": 2048,
+ "model": "gpt-6-luna",
+ "output": [
+  {
+   "id": "rs_189f40034be7a199f1fa9891668ee3ab6049f82d",
+   "type": "reasoning",
+   "summary": []
+  },
+  {
+   "id": "msg_189f40034be7a199f1fa9891668ee3ab6049f82d",
+   "type": "message",
+   "status": "completed",
+   "role": "assistant",
+   "content": [
+    {
+     "type": "output_text",
+     "annotations": [],
+     "logprobs": [],
+     "text": "{\"city\":\"Paris\",\"country\":\"France\",\"population_millions\":2.1}"
+    }
+   ]
+  }
+ ],
+ "parallel_tool_calls": true,
+ "previous_response_id": null,
+ "reasoning": {
+  "effort": "low",
+  "summary": null
+ },
+ "store": false,
+ "text": {
+  "format": {
+   "type": "json_schema",
+   "name": "city_facts",
+   "strict": true
+  },
+  "verbosity": "medium"
+ },
+ "tool_choice": "auto",
+ "tools": [],
+ "usage": {
+  "input_tokens": 64,
+  "input_tokens_details": {
+   "cached_tokens": 0,
+   "cache_write_tokens": 0
+  },
+  "output_tokens": 40,
+  "output_tokens_details": {
+   "reasoning_tokens": 18
+  },
+  "total_tokens": 104
+ },
+ "user": null,
+ "metadata": {}
+}

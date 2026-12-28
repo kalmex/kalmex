@@ -1,0 +1,36 @@
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_56af4bde70a47ae7d0f1ebb30e45ed336165d5c9ec00ba9a","object":"response","created_at":1761134400,"status":"in_progress","background":false,"error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":2048,"model":"gpt-6-luna","output":[],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":"low","summary":null},"store":false,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tools":[{"type":"function","name":"get_weather","strict":true}],"usage":null,"user":null,"metadata":{}}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"resp_56af4bde70a47ae7d0f1ebb30e45ed336165d5c9ec00ba9a","object":"response","created_at":1761134400,"status":"in_progress","background":false,"error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":2048,"model":"gpt-6-luna","output":[],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":"low","summary":null},"store":false,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tools":[{"type":"function","name":"get_weather","strict":true}],"usage":null,"user":null,"metadata":{}}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"id":"rs_56af4bde70a47ae7d0f1ebb30e45ed336165d5c9","type":"reasoning","summary":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":3,"output_index":0,"item":{"id":"rs_56af4bde70a47ae7d0f1ebb30e45ed336165d5c9","type":"reasoning","summary":[],"encrypted_content":"gAAAAAZarHkyMaMRjKkwvwAgvBidPggn0lmJTnrB8abxnZ/FNlqseTIxoxGMqTC/ACC8GJ0+CCfSWYlOesHxpvGdn8U2Wqx5MjGjEYypML8AILwYnT4IJ9JZiU56wfGm8Z2fxT"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":4,"output_index":1,"item":{"id":"fc_56af4bde70a47ae7d0f1ebb30e45ed336165d5c9","type":"function_call","status":"in_progress","arguments":"","call_id":"call_c91cfb23695203d6f02774b0","name":"get_weather"}}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":5,"item_id":"fc_56af4bde70a47ae7d0f1ebb30e45ed336165d5c9","output_index":1,"delta":"{\"city\":\""}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":6,"item_id":"fc_56af4bde70a47ae7d0f1ebb30e45ed336165d5c9","output_index":1,"delta":"Paris\",\"u"}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":7,"item_id":"fc_56af4bde70a47ae7d0f1ebb30e45ed336165d5c9","output_index":1,"delta":"nit\":\"cel"}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":8,"item_id":"fc_56af4bde70a47ae7d0f1ebb30e45ed336165d5c9","output_index":1,"delta":"sius\"}"}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","sequence_number":9,"item_id":"fc_56af4bde70a47ae7d0f1ebb30e45ed336165d5c9","output_index":1,"arguments":"{\"city\":\"Paris\",\"unit\":\"celsius\"}"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":10,"output_index":1,"item":{"id":"fc_56af4bde70a47ae7d0f1ebb30e45ed336165d5c9","type":"function_call","status":"completed","arguments":"{\"city\":\"Paris\",\"unit\":\"celsius\"}","call_id":"call_c91cfb23695203d6f02774b0","name":"get_weather"}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":11,"response":{"id":"resp_56af4bde70a47ae7d0f1ebb30e45ed336165d5c9ec00ba9a","object":"response","created_at":1761134400,"status":"completed","background":false,"error":null,"incomplete_details":null,"instructions":null,"max_output_tokens":2048,"model":"gpt-6-luna","output":[{"id":"rs_56af4bde70a47ae7d0f1ebb30e45ed336165d5c9","type":"reasoning","summary":[],"encrypted_content":"gAAAAAZarHkyMaMRjKkwvwAgvBidPggn0lmJTnrB8abxnZ/FNlqseTIxoxGMqTC/ACC8GJ0+CCfSWYlOesHxpvGdn8U2Wqx5MjGjEYypML8AILwYnT4IJ9JZiU56wfGm8Z2fxT"},{"id":"fc_56af4bde70a47ae7d0f1ebb30e45ed336165d5c9","type":"function_call","status":"completed","arguments":"{\"city\":\"Paris\",\"unit\":\"celsius\"}","call_id":"call_c91cfb23695203d6f02774b0","name":"get_weather"}],"parallel_tool_calls":true,"previous_response_id":null,"reasoning":{"effort":"low","summary":null},"store":false,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tools":[{"type":"function","name":"get_weather","strict":true}],"usage":{"input_tokens":96,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},"output_tokens":44,"output_tokens_details":{"reasoning_tokens":22},"total_tokens":140},"user":null,"metadata":{}}}
+

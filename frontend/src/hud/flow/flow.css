@@ -1,0 +1,79 @@
+/* The flow of an answer on the HUD: the place under the orb, the sheet on a narrow screen, the opened step. Colours are
+   kit settings. The chart itself is the kit's (FlowChart.css). */
+.hud-flow { display: flex; flex-direction: column; min-block-size: 0; block-size: 100%; font-family: var(--k-font-sans); color: var(--k-hud-text); }
+.hud-flow__chart { flex: 1 1 auto; min-block-size: 96px; overflow-y: auto; overscroll-behavior: contain; padding: 12px 6px 14px;
+  mask-image: linear-gradient(to bottom, transparent, var(--k-hud-mask) 12px calc(100% - 12px), transparent);
+  scrollbar-width: thin; scrollbar-color: var(--k-flow-line) transparent; }
+.hud-flow > footer { flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; padding-block-start: 6px;
+  font-size: var(--k-size-chip); font-variant-numeric: tabular-nums; color: var(--k-flow-quiet); }
+.hud-flow__empty { display: grid; place-content: start center; justify-items: center; gap: 10px; padding: 18px; text-align: center; }
+
+.hud-flow__opened { flex: 0 1 auto; min-block-size: min(200px, 62%); max-block-size: 70%; margin-block-start: 8px; display: flex; flex-direction: column; box-sizing: border-box;
+  background: var(--k-flow-fill-open); border: 1px solid var(--k-flow-edge); border-radius: calc(var(--k-radius-button) * 1px); }
+.hud-flow__opened > header { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border-block-end: 1px solid var(--k-flow-edge); }
+.hud-flow__opened h3 { flex: 1 1 auto; min-inline-size: 0; margin: 0; font-size: var(--k-size-row); font-weight: 600; line-height: 1.35; outline: none; overflow-wrap: anywhere; }
+.hud-flow__opened header > span { font-size: var(--k-size-chip); color: var(--k-flow-done); white-space: nowrap; }
+.hud-flow__opened header > span[data-state="waiting"] { color: var(--k-gold); }
+.hud-flow__opened header > span[data-state="failed"] { color: var(--k-bad); }
+.hud-flow__opened header > span[data-state="stopped"] { color: var(--k-flow-quiet); }
+.hud-flow__parts { overflow-y: auto; overscroll-behavior: contain; padding: 10px 14px 14px; display: grid; gap: 12px; justify-items: start;
+  scrollbar-width: thin; scrollbar-color: var(--k-flow-line) transparent; }
+.hud-flow__part { min-inline-size: 0; inline-size: 100%; font-size: var(--k-size-small); line-height: 1.5; }
+.hud-flow__part h4 { margin: 0 0 2px; font-size: var(--k-size-chip); font-weight: 600; color: var(--k-flow-done); }
+.hud-flow__part p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.hud-flow__part blockquote { margin: 0 0 3px; padding: 0; font-size: var(--k-size-row); color: var(--k-white); overflow-wrap: anywhere; }
+.hud-flow__part blockquote::before { content: open-quote; }
+.hud-flow__part blockquote::after { content: close-quote; }
+.hud-flow__part blockquote + p { color: var(--k-flow-quiet); font-size: var(--k-size-chip); }
+.hud-flow__part ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.hud-flow__part li > span { color: var(--k-flow-quiet); }
+.hud-flow__part dl { margin: 0; display: grid; gap: 2px; }
+.hud-flow__part dl > div { display: grid; grid-template-columns: minmax(84px, 32%) minmax(0, 1fr); gap: 10px; }
+.hud-flow__part dt { color: var(--k-flow-quiet); }
+.hud-flow__part dd { margin: 0; overflow-wrap: anywhere; }
+.hud-flow__part pre { margin: 6px 0 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hud-flow__part[data-mark="changed"] p { color: var(--k-bad); }
+.hud-flow__part[data-part="problem"] p { color: var(--k-bad); }
+.hud-flow__wrong { inline-size: 100%; display: grid; gap: 8px; justify-items: start; font-size: var(--k-size-small); }
+.hud-flow__wrong form { inline-size: 100%; display: grid; gap: 8px; }
+.hud-flow__wrong p { margin: 0; overflow-wrap: anywhere; }
+
+/* What to show when the chat has background jobs: the newest answer or one of them. */
+.hud-flow-place > .hud-flow-tabs, .hud-flow-sheet > .hud-flow-tabs { flex: none; }
+.hud-flow-tabs { display: flex; justify-content: center; gap: 4px; padding-block: 2px 4px; }
+.hud-flow-tabs > button { min-inline-size: 0; min-block-size: 30px; padding: 3px 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: inherit; font-family: var(--k-font-sans); font-size: var(--k-size-chip); color: var(--k-flow-quiet); cursor: pointer;
+  background: transparent; border: 1px solid transparent; border-radius: calc(var(--k-radius-button) * 1px); }
+.hud-flow-tabs > button[aria-pressed="true"] { color: var(--k-white); background: var(--k-flow-fill-open); border-color: var(--k-flow-edge); }
+.hud-flow-tabs > button:focus-visible { outline: 2px solid var(--k-focus); outline-offset: 1px; }
+@media (max-width: 719px), (pointer: coarse) { .hud-flow-tabs > button { min-block-size: var(--k-touch); } }
+
+/* Under the docked orb: from under the ring and its word to over the corner buttons, on the side the chat leaves free
+   (hud.css --hud-chat-end, --hud-orb-clear). A short line at its top runs up to the orb. */
+.hud-flow-place { position: fixed; z-index: 20; box-sizing: border-box;
+  inset-inline-end: 20px; inline-size: calc(var(--hud-chat-end) - 20px - 24px); max-inline-size: 620px;
+  inset-block: var(--hud-orb-clear) calc(24px + var(--k-ibtn-size) + 14px); display: flex; flex-direction: column; animation: hud-flow-place .2s var(--k-ease); }
+.hud-flow-place > * { flex: 1 1 auto; }
+@media (min-width: 1551px) { .hud-flow-place { inset-inline-end: calc((var(--hud-chat-end) - 620px) / 2); } }
+@keyframes hud-flow-place { from { opacity: 0; } }
+
+/* Over the chat, standing on its text box. */
+.hud-flow-over { position: relative; flex: none; block-size: 0; z-index: 3; }
+.hud-flow-sheet { position: absolute; inset-inline: 0; inset-block-end: 8px; box-sizing: border-box; block-size: min(62dvh, 560px, var(--hud-flow-room, 100dvh) - 8px); display: flex; flex-direction: column;
+  margin-inline: 8px; padding: 4px 8px 10px; background: var(--k-hud-popover-glass); border: 1px solid var(--k-flow-line); border-radius: calc(var(--k-radius-button) * 1px);
+  animation: hud-flow-sheet .28s var(--k-ease); }
+.hud-flow-sheet > header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-inline-start: 8px; }
+.hud-flow-sheet h2 { margin: 0; font: 600 var(--k-size-row)/1.35 var(--k-font-sans); }
+.hud-flow-sheet > .hud-flow { flex: 1 1 0; }
+@keyframes hud-flow-sheet { from { opacity: 0; transform: translateY(24px); } }
+
+/* In a window: the opened step stands beside the chart when there is room for both: the window is 60 px narrower than the
+   screen, and both need 700. */
+.hud-flow-window > .hud-flow { block-size: min(68dvh, 720px); }
+@media (min-width: 760px) {
+  .hud-flow-window > .hud-flow { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); column-gap: 18px; }
+  .hud-flow-window > .hud-flow[data-open] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .hud-flow-window .hud-flow__opened { max-block-size: none; min-block-size: 0; margin: 0; }
+  .hud-flow-window footer { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { .hud-flow-place, .hud-flow-sheet { animation: none; } }

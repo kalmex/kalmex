@@ -1,0 +1,14 @@
+.git
+**/node_modules
+**/.venv
+**/__pycache__
+**/.env*
+.cache
+docs/evidence
+**/dist
+.self-host
+backups
+# tests are part of the source, not of the images (the offline acceptance run loads one fake from db/tests)
+backend/tests
+db/tests/*
+!db/tests/chat_stream_fakes.py

@@ -1,0 +1,5 @@
+{
+  "about": "The field names of the stats answer and of one of its rows besides the figures (services/brain/stats.py): data, not code (I17).",
+  "body_fields": ["from", "to", "rows"],
+  "row_fields": ["flow", "day", "outcome", "small"]
+}

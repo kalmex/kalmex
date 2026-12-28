@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "widgets": [
+    {"id": "start_waiting", "kind": "action", "metric": "jobs.waiting", "x": 0, "y": 0, "w": 6, "h": 4, "tone": "gold"},
+    {"id": "start_finished", "kind": "action", "metric": "jobs.finished", "x": 6, "y": 0, "w": 6, "h": 4, "tone": "default"},
+    {"id": "start_working", "kind": "number", "metric": "jobs.working", "x": 0, "y": 4, "w": 3, "h": 2, "tone": "default"},
+    {"id": "start_failed", "kind": "number", "metric": "jobs.failed", "x": 3, "y": 4, "w": 3, "h": 2, "tone": "default"},
+    {"id": "start_instagram", "kind": "number", "metric": "ig.followers.daily", "x": 9, "y": 4, "w": 3, "h": 2, "tone": "default"}
+  ]
+}

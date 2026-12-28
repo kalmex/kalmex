@@ -1,0 +1,63 @@
+/* The orb's ring in reading, writing, needs you and done (chat-orb mock: #halo, #halo2, #base, #arc, #ticks).
+   Today's ring, rings, sound waves and inner circles stay for standby, listening and speaking and give way here.
+   Sizes are the mock's pixels at its ring radius of 121 px, scaled by --k-orb-u (this ring's radius / 121).
+   Every change eases in CSS (registered properties, the mock's approach curve); the needs-you beat is one CSS
+   animation of the ring's own --k-orb-wave. No script writes a style per frame. */
+@property --k-orb-arc { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --k-orb-pulse { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --k-orb-wave { syntax: "<number>"; inherits: true; initial-value: .5; }
+@property --k-orb-energy { syntax: "<number>"; inherits: true; initial-value: .45; }
+
+.k-orb-today { transition: opacity .3s linear, visibility 0s; }
+.k-orb-today[data-hidden] { opacity: 0; visibility: hidden; transition: opacity .3s linear, visibility 0s .3s; }
+
+.k-orb-phase {
+  --k-orb-arc: 0; --k-orb-pulse: 0; --k-orb-energy: .45;
+  --k-orb-base: 2.5; --k-orb-arc-w: 3; --k-orb-tick-r: 4px;
+  --k-orb-beat: calc(var(--k-orb-pulse) * var(--k-orb-wave));
+  fill: none; opacity: 0; visibility: hidden;
+  transition: opacity .3s linear, visibility 0s .3s, --k-orb-arc 1.2s var(--k-ease-approach),
+    --k-orb-pulse 1.2s var(--k-ease-approach), --k-orb-energy 1.2s var(--k-ease-approach);
+}
+.k-orb-phase[data-new] {
+  opacity: 1; visibility: visible;
+  transition: opacity .3s linear, visibility 0s, --k-orb-arc 1.2s var(--k-ease-approach),
+    --k-orb-pulse 1.2s var(--k-ease-approach), --k-orb-energy 1.2s var(--k-ease-approach);
+}
+.k-orb-phase[data-phase="reading"] { --k-orb-arc: .33; --k-orb-energy: .7; }
+.k-orb-phase[data-phase="writing"] { --k-orb-arc: .75; --k-orb-energy: 1.125; }
+.k-orb-phase[data-phase="waiting"] { --k-orb-pulse: 1; --k-orb-energy: .9; animation: k-orb-wave 1.2s cubic-bezier(.37, 0, .63, 1) -.6s infinite alternate; }
+.k-orb-phase[data-phase="done"] { --k-orb-arc: 1; --k-orb-energy: .6; }
+@keyframes k-orb-wave { from { --k-orb-wave: 0; } to { --k-orb-wave: 1; } }
+
+.k-orb-ring-a { stop-color: var(--k-orb-ring-a); }
+.k-orb-ring-b { stop-color: var(--k-orb-ring-b); }
+.k-orb-ring-c { stop-color: var(--k-orb-ring-c); }
+.k-orb-halo-outer { stroke: var(--k-orb-halo-outer); stroke-opacity: .08; stroke-width: var(--k-orb-u); }
+.k-orb-halo { stroke: var(--k-orb-halo); stroke-opacity: calc(.10 + var(--k-orb-beat) * .45); stroke-width: calc((1.2 + var(--k-orb-beat) * 2.5) * var(--k-orb-u)); }
+.k-orb-base { stroke-width: calc((var(--k-orb-base) + var(--k-orb-beat) * 1.5) * var(--k-orb-u)); opacity: min(1, calc(.75 + .25 * (var(--k-orb-energy) + .35 * var(--k-orb-beat)))); }
+.k-orb-arc {
+  stroke: var(--k-orb-arc-c); stroke-width: calc(var(--k-orb-arc-w) * var(--k-orb-u)); stroke-linecap: round;
+  stroke-dasharray: var(--k-orb-arc) 1;
+  opacity: calc(.95 * clamp(0, (var(--k-orb-arc) - .01) * 1000, 1));
+}
+.k-orb-phase[data-phase="done"] .k-orb-arc { stroke: var(--k-orb-arc-done); }
+.k-orb-tick { r: calc(var(--k-orb-tick-r) * var(--k-orb-u)); fill: var(--k-orb-tick-off); fill-opacity: .18; }
+.k-orb-tick[data-lit="true"] { fill: var(--k-orb-tick); fill-opacity: 1; }
+.k-orb-reading { animation: k-orb-read 4.32s linear infinite; }
+@keyframes k-orb-read { to { transform: rotate(360deg); } }
+
+/* the word under the docked ring: 10 px, 22 px below the ring, on screen at the mock's ring size */
+.k-orb-word {
+  position: absolute; inset-inline: 0; max-inline-size: calc(2 * var(--front-orb-radius) + 160px * var(--k-orb-u, 1)); margin-inline: auto;
+  overflow-wrap: anywhere; inset-block-start: calc(50% + var(--front-orb-radius) + 22px * var(--k-orb-u, 1)); text-align: center;
+  font: 400 calc(10px * var(--k-orb-u, 1))/1.2 var(--k-font-wide); letter-spacing: .32em; text-transform: uppercase;
+  color: var(--k-orb-word); text-shadow: 0 0 10px var(--k-orb-word-glow); transition: color .3s, text-shadow .3s;
+}
+@media (max-width: 899px) { .k-orb-phase { --k-orb-base: 1.8; --k-orb-arc-w: 1.8; --k-orb-tick-r: 2px; } }
+@media (prefers-reduced-motion: reduce) {
+  .k-orb-reading, .k-orb-phase[data-phase="waiting"] { animation: none; }
+  .k-orb-phase, .k-orb-phase[data-new], .k-orb-today, .k-orb-today[data-hidden], .k-orb-word { transition: none; }
+}
+:root[data-k-motion="reduce"] .k-orb-phase, :root[data-k-motion="reduce"] .k-orb-today, :root[data-k-motion="reduce"] .k-orb-word { transition: none; }
+:root[data-k-motion="reduce"] .k-orb-reading, :root[data-k-motion="reduce"] .k-orb-phase[data-phase="waiting"] { animation: none; }

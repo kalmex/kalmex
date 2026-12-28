@@ -1,0 +1,226 @@
+{
+ "add_calendar_block": {
+  "title": "shown",
+  "start": "closed:date",
+  "end": "closed:date"
+ },
+ "browse_page": {
+  "url": "closed:url",
+  "look_for": "shown"
+ },
+ "calculate": {
+  "expression": "closed:expression",
+  "currency": "closed:currency",
+  "places": "setting"
+ },
+ "cannot_do": {
+  "part": "shown",
+  "reason": "shown",
+  "way_forward": "shown",
+  "why": "closed:enum"
+ },
+ "create_document": {
+  "title": "shown",
+  "content": "shown",
+  "format": "closed:code",
+  "update_of": "closed:id"
+ },
+ "create_image": {
+  "description": "shown",
+  "format": "closed:code"
+ },
+ "create_spreadsheet": {
+  "title": "shown",
+  "sheets[].name": "shown",
+  "sheets[].columns[]": "shown",
+  "sheets[].rows[][]": "shown"
+ },
+ "create_task": {
+  "title": "shown",
+  "due": "closed:date",
+  "assignee": "shown",
+  "note": "shown"
+ },
+ "save_customer": {
+  "id": "closed:id",
+  "name": "shown",
+  "company": "shown",
+  "phone": "shown",
+  "email": "shown",
+  "address": "shown",
+  "notes": "shown"
+ },
+ "delete_email": {
+  "id": "closed:id",
+  "subject": "shown"
+ },
+ "draft_message": {
+  "reply_to": "closed:id",
+  "to": "closed:recipient",
+  "channel": "closed:code",
+  "subject": "shown",
+  "text": "shown",
+  "commitments[].quote": "shown",
+  "commitments[].said": "shown"
+ },
+ "edit_video": {
+  "video_ids[]": "closed:id",
+  "style": "shown",
+  "length_seconds": "measure",
+  "music": "shown"
+ },
+ "forget": {
+  "ids[]": "closed:id"
+ },
+ "get_calendar": {
+  "start": "closed:date",
+  "end": "closed:date",
+  "limit": "count"
+ },
+ "get_financials": {
+  "months": "count"
+ },
+ "get_free_busy": {
+  "person": "shown",
+  "start": "closed:date",
+  "end": "closed:date"
+ },
+ "get_invoices": {
+  "status": "closed:code",
+  "customer": "shown"
+ },
+ "get_local_place": {
+  "city": "shown",
+  "country": "shown"
+ },
+ "get_payments": {
+  "since": "closed:date",
+  "status": "closed:code"
+ },
+ "get_projects": {
+  "status": "closed:code"
+ },
+ "get_recent_posts": {
+  "platform": "closed:code",
+  "limit": "count"
+ },
+ "get_sales_summary": {
+  "period": "closed:code",
+  "compare_to": "closed:code"
+ },
+ "get_social_metrics": {
+  "platforms[]": "closed:code",
+  "period": "closed:code"
+ },
+ "get_tasks": {
+  "owner": "shown",
+  "status": "closed:code"
+ },
+ "get_weather": {
+  "city": "shown",
+  "country": "shown"
+ },
+ "list_folder": {
+  "folder": "shown"
+ },
+ "look": {
+  "item": "closed:enum",
+  "op": "closed:enum",
+  "of": "closed:of",
+  "period": "closed:enum",
+  "filter.words": "closed:look_filter",
+  "filter.*": "closed:look_filter",
+  "by": "closed:code",
+  "top": "count"
+ },
+ "maps_lookup": {
+  "location": "closed:enum",
+  "place": "shown",
+  "need": "shown"
+ },
+ "note_plan": {
+  "parts[].part": "shown",
+  "parts[].sources[]": "shown"
+ },
+ "prepare_payment_details": {
+  "payee": "shown",
+  "amount": "money",
+  "currency": "closed:currency",
+  "reference": "shown"
+ },
+ "read_document": {
+  "id": "closed:id",
+  "pages": "closed:pages"
+ },
+ "read_email": {
+  "id": "closed:id"
+ },
+ "read_image": {
+  "id": "closed:id",
+  "question": "shown"
+ },
+ "read_video": {
+  "id": "closed:id"
+ },
+ "recall": {
+  "query": "shown"
+ },
+ "remember": {
+  "fact": "closed:stated",
+  "label": "closed:stated",
+  "value": "closed:stated",
+  "quote": "closed:quote",
+  "scope": "closed:enum",
+  "subject": "closed:code",
+  "category": "closed:enum",
+  "valid_from": "closed:date",
+  "valid_until": "closed:date",
+  "source": "closed:enum",
+  "replaces": "closed:id",
+  "rule_kind": "closed:enum",
+  "style": "closed:enum"
+ },
+ "research_history": {
+  "query": "shown",
+  "id": "closed:id"
+ },
+ "search_crm": {
+  "query": "shown"
+ },
+ "search_documents": {
+  "query": "shown"
+ },
+ "search_email": {
+  "query": "shown",
+  "since": "closed:date",
+  "limit": "count",
+  "mailbox": "closed:recipient"
+ },
+ "send_email": {
+  "from": "closed:recipient",
+  "reply_to": "closed:id",
+  "to[]": "closed:recipient",
+  "cc[]": "closed:recipient",
+  "subject": "shown",
+  "text": "shown",
+  "commitments[].quote": "shown",
+  "commitments[].said": "shown"
+ },
+ "start_background_work": {
+  "task": "shown",
+  "why_long": "shown"
+ },
+ "transcribe_audio": {
+  "id": "closed:id"
+ },
+ "transcribe_recording": {
+  "id": "closed:id"
+ },
+ "web_search": {
+  "place.town": "shown",
+  "place.country": "shown",
+  "place.aliases[]": "shown",
+  "place.wider": "shown",
+  "query": "shown"
+ }
+}

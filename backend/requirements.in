@@ -1,0 +1,24 @@
+# FastAPI 0.137 and later keep included routers as lazy _IncludedRouter objects, so app.routes no longer
+# lists the APIRoutes the auth middleware and the route tools match against (S87). Hold at 0.136.x until
+# those readers walk included routers.
+fastapi==0.136.1
+# Floor: every Starlette release below 1.3.1 carries a published advisory (S87).
+starlette>=1.3.1
+uvicorn[standard]==0.32.1
+anthropic==0.40.0
+supabase>=2.13.0,<3.0.0
+python-dotenv==1.2.4
+PyJWT==2.15.0
+websockets==13.1
+httpx>=0.27.2
+Pillow>=10.0.0
+pypdfium2==5.15.2
+python-multipart>=0.0.9
+
+# Page reading (services/page_reader.py): the HTML5-conforming lexbor parser builds the tree a browser builds.
+selectolax==1.0.2
+
+tzdata>=2025.2
+
+# Isolated preview transport is imported by shared contract checks.
+psycopg[binary,pool]>=3.2,<4

@@ -1,0 +1,12 @@
+services:
+  backend:
+    command: [python, -m, tools.self_host.fake_backend]
+    environment:
+      KALMEX_OFFLINE_ACCEPTANCE: "1"
+  worker:
+    command: [python, -m, tools.self_host.fake_backend, worker]
+    environment:
+      KALMEX_OFFLINE_ACCEPTANCE: "1"
+networks:
+  default:
+    internal: true

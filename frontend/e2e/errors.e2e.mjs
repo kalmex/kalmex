@@ -1,0 +1,100 @@
+// Test 4: errors and offline. Wrong password, an expired reset link, the network going off during
+// sign-up, and a protected page opened while logged out: a clear message every time, never a blank
+// screen, and back to the same page after logging in.
+import { test, expect } from '@playwright/test'
+import { uniqueEmail, fillSignUp, outboxLink, expireLinks, newPerson, expectNotBlank, shot, PASSWORD, APP, inside } from './helpers.mjs'
+
+test.describe.configure({ mode: 'serial' })
+
+test('wrong password: a clear message, the email kept, the password cleared and focused', async ({ page }, info) => {
+  const email = await newPerson(page)
+  await page.getByRole('button', { name: 'Log out' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill('not my password')
+  await page.getByRole('button', { name: 'Log in', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('That email and password do not match')
+  await expect(page.getByLabel('Email')).toHaveValue(email)
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue('')
+  await expect(page.getByLabel('Password', { exact: true })).toBeFocused()
+  await expectNotBlank(page)
+  await shot(page, `${info.project.name}-4-wrong-password`)
+  // and the right one still works
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByRole('button', { name: 'Log in', exact: true }).click()
+  await inside(page)
+})
+
+test('an expired reset link says so at once and offers a new one; a fresh link resets the password', async ({ page }, info) => {
+  const email = await newPerson(page)
+  await page.getByRole('button', { name: 'Log out' }).click()
+  await page.getByRole('button', { name: 'Forgot your password?' }).click()
+  await expect(page).toHaveURL(/\/reset$/)
+  await page.getByLabel('Email').fill(email)
+  await page.getByRole('button', { name: 'Send reset link' }).click()
+  await expect(page.getByText(`If ${email} has a Kalmex account`)).toBeVisible()
+  const old = await outboxLink(email, 'recovery')
+  await expireLinks(email, 'recovery')
+  await page.goto(old)
+  await expect(page.getByRole('heading', { name: 'This reset link has expired' })).toBeVisible()
+  await expect(page).toHaveURL(`${APP}/reset/new`)               // the dead link is out of the address bar
+  await expectNotBlank(page)
+  await shot(page, `${info.project.name}-4-expired-link`)
+  await page.getByRole('button', { name: 'Send a new reset link' }).click()
+  await expect(page).toHaveURL(/\/reset$/)
+  await page.getByLabel('Email').fill(email)
+  await page.getByRole('button', { name: 'Send reset link' }).click()
+  await expect(page.getByText(`If ${email} has a Kalmex account`)).toBeVisible()
+  const fresh = await outboxLink(email, 'recovery')
+  expect(fresh).not.toBe(old)
+  await page.goto(fresh)
+  await page.getByRole('textbox', { name: 'New password' }).fill('a brand new one 2')
+  await page.getByRole('button', { name: 'Save new password' }).click()
+  await inside(page)
+})
+
+test('network off during sign-up: a clear offline message, nothing lost, and it works once back online', async ({ page, context }, info) => {
+  const email = uniqueEmail('offline')
+  await page.goto('/signup')
+  await fillSignUp(page, { email, name: 'Off Line', business: 'Offline Studio' })
+  await context.setOffline(true)
+  await page.getByRole('button', { name: 'Create workspace' }).click()
+  await expect(page.getByRole('alert')).toContainText('You are offline')
+  await page.waitForTimeout(400)
+  await expect(page.getByText(/you are offline/i)).toHaveCount(1)   // said once: the form's message, no second notice
+  await expect(page.getByLabel('Your name')).toHaveValue('Off Line')
+  await expect(page.getByLabel('Business name')).toHaveValue('Offline Studio')
+  await expect(page.getByLabel('Email')).toHaveValue(email)
+  await expect(page).toHaveURL(/\/signup$/)
+  await expectNotBlank(page)
+  await shot(page, `${info.project.name}-4-offline`)
+  await context.setOffline(false)
+  await page.getByRole('button', { name: 'Create workspace' }).click()
+  await expect(page).toHaveURL(/\/check-email$/)
+})
+
+test('a protected page while logged out asks to log in, then returns to that page', async ({ page }, info) => {
+  const email = await newPerson(page)
+  await page.getByRole('button', { name: 'Log out' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await page.goto('/chat')
+  await expect(page).toHaveURL(/\/login\?next=%2Fchat$/)
+  await expect(page.getByText('Log in to continue where you were.')).toBeVisible()
+  await expectNotBlank(page)
+  await shot(page, `${info.project.name}-4-protected`)
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByRole('button', { name: 'Log in', exact: true }).click()
+  await expect(page).toHaveURL(`${APP}/chat`)
+  if (!info.project.name.startsWith('phone')) await expect(page.locator('[data-hud="root"][data-mode="chat"]')).toBeVisible()
+})
+
+test('a page that does not exist, and an incomplete confirmation link: a clear screen, never blank', async ({ page }) => {
+  await page.goto('/no/such/page')
+  await expect(page.getByRole('heading', { name: 'This page does not exist' })).toBeVisible()
+  await page.goto('/confirm')
+  await expect(page.getByText('This link is incomplete')).toBeVisible()
+  await page.goto('/confirm?token_hash=deadbeef&type=signup')
+  await expect(page.getByRole('heading', { name: 'This link has expired' })).toBeVisible()
+  await expectNotBlank(page)
+})

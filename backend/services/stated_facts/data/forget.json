@@ -1,0 +1,14 @@
+{
+  "about": "The numbers of the forget's scan (S15 - FORGET-F2, design checks/design-forget-stop-knowing 3.3 and N4). Data, not code, and no word list: the rule is language-neutral. Measured by docs/evidence/forget-f2.",
+  "number_joiners": ["a", "an", "the", "is", "was", "are", "will", "be", "has", "been", "set", "to", "for", "my", "our"],
+  "word_min_letters": 3,
+  "max_fact_words": 200,
+  "page_size": 200,
+  "hide_batch": 1000,
+  "figure_text_max_chars": 20000,
+  "forgets_per_hour": 10,
+  "coverage_threshold": 0.5,
+  "min_weight": 0.3,
+  "rare_items_enough": 1.0,
+  "rare_figure_share": 0.4
+}

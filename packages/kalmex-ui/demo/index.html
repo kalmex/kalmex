@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kalmex interface kit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Michroma&family=Sora:wght@200..700&display=swap">
+<link rel="stylesheet" href="../src/tokens.css">
+<link rel="stylesheet" href="../src/kit.css">
+</head>
+<body class="k-stage">
+<canvas class="k-waves" id="waves" aria-hidden="true"></canvas>
+
+<!-- The test screen: built only from kit parts. No colors, glass or styles are written on this page. -->
+<main class="k-page" id="home">
+  <header>
+    <h1 class="k-sr">Kalmex interface kit</h1>
+    <div class="k-hero"><div class="k-logo"><img src="../assets/kalmex-logo.webp" alt="Kalmex" width="300" height="300"></div></div>
+    <div class="k-hero__line">
+      <p class="k-lead">The Kalmex interface. Clear glass, edges that glow, less text and more action.</p>
+      <span class="k-label">Interface kit · test screen</span>
+    </div>
+  </header>
+
+  <section class="k-section" aria-labelledby="deck-title">
+    <div class="k-section__head"><span class="k-label">Live demo · example business</span><h2 class="k-title" id="deck-title">Drag it. Resize it. Click it.</h2></div>
+    <div class="k-deckwrap">
+      <div class="k-bar">
+        <span class="k-hint">Drag a title bar · pull the lower corner · click a window</span>
+        <button class="k k-btn k-btn--ghost" type="button" id="reset"><span class="k-in">Reset layout</span></button>
+      </div>
+      <div id="deck"></div>
+    </div>
+  </section>
+
+  <section class="k-section" aria-labelledby="parts-title">
+    <div class="k-section__head"><span class="k-label">Parts</span><h2 class="k-title" id="parts-title">One set of parts, everywhere</h2></div>
+    <div class="k k-panel"><div class="k-in">
+      <div class="k-cluster">
+        <button class="k k-btn k-btn--main" type="button" data-demo="Approved and sent"><span class="k-in">Approve and send <svg class="k-ico k-ico--arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false"><path d="M7 17 17 7M9 7h8v8"/></svg></span></button>
+        <button class="k k-btn" type="button" data-demo="Opens the Money center"><span class="k-in">Open Money center</span></button>
+        <button class="k k-btn k-btn--ghost" type="button" data-demo="Moved to later"><span class="k-in">Later</span></button>
+        <button class="k k-ibtn" type="button" id="talk" aria-label="Talk to Kalmex"><span class="k-in"><svg class="k-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span></button>
+      </div>
+      <p class="k-note">Floating corners belong to windows and the main action button only. Click it: it shows a brief press and stays in view.</p>
+      <div class="k-cluster">
+        <span class="k-chip">In work</span><span class="k-chip k-chip--needs">Needs you</span><span class="k-chip k-chip--done">Done</span><span class="k-chip k-chip--failed">Failed</span><span class="k-chip k-chip--paused">Paused</span>
+      </div>
+      <label class="k k-field"><span class="k-in"><input id="ask" placeholder="Chase the 3 unpaid invoices" aria-label="Tell Kalmex"></span></label>
+    </div></div>
+  </section>
+
+  <section class="k-section" aria-labelledby="access-title">
+    <div class="k-section__head"><span class="k-label">Access · saved per person</span><h2 class="k-title" id="access-title">Text size, calm mode, motion, captions</h2></div>
+    <div class="k k-panel"><div class="k-in">
+      <div class="k-cluster" role="group" aria-labelledby="size-label">
+        <span class="k-hint" id="size-label">Text size</span>
+        <button class="k k-btn k-btn--ghost" type="button" data-scale="1" aria-pressed="true"><span class="k-in">100%</span></button>
+        <button class="k k-btn k-btn--ghost" type="button" data-scale="1.5" aria-pressed="false"><span class="k-in">150%</span></button>
+        <button class="k k-btn k-btn--ghost" type="button" data-scale="2" aria-pressed="false"><span class="k-in">200%</span></button>
+      </div>
+      <div class="k-cluster" role="group" aria-label="Display">
+        <button class="k k-btn k-btn--ghost" type="button" data-pref="calm" aria-pressed="false"><span class="k-in">Calm high contrast</span></button>
+        <button class="k k-btn k-btn--ghost" type="button" data-pref="motion" aria-pressed="false"><span class="k-in">Reduce motion</span></button>
+        <button class="k k-btn k-btn--ghost" type="button" data-pref="captions" aria-pressed="true"><span class="k-in">Captions</span></button>
+        <button class="k k-btn k-btn--ghost" type="button" data-pref="rtl" aria-pressed="false"><span class="k-in">Right to left</span></button>
+      </div>
+      <div class="k-cluster">
+        <button class="k k-btn k-btn--ghost" type="button" id="measure"><span class="k-in">Measure speed</span></button>
+        <span class="k-hint" id="measure-out" aria-live="polite">Scrolls the page for 4 seconds with the waves running and counts frames.</span>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="k-section" aria-labelledby="color-title">
+    <div class="k-section__head"><span class="k-label">Color · taken from the logo</span><h2 class="k-title" id="color-title">Black stage, two lights</h2></div>
+    <div class="k-grid-4">
+      <div class="k-swatch k-swatch--black"><i></i><b>Stage black</b><span data-tokens="--k-black"></span></div>
+      <div class="k-swatch k-swatch--cyan"><i></i><b>Kalmex cyan</b><span data-tokens="--k-cyan-deep --k-cyan --k-cyan-ice"></span></div>
+      <div class="k-swatch k-swatch--gold"><i></i><b>Kalmex gold</b><span data-tokens="--k-gold --k-gold-ice"></span></div>
+      <div class="k-swatch k-swatch--glass"><i></i><b>Frosted glass</b><span data-tokens="--k-glass-blur" data-suffix=" blur"></span></div>
+    </div>
+    <p class="k-note">Cyan is information. Gold is the one action and value. Each window glows in one color only.</p>
+  </section>
+
+  <section class="k-section" aria-labelledby="type-title">
+    <div class="k-section__head"><span class="k-label">Type</span><h2 class="k-title" id="type-title">A wide face for labels, a light face for everything else</h2></div>
+    <div class="k k-panel"><div class="k-in">
+      <div class="k-typerow"><span>Labels · Michroma</span><span class="k-label k-label--big">Needs you · Listening · Money</span></div>
+      <div class="k-typerow"><span>Titles · Sora 300</span><span class="k-display">Good morning, Dana.</span></div>
+      <div class="k-typerow"><span>Numbers · Sora 200</span><span class="k-num">48,200</span></div>
+      <div class="k-typerow"><span>Text · Sora 300</span><span>Three customers owe 7,200. Two are past 30 days.</span></div>
+    </div></div>
+  </section>
+
+  <section class="k-section" aria-labelledby="rules-title">
+    <div class="k-section__head"><span class="k-label">Rules</span><h2 class="k-title" id="rules-title">Do and don't</h2></div>
+    <div class="k-grid-2">
+      <div class="k k-panel"><div class="k-in"><span class="k-label k-label--ok">Do</span><ul class="k-list">
+        <li>Build every block from this window and these buttons</li><li>Glow on the edges only, always on, brighter on hover</li><li>One gold action per screen</li><li>A number, a state and a button first; text behind More</li><li>Every window opens its center</li></ul></div></div>
+      <div class="k k-panel"><div class="k-in"><span class="k-label k-label--bad">Don't</span><ul class="k-list k-list--no">
+        <li>New colors, shapes or parts without approval</li><li>Frosted fog, glowing fills or hard shadows</li><li>Paragraphs inside windows</li><li>Gold on everything</li><li>Redesign the main HUD, orb or chat mode: they are copied as they are</li></ul></div></div>
+    </div>
+  </section>
+
+  <footer class="k-foot"><span>Kalmex interface kit · 0.1.0</span><span>Main HUD, orb and chat mode: copied as they are</span></footer>
+</main>
+
+<!-- A center: every window opens its own. -->
+<main class="k-page k-page--screen" id="center" hidden>
+  <header class="k-section">
+    <div class="k-bar"><button class="k k-btn k-btn--ghost" type="button" id="back"><span class="k-in">Back to the deck</span></button></div>
+    <div class="k-section__head"><span class="k-label">Center</span><h1 class="k-title" id="center-title" tabindex="-1">Center</h1></div>
+  </header>
+  <section class="k k-panel" aria-labelledby="center-title"><div class="k-in" id="center-body"></div></section>
+</main>
+
+<script src="../dist/kalmex-ui.js"></script>
+<script src="demo.js"></script>
+</body>
+</html>

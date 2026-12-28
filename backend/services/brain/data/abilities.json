@@ -1,0 +1,274 @@
+{
+  "about": "The ability rows of the self-model (B5-P2) in the order the list shows them, each with its own time class (how the work is done: instant, quick, think, long). Which tools belong to a row is each tool's own `ability` (services/agent/tools.py, the one source of tool facts since S18 - B6-P1); the turn's bookkeeping tools belong to `turn`, which is no row. `connectable` names the provider whose connection makes a tool live on this build and `connection_services` the service of that provider the tool uses: the one table the Connections window lists its services and their lines from (S23 - CONNECTIONS-LIST). `connection_extends` names a tool that is live without a connection but that a provider's connection extends (draft_message: a reply draft is saved into Gmail), and `connection_needs` the provider permissions a row's Connect asks for besides its own (Gmail: its reply drafts; drafts are part of the Gmail row, not a service of their own). `connection_acts` is the one list of the acts a line about a connection may name: each act's words, the acts each connection tool does, and the words that would make a 'never' line conditional; a line naming an act its tool does not do fails a test (S23 - CONNECTIONS-LIST fix 2).",
+  "abilities": [
+    {
+      "key": "read_email",
+      "time_class": "quick"
+    },
+    {
+      "key": "calendar_read",
+      "time_class": "quick"
+    },
+    {
+      "key": "payments_read",
+      "time_class": "quick"
+    },
+    {
+      "key": "social_read",
+      "time_class": "quick"
+    },
+    {
+      "key": "business_profile",
+      "time_class": "quick"
+    },
+    {
+      "key": "drive_read",
+      "time_class": "quick"
+    },
+    {
+      "key": "read_document",
+      "time_class": "quick"
+    },
+    {
+      "key": "financials_read",
+      "time_class": "quick"
+    },
+    {
+      "key": "customers_read",
+      "time_class": "quick"
+    },
+    {
+      "key": "projects_read",
+      "time_class": "quick"
+    },
+    {
+      "key": "tasks_read",
+      "time_class": "quick"
+    },
+    {
+      "key": "weather",
+      "time_class": "quick"
+    },
+    {
+      "key": "web_search",
+      "time_class": "quick"
+    },
+    {
+      "key": "earlier_research",
+      "time_class": "quick"
+    },
+    {
+      "key": "read_page",
+      "time_class": "quick"
+    },
+    {
+      "key": "maps",
+      "time_class": "quick"
+    },
+    {
+      "key": "read_image",
+      "time_class": "quick"
+    },
+    {
+      "key": "read_video",
+      "time_class": "long"
+    },
+    {
+      "key": "transcribe",
+      "time_class": "long"
+    },
+    {
+      "key": "recall",
+      "time_class": "quick"
+    },
+    {
+      "key": "draft_message",
+      "time_class": "quick"
+    },
+    {
+      "key": "make_picture",
+      "time_class": "quick"
+    },
+    {
+      "key": "make_video",
+      "time_class": "long"
+    },
+    {
+      "key": "create_document",
+      "time_class": "think"
+    },
+    {
+      "key": "create_spreadsheet",
+      "time_class": "think"
+    },
+    {
+      "key": "payment_details",
+      "time_class": "quick"
+    },
+    {
+      "key": "remember",
+      "time_class": "quick"
+    },
+    {
+      "key": "long_work",
+      "time_class": "long"
+    },
+    {
+      "key": "work_out_sums",
+      "time_class": "instant"
+    },
+    {
+      "key": "calendar_block",
+      "time_class": "quick"
+    },
+    {
+      "key": "create_task",
+      "time_class": "quick"
+    },
+    {
+      "key": "customer_save",
+      "time_class": "quick"
+    },
+    {
+      "key": "delete_email",
+      "time_class": "quick"
+    },
+    {
+      "key": "send_email",
+      "time_class": "quick"
+    },
+    {
+      "key": "forget",
+      "time_class": "quick"
+    }
+  ],
+  "builtins": [
+    "stop_work",
+    "steer_work",
+    "work_status"
+  ],
+  "connectable": {
+    "get_calendar": "google",
+    "get_free_busy": "google",
+    "add_calendar_block": "google",
+    "search_email": "google",
+    "read_email": "google",
+    "send_email": "google"
+  },
+  "connection_services": {
+    "search_email": "mail",
+    "read_email": "mail",
+    "draft_message": "mail",
+    "send_email": "mail",
+    "get_calendar": "calendar",
+    "get_free_busy": "calendar",
+    "add_calendar_block": "calendar"
+  },
+  "connection_extends": {
+    "draft_message": "google"
+  },
+  "connection_needs": {
+    "mail": [
+      "drafts"
+    ]
+  },
+  "connection_acts": {
+    "words": {
+      "send": [
+        "send",
+        "sends",
+        "sent",
+        "sending"
+      ],
+      "delete": [
+        "delete",
+        "deletes",
+        "deleted",
+        "remove",
+        "removes",
+        "removed"
+      ],
+      "change": [
+        "change",
+        "changes",
+        "changed",
+        "edit",
+        "edits",
+        "edited"
+      ],
+      "label": [
+        "label",
+        "labels",
+        "labelled",
+        "tag",
+        "tags"
+      ],
+      "archive": [
+        "archive",
+        "archives",
+        "archived"
+      ],
+      "move": [
+        "move",
+        "moves",
+        "moved"
+      ],
+      "open": [
+        "open",
+        "opens",
+        "opened"
+      ],
+      "write": [
+        "write",
+        "writes",
+        "written",
+        "draft",
+        "drafts"
+      ],
+      "add": [
+        "add",
+        "adds",
+        "added",
+        "book",
+        "books"
+      ]
+    },
+    "tools": {
+      "search_email": [],
+      "read_email": [],
+      "draft_message": [
+        "write"
+      ],
+      "send_email": [
+        "send"
+      ],
+      "get_calendar": [],
+      "get_free_busy": [],
+      "add_calendar_block": [
+        "add"
+      ]
+    },
+    "conditional": [
+      "without",
+      "unless",
+      "except",
+      "until",
+      "only if",
+      "before",
+      "after"
+    ]
+  },
+  "operator_flags": {
+    "web_search": [
+      "agent_web_search"
+    ],
+    "browse_page": [
+      "agent_web_search",
+      "agent_page_reading"
+    ]
+  },
+  "flags_read": [
+    "agent_web_search",
+    "agent_page_reading"
+  ]
+}

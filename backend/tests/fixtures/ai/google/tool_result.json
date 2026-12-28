@@ -1,0 +1,31 @@
+{
+ "candidates": [
+  {
+   "content": {
+    "parts": [
+     {
+      "text": "It is 21 degrees Celsius and clear in Paris right now.",
+      "thoughtSignature": "RUNJ5CLwUpcZHq0T4h09tSDlq+9SBV5JZLgvshP1k6FFQ0nkIvBSlxkerRPiHT21IOWr71IFXklkuC+yE/WToUVDSeQi8FKXGR6tE+IdPbUg5avvUgVeSWS4L7IT9ZOh"
+     }
+    ],
+    "role": "model"
+   },
+   "finishReason": "STOP",
+   "index": 0
+  }
+ ],
+ "usageMetadata": {
+  "promptTokenCount": 151,
+  "candidatesTokenCount": 15,
+  "totalTokenCount": 196,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 151
+   }
+  ],
+  "thoughtsTokenCount": 30
+ },
+ "modelVersion": "gemini-3.8-flash",
+ "responseId": "454349e422f05297191ead"
+}

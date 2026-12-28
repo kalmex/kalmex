@@ -1,0 +1,36 @@
+{
+  "about": "Starting values until five comparable finished works. Work planning sizes from the 3 Dec cause report and the local Anthropic work proofs. Prefix 6500: 3 opening calls plus 2 historical input counts. Output per round 600: 21 doing calls, including final answers. Search 1500: allowance informed by 14 search responses' quoted output sizes and source framing. Page 6000 and vision 1600 retain their starting sizes: 0 isolated page and 0 vision measurements. Closing output and maximum output share the 4000 wire limit: 21 doing calls and 0 standalone closing calls. The database floor excludes estimates below its integrity limits. Answer framing 96: the input tokens a re-sent model answer takes beyond its billed output tokens, from 4 real claude-opus-5-5 answers counted by the provider on 6 Dec 2026 (1 to 3 tool calls, with and without thinking): the answer and its tool results took at most 90 tokens above the output; each further parallel tool call adds about 30, below the metadata bound of its own tool result.",
+  "answer_framing": 96,
+  "version": 3,
+  "typical": {
+    "source": "Use tokens below for prefix, output and search (sample counts in about). Page: 2251 characters of readable text on a cafe's menu page, measured once, divided by three as in tokens_of. Checks use the existing planner allowance. No typical size for vision.",
+    "page": 750
+  },
+  "cache_write_multiplier": 1.25,
+  "auto_start_margin": 2.0,
+  "check_model": "claude-sonnet-5-5",
+  "tokens": {
+    "prefix": 6500,
+    "output_per_round": 600,
+    "search": 1500,
+    "page": 6000,
+    "vision": 1600,
+    "closing_output": 4000,
+    "max_output": 4000,
+    "check_input": 3000,
+    "check_output": 3000,
+    "check_output_min": 1200
+  },
+  "band": {"low": 0.8, "high": 1.6},
+  "planning_allowance_usd": 0.60,
+  "max_replans": 5,
+  "planning_output": 6000,
+  "lease_seconds": 30,
+  "beat_seconds": 5,
+  "sweep_seconds": 30,
+  "queued_grace_seconds": 30,
+  "planning_deadline_seconds": 40,
+  "card_target_p90_seconds": 30,
+  "inline_slots": 6,
+  "doing_round_cap": 120
+}

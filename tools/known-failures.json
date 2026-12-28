@@ -1,0 +1,5 @@
+{
+  "about": "Tests known to fail, listed per test: tools/check.py passes a file only when every failing test in it is listed here (a listed text is matched as part of the failing test's name). A listed file that passes again fails the check until its entry is removed, so this list only shrinks. 'tests': '*' means the file crashes before any test can be named.",
+  "backend": {},
+  "frontend": {}
+}

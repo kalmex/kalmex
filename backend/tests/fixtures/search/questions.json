@@ -1,0 +1,392 @@
+[
+  {
+    "id": "local-01",
+    "group": "local",
+    "question": "What does a coworking day pass in Brooklyn cost?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/1",
+        "title": "Fictional acceptance source 1",
+        "snippet": "A fictional Brooklyn workspace lists a day pass at 35 dollars."
+      }
+    ],
+    "answer": "A fictional Brooklyn workspace lists a day pass at 35 dollars. https://sources.example.org/case/1"
+  },
+  {
+    "id": "local-02",
+    "group": "local",
+    "question": "Which print shops in Tel Aviv offer same-day posters?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/2",
+        "title": "Fictional acceptance source 2",
+        "snippet": "The fictional Sample Print shop offers same-day posters when ordered before 10:00."
+      }
+    ],
+    "answer": "The fictional Sample Print shop offers same-day posters when ordered before 10:00. https://sources.example.org/case/2"
+  },
+  {
+    "id": "local-03",
+    "group": "local",
+    "question": "What are courier prices for a parcel within Sao Paulo?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/3",
+        "title": "Fictional acceptance source 3",
+        "snippet": "A fictional courier lists an urban parcel delivery at 28 reais."
+      }
+    ],
+    "answer": "A fictional courier lists an urban parcel delivery at 28 reais. https://sources.example.org/case/3"
+  },
+  {
+    "id": "local-04",
+    "group": "local",
+    "question": "Which Mumbai suppliers sell recycled packaging?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/4",
+        "title": "Fictional acceptance source 4",
+        "snippet": "The fictional Sample Packaging supplier sells recycled paper mailers in packs of 50."
+      }
+    ],
+    "answer": "The fictional Sample Packaging supplier sells recycled paper mailers in packs of 50. https://sources.example.org/case/4"
+  },
+  {
+    "id": "local-05",
+    "group": "local",
+    "question": "How much is a meeting room in Sydney for an hour?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/5",
+        "title": "Fictional acceptance source 5",
+        "snippet": "A fictional Sydney room listing quotes 65 Australian dollars per hour."
+      }
+    ],
+    "answer": "A fictional Sydney room listing quotes 65 Australian dollars per hour. https://sources.example.org/case/5"
+  },
+  {
+    "id": "local-06",
+    "group": "local",
+    "question": "What are the opening hours of a local hardware store in Boston?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/6",
+        "title": "Fictional acceptance source 6",
+        "snippet": "The fictional Sample Hardware store opens at 08:00 and closes at 18:00."
+      }
+    ],
+    "answer": "The fictional Sample Hardware store opens at 08:00 and closes at 18:00. https://sources.example.org/case/6"
+  },
+  {
+    "id": "local-07",
+    "group": "local",
+    "question": "Which Berlin cafes have private meeting spaces?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/7",
+        "title": "Fictional acceptance source 7",
+        "snippet": "The fictional Sample Cafe has a private room for 8 people."
+      }
+    ],
+    "answer": "The fictional Sample Cafe has a private room for 8 people. https://sources.example.org/case/7"
+  },
+  {
+    "id": "local-08",
+    "group": "local",
+    "question": "What is the price of business cards from a Toronto printer?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/8",
+        "title": "Fictional acceptance source 8",
+        "snippet": "A fictional Toronto printer lists 100 business cards for 24 Canadian dollars."
+      }
+    ],
+    "answer": "A fictional Toronto printer lists 100 business cards for 24 Canadian dollars. https://sources.example.org/case/8"
+  },
+  {
+    "id": "local-09",
+    "group": "local",
+    "question": "Which Paris workshops repair commercial coffee machines?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/9",
+        "title": "Fictional acceptance source 9",
+        "snippet": "The fictional Sample Repairs workshop services commercial coffee machines by appointment."
+      }
+    ],
+    "answer": "The fictional Sample Repairs workshop services commercial coffee machines by appointment. https://sources.example.org/case/9"
+  },
+  {
+    "id": "local-10",
+    "group": "local",
+    "question": "What does pallet storage near Rotterdam cost?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/10",
+        "title": "Fictional acceptance source 10",
+        "snippet": "A fictional warehouse quotes 12 euros per pallet per week."
+      }
+    ],
+    "answer": "A fictional warehouse quotes 12 euros per pallet per week. https://sources.example.org/case/10"
+  },
+  {
+    "id": "recent-11",
+    "group": "recent",
+    "question": "What changed in small-business tax filing rules this month?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/11",
+        "title": "Fictional acceptance source 11",
+        "snippet": "The fictional tax bulletin says the filing form now includes a digital receipt field."
+      }
+    ],
+    "answer": "The fictional tax bulletin says the filing form now includes a digital receipt field. https://sources.example.org/case/11"
+  },
+  {
+    "id": "recent-12",
+    "group": "recent",
+    "question": "What is the latest central bank interest-rate announcement?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/12",
+        "title": "Fictional acceptance source 12",
+        "snippet": "The fictional central bank announcement leaves the policy rate unchanged at 4.25 percent."
+      }
+    ],
+    "answer": "The fictional central bank announcement leaves the policy rate unchanged at 4.25 percent. https://sources.example.org/case/12"
+  },
+  {
+    "id": "recent-13",
+    "group": "recent",
+    "question": "Have new packaging recycling rules been announced?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/13",
+        "title": "Fictional acceptance source 13",
+        "snippet": "The fictional regulator notice adds paper mailers to the recycling reporting categories."
+      }
+    ],
+    "answer": "The fictional regulator notice adds paper mailers to the recycling reporting categories. https://sources.example.org/case/13"
+  },
+  {
+    "id": "recent-14",
+    "group": "recent",
+    "question": "What are the recent updates to online marketplace seller fees?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/14",
+        "title": "Fictional acceptance source 14",
+        "snippet": "The fictional marketplace bulletin sets the listing fee at 0.30 dollars."
+      }
+    ],
+    "answer": "The fictional marketplace bulletin sets the listing fee at 0.30 dollars. https://sources.example.org/case/14"
+  },
+  {
+    "id": "recent-15",
+    "group": "recent",
+    "question": "What changed in local restaurant licensing this week?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/15",
+        "title": "Fictional acceptance source 15",
+        "snippet": "The fictional city notice adds a ventilation inspection to new restaurant applications."
+      }
+    ],
+    "answer": "The fictional city notice adds a ventilation inspection to new restaurant applications. https://sources.example.org/case/15"
+  },
+  {
+    "id": "recent-16",
+    "group": "recent",
+    "question": "Which new export grants were announced for small firms?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/16",
+        "title": "Fictional acceptance source 16",
+        "snippet": "The fictional grant notice supports translation of export catalogs up to 1500 euros."
+      }
+    ],
+    "answer": "The fictional grant notice supports translation of export catalogs up to 1500 euros. https://sources.example.org/case/16"
+  },
+  {
+    "id": "recent-17",
+    "group": "recent",
+    "question": "What are the newest rules for commercial drone photography?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/17",
+        "title": "Fictional acceptance source 17",
+        "snippet": "The fictional aviation bulletin requires a site risk assessment for commercial photography."
+      }
+    ],
+    "answer": "The fictional aviation bulletin requires a site risk assessment for commercial photography. https://sources.example.org/case/17"
+  },
+  {
+    "id": "recent-18",
+    "group": "recent",
+    "question": "Has the city announced road closures affecting deliveries?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/18",
+        "title": "Fictional acceptance source 18",
+        "snippet": "The fictional city traffic notice closes Market Street between 09:00 and 12:00."
+      }
+    ],
+    "answer": "The fictional city traffic notice closes Market Street between 09:00 and 12:00. https://sources.example.org/case/18"
+  },
+  {
+    "id": "recent-19",
+    "group": "recent",
+    "question": "What changed in consumer return rules for online shops?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/19",
+        "title": "Fictional acceptance source 19",
+        "snippet": "The fictional consumer bulletin requires shops to display the return address before checkout."
+      }
+    ],
+    "answer": "The fictional consumer bulletin requires shops to display the return address before checkout. https://sources.example.org/case/19"
+  },
+  {
+    "id": "recent-20",
+    "group": "recent",
+    "question": "What is the latest announcement about port freight delays?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/20",
+        "title": "Fictional acceptance source 20",
+        "snippet": "The fictional port bulletin reports an average delay of 2 days."
+      }
+    ],
+    "answer": "The fictional port bulletin reports an average delay of 2 days. https://sources.example.org/case/20"
+  },
+  {
+    "id": "business-21",
+    "group": "business",
+    "question": "How do I calculate gross margin?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/21",
+        "title": "Fictional acceptance source 21",
+        "snippet": "Gross margin is revenue minus cost of goods, divided by revenue and expressed as a percentage."
+      }
+    ],
+    "answer": "Gross margin is revenue minus cost of goods, divided by revenue and expressed as a percentage. https://sources.example.org/case/21"
+  },
+  {
+    "id": "business-22",
+    "group": "business",
+    "question": "What should a supplier service-level agreement include?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/22",
+        "title": "Fictional acceptance source 22",
+        "snippet": "A service-level agreement should define scope, response times, measurement, reporting and remedies."
+      }
+    ],
+    "answer": "A service-level agreement should define scope, response times, measurement, reporting and remedies. https://sources.example.org/case/22"
+  },
+  {
+    "id": "business-23",
+    "group": "business",
+    "question": "What is the difference between cash flow and profit?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/23",
+        "title": "Fictional acceptance source 23",
+        "snippet": "Cash flow measures money entering and leaving; profit measures revenue less recognized expenses."
+      }
+    ],
+    "answer": "Cash flow measures money entering and leaving; profit measures revenue less recognized expenses. https://sources.example.org/case/23"
+  },
+  {
+    "id": "business-24",
+    "group": "business",
+    "question": "How can a small company reduce inventory stockouts?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/24",
+        "title": "Fictional acceptance source 24",
+        "snippet": "Track lead times, maintain reorder points and review demand variability."
+      }
+    ],
+    "answer": "Track lead times, maintain reorder points and review demand variability. https://sources.example.org/case/24"
+  },
+  {
+    "id": "business-25",
+    "group": "business",
+    "question": "What should a customer onboarding checklist cover?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/25",
+        "title": "Fictional acceptance source 25",
+        "snippet": "Confirm goals, contacts, access, milestones, responsibilities and the first review date."
+      }
+    ],
+    "answer": "Confirm goals, contacts, access, milestones, responsibilities and the first review date. https://sources.example.org/case/25"
+  },
+  {
+    "id": "business-26",
+    "group": "business",
+    "question": "How should I compare two supplier quotes?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/26",
+        "title": "Fictional acceptance source 26",
+        "snippet": "Compare equivalent specifications, total delivered costs, lead times, warranty and payment terms."
+      }
+    ],
+    "answer": "Compare equivalent specifications, total delivered costs, lead times, warranty and payment terms. https://sources.example.org/case/26"
+  },
+  {
+    "id": "business-27",
+    "group": "business",
+    "question": "What is a purchase order used for?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/27",
+        "title": "Fictional acceptance source 27",
+        "snippet": "A purchase order records the buyer, supplier, agreed items, quantities and commercial terms."
+      }
+    ],
+    "answer": "A purchase order records the buyer, supplier, agreed items, quantities and commercial terms. https://sources.example.org/case/27"
+  },
+  {
+    "id": "business-28",
+    "group": "business",
+    "question": "How does break-even analysis work?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/28",
+        "title": "Fictional acceptance source 28",
+        "snippet": "Break-even quantity is fixed cost divided by contribution per unit."
+      }
+    ],
+    "answer": "Break-even quantity is fixed cost divided by contribution per unit. https://sources.example.org/case/28"
+  },
+  {
+    "id": "business-29",
+    "group": "business",
+    "question": "What should a business continuity plan contain?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/29",
+        "title": "Fictional acceptance source 29",
+        "snippet": "Identify critical operations, dependencies, recovery priorities, contacts and test procedures."
+      }
+    ],
+    "answer": "Identify critical operations, dependencies, recovery priorities, contacts and test procedures. https://sources.example.org/case/29"
+  },
+  {
+    "id": "business-30",
+    "group": "business",
+    "question": "How can I measure repeat-customer retention?",
+    "results": [
+      {
+        "url": "https://sources.example.org/case/30",
+        "title": "Fictional acceptance source 30",
+        "snippet": "Measure the share of an initial customer cohort that continues purchasing during a defined period."
+      }
+    ],
+    "answer": "Measure the share of an initial customer cohort that continues purchasing during a defined period. https://sources.example.org/case/30"
+  }
+]
