@@ -100,6 +100,7 @@ def test_10_the_two_rules_agree_on_every_name_the_database_knows(world):
     from services import business_context
     with psycopg.connect(world['s'].stack.dsn()) as c:
         names = [r[0] for r in c.execute('select name from kalmex_private.zone_names')]
+    names = [n for n in names if n != 'posixrules']      # Ubuntu lists this file of its time zone data; it is no zone, and the settings refuse it
     differ = sorted(n for n in names if business_context.zone_of(n) != n)
     assert differ == [], f'{len(differ)} zone names the database knows and the context refuses: {differ[:20]}'
     from services import workspace_settings

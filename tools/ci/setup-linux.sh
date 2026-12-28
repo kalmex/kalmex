@@ -49,7 +49,9 @@ for tool in "$@"; do
       # The live database runs pgvector 0.7 or newer; Ubuntu's own package is 0.6, so use PGDG's.
       # (adds the PGDG repository and runs apt-get update; safe to run when it is already there)
       sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
-      sudo apt-get install -y -qq "postgresql-${PG_MAJOR}" "postgresql-${PG_MAJOR}-pgvector" >/dev/null
+      # tzdata-legacy: PostgreSQL reads the system's time zones here, and Ubuntu keeps the older names (Asia/Calcutta,
+      # Europe/Kiev) in a package of their own. Browsers still send them, and the database Kalmex ships knows them.
+      sudo apt-get install -y -qq "postgresql-${PG_MAJOR}" "postgresql-${PG_MAJOR}-pgvector" tzdata-legacy >/dev/null
       # db/cluster.py runs throwaway servers as this user; Debian's builds keep their socket here.
       sudo mkdir -p /var/run/postgresql && sudo chmod a+rwx /var/run/postgresql
       export_var KALMEX_PG_BIN "/usr/lib/postgresql/${PG_MAJOR}/bin"

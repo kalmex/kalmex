@@ -1,6 +1,6 @@
 # For the coding assistant that sets up or changes Kalmex
 
-Kalmex Core 0 is an AI assistant for a small business that runs on its owner's computer with Docker. Work through the stages in order. A stage is done when its proof is there, not when its command ended. Tell the person what the proof showed.
+Kalmex Core 0 is an AI system for a small business that runs on its owner's computer with Docker. Work through the stages in order. A stage is done when its proof is there, not when its command ended. Tell the person what the proof showed.
 
 Some steps are the person's alone: they are marked **Person**. Say exactly what to do and wait. Never ask for a password, an AI key or a client secret in the chat, and never print one.
 

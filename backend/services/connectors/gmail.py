@@ -358,7 +358,7 @@ def _owned_draft(raw):
                 or message.get('Cc') or message.get('Bcc')
                 or any(len(message.get_all(name, ())) != 1 for name in (_MARK, 'To', 'Subject'))):
             return False
-        return message[_MARK] == _digest(message)
+        return str(message[_MARK]).strip() == _digest(message)      # Python before 3.12.4 keeps the space of a folded header
     except (ValueError, LookupError, TypeError, UnicodeError, RecursionError):
         return False
 

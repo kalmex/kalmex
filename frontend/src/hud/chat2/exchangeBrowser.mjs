@@ -12,6 +12,8 @@
 //   kit's; the face of a control (the control, or the kit's inner span of one) and a state mark of one line, the
 //   element itself only; a list item, only the bullet the kit draws before it), on an element of that role's kind (the
 //   composer sits under the windows, never in one, so it needs no role);
+// - the answers to a question stand as one list with one thin border (owner, 27 Dec 2026: never a row of equal buttons): a group
+//   with a name that holds controls and nothing else may have it, and no ground, shadow or outline;
 // - the transcript around the windows (a late result's notice between them, a status line) is checked the same way;
 // - a window inside a window fails;
 // - nothing is drawn over the page (a portal: a popover, a dialog, a menu) before the person does anything;
@@ -93,6 +95,9 @@ function pageCheck() {
     if (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0 && alpha(cs.outlineColor) > 0) out.push('an outline')
     return out
   }
+  /** The answers to a question: a named group of controls and nothing else, with a border as its only box. */
+  const answers = (el) => el.matches('div[role="group"]:is([aria-label], [aria-labelledby])') && el.children.length > 0
+    && [...el.children].every(one => one.getAttribute('data-k-inner') === 'control')
   /** Every box inside `container` (and the container itself when `self`), each "<where>: <element>: <why>". */
   const boxes = (container, where, { self = false, frame = () => false, windows = true } = {}) => {
     const found = []
@@ -105,7 +110,7 @@ function pageCheck() {
         if (el.hasAttribute('data-k-exchange')) found.push(`${where}: ${name(el)}: a window inside a window`)
         if ((!declared || declared.pseudoOnly || role === 'document') && !frame(el)) {
           for (const pseudo of declared?.pseudoOnly ? [null] : [null, '::before', '::after']) {
-            const w = why(el, pseudo)
+            const w = why(el, pseudo).filter(one => pseudo || !one.startsWith('a border') || !answers(el))
             if (w.length) found.push(`${where}: ${name(el)}${pseudo || ''}: ${w.join(', ')}`)
           }
         }

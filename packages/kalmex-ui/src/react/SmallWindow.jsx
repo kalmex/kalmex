@@ -152,7 +152,7 @@ export function Pick({ on, note, children, onClick, ...rest }) {
   const named = note && !rest["aria-label"] ? { "aria-labelledby": id, "aria-describedby": `${id}n` } : {};
   return (
     <button type="button" className="k-pick" data-k-inner="control" aria-pressed={on === undefined ? undefined : !!on} onClick={onClick} {...named} {...passProps(rest)}>
-      {on === undefined ? null : <i className="k-pick__ring" aria-hidden="true" />}
+      {on === undefined ? null : <i className="k-pick__ring" data-k-inner="mark" aria-hidden="true" />}
       <span className="k-pick__text"><span id={id}>{children}</span>{note ? <small id={`${id}n`}>{note}</small> : null}</span>
       {on === undefined ? <Icon name="forward" /> : null}
     </button>

@@ -59,8 +59,9 @@ def extract(data, confirmed):
             remaining = MAX_TEXT
             for index in range(count):
                 page = doc[index]
-                # What somebody filled into a form or wrote onto the page lies beside its text: put into the page, it is read and drawn
-                if raw.FPDFPage_Flatten(page, raw.FLAT_NORMALDISPLAY) == raw.FLATTEN_SUCCESS:
+                # What somebody filled into a form or wrote onto the page lies beside its text: put into the page, it is read and drawn.
+                # Only where there is something: it takes the page's memory a second time (568 MB for 292 MB, Linux, 28 Dec 2026)
+                if raw.FPDFPage_GetAnnotCount(page) > 0 and raw.FPDFPage_Flatten(page, raw.FLAT_NORMALDISPLAY) == raw.FLATTEN_SUCCESS:
                     page.close()
                     page = doc[index]
                 layer = page.get_textpage()
@@ -87,6 +88,6 @@ if __name__ == '__main__':
     try:
         import resource
         resource.setrlimit(resource.RLIMIT_AS, (int(sys.argv[2]), int(sys.argv[2])))
-    except ImportError:                 # Windows
+    except (ImportError, IndexError):   # Windows; or started by hand, without the two values
         pass
     print(json.dumps(extract(sys.stdin.buffer.read(), sys.argv[1] == '1')))

@@ -63,7 +63,7 @@ export function AskChoices({ req, state, options, ask, question, onTap, onSend, 
     return (
       <div className="hud-kit" data-hud="ask-choices">
         <Stack>
-          <Picks data-testid="chat2-choice-rows">
+          <Picks label={req.answer.text} data-testid="chat2-choice-rows">
             {inOrder.map(option => (
               <Pick key={option.index} data-testid="chat2-choice" data-index={option.index} data-purpose={options.purpose} onClick={() => onTap(req.id, option.index)}
                 {...(option.note ? { 'aria-describedby': noteId(option) } : {})}

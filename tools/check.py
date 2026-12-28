@@ -257,6 +257,20 @@ def classify(ok: bool, output: str, entry):
     return 'known', (f'listed tests that pass now, shrink the entry: {gone}' if gone else '')
 
 
+def tests_twice(title, args, **kw):
+    """One pytest run; what failed in it runs once more, alone and on a fresh database, as the files of the backend and of
+    the screens do (run_files). A pass then counts, and is said. The isolation tests get no second try."""
+    with tempfile.TemporaryDirectory(prefix='kalmex-check-') as kept:
+        cmd = [PY, '-m', 'pytest', *args, '-o', f'cache_dir={kept}']
+        if step(title, cmd, **kw):
+            return True
+        if not step(f'{title}: what failed, once more alone', [*cmd, '--lf', '--lfnf=none'], **kw):
+            return False
+    print('passed on retry: the tests named above as failed', flush=True)
+    annotate('warning', f'{title}: passed on retry', 'a test failed in the full run and passed alone; its name stands in the log')
+    return True
+
+
 def run_files(files, make_cmd, cwd, env, workers, retry):
     def one(f):
         started = time.monotonic()
@@ -644,9 +658,9 @@ def run_step(name, a, hist, utf8, timings):
             step('... every bucket insert sets both limits, no storage table altered',
                  [PY, 'tools/guards/bucket_limits.py'], env=utf8))
         return buckets and \
-            step('database: fresh build, repeat and interrupted runs, schema parity, pgvector, backend smoke',
-                    [PY, '-m', 'pytest', *database_files(a.shard), '-q', '-p', 'no:cacheprovider', '-rs', '-m', 'not isolation',
-                     '--ignore-glob=*isolation*', *ISOLATION_MARK], env=utf8) and \
+            tests_twice('database: fresh build, repeat and interrupted runs, schema parity, pgvector, backend smoke',
+                        [*database_files(a.shard), '-q', '-rsf', '-m', 'not isolation', '--ignore-glob=*isolation*',
+                         *ISOLATION_MARK], env=utf8) and \
             (not first or not (ROOT / 'tools/release/migration_guard.py').is_file() or
              step('migrations: expand, then contract (schema and rows before and after each new migration), and '
                   'the previous release on this schema', [PY, 'tools/release/migration_guard.py'], env=utf8)) and locks

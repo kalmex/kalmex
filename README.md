@@ -2,14 +2,14 @@
 
 **Free, source available, yours to self-host.**
 
-Core 0 is the foundation of Kalmex, an AI assistant for solopreneurs and small businesses. The hosted versions, Lite and Pro, are being built on this code. If you are technical, you can take it now, run it on your own computer, change it and build on it.
+Core 0 is the foundation of Kalmex, an AI system for solopreneurs and small businesses. The hosted versions, Lite and Pro, are being built on this code. If you are technical, you can take it now, run it on your own computer, change it and build on it.
 
 Ruben spent seven months learning AI by building Apex, a private assistant. Core 0 is based on that.
 
 ## Where most of the work went
 
 - **Reliability.** Kalmex asks before it sends, changes or deletes anything. For tasks, calendar entries and saved facts you can turn the question off. About 10,000 automated tests are included.
-- **Interface.** Mail, calendar, tasks, customers and files all work from one chat. When Kalmex writes an email, the draft opens in the chat and you can edit it there before you send it. While Kalmex works, each step appears beside the chat: what the AI was given, the tools it used, the web pages it read, the model, the time and the cost. Click a step to see its details. You learn how an AI assistant works, and you can check where an answer came from before you trust it.
+- **Interface.** Mail, calendar, tasks, customers and files all work from one chat. When Kalmex writes an email, the draft opens in the chat and you can edit it there before you send it. While Kalmex works, each step appears beside the chat: what the AI was given, the tools it used, the web pages it read, the model, the time and the cost. Click a step to see its details. You learn how an AI system works, and you can check where an answer came from before you trust it.
 - **Setup.** After the installation there is one setup page, where you choose the AI: Anthropic, OpenAI, Google or a model on your own computer. You can change it later. You type normal sentences, no commands.
 
 ## What it does today

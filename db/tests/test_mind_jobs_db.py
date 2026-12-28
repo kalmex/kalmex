@@ -208,7 +208,12 @@ def test_going_on_after_the_limit_asks_for_a_new_one_and_only_the_yes_raises_it(
     assert row()[2] == 0.0001
     w['ai'].lines.append('The second offer is cheaper.')
     assert decide(w, more, 'approve').json()['state'] == 'done'
-    assert until('done')[2] == 1.0001 and jobs._RUNNING.get(jid) is None
+    assert until('done')[2] == 1.0001
+    for _ in range(100):                                            # "done" is written a moment before the job's own task ends
+        if jobs._RUNNING.get(jid) is None:
+            break
+        time.sleep(0.05)
+    assert jobs._RUNNING.get(jid) is None
     # said in the chat with the person's own figure
     sql(w, "update kalmex_mind_jobs set state = 'stopped', result = %s where id = %s", jobs._at_limit({'limit_usd': 1.0001}), jid)
     say(w, cid, 'Go on, up to 7 dollars', [('job', {'action': 'go_on', 'id': 'Limits', 'limit_usd': 7})], 'On the card.')

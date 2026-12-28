@@ -267,7 +267,7 @@ test('the window of one task: two presses for tomorrow, exact times, its name, i
     assert.deepEqual((await calls()).at(-1), ['POST', '/tasks/visit/calendar', { title: 'Machine service visit', due_date: '2026-12-25', due_time: '10:00' }])
     await hour('12').click()
     await eventually(() => page.evaluate(() => window.__calendar.at.time), '12:00')
-    assert.equal(await detail.getByTestId('task-entry').count(), 0)
+    await eventually(() => detail.getByTestId('task-entry').count(), 0)      // "There: 10:00" stands until the calendar's answer is on the screen
     await toggle.click()
     await eventually(() => page.evaluate(() => window.__calendar.state), 'off')
     assert.deepEqual((await calls()).at(-1).slice(0, 2), ['DELETE', '/tasks/visit/calendar'])

@@ -208,7 +208,7 @@ function RepeatActions({ req, state, me, onSend, t }) {
   const rows = note.which.map(id => state.requests[id])
   if (rows.length !== 2 || rows[0] === rows[1] || rows.some(r =>
     !isMine(r, me) || r.seq >= req.seq || r.answer?.writtenBy !== 'conversation' || !r.answer.text)) return null
-  return <Picks>{rows.map((row, index) => {
+  return <Picks label={req.answer.text}>{rows.map((row, index) => {
     const label = index ? t('hud.chat2.mainWork') : t('hud.chat2.latestReply')
     const text = row.answer.text.trim().replace(/\s+/g, ' ')
     const words = text.split(' ', 5)

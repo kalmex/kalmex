@@ -477,10 +477,11 @@ export function sizeCheck() {
     }
     // and nothing runs out of the panel, on either axis, unless a part between them scrolls on that axis; the cards stand beside
     // the chat, at its start: of them only the screen's edge counts, and that no part of their column
-    // reaches over the chat (the column itself is fixed, so it is asked of the parts in it)
+    // reaches over the chat (the column itself is fixed, so it is asked of the parts in it). The same holds for the steps of an
+    // answer on the other side, under the orb
     if (el === panel) continue
-    if (el.closest('.cb-block')) {
-      const over = el.parentElement.matches('.cb-content') && [...panel.querySelectorAll('[data-k-exchange], [data-hud="composer"]')]
+    if (el.closest('.cb-block, .hud-flow-place')) {
+      const over = el.parentElement.matches('.cb-content, .hud-flow-place') && [...panel.querySelectorAll('[data-k-exchange], [data-hud="composer"]')]
         .map(e => e.getBoundingClientRect()).find(chat => chat.left < r.right - 1 && chat.right > r.left + 1)
       if (over) out.push(`${name(el)} (${round(r)}) lies over the chat (${round(over)})`)
       continue

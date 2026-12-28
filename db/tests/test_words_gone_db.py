@@ -157,7 +157,7 @@ def test_a_common_word_goes_only_where_the_fact_was_used(world):
 
 
 def test_an_answer_written_while_a_fact_is_deleted_keeps_nothing_of_it(world):
-    w, cid, value = world, chat(world), 'Osprey-5519'
+    w, cid, value = world, chat(world), 'Merlin-7304'        # a word of this test alone: the search goes over the whole database, and other tests' rows stay in it
     say(w, cid, f'Remember: the safe code is {value}', [('remember', {
         'about': 'Safe code', 'value': value, 'kind': 'business', 'quote': f'the safe code is {value}'})], 'Saved.')
     w['ai'].wait = 1.5

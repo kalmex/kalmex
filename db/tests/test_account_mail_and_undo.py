@@ -459,9 +459,13 @@ def test_the_entry_screen_learns_the_truth_on_a_self_hosted_install(app_stack, m
     s.sign_up()
     monkeypatch.setenv('KALMEX_SELF_HOST', '1')
     monkeypatch.delenv('KALMEX_SMTP_HOST', raising=False)
+    monkeypatch.setattr('socket.gethostname', lambda: 'this-computer')      # these tests may run in a container themselves
     sql(s, 'insert into kalmex_private.sign_up_rule (only_first) values (true)')
     try:
         assert s.call('GET', '/account/entry').json() == {'sign_up': False, 'reset_mail': False}
+        monkeypatch.setattr('socket.gethostname', lambda: '0123456789ab')   # in Docker the page names the command that sets a new password
+        assert s.call('GET', '/account/entry').json() == {'sign_up': False, 'reset_mail': False,
+                                                          'reset_command': 'docker exec -it 0123456789ab kalmex-password'}
     finally:
         sql(s, 'delete from kalmex_private.sign_up_rule')
     monkeypatch.setenv('KALMEX_ALLOW_SIGNUP', 'true')                 # the operator opened it: provision.py takes the rule away
