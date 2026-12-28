@@ -2,40 +2,41 @@
 
 **Free, source available, yours to self-host.**
 
-Core 0 is the foundation of Kalmex, an AI assistant for solopreneurs and small businesses. The hosted versions, Lite and Pro, are being built on it. If you are technical, you get the same foundation now: to run on your own computer, read, change and build on.
+Core 0 is the foundation of Kalmex, an AI assistant for solopreneurs and small businesses. The hosted versions, Lite and Pro, are being built on this code. If you are technical, you can take it now, run it on your own computer, change it and build on it.
 
-It grew out of Apex, the private assistant of its maker, Ruben. Seven months of work went into it.
+Ruben spent seven months learning AI by building Apex, a private assistant. Core 0 is based on that.
 
-## What the work went into
+## Where most of the work went
 
-- **Reliability.** Nothing is sent, changed or deleted without your yes. For tasks, calendar entries and saved facts you can give that yes once for always. Under every answer you can open how it was made: each step, the pages it used, the model and what it cost. About 10,000 automated tests come with the code.
-- **The experience.** One conversation instead of a menu for everything. Mail drafts, tasks and questions stand as cards beside it, and you edit a draft where you talk. Ask for a window and it opens.
-- **AI that is easy to use.** You write the way you would to a colleague. The first setup is one page. You choose the AI, from Anthropic, OpenAI, Google or your own computer, and can change it at any time.
+- **Reliability.** Kalmex asks before it sends, changes or deletes anything. For tasks, calendar entries and saved facts you can turn the question off. About 10,000 automated tests are included.
+- **Interface.** Mail, calendar, tasks, customers and files all work from one chat. When Kalmex writes an email, the draft opens in the chat and you can edit it there before you send it. While Kalmex works, each step appears beside the chat: what the AI was given, the tools it used, the web pages it read, the model, the time and the cost. Click a step to see its details. You learn how an AI assistant works, and you can check where an answer came from before you trust it.
+- **Setup.** After the installation there is one setup page, where you choose the AI: Anthropic, OpenAI, Google or a model on your own computer. You can change it later. You type normal sentences, no commands.
 
 ## What it does today
 
-- **Mail:** finds, reads and sums it up across your Gmail accounts, writes drafts and replies, and sends them after your yes.
-- **Calendar, tasks and customers:** shows your days, blocks time, keeps tasks by week and customers with their details.
-- **Files:** answers questions about PDFs, pictures, text and CSV tables.
-- **Documents and pictures:** writes offers, letters and plans, saves them as PDF, and makes or changes pictures.
-- **Web:** answers with the pages it used, and writes longer reports in the background.
-- **Memory:** remembers what you tell it about your business until you ask it to forget.
+- **Mail:** finds, reads and summarizes emails from your Gmail accounts, writes drafts and replies, and sends them after you approve.
+- **Calendar, tasks and customers:** shows your calendar and adds entries, keeps a weekly task list and a customer list.
+- **Files:** answers questions about PDFs, pictures, text files and CSV tables.
+- **Documents and pictures:** writes offers, letters and plans and saves them as PDF. Makes and changes pictures.
+- **Web:** searches the web, lists the pages it used, and writes longer reports in the background.
+- **Memory:** saves facts you tell it about your business. You can delete them.
 
 ## What you can build on it
 
-- **Your own tool** is one Python file. Kalmex loads it at the next start and uses it in the chat: [how to add one](docs/EXTENDING.md#add-your-own-tool).
-- **The interface kit** holds the parts every screen is made of: [packages/kalmex-ui](packages/kalmex-ui/README.md).
-- **A coding assistant** such as Claude Code, Codex or Cursor can install and change it with you. Give it this folder: the stages are in [AGENTS.md](AGENTS.md).
+- **Your own tool:** one Python file. After a restart Kalmex can use it in the chat. [How to add one](docs/EXTENDING.md#add-your-own-tool).
+- **Your own screens:** the buttons, windows and cards are in the interface kit, [packages/kalmex-ui](packages/kalmex-ui/README.md).
+- **With a coding assistant** such as Claude Code, Codex or Cursor: give it this folder. Its instructions are in [AGENTS.md](AGENTS.md).
 
 To change Kalmex itself, start with [how it is built](docs/ARCHITECTURE.md) and the [developer guide](docs/DEVELOP.md). Everything else is in the [documentation](docs/README.md).
 
 ## Before you install
 
-Core 0 is not a finished hosted product. You install it with Docker, and it has no voice.
+Core 0 is not a finished hosted product. You install it with Docker. There is no voice in it.
 
 **Answers need an AI.** Either an API key of Anthropic, OpenAI or Google, which that company bills for what you use (a chat subscription is not an API key), or a model server on this computer. Without one of them Kalmex starts, but it can not answer.
 
 - Searching the web and reports from the web need a key of Anthropic or OpenAI. With a Google key alone everything else works.
+- Making pictures needs a key of OpenAI or Google.
 - Mail and calendar need your own Google app, a one-time setup. Kalmex shows every step.
 - The small models that run on your own computer work, but they are not as capable as the large ones.
 
