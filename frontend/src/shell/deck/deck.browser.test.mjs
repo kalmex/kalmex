@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { browserSession } from '../../hud/chat2/exchangeBrowser.mjs'
 import { NOW, FULL, FIRST_DAY, ZERO, READING, UNKNOWN, MAILS, HEAVY, HEAVY_MAILS, withNumbers } from './deckCases.mjs'
+import { limit } from '../../testLimit.mjs'
 
 const computer = { width: 1366, height: 768 }
 const phone = { width: 390, height: 844 }
@@ -35,7 +36,7 @@ function faults() {
 const places = () => Object.fromEntries([...document.querySelectorAll('[data-number], [data-cell-label], [data-deck-day], [data-lite], [data-lite-part], [data-deck-page] .k-win__bar')]
   .map((el, i) => { const r = el.getBoundingClientRect(); return [i + (el.dataset.number || ''), [r.left, r.top, r.width, r.height].map(Math.round).join()] }))
 
-test('the command deck: states, presses, lists, keyboard, no jump, computer and phone', { timeout: 240000 }, async () => {
+test('the command deck: states, presses, lists, keyboard, no jump, computer and phone', { timeout: limit(240000) }, async () => {
   const problems = []
   for await (const { page } of browserSession(computer, problems, { fixturePath: '/deck-test.html' })) {
     page.on('console', message => { if (message.type() === 'error') problems.push(message.text().slice(0, 200)) })

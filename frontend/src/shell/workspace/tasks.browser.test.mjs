@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { browserSession } from '../../hud/chat2/exchangeBrowser.mjs'
 import { ev, received } from '../../hud/chat2/eventFakes.mjs'
+import { limit } from '../../testLimit.mjs'
 
 const shots = process.env.KALMEX_TASK_SHOTS      // a folder: a picture of the week at every size
 const computer = { width: 1366, height: 768 }
@@ -25,7 +26,7 @@ const tasks = [
   task('gone', 'Removed from the list', 26, '09:00:00', 'dismissed'),
 ]
 
-test('the task week: open, add, drag, tick, delete, keyboard, weeks and the phone', { timeout: 180000 }, async () => {
+test('the task week: open, add, drag, tick, delete, keyboard, weeks and the phone', { timeout: limit(180000) }, async () => {
   const problems = []
   for await (const { page } of browserSession(computer, problems, { fixturePath: '/task-week-test.html' })) {
     await page.clock.setFixedTime(new Date('2026-12-24T10:26:00Z'))
@@ -147,7 +148,7 @@ test('the task week: open, add, drag, tick, delete, keyboard, weeks and the phon
   assert.deepEqual(problems, [])
 })
 
-test('the window of one task: two presses for tomorrow, exact times, its name, its place in the calendar', { timeout: 180000 }, async () => {
+test('the window of one task: two presses for tomorrow, exact times, its name, its place in the calendar', { timeout: limit(180000) }, async () => {
   const problems = []
   for await (const { page } of browserSession(computer, problems, { fixturePath: '/task-week-test.html' })) {
     await page.clock.setFixedTime(new Date('2026-12-24T10:26:00Z'))
@@ -417,7 +418,7 @@ test('the window of one task: two presses for tomorrow, exact times, its name, i
   assert.deepEqual(problems, [])
 })
 
-test('from a chat: Add to calendar opens the window of the task it made, and without a calendar Connections', { timeout: 120000 }, async () => {
+test('from a chat: Add to calendar opens the window of the task it made, and without a calendar Connections', { timeout: limit(120000) }, async () => {
   const problems = []
   const made = task('t1', 'Order sheets', 28, '10:00')
   const frames = [received(1, 'q1', 'Remind me to order sheets'),

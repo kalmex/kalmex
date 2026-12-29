@@ -9,6 +9,7 @@ import test from 'node:test'
 import { browserSession } from './exchangeBrowser.mjs'
 import { SCENES, SHORT, chat, job, mail, task } from './cardScenes.mjs'
 import { ev, received, words } from './eventFakes.mjs'
+import { limit } from '../../testLimit.mjs'
 
 const SHOTS = process.env.KALMEX_CARD_SHOTS || ''
 const HOME = { fixturePath: '/home-layout-test.html', launchArgs: ['--disable-webgl'] }
@@ -73,7 +74,7 @@ function always(now, at) {
   })
 }
 
-test('a card has the corners of its message box and reaches from its top to its bottom; the others stand above it', { timeout: 180000 }, async ({ signal }) => {
+test('a card has the corners of its message box and reaches from its top to its bottom; the others stand above it', { timeout: limit(180000) }, async ({ signal }) => {
   const errors = []
   if (SHOTS) mkdirSync(SHOTS, { recursive: true })
   for await (const { page } of browserSession({ width: 1366, height: 768 }, errors, { ...HOME, signal })) {
@@ -153,7 +154,7 @@ test('a card has the corners of its message box and reaches from its top to its 
   assert.deepEqual(errors, [])
 })
 
-test('the cards keep to their messages while the person reads and while an answer grows', { timeout: 120000 }, async ({ signal }) => {
+test('the cards keep to their messages while the person reads and while an answer grows', { timeout: limit(120000) }, async ({ signal }) => {
   const errors = []
   for await (const { page } of browserSession({ width: 1366, height: 768 }, errors, { ...HOME, signal })) {
     const long = 'A line of the answer.\n\n'.repeat(9)
@@ -207,7 +208,7 @@ test('the cards keep to their messages while the person reads and while an answe
   assert.deepEqual(errors, [])
 })
 
-test('a mail has one small card, Edit opens it in the chat, and only there it is sent', { timeout: 120000 }, async ({ signal }) => {
+test('a mail has one small card, Edit opens it in the chat, and only there it is sent', { timeout: limit(120000) }, async ({ signal }) => {
   const errors = []
   for await (const { page } of browserSession({ width: 1366, height: 768 }, errors, { ...HOME, signal })) {
     const posts = () => page.evaluate(() => (window.__posts || []).map(p => [p.path.split('/').slice(4).join('/'), p.body]))
@@ -260,7 +261,7 @@ test('a mail has one small card, Edit opens it in the chat, and only there it is
   assert.deepEqual(errors, [])
 })
 
-test('running work is the line in its own exchange: real steps, a Stop, no words, and the plain line at its end', { timeout: 120000 }, async ({ signal }) => {
+test('running work is the line in its own exchange: real steps, a Stop, no words, and the plain line at its end', { timeout: limit(120000) }, async ({ signal }) => {
   const errors = []
   for await (const { page } of browserSession({ width: 1366, height: 768 }, errors, { ...HOME, signal })) {
     const row = page.locator('[data-k-exchange][data-request-id="q1"]')

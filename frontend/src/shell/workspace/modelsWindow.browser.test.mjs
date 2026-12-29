@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { browserSession } from '../../hud/chat2/exchangeBrowser.mjs'
+import { limit } from '../../testLimit.mjs'
 
 async function* windows(query, signal, problems) {
   for await (const { page } of browserSession({ width: 1366, height: 768 }, problems, { signal, fixturePath: `/model-selector-test.html?view=menu&${query}` })) {
@@ -15,7 +16,7 @@ async function* windows(query, signal, problems) {
   }
 }
 
-test('on a website the window has no row for a model on this computer, and no sentence that explains', { timeout: 180000 }, async ({ signal }) => {
+test('on a website the window has no row for a model on this computer, and no sentence that explains', { timeout: limit(180000) }, async ({ signal }) => {
   const problems = []
   for await (const { page, win, rows, press } of windows('on=website&lists=fail', signal, problems)) {
     await win.locator('[data-ai-row=kinds]').waitFor()
@@ -45,7 +46,7 @@ test('on a website the window has no row for a model on this computer, and no se
   assert.deepEqual(problems, [])
 })
 
-test("on a person's own computer the row for a local model stays, and says what it finds", { timeout: 180000 }, async ({ signal }) => {
+test("on a person's own computer the row for a local model stays, and says what it finds", { timeout: limit(180000) }, async ({ signal }) => {
   const problems = []
   for await (const { win, rows } of windows('on=computer', signal, problems)) {
     const local = win.locator('[data-ai-row=local]')
@@ -58,7 +59,7 @@ test("on a person's own computer the row for a local model stays, and says what 
   assert.deepEqual(problems, [])
 })
 
-test('the window of a key: where one comes from, one main button, and a question before a key is removed', { timeout: 180000 }, async ({ signal }) => {
+test('the window of a key: where one comes from, one main button, and a question before a key is removed', { timeout: limit(180000) }, async ({ signal }) => {
   const problems = []
   for await (const { page, win } of windows('on=website', signal, problems)) {
     await win.locator('[data-ai-row=anthropic]').getByRole('button', { name: 'Key', exact: true }).click()

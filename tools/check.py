@@ -81,6 +81,8 @@ Settings (environment variables):
   KALMEX_TEST_TIMEOUT       seconds one database test may take (default 1200, 0 = no limit): a test that runs
                             longer prints the stack of every thread and ends its run with exit code 3, so a
                             check that waits for an answer under load cannot hang the run (db/tests/conftest.py).
+  KALMEX_SLOWER             how many times longer a backend or screen test file may take than the usual 5 minutes
+                            (default 1, on CI 3): for a slow computer, for example KALMEX_SLOWER=3.
   KALMEX_JOURNEYS_REQUIRED  1 = a missing browser, PostgREST or database fails the journeys and the kit
                             browser checks instead of leaving them pending (CI).
   KALMEX_BROWSER            Chrome or Edge executable for the kit checks and the journeys.
@@ -127,8 +129,11 @@ OWN_MACHINE_STEPS = ['flood']
 # exercise the runtime chat. Every judged check must hold.
 # The strict suite check is named so daily and merge checks can request whole suites.
 NAMED_STEPS = ['suite-green', 'frontend-suite', 'acceptance']
-FILE_TIMEOUT = 300
-FRONTEND_TEST_TIMEOUT = 300000
+# A time limit ends a file that hangs. It must not end honest work on a slow machine: GitHub's machine for a private
+# repository has one physical core, and the longest screen files need more than twice their usual time there.
+SLOWER = float(os.getenv('KALMEX_SLOWER') or (3 if os.getenv('CI') else 1))
+FILE_TIMEOUT = 300 * SLOWER
+FRONTEND_TEST_TIMEOUT = int(300000 * SLOWER)
 STRICT_PYTEST = ['-u', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', '-rfEs',
                  '-o', 'faulthandler_timeout=120']
 NODE_TIMING_REPORTER = Path(__file__).with_name('test-times-reporter.mjs').resolve().as_uri()
@@ -148,7 +153,7 @@ FAIL_LINES = [
 
 def clean_env(**extra):
     env = {k: v for k, v in os.environ.items() if k in CLEAN_ENV_KEYS}
-    env.update(PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1', **extra)
+    env.update(PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1', KALMEX_SLOWER=f'{SLOWER:g}', **extra)
     return env
 
 

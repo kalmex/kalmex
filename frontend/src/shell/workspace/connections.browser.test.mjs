@@ -5,6 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { browserSession } from '../../hud/chat2/exchangeBrowser.mjs'
+import { limit } from '../../testLimit.mjs'
 
 const shots = process.env.KALMEX_CONNECTION_SHOTS      // a folder: a picture of every state at every size
 const computer = { width: 1366, height: 768 }
@@ -21,7 +22,7 @@ const office = account('a', 'office@alderpike.example')
 const sales = account('b', 'sales@alderpike.example')
 const two = view([office, { ...sales, service_states: { ...sales.service_states, calendar: lost } }], google(['a', 'b'], 'a'))
 
-test('the Connections window: quiet at rest, opened, connected, ended, on a computer and a phone', { timeout: 180000 }, async () => {
+test('the Connections window: quiet at rest, opened, connected, ended, on a computer and a phone', { timeout: limit(180000) }, async () => {
   const problems = []
   for await (const { page } of browserSession(computer, problems, { fixturePath: '/connections-test.html' })) {
     let size = computer
@@ -138,7 +139,7 @@ test('the Connections window: quiet at rest, opened, connected, ended, on a comp
   assert.deepEqual(problems, [])
 })
 
-test('Connections that can not be loaded say so, and Try again loads them', { timeout: 60000 }, async () => {
+test('Connections that can not be loaded say so, and Try again loads them', { timeout: limit(60000) }, async () => {
   const problems = []
   for await (const { page } of browserSession(computer, problems, { fixturePath: '/connections-test.html' })) {
     for (const error of ['', 'connections_unavailable']) {

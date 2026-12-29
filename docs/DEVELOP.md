@@ -65,7 +65,7 @@ The database tests take hours in one go, so GitHub runs them in four parts. For 
 | `frontend` | every `*.test.mjs` file and the production build |
 | `kit` | the interface kit's tests; its browser checks need a graphics card (`KALMEX_KIT_BROWSER=0` skips them) |
 
-`python tools/check.py --only flood` runs a five minute load test; give it a machine nothing else uses. GitHub runs the same steps on a fork with no secret: `.github/workflows/tests.yml`.
+On a slow computer set `KALMEX_SLOWER=3`: a test file may then take 15 minutes instead of 5. `python tools/check.py --only flood` runs a five minute load test; give it a machine nothing else uses. GitHub runs the same steps on a fork with no secret: `.github/workflows/tests.yml`.
 
 A few tests are skipped with the reason "not part of this copy of the source" and the name of a file. They check a database change from before the start file (`supabase/baseline`), or a tool of our own releases. Neither is published.
 

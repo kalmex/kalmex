@@ -399,7 +399,7 @@ const COLUMN_STATE = Object.freeze({
   'ChatScreen.inputRef': 'the composer element (focus, height)',
   'ChatScreen.filesRef': 'the hidden file input of Attach',
   'ChatScreen.logRef': 'the transcript element (scroll, selection)',
-  'ChatScreen.scrolledUp': 'the person reads above the newest line (no auto scroll)',
+  'ChatScreen.pressed': 'a press on the transcript or its scrollbar is held: its scrolls are the person\'s (nothing sent)',
   'ChatScreen.place': 'the place read in the transcript (the request at its top edge, or the newest line), kept in chatKeep.js',
   'ChatScreen.restoring': 'the kept place this screen goes back to once its request is drawn (a layout switch keeps the place)',
   'ChatScreen.jumped': 'the link to one message already followed, so the chat scrolls to it once',

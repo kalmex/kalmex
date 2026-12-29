@@ -3,13 +3,14 @@ import test from 'node:test'
 import { browserSession } from './exchangeBrowser.mjs'
 import { CASES } from './exchangeCaseFakes.mjs'
 import { ev, received, routing } from './eventFakes.mjs'
+import { limit } from '../../testLimit.mjs'
 
 const label = 'M'.repeat(40)
 const models = Array.from({ length: 14 }, (_, i) => ({ id: String(i), label, provider: 'test' }))
 const view = { models, providers: [], kinds: [{ kind: 'conversation', honoured: true, quick: true,
   levels: ['chat'], resolved: { model: '0' }, quick_models: models.map(m => m.id) }] }
 
-test('one press starts an empty chat and the chat controls leave the answer and input clear', { timeout: 120000 }, async ({ signal }) => {
+test('one press starts an empty chat and the chat controls leave the answer and input clear', { timeout: limit(120000) }, async ({ signal }) => {
   const errors = []
   for await (const { page } of browserSession({ width: 1366, height: 768 }, errors, {
     fixturePath: '/home-layout-test.html', signal, launchArgs: ['--disable-webgl'],
@@ -76,7 +77,7 @@ test('one press starts an empty chat and the chat controls leave the answer and 
   assert.deepEqual(errors, [])
 })
 
-test('the waiting cards stand before the chat at their message, the steps stay open, and no small window covers either', { timeout: 120000 }, async ({ signal }) => {
+test('the waiting cards stand before the chat at their message, the steps stay open, and no small window covers either', { timeout: limit(120000) }, async ({ signal }) => {
   const errors = []
   const task = (id, title, more = {}) => ({ action_id: id, tool: 'create_task', title: 'Task', seen: 's', outside: [], always: false, state: 'waiting', result: null,
     undo: false, undone: false, by_itself: false, fields: [{ key: 'title', label: 'Title', value: title, choices: null }], ...more })
@@ -166,7 +167,7 @@ test('the waiting cards stand before the chat at their message, the steps stay o
   assert.deepEqual(errors, [])
 })
 
-test('steps that can not be read say so with one press of its own size, and the press reads them again', { timeout: 60000 }, async ({ signal }) => {
+test('steps that can not be read say so with one press of its own size, and the press reads them again', { timeout: limit(60000) }, async ({ signal }) => {
   const errors = []
   for await (const { page } of browserSession({ width: 1366, height: 768 }, errors, {
     fixturePath: '/home-layout-test.html', signal, launchArgs: ['--disable-webgl'],
@@ -185,7 +186,7 @@ test('steps that can not be read say so with one press of its own size, and the 
   assert.deepEqual(errors, [])
 })
 
-test('a Hebrew paragraph reads from the right inside an English answer, and one Hebrew subject keeps its place in the list', { timeout: 60000 }, async ({ signal }) => {
+test('a Hebrew paragraph reads from the right inside an English answer, and one Hebrew subject keeps its place in the list', { timeout: limit(60000) }, async ({ signal }) => {
   const errors = []
   const text = 'Here is the text I prepared:\n\n\u05d4\u05d9\u05d9 \u05e8\u05d5\u05d1\u05df,\n\n\u05d0\u05e0\u05d7\u05e0\u05d5 \u05e2\u05d5\u05de\u05d3\u05d9\u05dd \u05dc\u05d4\u05e9\u05d9\u05e7 \u05d0\u05ea Core 0.\n\n1. **Kalmex morning check**\n\n- From: Dana\n- To: Noa\n- Time: 20:17\n\n'
     + '2. **\u05d0\u05d9\u05dc\u05df \u05d4\u05d9\u05d5\u05d7\u05e1\u05d9\u05df \u05de\u05d5\u05db\u05df!**\n\n- One\n- \u05e9\u05ea\u05d9\u05d9\u05dd\n- Three\n\nAll in Hebrew:\n\n- \u05d0\u05d7\u05ea\n- \u05e9\u05ea\u05d9\u05d9\u05dd\n- \u05e9\u05dc\u05d5\u05e9'

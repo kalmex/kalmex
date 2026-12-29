@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { browserSession } from './exchangeBrowser.mjs'
 import { ev, received, routing } from './eventFakes.mjs'
+import { limit } from '../../testLimit.mjs'
 
 const address = 'https://print.example.org/posters'
 const hours = 'https://print.example.org/hours'
@@ -25,7 +26,7 @@ const frames = rows => [
   ev(rows.length + 4, 'request.state', 'q1', { state: 'answered' }),
 ]
 
-test('chat and phone show only read sources and distinguish links to different pages of one site', { timeout: 180000 }, async ({ signal }) => {
+test('chat and phone show only read sources and distinguish links to different pages of one site', { timeout: limit(180000) }, async ({ signal }) => {
   const errors = []
   for await (const { page } of browserSession({ width: 1440, height: 900 }, errors, {
     fixturePath: '/home-layout-test.html', signal, launchArgs: ['--disable-webgl'],

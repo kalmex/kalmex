@@ -4,8 +4,9 @@ import { createServer } from 'vite'
 import { chromium } from '@playwright/test'
 import { existsSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { limit } from '../../testLimit.mjs'
 
-test('system check browser: stays open on green and opens repair destinations', { timeout: 180000 }, async () => {
+test('system check browser: stays open on green and opens repair destinations', { timeout: limit(180000) }, async () => {
   // Mutation copies share installed packages, never Vite's compiled React modules.
   const server = await createServer({ cacheDir: resolve('.cache', `system-check-${process.pid}`),
     server: { host: '127.0.0.1', port: Number(process.env.KALMEX_TEST_PORT || 0), fs: { allow: [resolve('..'), realpathSync('node_modules')] } } })

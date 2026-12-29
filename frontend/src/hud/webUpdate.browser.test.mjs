@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { browserSession } from './chat2/exchangeBrowser.mjs'
+import { limit } from '../testLimit.mjs'
 
 const sizes = [{ width: 1440, height: 900 }, { width: 390, height: 844 }]
 const shots = process.env.KALMEX_VERSION_SHOTS
@@ -11,7 +12,7 @@ const shot = async (page, label) => {
 }
 const back = page => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 
-test('web updates, an entrance press, a single status line and selected History tabs', { timeout: 180000 }, async () => {
+test('web updates, an entrance press, a single status line and selected History tabs', { timeout: limit(180000) }, async () => {
   const errors = []
   for await (const { page } of browserSession(sizes[0], errors, { fixturePath: '/home-layout-test.html' })) {
     const base = new URL(page.url()).origin

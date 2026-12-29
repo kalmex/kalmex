@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { browserSession } from './exchangeBrowser.mjs'
 import { ev, received, routing } from './eventFakes.mjs'
+import { limit } from '../../testLimit.mjs'
 
 const customers = [{ id: 'c1', name: 'Dana Cohen', company: 'Cohen Ltd', email: 'dana@example.org' }, { id: 'c2', name: 'Noa Levi', company: '', email: '' }]
 const people = [{ name: 'Tal Stone', email: 'tal@mail.example' }, { name: 'Dana', email: 'dana@example.org' }, { name: '', email: 'info@shop.example' }]
@@ -27,7 +28,7 @@ async function cornerAndTop(page, control) {
 }
 
 for (const [width, height] of [[1366, 900], [390, 844]]) {
-  test(`a customer is chosen in the text and the file carries the name, at ${width}`, { timeout: 90000 }, async ({ signal }) => {
+  test(`a customer is chosen in the text and the file carries the name, at ${width}`, { timeout: limit(90000) }, async ({ signal }) => {
     const errors = [], phone = width === 390
     for await (const { page } of browserSession({ width, height }, errors, { signal })) {
       page.setDefaultTimeout(8000)
@@ -146,7 +147,7 @@ for (const [width, height] of [[1366, 900], [390, 844]]) {
 
 // a new installation has no mailbox: the draft is there all the same, and sending it leads to the one thing that is missing
 for (const [width, height] of [[1366, 900], [390, 844]]) {
-  test(`a draft without a mailbox: Send becomes Connect Gmail, and what was typed waits there after it, at ${width}`, { timeout: 90000 }, async ({ signal }) => {
+  test(`a draft without a mailbox: Send becomes Connect Gmail, and what was typed waits there after it, at ${width}`, { timeout: limit(90000) }, async ({ signal }) => {
     const errors = [], phone = width === 390
     for await (const { page } of browserSession({ width, height }, errors, { signal })) {
       page.setDefaultTimeout(8000)
@@ -192,7 +193,7 @@ for (const [width, height] of [[1366, 900], [390, 844]]) {
 const known = { 'due date': [{ value: '4 January 2027', note: 'In 7 days' }, { value: '11 January 2027', note: 'In 14 days' }], amount: [{ value: '$400', note: 'Logo' }, { value: '$90', note: 'Printing' }], 'invoice number': [] }
 const reminder = 'Hi Dana,\n\nInvoice [invoice number] of $[amount] was due on [due date].\nPlease pay $[amount] this week, or call [your colleague].'
 for (const [width, height] of [[1366, 900], [390, 844]]) {
-  test(`every open place of a draft is chosen or typed, and Send waits for the last one, at ${width}`, { timeout: 90000 }, async ({ signal }) => {
+  test(`every open place of a draft is chosen or typed, and Send waits for the last one, at ${width}`, { timeout: limit(90000) }, async ({ signal }) => {
     const errors = [], phone = width === 390
     for await (const { page } of browserSession({ width, height }, errors, { signal })) {
       page.setDefaultTimeout(8000)
@@ -260,7 +261,7 @@ for (const [width, height] of [[1366, 900], [390, 844]]) {
 
 // asked for a change: the old version is gone, the new one stands in the chat, and it leaves through the mailbox they choose
 for (const [width, height] of [[1366, 900], [390, 844]]) {
-  test(`a draft that was written anew opens in place of the old one, and goes from the mailbox that is chosen, at ${width}`, { timeout: 90000 }, async ({ signal }) => {
+  test(`a draft that was written anew opens in place of the old one, and goes from the mailbox that is chosen, at ${width}`, { timeout: limit(90000) }, async ({ signal }) => {
     const errors = [], phone = width === 390
     for await (const { page } of browserSession({ width, height }, errors, { signal })) {
       page.setDefaultTimeout(8000)
@@ -316,7 +317,7 @@ for (const [width, height] of [[1366, 900], [390, 844]]) {
 
 // what is typed in the window is the draft (owner, 28 Dec 2026: a picture was asked for, and the words they had typed were gone)
 for (const [width, height] of [[1366, 900], [390, 844]]) {
-  test(`words typed into a draft are kept when the window is left, and an AI's other words can be taken back, at ${width}`, { timeout: 90000 }, async ({ signal }) => {
+  test(`words typed into a draft are kept when the window is left, and an AI's other words can be taken back, at ${width}`, { timeout: limit(90000) }, async ({ signal }) => {
     const errors = [], phone = width === 390
     for await (const { page } of browserSession({ width, height }, errors, { signal })) {
       page.setDefaultTimeout(8000)

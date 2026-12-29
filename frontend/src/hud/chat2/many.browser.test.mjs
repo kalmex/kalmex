@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { browserSession } from './exchangeBrowser.mjs'
 import { ev, received, routing } from './eventFakes.mjs'
+import { limit } from '../../testLimit.mjs'
 
 const field = (label, value, choices = null) => ({ key: label.toLowerCase(), label, value, choices })
 const cards = [
@@ -34,7 +35,7 @@ function scenario() {
   return frames
 }
 
-test('independent approvals, corrected sender, retry and one question', { timeout: 120000 }, async ({ signal }) => {
+test('independent approvals, corrected sender, retry and one question', { timeout: limit(120000) }, async ({ signal }) => {
   const errors = []
   for await (const { page } of browserSession({ width: 1280, height: 900 }, errors, { signal })) {
     page.setDefaultTimeout(6000)
@@ -261,7 +262,7 @@ test('independent approvals, corrected sender, retry and one question', { timeou
 
 // The same two readers see the same decisions, even if one of them is in
 // the middle of editing. The server stream, never the POST, owns the order.
-test('nine cards, focus, replay, long mail and a replacement in a second window', { timeout: 120000 }, async ({ signal }) => {
+test('nine cards, focus, replay, long mail and a replacement in a second window', { timeout: limit(120000) }, async ({ signal }) => {
   const errors = []
   const size = { width: 1366, height: 768 }
   for await (const { page } of browserSession(size, errors, { signal })) {
@@ -339,7 +340,7 @@ test('nine cards, focus, replay, long mail and a replacement in a second window'
   assert.deepEqual(errors, [])
 })
 
-test('a written mail stands as a card beside the chat, opens in it and can be put away', { timeout: 60000 }, async ({ signal }) => {
+test('a written mail stands as a card beside the chat, opens in it and can be put away', { timeout: limit(60000) }, async ({ signal }) => {
   const note = (id, to, subject, text) => [{ key: 'mail.draft', draft_id: id, from: 'info@example.org', to, subject, text, files: [] }]
   const frames = [received(1, 'q1', 'Write to the buyer'), ev(2, 'answer.committed', 'q1', { kind: 'answer', text: 'I wrote it.', notes: note('d1', 'buyer@example.org', 'Pickup', 'Ready on Friday.') }),
     ev(3, 'request.state', 'q1', { state: 'answered' }), received(4, 'q2', 'And one in Hebrew'),

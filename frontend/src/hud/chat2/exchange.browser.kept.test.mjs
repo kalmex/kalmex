@@ -11,8 +11,9 @@ import { timedExchangeFile } from './exchangeFileBudget.mjs'
 import { ev, received, routing } from './eventFakes.mjs'
 import { CASES } from './exchangeCaseFakes.mjs'
 import { browserSession, keptAcrossSwitches } from './exchangeBrowser.mjs'
+import { limit } from '../../testLimit.mjs'
 
-const timeout = 200000
+const timeout = limit(200000)
 test('the chat keeps its state across layout switches (real browser)', { timeout },
   timedExchangeFile(import.meta.url, timeout, async () => {
     const { problems, crossings } = await keptAcrossSwitches()

@@ -5,8 +5,9 @@ import { boxesDrawn, browserSession } from './exchangeBrowser.mjs'
 import { ev, received } from './eventFakes.mjs'
 import { PHONE } from '../../shell/phone.js'
 import { CASES, KEEP_CASE } from './exchangeCaseFakes.mjs'
+import { limit } from '../../testLimit.mjs'
 
-const timeout = 280000
+const timeout = limit(280000)
 test('no exchange draws an extra box in either layout (computed styles, real browser)', { timeout },
   timedExchangeFile(import.meta.url, timeout, async () => {
     const findings = await boxesDrawn()

@@ -7,6 +7,7 @@ import test from 'node:test'
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib'
 import { browserSession } from './exchangeBrowser.mjs'
 import { CASES } from './exchangeCaseFakes.mjs'
+import { limit } from '../../testLimit.mjs'
 
 const HEBREW = '\u05E9\u05B8\u05DC\u05D5\u05DD \u05DC\u05DB\u05DD'                    // two words, the first with a vowel mark
 const ARABIC = '\u0627\u0644\u0633\u0644\u0627\u0645'
@@ -52,7 +53,7 @@ async function readPdf(bytes) {
   })
 }
 
-test('a document saved as PDF holds its words in reading order and its links with their full address', { timeout: 180000 }, async ({ signal }) => {
+test('a document saved as PDF holds its words in reading order and its links with their full address', { timeout: limit(180000) }, async ({ signal }) => {
   const problems = []
   for await (const { page } of browserSession({ width: 1366, height: 768 }, problems, { signal })) {
     const file = (kind) => page.evaluate(async ([doc, kind]) => {
@@ -101,7 +102,7 @@ test('a document saved as PDF holds its words in reading order and its links wit
   assert.deepEqual(problems, [])
 })
 
-test('a document saved as JPG is one A4 picture for each page of the PDF; several pages are one download on a computer and one share sheet on a phone', { timeout: 180000 }, async ({ signal }) => {
+test('a document saved as JPG is one A4 picture for each page of the PDF; several pages are one download on a computer and one share sheet on a phone', { timeout: limit(180000) }, async ({ signal }) => {
   const problems = []
   const shown = { ...CASES.document, setup: structuredClone(CASES.document.setup) }
   for await (const { page, show } of browserSession({ width: 1366, height: 768 }, problems, { signal })) {

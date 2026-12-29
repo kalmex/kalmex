@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { browserSession } from './exchangeBrowser.mjs'
 import { ev, received, routing } from './eventFakes.mjs'
+import { limit } from '../../testLimit.mjs'
 
 const sample = { question: 'Where can I buy glue in Ulm?', text: 'Store\nAddress: Main Street, Ulm\nClosed',
   links: [{ name: 'Store', url: 'https://maps.google.com/maps?cid=42' }], seconds: 300 }
@@ -15,7 +16,7 @@ const frames = question => [
   ev(5, 'request.state', 'q1', { state: 'answered' }),
 ]
 
-test('private Maps cards keep every place and direct citation at both sizes', { timeout: 180000 }, async ({ signal }) => {
+test('private Maps cards keep every place and direct citation at both sizes', { timeout: limit(180000) }, async ({ signal }) => {
   const errors = []
   const cards = process.env.MAPS_REPLAY ? JSON.parse(readFileSync(process.env.MAPS_REPLAY, 'utf8')) : [sample]
   for await (const { page } of browserSession({ width: 1440, height: 900 }, errors, {

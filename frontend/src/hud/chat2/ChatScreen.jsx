@@ -148,7 +148,6 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
     logRef.current = node
     kitFrames(node)
   }, [kitFrames])
-  const scrolledUp = useRef(false)
   const { rows, outboxRows, checking, latestId, status, oldChat, readOnly, sendable, gone } = rt
   // the composer takes words whenever the runtime's one readiness value is not 'no'; a Send pressed while it is
   // 'wait' is held here (the words stay in the box) and goes out once, when it turns 'yes' (C1). The hold carries what
@@ -235,12 +234,16 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
   const restoring = useRef(place && !place.newest ? place : null)
   const kept = useRef(place)
   kept.current = place
+  const keep = (at) => { kept.current = at; setPlace(at) }
+  // the place in this chat above its newest line that the person reads; without one the chat stays at its newest line
+  const readAbove = () => (kept.current?.cid === rt.cid && !kept.current.newest ? kept.current : null)
   // when the person last moved the transcript (a wheel, a touch, a press on it or its scrollbar, a key, the focus moved into
   // it): only a scroll of theirs moves the place read; one the browser makes (a size change, a layout switch, a transcript
   // that cannot scroll that far in this layout) takes the kept place again instead
   const personAt = useRef(-Infinity)
+  const pressed = useRef(false)                        // a press on the transcript or its scrollbar is held
   const felt = () => { personAt.current = typeof performance !== 'undefined' ? performance.now() : Date.now() }
-  const theirs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) - personAt.current < 1000
+  const theirs = () => pressed.current || (typeof performance !== 'undefined' ? performance.now() : Date.now()) - personAt.current < 1000
   useEffect(() => {
     const timer = setTimeout(() => { restoring.current = null }, 4000)   // a request that is no longer drawn: the newest line
     return () => clearTimeout(timer)
@@ -255,7 +258,6 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
     const r = row.getBoundingClientRect()
     const want = el.scrollTop + r.top + back.into * r.height - el.getBoundingClientRect().top
     el.scrollTop = want
-    scrolledUp.current = el.scrollHeight - el.scrollTop - el.clientHeight > 60
     fadeNow.current = el.scrollHeight - el.scrollTop - el.clientHeight > 4   // kept in step with what fadeTo compares
     setFadeEnd(fadeNow.current)
     return el.scrollTop >= want - 1
@@ -287,8 +289,7 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
       jumped.current = target
       const place = { cid: rt.cid, id: target.rid, newest: false, into: 0 }
       restoring.current = place
-      kept.current = place
-      setPlace(place)
+      keep(place)
     }
     const back = restoring.current
     if (back) {
@@ -299,7 +300,7 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
         return takeBack(el)
       }
     }
-    if (scrolledUp.current) return undefined
+    if (readAbove()) return undefined
     const sel = typeof window !== 'undefined' && window.getSelection ? window.getSelection() : null
     if (sel && !sel.isCollapsed && el.contains(sel.anchorNode)) return undefined
     el.scrollTop = el.scrollHeight
@@ -312,41 +313,43 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
     // the transcript or its column changed size (the window resized within one layout, an answer above grew): its lines
     // wrap anew, so it goes back to the place read instead of keeping a pixel offset that now shows other lines
     const again = () => {
-      fadeTo(el, el.scrollHeight - el.scrollTop - el.clientHeight > 4)
-      const now = kept.current
-      if (!now && !restoring.current && !scrolledUp.current) {
-        // A short conversation had no scroll position to save. Keep its
-        // newest exchange in view when the mail reader takes some room.
-        el.scrollTop = el.scrollHeight
-        return true
-      }
-      if (restoring.current || !now || now.cid !== rt.cid) return false
-      if (now.newest) {                                    // the newest line stays in view
-        if (el.scrollHeight - el.scrollTop - el.clientHeight > 1) el.scrollTop = el.scrollHeight
-        return true
-      }
+      const below = () => el.scrollHeight - el.scrollTop - el.clientHeight
+      const now = readAbove()
+      // the newest line stays in view; the fade is judged after that, or it would show for one frame at every new line
+      if (!restoring.current && !now && below() > 1) el.scrollTop = el.scrollHeight
+      fadeTo(el, below() > 4)
+      if (restoring.current || !now) return
       restoring.current = now
       stop = takeBack(el)
-      return true
     }
     const onScroll = () => {
       const below = el.scrollHeight - el.scrollTop - el.clientHeight
-      scrolledUp.current = below > 60
       // a line scrolled under the bottom edge fades out instead of being cut in half; at the end nothing fades
       fadeTo(el, below > 4)
       if (restoring.current) return                        // the kept place is not taken yet: keep it
-      // a scroll the browser made, not the person: the place read is taken again, not overwritten
+      // a scroll the page or the browser made, not the person: the place read (or the newest line) is taken again. The
+      // browser reports a scroll a moment late: lines that arrived meanwhile do not mean the person went up
       if (!theirs()) { again(); return }
       // the request at the view's top edge, and how far into it
       const top = el.getBoundingClientRect().top
       const at = [...el.querySelectorAll('[data-testid="chat2-request"][id^="chat2-request-"]')].find(n => n.getBoundingClientRect().bottom > top + 1)
       const r = at ? at.getBoundingClientRect() : null
-      setPlace(below <= 60 || !r ? { cid: rt.cid, newest: true }
+      keep(below <= 60 || !r ? { cid: rt.cid, newest: true }
         : { cid: rt.cid, newest: false, id: at.id.slice('chat2-request-'.length), into: r.height ? (top - r.top) / r.height : 0 })
     }
     el.addEventListener('scroll', onScroll)
     const moves = ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown', 'focusin']   // focusin: the keyboard's focus scrolls a part into view
     for (const type of moves) el.addEventListener(type, felt, { passive: true })
+    // a held press moves the transcript for as long as it is held (its scrollbar, a selection drawn past its edge)
+    const press = () => { pressed.current = true }
+    const release = (e) => {
+      if (!pressed.current || (e.type === 'pointermove' && e.buttons)) return
+      pressed.current = false
+      felt()
+    }
+    const ends = ['pointerup', 'pointercancel', 'pointermove']   // a move with no button down: the release was not reported
+    el.addEventListener('pointerdown', press, { passive: true })
+    for (const type of ends) window.addEventListener(type, release, { passive: true })
     const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(again) : null
     if (watch) {
       watch.observe(el)
@@ -356,6 +359,9 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
     return () => {
       el.removeEventListener('scroll', onScroll)
       for (const type of moves) el.removeEventListener(type, felt)
+      el.removeEventListener('pointerdown', press)
+      for (const type of ends) window.removeEventListener(type, release)
+      pressed.current = false
       if (watch) watch.disconnect()
       stop()
     }
