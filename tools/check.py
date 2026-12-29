@@ -276,6 +276,13 @@ def tests_twice(title, args, **kw):
     return True
 
 
+def first_failure(out):
+    """The part of a test file's output that says what failed: from its list of failing tests on, or its end."""
+    lines = [line for line in out[out.find('failing tests') if 'failing tests' in out else 0:].splitlines()
+             if line.strip() and 'node:internal' not in line]
+    return '\n'.join(line[:300] for line in (lines[:14] if 'failing tests' in out else lines[-14:]))
+
+
 def run_files(files, make_cmd, cwd, env, workers, retry):
     def one(f):
         started = time.monotonic()
@@ -294,6 +301,8 @@ def run_files(files, make_cmd, cwd, env, workers, retry):
     if retry:
         for f in [f for f, (ok, _, _) in results.items() if not ok]:   # once more, alone
             _, ok, out, seconds = one(f)
+            if ok:      # a second try that passes can still hide a fault: say why the first one failed
+                print(f'--- PASSED ON RETRY {Path(f).name}, the first try said:\n{first_failure(results[f][1])}', flush=True)
             results[f] = (ok, out, [*results[f][2], seconds])
     return results
 

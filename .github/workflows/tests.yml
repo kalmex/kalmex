@@ -31,7 +31,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - run: pip install -q -r backend/requirements.txt -r backend/requirements-dev.txt -r db/requirements.txt
       - run: bash tools/ci/setup-linux.sh gitleaks
-      - run: python tools/check.py --only secrets,shipped,backend --workers 4
+      - run: python tools/check.py --only secrets,shipped,backend --workers "$(nproc)"
         env:
           KALMEX_REQUIRE_GITLEAKS: '1'
 
@@ -50,8 +50,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - run: npm ci --no-audit --no-fund --prefix frontend
       - run: npm ci --no-audit --no-fund --prefix packages/kalmex-ui
+      # one browser test for each processor: a private repository's machine has 2, a public one's 4
       # the kit's browser checks need a graphics card, which a hosted runner does not have
-      - run: python tools/check.py --only lint,frontend,kit --workers 4
+      - run: python tools/check.py --only lint,frontend,kit --workers "$(nproc)"
         env:
           KALMEX_KIT_BROWSER: '0'
 

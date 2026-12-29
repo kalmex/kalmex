@@ -164,6 +164,7 @@ test('chat box, speaker order, mirrored actions, confirmation and keyboard path'
         }
       }
       await page.emulateMedia({ reducedMotion: 'reduce' })
+      await page.waitForFunction(() => document.documentElement.dataset.kMotion === 'reduce')   // the page hears of it on its next frame
       assert.equal(await orb.evaluate(el => el.getAnimations().length), 0)
       await draw(three)
       for (const line of ['Checking the address.', 'The address is correct.', 'Saved for Tuesday.']) assert.ok((await box.innerText()).includes(line))

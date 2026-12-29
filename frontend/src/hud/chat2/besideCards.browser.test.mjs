@@ -327,6 +327,7 @@ test('running work is the line in its own exchange: real steps, a Stop, no words
     const motion = () => line.locator('i[data-state="running"]').evaluate(el => { const s = getComputedStyle(el, '::before'); return [s.animationName, s.animationDirection] })
     assert.equal((await motion())[0], 'none')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.waitForFunction(() => document.documentElement.dataset.kMotion !== 'reduce')   // the page hears of it on its next frame
     assert.deepEqual(await motion(), ['k-step-runs', 'normal'])
     await page.evaluate(() => { document.documentElement.dir = 'rtl' })
     assert.deepEqual(await motion(), ['k-step-runs', 'reverse'])

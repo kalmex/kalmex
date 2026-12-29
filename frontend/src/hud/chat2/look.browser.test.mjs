@@ -77,6 +77,33 @@ test('one press starts an empty chat and the chat controls leave the answer and 
   assert.deepEqual(errors, [])
 })
 
+test('an open list keeps the row the person scrolled to while the chat moves or the window changes', { timeout: limit(60000) }, async ({ signal }) => {
+  const errors = []
+  for await (const { page } of browserSession({ width: 768, height: 500 }, errors, {
+    fixturePath: '/home-layout-test.html', signal, launchArgs: ['--disable-webgl'],
+  })) {
+    await page.evaluate(args => window.__show(args), { frames: CASES.words.frames, setup: { fresh: true, view }, chat: true, phone: false })
+    await page.getByTestId('chat-model').getByText(label).waitFor()
+    await page.getByTestId('chat-model').click()
+    const list = page.locator('[data-k-pop] > .k-in')
+    await list.waitFor()
+    await page.waitForTimeout(400)   // the transcript gives way to the open list with a short movement
+    const at = await list.evaluate(el => { el.scrollTop = 300; return el.scrollTop })
+    assert.equal(at, 300)
+    const moved = [() => document.querySelector('[data-hud="transcript"]').dispatchEvent(new Event('scroll')),
+      () => window.dispatchEvent(new Event('resize'))]
+    for (const move of moved) {
+      await page.evaluate(move)
+      await page.waitForTimeout(200)
+      assert.equal(await list.evaluate(el => el.scrollTop), at)
+    }
+    await page.setViewportSize({ width: 768, height: 480 })
+    await page.waitForTimeout(400)
+    assert.equal(await list.evaluate(el => el.scrollTop), at)
+  }
+  assert.deepEqual(errors, [])
+})
+
 test('the waiting cards stand before the chat at their message, the steps stay open, and no small window covers either', { timeout: limit(120000) }, async ({ signal }) => {
   const errors = []
   const task = (id, title, more = {}) => ({ action_id: id, tool: 'create_task', title: 'Task', seen: 's', outside: [], always: false, state: 'waiting', result: null,

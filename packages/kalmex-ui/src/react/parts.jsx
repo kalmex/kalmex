@@ -766,11 +766,13 @@ export function Popover({ anchor, onClose, grow = "end", side = "block", label, 
     const place = event => {
       // Measuring without a limit would scroll the menu back to its first row.
       if (event?.target?.nodeType && el.contains(event.target)) return;
-      // the natural height, measured without the last room limit
-      const limit = el.style.maxHeight;
+      // the natural height, measured without the last room limit; without a limit nothing scrolls, so the row the person
+      // scrolled to is taken again after it
+      const limit = el.style.maxHeight, inner = el.querySelector(":scope > .k-in"), at = inner.scrollTop;
       el.style.maxHeight = "none";
       const h = el.offsetHeight;
       el.style.maxHeight = limit;
+      if (at) inner.scrollTop = at;
       const next = placePopover(anchor, el, { grow, side, rtl, h });
       reserve(next.reserve ? next.reserve + "px" : "");
       setPos((p) => (p && p.top === next.top && p.left === next.left && p.width === next.width && p.maxHeight === next.maxHeight ? p : next));
