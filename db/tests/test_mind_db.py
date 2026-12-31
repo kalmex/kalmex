@@ -848,10 +848,10 @@ def test_the_ai_knows_the_customers_and_what_still_waits(world):
         customers.add(client, w['ws'], {'name': 'Jorru', 'email': 'jorru@y.example'})
     cid = chat(w)
     say(w, cid, 'Add a task: call Dana', [('save_task', {'title': 'call Dana'})], 'On the card.')
-    say(w, cid, 'and now?', 'It waits.')
+    say(w, cid, 'and now? jorru waits for it', 'It waits.')
     asked = w['ai'].asked[-1]
     newest = ''.join(p.text for p in asked.messages[-1].parts if hasattr(p, 'text'))
-    assert 'Jorru' in asked.system[-1].text and 'without a yes' in newest and 'call Dana' in newest
+    assert '["Jorru"]' in newest and 'without a yes' in newest and 'call Dana' in newest
     decide(w, next(iter(state(w, cid)['actions'])), 'reject')
     say(w, cid, 'and now?', 'Nothing.')
     assert 'without a yes' not in ''.join(p.text for p in w['ai'].asked[-1].messages[-1].parts if hasattr(p, 'text'))

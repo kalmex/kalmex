@@ -1,11 +1,13 @@
-"""The chat store in memory (moved from services/agent/store.py, S18.330): approvals are single use, a receipt per key.
+"""The chat store in memory: approvals are single use, a receipt per key.
 The tests' stand-in for `ChatRecords`. Not part of the shipped backend."""
 from __future__ import annotations
 
 import threading
 import uuid
 from datetime import timedelta
-from services.agent.store import (APPROVAL_HISTORY_LIMIT, ActionNotStarted, RECEIPTS_SHOWN, _jsonable, _now, _opens_action, kinds, receipt_view, receipts_mod)
+from services.agent.store import (ActionNotStarted, RECEIPTS_SHOWN, _jsonable, _now, _opens_action, kinds, receipt_view, receipts_mod)
+
+APPROVAL_HISTORY_LIMIT = 1000
 
 
 class MemoryStore:
@@ -68,7 +70,7 @@ class MemoryStore:
         return [view(a, self.person_id) for a in self.approvals_by_id.values()]
 
     async def decide(self, aid: str, approve: bool, *, click: str | None = None, client=None) -> dict:
-        """S14's decision, in memory: one decision, at most one run of the handler."""
+        """The decision, in memory: one decision, at most one run of the handler."""
         from services import chat_approvals
         with self.lock:
             row = self.approvals_by_id[aid]
@@ -144,17 +146,3 @@ class MemoryStore:
     def left_running(self):
         return [v for v in self.receipts(limit=len(self.receipts_by_key) or 1) if v.get('left_running')]
 
-    def approved_tasks(self):
-        """As the database store: the receipts this person allowed with their own click that the provider confirmed,
-        newest first."""
-        if not self.person_id:
-            return []
-        out = []
-        for r in reversed(list(self.receipts_by_key.values())):
-            d = r.get('detail') or {}
-            allowed = d.get('allowed_by') if isinstance(d.get('allowed_by'), dict) else {}
-            if r.get('status') == 'done' and allowed.get('by') == 'approval' \
-                    and str(allowed.get('approved_by') or '') == str(self.person_id) \
-                    and d.get('outcome') in ('done', 'sent'):
-                out.append({'status': r['status'], 'detail': d})
-        return out[:APPROVAL_HISTORY_LIMIT]

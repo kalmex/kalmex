@@ -1,8 +1,14 @@
 // The location picker's data: every country, one zone per clock, old saved values, the detected place.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COUNTRY_ZONES, REGIONS, countryZones, mainZone, pickerZone, resolvePlace, detectPlace, guessCountry, sameClock, zoneLabel, currencyOf, browserHints } from './regions.js'
+import { COUNTRY_ZONES, REGIONS, countryZones, mainZone, pickerZone, resolvePlace, detectPlace, guessCountry, zoneLabel, currencyOf, browserHints } from './regions.js'
 import { createModelsClient } from './modelsClient.js'
+
+// true when two zones show the same time all year (now and in the other seasons)
+function sameClock(a, b) {
+  const at = (zone, d) => new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' }).formatToParts(d).find((p) => p.type === 'timeZoneName').value
+  return [0, 91, 182, 273].every((days) => { const d = new Date(Date.now() + days * 86400000); return at(a, d) === at(b, d) })
+}
 
 test('a browser that cannot tell its zone (Etc/Unknown) leaves the place unset', context => {
   const Format = Intl.DateTimeFormat
@@ -39,7 +45,7 @@ test('a country starts with its main clock, not with the easternmost one of its 
   assert.equal(mainZone(''), '')
 })
 
-test('no disputed place stands under a country (owner, 26 Dec 2026)', () => {
+test('no disputed place stands under a country', () => {
   assert.deepEqual(countryZones('UA'), ['Europe/Kyiv'])
   // whose computer keeps that clock keeps it, and chooses the country
   assert.deepEqual(resolvePlace('UA', 'Europe/Simferopol'), { country: 'UA', zone: 'Europe/Simferopol' })
@@ -65,8 +71,6 @@ test('zones are named in plain words', () => {
   assert.equal(zoneLabel('America/New_York', { lang: 'en', city: 'New York' }), 'New York (Eastern)')
   assert.equal(zoneLabel('America/Los_Angeles', { lang: 'en', city: 'Los Angeles' }), 'Los Angeles (Pacific)')
   assert.equal(zoneLabel('Asia/Jerusalem', { lang: 'en', city: 'Jerusalem', describe: false }), 'Jerusalem')
-  assert.ok(sameClock('Europe/Berlin', 'Europe/Paris'))
-  assert.ok(!sameClock('Asia/Tokyo', 'Asia/Jerusalem'))
   assert.equal(currencyOf('IL'), 'ILS')
 })
 

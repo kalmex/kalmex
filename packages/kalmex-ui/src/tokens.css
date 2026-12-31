@@ -5,14 +5,12 @@
   the floating corners and the motion live here and only here. kit.css and the kit scripts read these
   values; screens only use kit parts and never write colors, glass or shadows themselves.
   Change a value here and every screen changes, nothing else needs editing.
-
-  Source: the approved reference page (design/kalmex-design.src.html, approved 22 Oct 2026 with changes).
 */
 :root {
-  /* Glass (approved 16 Nov 2026) */
+  /* Glass */
   --k-orb-e: .45;              /* the orb's energy E for the glass (set per orb state in glass.css) */
   --k-orb-e-peak: .45;         /* E at the top of the pulse or the voice flicker */
-  --k-orb-u: 1;                /* the new orb ring's scale: its radius / the mock's 121 px (set by the ring) */
+  --k-orb-u: 1;                /* the new orb ring's scale: its radius / the drawing's 121 px (set by the ring) */
   --k-light-near: 1;
   --k-light-focus: 0;
   --k-frame-blur: var(--k-glass-blur);
@@ -27,13 +25,13 @@
   --k-glass-inset: inset 0 1px 0 rgba(225,248,255,.42), inset 0 0 0 1px rgba(170,225,250,.10), inset 0 -14px 28px -18px rgba(0,10,25,.55);
   --k-glass-shadow: 0 18px 38px rgba(0,4,12,.55);
   --k-glass-shade: rgba(0,4,12,.55);          /* the shadow under a glass panel, cast away from the orb */
-  --k-glass-head: #a3b1c2;                    /* table column headers on the glass (the mock's label grey, 4.5 to 1 measured) */
+  --k-glass-head: #a3b1c2;                    /* table column headers on the glass (a label grey, 4.5 to 1 measured) */
   --k-glass-placeholder: #cdd6e0;             /* hint text in a glass message box */
   /* the light's three colours (r,g,b): cyan, gold while it needs you, green when done */
   --k-light-cyan: 31,212,255;
   --k-light-gold: 255,180,71;
   --k-light-green: 71,230,181;
-  /* the orb's ring in the new states (chat-orb mock) */
+  /* the orb's ring in the new states */
   --k-orb-ring-a: #ffc45e;
   --k-orb-ring-b: #fff3c4;
   --k-orb-ring-c: #ffbd4e;
@@ -43,7 +41,7 @@
   --k-orb-arc-done: var(--k-ok);
   --k-orb-tick: var(--k-hud-cyan-ice);
   --k-orb-tick-off: var(--k-white);
-  /* the mock's exponential approach, x += (target - x) * min(1, dt * rate), as CSS curves (fitted within .4 percent) */
+  /* an exponential approach, x += (target - x) * min(1, dt * rate), as CSS curves (fitted within .4 percent) */
   --k-ease-approach: cubic-bezier(.2, .95, .475, .97);  /* rate 4 per second, over 1.2 s: energy, arc, pulse */
   --k-ease-light: cubic-bezier(.2, .9, .475, .97);      /* rate 3 per second, over 1.5 s: the light colour */
 
@@ -72,7 +70,7 @@
   --k-cyan-back: color-mix(in srgb, var(--k-cyan) 82%, var(--k-cyan-deep)); /* the soft light behind a window (#1dc8ff) */
 
   /* the gold light: the one action and value. Change --k-gold and the whole family follows (values today in
-     brackets; derived 22 Oct by S03 so one setting recolors the app, the same way the cyan family is).*/
+     brackets; derived so one setting recolors the app, the same way the cyan family is).*/
   --k-gold: #ffb447;
   --k-gold-soft: color-mix(in srgb, var(--k-gold) 62.5%, color(srgb 0.9059 0.9987 0.9791));     /* (#f6d08a) */
   --k-gold-bright: color-mix(in srgb, var(--k-gold) 56%, color(srgb 1 1 0.8934));                /* (#ffd58c) */
@@ -303,7 +301,7 @@
   --k-deck-max-h: 8;
   --k-win-edge-gap: 10px;      /* scrolled text stops this far above a window's lit bottom edge */
   --k-deck-stack-body: 16.25rem; /* stacked windows scroll inside after this height (260px at normal text size) */
-  /* ---------- the HUD (main screen, copied from the current product; build session S03) ----------
+  /* ---------- the HUD (main screen) ----------
      Its main colors are mixes of the two lights above, so they follow --k-cyan and --k-gold; with the
      shipped lights each lands exactly on the value in its comment (checked by frontend/src/hud/tokens.test.mjs,
      regenerated with frontend/scripts/derive-hud-tokens.mjs). The rest are its fixed ground and text. */
@@ -512,7 +510,7 @@
   --k-menu-focus-glass: color-mix(in srgb, var(--k-cyan) 4%, transparent);
 }
 
-/* Glass (approved 16 Nov 2026): the filter form is scoped to the new surface. The light's colours are
+/* Glass: the filter form is scoped to the new surface. The light's colours are
    computed on each panel from its own intensity --i and the pulse share --k-light-di (glass.css). */
 .k-glass {
   --k-glass-blur: blur(22px) saturate(150%);
@@ -530,7 +528,7 @@
   --k-lit-glow-pulse: color-mix(in srgb, var(--k-glass-light-c) calc(.30 * var(--k-light-di) * 100%), transparent);
   --k-lit-rim-pulse: color-mix(in srgb, var(--k-glass-light-c) calc(.80 * var(--k-light-di) * 100%), transparent);
 }
-/* the gold approval card (chat-after mock, .lit-wrap--gold > .cut): a fixed glow and a rim all round */
+/* the gold approval card: a fixed glow and a rim all round */
 .k-glass.k-glass--gold {
   --k-lit-glow: color-mix(in srgb, var(--k-glass-light-c) 26%, transparent);
   --k-lit-edge: color-mix(in srgb, var(--k-glass-light-c) 40%, transparent);

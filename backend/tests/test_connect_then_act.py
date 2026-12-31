@@ -1,11 +1,11 @@
-"""Owner, 16 Dec: "block my schedule for tomorrow 10am" with no calendar connected opened a plan card. The plan was written
+"""Seen in use, 16 Dec: "block my schedule for tomorrow 10am" with no calendar connected opened a plan card. The plan was written
 without the calendar tool; after connecting, the same plan ran, made a task instead and failed. Three rules hold now."""
 from datetime import datetime, timezone
 from types import SimpleNamespace as NS
 
 import pytest
 
-from tests.b5_fakes import act
+from tests.chat_provider_fakes import act
 
 CALENDAR = {'key': 'calendar_block', 'label': 'Calendar block', 'status': 'needs_connection', 'reason_code': 'not_connected',
             'way_forward_key': 'ability.way.connect', 'no_referral': False, 'tools': ['add_calendar_block'],
@@ -25,7 +25,7 @@ def version(options):
 
 
 def test_a_site_already_given_is_read_again_though_it_carries_the_business_name():
-    """Owner, 16 Dec: their own site was read, then refused seven messages later ("do it"), for holding the business name."""
+    """Seen in use, 16 Dec: their own site was read, then refused seven messages later ("do it"), for holding the business name."""
     import asyncio
     from services.agent import search_privacy as sp
     from services.agent.work_read import PrivateSearchRefused

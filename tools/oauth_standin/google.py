@@ -1,9 +1,8 @@
 """A local stand-in of Google's OAuth 2.0 endpoints (and the few Gmail and Calendar reads Kalmex makes), for
 the connection framework's tests. Nothing here talks to Google; it only behaves like it.
 
-The owner's Google Cloud project, consent screen and test accounts do not exist yet (his tasks 13.2 and 13.3),
-so Kalmex's Google sign-in is built and tested against this. What it does, and how each behaviour compares
-with Google's own documentation (read 26 Oct 2026), is in docs/evidence/s23/STANDIN-VS-GOOGLE.md:
+Without a Google Cloud project, consent screen or test accounts,
+Kalmex's Google sign-in is built and tested against this. What it does:
 
   GET  /o/oauth2/v2/auth        the authorization endpoint: checks the client, the redirect address (exact
                                 match), response_type=code, the scopes, PKCE (S256 or plain); shows a consent

@@ -1,4 +1,4 @@
-"""Remark 90, option A: every e-mail is a dark design that must survive a mail app's dark mode. Rules checked on every
+"""Every e-mail is a dark design that must survive a mail app's dark mode. Rules checked on every
 template the generator writes (Supabase auth mails, Core 0 notices) and on the mails the backend renders itself."""
 import re
 from datetime import datetime, timezone

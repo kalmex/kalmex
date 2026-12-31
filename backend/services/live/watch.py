@@ -1,4 +1,4 @@
-"""The live channel's watcher and wake map (S123 - LIVE-L2, live channel design 2.5).
+"""The live channel's watcher and wake map.
 
 The access watcher also reads marks while at least one live line is open on this process. Once a
 second it makes ONE call, `kalmex_live_marks`, with the (business, person) pairs that have a line on THIS process, in the
@@ -11,7 +11,7 @@ applies the access changes before waking the local lines whose owner's number ad
   - its cost does not grow with lines or businesses: one read a second per process, whatever is connected.
 
 A line is woken by its own (business, person) key only: a mark of another person, even in the same business, wakes
-nothing of it, so a line's rhythm says nothing about anyone else's work (design Part 3, attacks 1, 2 and 11).
+nothing of it, so a line's rhythm says nothing about anyone else's work.
 
 The lines are registered with the access watch of services/auth.py as well (auth.watch_line): removing a member, a role
 change and a sign-in that ended close them like a WebSocket, on every process.
@@ -31,7 +31,6 @@ _retry = Backoff()
 
 PERIOD = 1.0              # seconds between two reads of the marks (one read each)
 MAX_LINES = 8             # live lines of one person on one process; the next one is refused (429)
-SCOPE = 'job:live_marks'
 
 _lock = threading.Lock()
 _lines: dict[int, 'Line'] = {}

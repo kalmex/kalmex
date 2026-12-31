@@ -3,8 +3,8 @@ import uuid
 
 import pytest
 
-from tests.test_brain_record_fix4 import _post, route
-from tests.b5_support import run
+from tests.test_message_delivery_server import _post, route
+from tests.chat_record_fixtures import run
 
 
 def test_resending_a_request_does_not_start_another_writer(route):

@@ -1,11 +1,10 @@
-// B5-OUT2, the places that post (P4A-SPEC 4 "The places that post"): a control that posts is drawn only from the look
+// The places that post: a control that posts is drawn only from the look
 // of its place (`askLook`, `failedRowLook`, `answerStopLook`, `approvalLook` in outgoing.js), and the column keeps no record
-// of what was sent. The independent check of B5-OUT1 found three places that still decided a fact outside `lookOf`
-// (F1 a decision answered 409 expired drew nothing and the column fell back to enabled buttons; F2 `pressedForms` hid
-// the choices of a tap answered 2xx writer null with no line; F3 a Stop answered 409 not_now came back as a button
-// that posts nothing), two plants a second owner in the column passed (M3, M6), and one only the depth-7 walk caught
-// (D1). This file holds each of them, the time limit after a 2xx (L2), Remove of a tap in flight (L5), and a static
-// guard on the column's own state.
+// of what was sent. It covers three places that could decide a fact outside `lookOf`
+// (a decision answered 409 expired drew nothing and the column fell back to enabled buttons; `pressedForms` hiding
+// the choices of a tap answered 2xx writer null with no line; a Stop answered 409 not_now coming back as a button
+// that posts nothing), a second owner in the column, the time limit after a 2xx, Remove of a tap in flight, and a
+// static guard on the column's own state.
 import test, { afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -47,7 +46,7 @@ const fold = (frames, s = initialState()) => frames.reduce((x, f) => reduce(x, f
 const POSTING = ['chat2-choice', 'chat2-resend', 'chat2-retry', 'chat2-answer-with', 'chat2-stop', 'chat2-approve', 'chat2-reject']
 const enabled = (s, id) => byTestId(s.ui, id).filter(n => !n.props.disabled)
 
-// ------------------------------------------------------------------ F1, generated: every answer leaves a line or a control
+// ------------------------------------------------------------------ generated: every answer leaves a line or a control
 
 const ROUTE_KINDS = { 'send.person': ['message'], 'send.retry': ['retry'], 'send.form': ['tap'], stop: ['stop'], decide: ['decide'] }
 const ITEM = {
@@ -78,7 +77,7 @@ const stopIsBack = (kind, end) => kind === 'stop' && ['already', 'gone'].include
 const IDLE_ENDS = ['person', 'settled', 'superseded', 'stranger']
 const drawsSomething = (l) => !!l && (!!l.line || l.buttons.length > 0)
 
-test('F1 generated: every answer of every route, for every kind, start and receipt, leaves a line or a control at its place; no place falls back to its idle controls after an answer', () => {
+test('every answer of every route, for every kind, start and receipt, leaves a line or a control at its place; no place falls back to its idle controls after an answer', () => {
   let rows = 0
   let cases = 0
   const problems = []
@@ -98,7 +97,7 @@ test('F1 generated: every answer of every route, for every kind, start and recei
               const at = `${route} ${row.status} ${row.reason} (${event}) ${kind} ${status} shown=${shownYet} adopted=${adopted}`
               cases += 1
               // a message or a retry has no control to fall back to: its row is the stream's once shown, and a 2xx
-              // writer null (the request ended) leaves it to the stream, or gone when older than the replay (B3 row 13b)
+              // writer null (the request ended) leaves it to the stream, or gone when older than the replay
               const streamDraws = ['message', 'retry'].includes(kind) && (shownYet || event === 'ended')
               if (!drawsSomething(look) && !streamDraws) problems.push(`${at}: the place draws nothing`)
               if (look?.idle && !stopIsBack(kind, moved.end)) problems.push(`${at}: the place fell back to its idle controls`)
@@ -113,7 +112,7 @@ test('F1 generated: every answer of every route, for every kind, start and recei
   assert.ok(cases > 300)
 })
 
-test('F1 generated: every end of every kind with its target open draws a line or a control; only the person\'s and the stream\'s ends give the place back', () => {
+test('every end of every kind with its target open draws a line or a control; only the person\'s and the stream\'s ends give the place back', () => {
   const ends = [...new Set(EVENTS.filter(e => Object.values(LIFE).some(row => row[e]?.[0] === 'removed')).map(endOf))]
   assert.deepEqual([...ends].sort(), ['already', 'ended', 'gone', 'person', 'settled', 'stranger', 'superseded'])
   const problems = []
@@ -125,7 +124,8 @@ test('F1 generated: every end of every kind with its target open draws a line or
           const look = placeOf(kind, item, streamOf(kind, shownYet))
           const at = `${kind} ended ${end} shown=${shownYet} late=${late}`
           if (IDLE_ENDS.includes(end)) continue
-          // a message or a retry: drawn by the stream once shown; `ended` is B3 row 13b; `already` and `gone` no answer
+          // a message or a retry: drawn by the stream once shown; `ended` is a row older than the replay; `already`
+          // and `gone` no answer
           // of its route gives
           const streamDraws = ['message', 'retry'].includes(kind) && (shownYet || ['ended', 'already', 'gone'].includes(end))
           if (!drawsSomething(look) && !streamDraws) {
@@ -147,7 +147,7 @@ const LINES = { tap: ['chat2-choice-sending', 'chat2-choice-sent', 'chat2-choice
 const ROUTE_OF = { tap: 'send.form', stop: 'stop', decide: 'decide' }
 
 for (const kind of ['tap', 'stop', 'decide']) {
-  test(`F1, F3 in the column: a ${kind} answered with every row of its route draws a line or a control from its look, and every control drawn posts`, async () => {
+  test(`a ${kind} answered with every row of its route draws a line or a control from its look, and every control drawn posts`, async () => {
     const route = ROUTE_OF[kind]
     const problems = []
     for (const row of O.rowsOf(route)) {
@@ -180,9 +180,9 @@ for (const kind of ['tap', 'stop', 'decide']) {
   })
 }
 
-// ------------------------------------------------------------------ F1, F2 named
+// ------------------------------------------------------------------ named
 
-test('F1: a decision answered 409 expired or 404 not_found: a plain line, no buttons; pressing nothing posts again', async () => {
+test('a decision answered 409 expired or 404 not_found: a plain line, no buttons; pressing nothing posts again', async () => {
   for (const answer of [reply(409, 'expired', { code: true }), reply(404, 'not_found', { code: true })]) {
     const s = await screen({ onDecide: () => answer })
     await s.push(APPROVAL)
@@ -195,7 +195,7 @@ test('F1: a decision answered 409 expired or 404 not_found: a plain line, no but
   }
 })
 
-test('F2: a tap answered 2xx writer null before the stream shows its form.answered says "Sent", never an ask with nothing', async () => {
+test('a tap answered 2xx writer null before the stream shows its form.answered says "Sent", never an ask with nothing', async () => {
   const s = await screen({ onPost: (b) => ({ status: 202, body: routeAnswer(b.id, null) }) })
   await s.push(ASK)
   await s.click('chat2-choice')
@@ -210,9 +210,9 @@ test('F2: a tap answered 2xx writer null before the stream shows its form.answer
   assert.equal(s.posts('form').length, 1)
 })
 
-// ------------------------------------------------------------------ L2 the time limit after a 2xx
+// ------------------------------------------------------------------ The time limit after a 2xx
 
-test('L2: decision buttons disabled after a 2xx the stream never shows: after the time limit one plain line, no disabled buttons left', async () => {
+test('decision buttons disabled after a 2xx the stream never shows: after the time limit one plain line, no disabled buttons left', async () => {
   const s = await screen({ onDecide: () => ({ status: 200, body: { ok: true } }) })
   await s.push(APPROVAL)
   await s.click('chat2-approve')
@@ -226,9 +226,9 @@ test('L2: decision buttons disabled after a 2xx the stream never shows: after th
   assert.equal(s.count('chat2-approval'), 0)
 })
 
-// ------------------------------------------------------------------ L5 Remove of a tap whose post is in flight
+// ------------------------------------------------------------------ Remove of a tap whose post is in flight
 
-test('L5: Remove of a tap whose post is in flight: the late answer is not applied; the stream shows what the server did; a new tap says "Already answered."', async () => {
+test('Remove of a tap whose post is in flight: the late answer is not applied; the stream shows what the server did; a new tap says "Already answered."', async () => {
   let release = null
   const s = await screen({ onPost: (b, n) => (n === 1 ? new Promise(r => { release = r }) : reply(409, 'already_answered')) })
   await s.push(ASK)
@@ -238,7 +238,7 @@ test('L5: Remove of a tap whose post is in flight: the late answer is not applie
   assert.equal(s.count('chat2-choice'), 2, 'the choices are back')
   release({ status: 202, body: routeAnswer(old, 'started') })
   await s.settle()
-  assert.equal(s.count('chat2-choice-sent'), 0, 'the late 2xx is not applied (A9)')
+  assert.equal(s.count('chat2-choice-sent'), 0, 'the late 2xx is not applied')
   await s.click('chat2-choice', 1)
   assert.equal(s.count('chat2-already-answered'), 1, 'the server took the removed tap: a new tap says so')
   await s.push([tapRecv(10, old), answered(11, old)])
@@ -247,9 +247,9 @@ test('L5: Remove of a tap whose post is in flight: the late answer is not applie
   assert.equal(s.posts('form').filter(p => p.body.id === old).length, 1, 'the removed id is never posted again')
 })
 
-// ------------------------------------------------------------------ the missed plants: M3, M6, D1
+// ------------------------------------------------------------------ three cases no test caught before
 
-test('M3: the stream\'s Retry comes back once its retry item ends (Remove, or its request moves on), and pressing it posts', async () => {
+test('the stream\'s Retry comes back once its retry item ends (Remove, or its request moves on), and pressing it posts', async () => {
   const s = await screen({ onPost: () => reply(409, 'request_conflict') })
   await s.push(FAILED)
   await s.click('chat2-retry')
@@ -271,7 +271,7 @@ test('M3: the stream\'s Retry comes back once its retry item ends (Remove, or it
   assert.equal(t.posts('retry').length, 2)
 })
 
-test('M6: the approval line draws exactly the buttons of its look, for every look of a decision', async () => {
+test('the approval line draws exactly the buttons of its look, for every look of a decision', async () => {
   const cases = [
     ['no item', null, 2, false, null],
     ['under way', 'hang', 2, true, null],
@@ -294,7 +294,7 @@ test('M6: the approval line draws exactly the buttons of its look, for every loo
 })
 
 for (const kind of ['message', 'tap']) {
-  test(`D1: a ${kind} that fails again after every Retry draws Retry and Remove once after every failure (the depth-7 plant, named)`, async () => {
+  test(`a ${kind} that fails again after every Retry draws Retry and Remove once after every failure`, async () => {
     const s = await screen({ onPost: () => reply(422, 'invalid') })
     if (kind === 'tap') {
       await s.push(ASK)
@@ -315,7 +315,7 @@ for (const kind of ['message', 'tap']) {
 
 // ------------------------------------------------------------------ the column keeps no record of what was sent
 
-// chat screen slice 1: the one chat screen (ChatScreen.jsx, its runtime hook useChatRuntime.js and its rows) holds the
+// The one chat screen (ChatScreen.jsx, its runtime hook useChatRuntime.js and its rows) holds the
 // rule the scaffold column held: no record of what was sent
 const COLUMN = screenSource()
 // the screen's own state: UI-only names, each with its reason; anything else is a second owner of a fact
@@ -355,10 +355,10 @@ const COLUMN_STATE = Object.freeze({
   'ResultView.result': 'the saved result the Open dialog read (a GET; nothing sent)',
   'ResultView.failed': 'that read failed',
   'ResultView.gone': 'the one outcome of a Result that cannot be given (lib/chatOutcome.js), drawn by ChatOutcome',
-  'SavedFacts.busy': 'the Undo button of a saved line while its press is answered (S18.387); the fact itself is the store\'s',
-  'SavedFacts.failed': 'the line saying an Undo was refused (S18.387)',
-  'SavedFacts.states': 'the fact store\'s own word on each saved fact (saved, undone, changed), read from the server and never kept as a record of what was sent (S18.387)',
-  'ShareButton.anchor': 'the Share button, the anchor of its menu (S28 - CHAT-EXCHANGE-WINDOW)',
+  'SavedFacts.busy': 'the Undo button of a saved line while its press is answered; the fact itself is the store\'s',
+  'SavedFacts.failed': 'the line saying an Undo was refused',
+  'SavedFacts.states': 'the fact store\'s own word on each saved fact (saved, undone, changed), read from the server and never kept as a record of what was sent',
+  'ShareButton.anchor': 'the Share button, the anchor of its menu',
   'ShareButton.open': 'the Share menu is open (a toggle of this screen)',
   'ShareButton.busy': 'a PDF, a JPG or the link is being made (one press at a time; nothing recorded)',
   'useResult.got': 'the saved result a document card read (a GET, the same read as Open; nothing sent)',
@@ -370,26 +370,27 @@ const COLUMN_STATE = Object.freeze({
   'useChatRuntime.plain': 'the ids of messages this window sent without a picture: their arrival reads no pictures (no record of how they went)',
   'useChatRuntime.state': 'the stream\'s reducer state (the stream owns it; nothing this screen sent)',
   'useChatRuntime.stateRef': 'the same state, for followChat\'s getState and the press handlers',
-  'useChatRuntime.target': 'the message a link opened the chat at (S118.04; nothing sent)',
+  'useChatRuntime.target': 'the message a link opened the chat at (nothing sent)',
   'useChatRuntime.status': 'the stream\'s connection: loading, live, reconnecting, closed',
   'useChatRuntime.newest': 'the newest event the stream\'s first frame named (0: the runtime holds nothing of this chat)',
   'useChatRuntime.outbox': 'the outbox object itself, the one owner of every sent thing (not a copy of its facts)',
   'useChatRuntime.replaying': 'true while the chat is read again from zero after a forget: a flag of the screen, no fact of a request',
-  'useChatRuntime.charges': 'the requests whose ledger total this open chat already read (GET, nothing sent; S18 - WORK-HANDOFF-S1-FIX M1)',
+  'useChatRuntime.charges': 'the requests whose ledger total this open chat already read (GET, nothing sent)',
   'ChatScreen.modelReads': 'a counter that reads the model setting again when its menu opens (a GET; nothing sent)',
   'ChatScreen.draft': 'the composer text before Send',
-  'ChatScreen.pics': 'the pictures of the composer before Send (id, name, state of the upload; S18.376): a draft like the text, never a sent fact',
+  'ChatScreen.pics': 'the pictures of the composer before Send (id, name, state of the upload): a draft like the text, never a sent fact',
   'ChatScreen.uploads': 'the uploads in flight of those pictures (an abort handle each)',
   'GuideActions.sent': 'the one press of Do this with a cloud model (sending, sent, failed): it disables the button and says the result; the server decides once, the screen keeps no copy of the message',
   'LateNotice.seen': 'the late answer was seen in the readable area: a read mark of this screen (kept in browser storage under the answer\'s receipt, so another tab can dismiss the same notice); it says nothing about what was sent',
   'useChatRuntime.leaving': 'New chat was pressed and its chat is not there yet: no chat is open (nothing sent)',
   'useChatRuntime.made': 'the chat the last New chat press made (a Send pressed meanwhile goes there and nowhere else)',
   'useChatRuntime.starting': 'which New chat press is the newest one (a ref; an older one that ends later opens nothing)',
+  'useChatRuntime.finding': 'the look for the chat to open first, given up when a new chat is asked for',
   'useChatRuntime.focusChat': 'the chat New chat just made, whose composer takes the focus once (a ref; nothing sent)',
   'ApprovalSummary.redraw': 'a tick that draws a card\'s summary again at the business\'s next midnight, when its day word changes (nothing recorded)',
   'QuestionFields.sent': 'Send answers or Use your defaults was pressed and the outbox took the message: the controls go at once (one press, one message)',
   'QuestionFields.given': 'the answers typed or tapped into the fields of a question before Send answers (like the composer draft; nothing sent)',
-  'ChatScreen.held': 'a Send pressed while the chat was not ready yet: one press (its words and its chat), held until it can go (C1)',
+  'ChatScreen.held': 'a Send pressed while the chat was not ready yet: one press (its words and its chat), held until it can go',
   'ChatScreen.fadeEnd': 'the transcript is read above its end: its bottom edge fades (a look of the scroll position)',
   'ChatScreen.fadeNow': 'the bottom fade as last written on the element, so it is written only when it changes',
   'ChatScreen.problem': 'the composer\'s own line (a picture not read yet, a message too long)',
@@ -433,9 +434,9 @@ const MODULE_NAMES = Object.freeze({
   CHARGE_READS: 'how many times the charge of a request is read while it is open (a read, nothing sent)',
   CHARGE_AGAIN_MS: 'the wait between two reads of an open charge',
   pause: 'a wait of the runtime (the clock of the outbox in tests)',
-  age: 'the format of how long an item waits (S118.04, a constant)',
+  age: 'the format of how long an item waits (a constant)',
   dollars: 'the money format',
-  ceilings: 'the format of the ceiling on a work line (S18.310, a constant)',
+  ceilings: 'the format of the ceiling on a work line (a constant)',
   jobEndedOf: 'the end of a background job an answer tells (a pure function of the answer; no record)',
   standing: 'how an action stands, in one word of its own card (a pure function of the action; no record)',
   heldOf: 'how many parts the truth check held back (data on the answer; its line in the words says it once)',
@@ -455,7 +456,7 @@ const MODULE_NAMES = Object.freeze({
   hasDot: 'whether a request has a reply dot: a reason or a cost (a function of the request, no state)',
 })
 const IMPORTS = Object.freeze({
-  // S18 - WORK-HANDOFF-S3-FIX: the answer's Stop look and the Stop target's prefix (a constant)
+  // The answer's Stop look and the Stop target's prefix (a constant)
   './outgoing.js': ['ANSWER_STOP', 'answerStopLook', 'approvalLook', 'askLook', 'failedRowLook', 'outboxLooks', 'pressOf', 'rowLook'],
   './requestStream.js': ['createOutbox', 'createWarm', 'followChat', 'formTap', 'newRequestId'],
 })
@@ -473,10 +474,10 @@ test('the column keeps no record of what was sent: its state is an allowlist of 
     assert.equal(found.length, 1, `one import from ${from}`)
     assert.deepEqual(found[0][1].split(',').map(n => n.trim()).filter(Boolean).sort(), [...names].sort(), `the names imported from ${from}`)
   }
-  assert.doesNotMatch(COLUMN, /\blookOf\b|\bpressedForms\b|\bliveRetryOf\b|\btapOf\b|\bitemActions\b|\bdeliver\b|\badvance\b|\bLIFE\b/,
+  assert.doesNotMatch(COLUMN, /\blookOf\b|\bpressedForms\b|\bliveRetryOf\b|\btapOf\b|\badvance\b|\bLIFE\b/,
     'the column reads looks through the places only')
   // useState, useRef and useKept (the chat's one store of what the person is doing, chatKeep.js: UI state that outlives
-  // a layout switch, S28 - CHAT-PANEL-NARROW fix 2): exactly the allowlist, each declared once by name
+  // a layout switch): exactly the allowlist, each declared once by name
   const hooks = [...COLUMN.matchAll(/\b(useState|useRef|useKept)\(/g)]
   const declared = []
   // a state read only through its setter (`const [, redraw]`) is named by the setter
@@ -501,7 +502,7 @@ test('the column keeps no record of what was sent: its state is an allowlist of 
   assert.deepEqual([...new Set(top.map(m => m[2]))].sort(), Object.keys(MODULE_NAMES).sort())
   // no fact of an item read in the column: its status, end, receipt or budget come only through a look
   // (`row.late` is a column row whose answer is drawn late, requestState.columnRows: not an item)
-  // rows/OpenItemsLine.jsx draws the open-items record the server keeps (S18.415: kalmex_private.open_item_answers),
+  // rows/OpenItemsLine.jsx draws the open-items record the server keeps (kalmex_private.open_item_answers),
   // never an outbox item, so its `item.status` is that record's field and is left out of this rule
   const outboxSource = COLUMN.replace(/\/\/ ==== rows\/OpenItemsLine\.jsx\n[\s\S]*?(?=\n\/\/ ==== |$)/, '')
   assert.notEqual(outboxSource, COLUMN, 'the open items line is in the screen source')

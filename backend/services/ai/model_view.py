@@ -7,8 +7,8 @@ only through the routes of routers/models.py. Neither keeps its own list of mode
 `inputs`: per kind shown, the one read of the model setting (selection.Inputs, the same read every request makes), so
 the screens show exactly what the reader decides: the value of each level, the model a request of this person in this
 chat runs on and what was skipped, and for each model whether this person may save it at each level (the write routes'
-own check, selection.refusal). Warnings come from catalog.warnings against what would run without the choice (design
-6.1): for a chat's pick, the model this person's request runs on without it; for a person's default, the business
+own check, selection.refusal). Warnings come from catalog.warnings against what would run without the choice:
+for a chat's pick, the model this person's request runs on without it; for a person's default, the business
 default (else Kalmex's recommendation); for the business default, Kalmex's recommendation.
 
 `moved`: the notices of the mover that this person may read and has not closed
@@ -19,7 +19,7 @@ catalogue still names it.
 
 The catalogue is public to the workspace. Only held providers get selection rows. A kind whose setting no runtime reader honours
 yet (its `models.<kind>` registry key is not live) is shown with the model Kalmex picks and no control: a choice that
-nothing reads is never offered (the class of S10)."""
+nothing reads is never offered."""
 from __future__ import annotations
 
 import logging
@@ -99,7 +99,7 @@ def _kind(cat: catalog.Catalogue, kind: str, inputs: selection.Inputs, models: l
         held = set(_held(inputs))
         kalmex = next((m for m in cat.recommended(kind) if cat.provider_of(m) in held), None)
     levels = _levels(inputs, chat) if honoured else []
-    # what would run without the choice at each level (design 6.1)
+    # what would run without the choice at each level
     reference = {
         'chat': runs(_without(inputs, ('chat',))).model,
         'person': runs(_without(inputs, ('chat', 'person'))).model,
@@ -125,15 +125,15 @@ def _kind(cat: catalog.Catalogue, kind: str, inputs: selection.Inputs, models: l
         'recommended': kalmex, 'reference': reference, **({'follows': follows} if follows else {}),
         'resolved': {'model': resolved.model, 'layer': resolved.layer, 'dropped': resolved.dropped_list()},
         'rows': rows, 'quick_models': quick,
-        # Kalmex's own pick skipped because its provider retired it (M5): said while this kind runs on Kalmex's pick
+        # Kalmex's own pick skipped because its provider retired it: said while this kind runs on Kalmex's pick
         'retired_picks': retired_picks if honoured and resolved.layer == 'kalmex' else [],
     }
 
 
 def moved(cat: catalog.Catalogue, kinds: list[dict], notices, *, chat: str | None = None) -> list[dict]:
-    """The mover's notices this person sees (design 3.5), each with what runs its kind now: the model of the next
+    """The mover's notices this person sees, each with what runs its kind now: the model of the next
     level of the resolve order once the level was cleared (the `reference` of that level: without a chat pick, the
-    person's default and so on, design 6.1); then Kalmex's own pick moved off a retired model. Only kinds shown."""
+    person's default and so on); then Kalmex's own pick moved off a retired model. Only kinds shown."""
     by_kind = {k['kind']: k for k in kinds}
     out = []
     for n in notices or ():
@@ -212,10 +212,10 @@ def build(cat: catalog.Catalogue, inputs: Mapping[str, selection.Inputs], *, sho
 
 
 def chat_state(client, workspace: str, chat: str, *, now=None) -> dict | None:
-    """The chat's last answered reply as the switching cost needs it (design 6.2): how long ago it was answered, the
+    """The chat's last answered reply as the switching cost needs it: how long ago it was answered, the
     model of its last call (its cache is the warm one) and that call's measured input tokens: one reply's context.
     A reply may take several calls (lookup rounds, a retry), each written on its own ledger row, and each later one
-    already holds the earlier input, so the rows are never added up (S10 - MODEL-SELECTOR-M4-FIX, M-2). None: no
+    already holds the earlier input, so the rows are never added up. None: no
     answered reply, or its tokens were not recorded."""
     from datetime import datetime, timezone
     rows = (client.table('kalmex_requests').select('id,answered_at').eq('user_id', workspace)
@@ -235,7 +235,7 @@ def chat_state(client, workspace: str, chat: str, *, now=None) -> dict | None:
 
 
 def retiring_models(client, workspace: str) -> dict[str, dict]:
-    """The models the provider lists of this business mark retiring, with the announced date (W7)."""
+    """The models the provider lists of this business mark retiring, with the announced date."""
     rows = (client.table('ai_provider_models').select('model,retires_on').eq('user_id', workspace)
             .eq('status', 'retiring').execute().data or [])
     return {r['model']: {'status': 'retiring', 'retires_on': r.get('retires_on')} for r in rows}

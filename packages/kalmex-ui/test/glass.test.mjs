@@ -1,4 +1,4 @@
-// The approved glass variants (DESIGN-BUILD): gold glass only when asked for by name (a pending approval).
+// The approved glass variants: gold glass only when asked for by name (a pending approval).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

@@ -5,7 +5,6 @@ AI wrote is streamed and kept as it wrote it, but for a line that only announced
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from dataclasses import dataclass, field
 from functools import partial
@@ -190,7 +189,7 @@ async def think(brain: Brain, ctx, system, messages: list, *, on_text=None, on_a
         last = answer_only or n == rounds - 1
         if n == rounds - 1:
             messages[-1] = ai.Message.user(*messages[-1].parts, ai.Text(LAST, context=True))
-        response, tries = None, 0
+        response, tries, freed = None, 0, False
         while response is None:
             request = ai.Request(
                 model=brain.choice.model, effort=brain.choice.effort, system=system, messages=tuple(messages),
@@ -245,7 +244,14 @@ async def think(brain: Brain, ctx, system, messages: list, *, on_text=None, on_a
                     if local_chat and pauses.is_pause(kind):
                         raise Broken('local_not_answering', exc) from None
                     raise Broken('too_many' if kind == BUSY else 'not_answering' if pauses.is_pause(kind) else 'failed') from None
-                if kind == BUSY:
+                if (brain.choice.local is not None and not freed and isinstance(exc, ai.ProviderTimeoutError)
+                        and brain.calls and not brain.calls[-1].progress.answered):
+                    # No sign of life in all that time: the model's server may be stuck, and then every further try is
+                    # silent too. It is asked once to unload the model and load it again; the next try meets a fresh one.
+                    from services.ai import local_models
+                    freed = True
+                    await local_models.unstick(brain.choice.local)
+                elif kind == BUSY:
                     await asyncio.sleep(min(exc.retry_after or 3.0 * tries, PATIENCE))
                 elif not brain.hand_over(kind):
                     await asyncio.sleep(tries)

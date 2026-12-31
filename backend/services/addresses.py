@@ -8,7 +8,7 @@ The web app holds the same table (frontend/src/shell/workspace/addresses.js); a 
 
     clean(raw)                      -> {key: trimmed text}; raises AddressError naming the field
     one_line(address)               -> '1 Main St, Apt 4, Springfield, IL 62701, United States'
-    from_legacy(business, country)  -> the structured address of a business saved before this existed
+    from_line(business, country)    -> the structured address of a business that saved its address as one line
 """
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ def read(value) -> dict:
     return out
 
 
-def from_legacy(business: dict, country=None) -> dict:
+def from_line(business: dict, country=None) -> dict:
     """A business saved with one address line (and maybe a city): the line becomes the street, nothing lost."""
     business = business or {}
     out = {}

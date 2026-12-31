@@ -1,9 +1,9 @@
-// S10.33 point 8g: a saved key is green only when a real call worked (the stand-in answers the test call).
+// A saved key is green only when a real call worked (the stand-in answers the test call).
 // Against scripts/selfhost-standin.mjs, never a real AI. Run: npx playwright test -c playwright.selfhost.config.mjs
 import { test, expect } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 
-const PICS = process.env.SH_PICS || '../../../checks/any-provider/pics'
+const PICS = process.env.SH_PICS || './test-results/pics'
 mkdirSync(PICS, { recursive: true })
 let n = 0
 const dev = (request, body) => request.post('/__dev/set', { data: body })

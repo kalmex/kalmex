@@ -1,4 +1,4 @@
-"""S10b fix round 1: where a business's own model card may send requests (no SSRF). The addresses a card may
+"""Where a business's own model card may send requests (no SSRF). The addresses a card may
 not reach, the names that resolve to them, keys in the address, the self-hosted exception, and a call that
 connects only to the address that was checked (DNS rebinding) and never follows a redirect."""
 from __future__ import annotations
@@ -46,7 +46,7 @@ REFUSED = [
     ('https://api.example.com/v1?api_key=abc', 'key_in_url'), ('https://api.example.com/v1?x=1', 'query'),
     ('https://api.example.com/v1#frag', 'query'), ('https://api.example.com/sk-abcdef0123456789/v1', 'key_in_url'),
     ('https://api.example.com/v1/AbCdEf0123456789XyZ0123456789', 'key_in_url'),
-    # S10b fix round 2: keys in the path in other shapes
+    # keys in the path in other shapes
     ('https://api.example.com/v1;api_key=abc123', 'key_in_url'), ('https://api.example.com/key=abc123/v1', 'key_in_url'),
     ('https://api.example.com/v1/token=zzz', 'key_in_url'), ('https://api.example.com/v1/Bearer%20abc', 'key_in_url'),
     ('https://api.example.com/v1/apikey/abcdef123456', 'key_in_url'), ('https://api.example.com/v1/k3y-AbC123xyZ', 'key_in_url'),

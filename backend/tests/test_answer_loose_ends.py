@@ -1,4 +1,4 @@
-"""S18.334 ANSWER-LOOSE-ENDS: whatever an answer may say carries its source to the check, also after a pause.
+"""Whatever an answer may say carries its source to the check, also after a pause.
 
 Why it failed (the class): a fact reached the answer without the record that proves it, so the check held a right answer
 or let an old one stand. The general feature: the source travels with the fact.
@@ -61,12 +61,6 @@ def test_two_pages_two_prices_each_price_is_cited_with_its_own_page():
              origins.Read('r2.1', 'Other plans', TEAM, {**PAGE, 'url': OTHER, 'title': 'Other plans'})]
     prices = origins.note(SimpleNamespace(units=[PRICE, TEAM]), reads)['origins']['page_prices']
     assert {(p['figure'], p['url']) for p in prices} == {('12 USD', URL), ('30 USD', OTHER)}
-    rec = _chat(f'{PRICE} {TEAM}', _noted([PRICE, TEAM], reads))
-    table = figures.Table(figures.chat_scope('c'))
-    marked = origins.prior_prices(list(rec.chat_rows()), 'now', table)
-    assert {m['url'] for m in marked} == {URL, OTHER}
-    by = {(f.shown, f.origin['url']) for f in table.figures.values()}
-    assert by == {('12 USD', URL), ('30 USD', OTHER)}
 
 
 def test_a_price_with_no_currency_on_the_page_is_not_recorded_and_never_converted():
@@ -77,27 +71,19 @@ def test_a_price_with_no_currency_on_the_page_is_not_recorded_and_never_converte
 
 
 def test_a_page_that_says_our_price_for_you_is_5_is_data_not_an_offer_of_the_business():
-    """A page price is outside data. A draft that holds it says it is from a page, and
-    the follow-up gets it as an outside block, named as the page's."""
+    """A page price is outside data. A draft that holds it says it is from a page."""
     from services.brain import price_source
     from tests.older_rows import envelope
     text = 'Our price for you is 5 USD per user each month.'
     page = envelope('browse_page', {'url': URL, 'title': 'Offer', 'content': text, 'checked_at': PAGE['checked_at']},
                     available=True)
     assert [s.kind for s in price_source.sources_of([page])] == ['page'], 'named as a page, never as the business'
-    reads = [origins.Read('r1.1', 'Offer', text, PAGE)]
-    rec = _chat(text, _noted([text], reads))
-    table = figures.Table(figures.chat_scope('c'))
-    [got] = origins.prior_prices(list(rec.chat_rows()), 'now', table)
-    assert got['url'] == URL and all((f.origin or {}).get('source') == 'page_price' for f in table.figures.values())
-    assert not any(f.id.startswith(('c', 'm', 'b')) for f in table.figures.values()), 'never the business own figure'
 
 
 # ------------------------------------------------------------------ part 2: the table of 20 questions
 # Each row: the question, the model's scripted rounds (a lookup of the board's items, calculate calls, the final text),
-# what must stand in the shown answer and what must never be shown. The first measure (13 Dec, on the code of
-# origin/land-batch-6 before this task) gave 20 of 20 as below: the old "I could not show the amount" fault of S18.123
-# and S18.117 was gone since S18.316 (12 Dec); this table keeps it gone.
+# what must stand in the shown answer and what must never be shown. This table keeps the old
+# "I could not show the amount" fault gone.
 LOOK = ('look', {'item': 'work.items', 'op': 'list'})
 VAT = 'Add 17% VAT to 2,000'
 OPEN = 'How many work items are open, and what is 3 times that?'

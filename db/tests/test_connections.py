@@ -1,25 +1,25 @@
-"""Feature 5.1, the connection framework: tests 1 to 4 of the build plan, against the Google stand-in.
+"""The connection framework: tests 1 to 4, against the Google stand-in.
 
   1  connect and disconnect, 5 times with a brand-new person: Connected in under 60 s; afterwards the vault
      holds nothing for that connection and the provider says its tokens are invalid
   2  a grant revoked at the provider shows "needs reconnecting": through the health check (the job kind of
-     S11's worker) and at the next use (a chat question, a read of the mailbox); never "no mail"; one click
+     the background worker) and at the next use (a chat question, a read of the mailbox); never "no mail"; one click
      to reconnect, the same connection back
   3  refresh under load: the access token forced to expire, 10 jobs at once on one connection (5 in this
      process, 5 in another one): exactly 1 refresh call, 10 of 10 get a working token, still connected
   4  no token outside the vault: logs, error tracking, every response, every table but the vault's values,
      the environment: 0 hits of any token the provider issued, or of a Google token shape
 
-The S23 follow-up adds: 2c a revocation that lags at Google's APIs, found by the
-scheduled check's refresh (W4); 2d Gmail's 403 and 429 refusals, lost access only for a missing permission (W2);
-2e messages Gmail listed but did not return, partial or unavailable, never empty (W1); 3b a refreshed token the
-database could not store (W7); 5c a code made without PKCE (W8).
+Also: 2c a revocation that lags at Google's APIs, found by the
+scheduled check's refresh; 2d Gmail's 403 and 429 refusals, lost access only for a missing permission;
+2e messages Gmail listed but did not return, partial or unavailable, never empty; 3b a refreshed token the
+database could not store; 5c a code made without PKCE.
 
 The mail checks use the current Work reader with each owner's real database scope. They inspect the tool
 result presented to the work model, the answer that passed release and its connection-specific card notes.
 
-Real Google: pending. With KALMEX_WRITE_EVIDENCE=1 the measurements go to
-docs/evidence/s23/test-<n>-*.json. Outbound network is closed: the backend reaches only this machine.
+Real Google: pending. With KALMEX_WRITE_EVIDENCE=1 the measurements are written out.
+Outbound network is closed: the backend reaches only this machine.
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # where a value starts (after a quote, a space, '=', '&', a line break or the start of the text). The same characters
 # inside a longer run of letters and digits are the middle of another value, and base64 (every sealed checkpoint and
 # vault ciphertext in a table) holds '4/0' followed by 20 more characters in about 1 of 200 to 1 of 60 envelopes, so
-# the unanchored rule flagged leftover rows of other tests (S04.14, SEC-5). 'ya29.' has a '.', which base64 never holds:
+# the unanchored rule flagged leftover rows of other tests. 'ya29.' has a '.', which base64 never holds:
 # it needs no anchor.
 _VALUE_START = r'(?:(?<![A-Za-z0-9+/_-])|(?<=\\[nrt]))'      # not inside a run of base64 or word characters
 GOOGLE_SHAPES = re.compile(r'ya29\.[A-Za-z0-9_.-]{20,}|' + _VALUE_START + r'(?:1//0[A-Za-z0-9_-]{20,}|4/0[A-Za-z0-9_-]{20,})')
@@ -215,7 +215,7 @@ def test_1c_refusals_members_cancel_used_codes_declined_permissions(app_stack, g
         r = s.call(method, path, member.token, ws, **({'json': {'label': 'Taken'}} if method == 'PATCH' else {}))
         assert r.status_code == 403, (method, path, r.text)
     assert s.call('GET', '/connections', member.token, ws).status_code == 200
-    # S18.315: mail and calendar accounts are the owner's; a member neither lists nor checks them
+    # mail and calendar accounts are the owner's; a member neither lists nor checks them
     assert s.call('GET', '/connections', member.token, ws).json()['connections'] == []
     assert s.call('POST', f'/connections/{cid}/check', member.token, ws).status_code == 404
     # straight to the database, a member is refused by the functions themselves
@@ -342,7 +342,7 @@ def test_3_refresh_under_load_one_refresh_call(app_stack, google):
                 'process): one refresh call at the provider', 'report': report, 'pass': True})
 
 
-# ------------------------------------------------------------------ the S23 follow-up
+# ------------------------------------------------------------------ follow-up cases
 
 def row_of(s, person, ws, cid):
     return [c for c in s.call('GET', '/connections', person.token, ws).json()['connections'] if c['id'] == cid][0]
@@ -419,7 +419,7 @@ def test_permission_loss_uses_the_token_refreshed_in_another_process(app_stack, 
 
 
 def test_2e_messages_gmail_did_not_return_are_said_never_an_empty_or_complete_mailbox(app_stack, google):
-    """W1: single messages can fail while the list works. The read is partial and says how many could not be read;
+    """Single messages can fail while the list works. The read is partial and says how many could not be read;
     the chat turn is told; when none could be read it is unavailable, never an empty mailbox; one
     message Gmail did not return raises instead of answering empty."""
     import asyncio
@@ -473,14 +473,14 @@ def test_2e_messages_gmail_did_not_return_are_said_never_an_empty_or_complete_ma
     s.call('DELETE', f'/connections/{cid}', person.token, ws)
     print('\n[connections] test 2e:', json.dumps(report, default=str))
     evidence('test-2e-single-messages.json', {
-        'what': 'W1: Gmail lists 4 messages and does not return 2 of them (503): the read is partial and says 2 of 4 could '
+        'what': 'Gmail lists 4 messages and does not return 2 of them (503): the read is partial and says 2 of 4 could '
                 'not be read, the chat turn says the list is not complete; none returned: unavailable, never empty; a '
                 'thread or a message Gmail did not return raises', 'report': report, 'pass': True})
 
 
 def test_3b_a_refreshed_token_the_database_could_not_store_is_never_used_and_the_lease_is_let_go(app_stack, google,
                                                                                                  monkeypatch):
-    """W7: the database did not answer when the new access token was to be stored. The caller is told at once (not a
+    """The database did not answer when the new access token was to be stored. The caller is told at once (not a
     raw database error), the token is not used (a provider that rotates refresh tokens would lose the new one), and
     the lease is let go, so another process takes over in about a second instead of 30."""
     import httpx as _httpx
@@ -525,13 +525,13 @@ def test_3b_a_refreshed_token_the_database_could_not_store_is_never_used_and_the
     assert told < 5 and waited < 2.5 and live and token and report['status_after'] == 'connected', report
     s.call('DELETE', f'/connections/{cid}', person.token, ws)
     evidence('test-3b-store-fails.json', {
-        'what': 'W7: the database did not store a refreshed token: the caller gets ConnectionUnavailable (storage_unavailable) '
+        'what': 'the database did not store a refreshed token: the caller gets ConnectionUnavailable (storage_unavailable) '
                 'at once, the token is not used, the lease is let go (another process takes it in about a second, it was '
                 'about 30), the refresh token stays live and the retry works', 'report': report, 'pass': True})
 
 
 def test_5c_a_code_made_without_pkce_is_refused(app_stack, google):
-    """W8 (RFC 9700 2.1.1): a code whose authorization request had no code_challenge, posted with a victim's state
+    """A code whose authorization request had no code_challenge, posted with a victim's state
     (the victim's Kalmex sends its code_verifier): the stand-in refuses it like Google should, nothing is stored. A
     code made without PKCE and exchanged without a verifier still works (Google allows that for a web server app)."""
     from urllib.parse import urlencode
@@ -570,7 +570,7 @@ def test_5c_a_code_made_without_pkce_is_refused(app_stack, google):
     httpx.post(f'{google.url}/revoke', data={'token': r.json()['access_token']}, timeout=20)
     print('\n[connections] test 5c:', json.dumps(report))
     evidence('test-5c-code-without-pkce.json', {
-        'what': "W8: an attacker's code made without PKCE posted with the victim's state: refused by the stand-in (RFC 9700 "
+        'what': "an attacker's code made without PKCE posted with the victim's state: refused by the stand-in (RFC 9700 "
                 '2.1.1), nothing stored; a code without PKCE exchanged without a verifier still works (control)',
         'report': report, 'pass': True})
 
@@ -584,7 +584,7 @@ def _scope_of(authorize_url: str) -> set:
 
 
 def test_2f_two_services_on_one_account_each_keeps_its_own_state(app_stack, google):
-    """S10 - GOOGLE-SCOPES-MERGE, the dry run of 7 Dec: Calendar then Gmail on one Google account. Connecting the second
+    """Calendar then Gmail on one Google account. Connecting the second
     keeps the first (the consent asks Google to include the earlier grant); when Google's answer does not include it,
     only the earlier service needs reconnecting and Reconnect asks for it alone; a permission one service loses later
     blocks only that service; a mail read keeps working throughout."""
@@ -656,7 +656,7 @@ def test_2f_two_services_on_one_account_each_keeps_its_own_state(app_stack, goog
     s.call('DELETE', f'/connections/{cid}', person.token, ws)
     print('\n[connections] test 2f:', json.dumps(report))
     evidence('test-2f-two-services-one-account.json', {
-        'what': 'S10 - GOOGLE-SCOPES-MERGE: Calendar then Gmail on one Google account (stand-in), each service in its own '
+        'what': 'Calendar then Gmail on one Google account (stand-in), each service in its own '
                 'state', 'report': report, 'pass': True})
 
 
@@ -714,7 +714,7 @@ def test_4_no_token_outside_the_vault(app_stack, google):
 
 
 def test_4b_the_token_shape_rule_ignores_base64_and_still_catches_a_token_in_text(monkeypatch):
-    """SEC-5: test 4 read one token shape in a work item although Kalmex issued none. Cause, reproduced here with
+    """The rule above read one token shape in a work item although Kalmex issued none. Cause, reproduced here with
     the real resume codec (services/vault.py seal_resume, the writer of kalmex_work_items.checkpoint): its base64
     ciphertext holds '4/0' + 20 more characters in about 1 of 60 to 1 of 600 envelopes, so with the rows other test
     files leave in the database the old unanchored rule fired now and then. The rule is anchored; a token in text, in

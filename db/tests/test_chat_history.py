@@ -5,7 +5,6 @@ import json
 import os
 import statistics
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -15,10 +14,7 @@ import pytest
 from db.tests import chat_fakes
 
 ROOT = Path(__file__).resolve().parents[2]
-EVIDENCE = ROOT / 'docs' / 'evidence' / 's13'
-LEDGER_TABLES = ('kalmex_work_spend', 'kalmex_session_receipts', 'kalmex_spend_sessions',
-                 'kalmex_session_spend_scopes', 'kalmex_spending_decisions', 'kalmex_work_allowances', 'expenses',
-                 'ai_request_log', 'kalmex_usage_ledger')
+EVIDENCE = ROOT / 'docs' / 'evidence' / 'chat-history'
 
 
 def write_evidence(name: str, data: dict):
@@ -65,40 +61,10 @@ def db(stack):
     return psycopg.connect(stack['s'].stack.dsn(), autocommit=True)
 
 
-def ledger_counts(stack, ws) -> dict:
-    with db(stack) as c:
-        return {t: c.execute(f'select count(*) from public.{t} where user_id = %s', (ws,)).fetchone()[0]
-                for t in LEDGER_TABLES} | {
-            'kalmex_jobs': c.execute('select count(*) from public.kalmex_jobs where user_id = %s', (ws,)).fetchone()[0],
-            'kalmex_chat_turns': c.execute('select count(*) from public.kalmex_chat_turns where user_id = %s', (ws,)).fetchone()[0]}
-
-
 def new_session(stack, person, ws) -> str:
     r = api(stack, 'POST', '/brain/v2/chats', person, ws)
     assert r.status_code == 201, r.text
     return r.json()['conversation_id']
-
-
-# ------------------------------------------------------------------ 1. reopen last week's report
-
-REPORT_REQUEST = 'Write a report on our sales for last week, one page long.'
-REPORT_TEXT = ('# Sales last week\n## Brief\nSales rose on Tuesday and Thursday.\n## Conclusions\n'
-               'Keep the Thursday offer. Call back the two open quotes.')
-
-
-REPORT_TASK = 'Report on our sales for last week, one page long.'
-
-
-def move_clock_back(stack, ws, days=7):
-    """Every stored time of this business moves a week into the past: the report was made last week."""
-    shift = f"interval '{days} days'"
-    with db(stack) as c:
-        c.execute(f'update public.kalmex_chat_results set completed_at = completed_at - {shift}, created_at = created_at - {shift} where user_id = %s', (ws,))
-        c.execute(f'update public.kalmex_jobs set created_at = created_at - {shift}, updated_at = updated_at - {shift}, finished_at = finished_at - {shift} where user_id = %s', (ws,))
-        c.execute(f'update public.kalmex_chat_turns set created_at = created_at - {shift} where user_id = %s', (ws,))
-        c.execute(f'update public.kalmex_chat_sessions set created_at = created_at - {shift} where user_id = %s', (ws,))
-        c.execute(f'update public.kalmex_chat_directory set started_at = started_at - {shift}, last_message_at = last_message_at - {shift} where user_id = %s', (ws,))
-        c.execute(f'update public.kalmex_work_spend set created_at = created_at - {shift}, measured_at = measured_at - {shift} where user_id = %s', (ws,))
 
 
 # ------------------------------------------------------------------ 2. long history
@@ -162,7 +128,7 @@ def test_2_long_history(stack, model, net):
                       (ws, cid, person.user_id, n))
     pages2, seen2, api_count2, _ = scroll_to_start(stack, person, ws, cid, during=arrive)
     report = {
-        'test': 'S13 test 2: long history',
+        'test': 'long history',
         'stored_messages': stored, 'message_count_reported': api_count, 'messages_received': len(seen),
         'unique_messages_received': len(set(seen)), 'lost': len(set(expected) - set(seen)),
         'doubled': len(seen) - len(set(seen)), 'in_order': ordered == expected,
@@ -176,7 +142,7 @@ def test_2_long_history(stack, model, net):
         'ai_calls': model.count() - calls_before,
     }
     write_evidence('test2-long-history.json', report)
-    print('\n[s13 test 2] ' + json.dumps({k: report[k] for k in ('stored_messages', 'messages_received', 'lost',
+    print('\n[long history] ' + json.dumps({k: report[k] for k in ('stored_messages', 'messages_received', 'lost',
                                                                   'doubled', 'first_page_ms', 'older_page_ms_max')}))
     assert stored == 5000 and api_count == stored
     assert len(seen) == stored and len(set(seen)) == stored and ordered == expected

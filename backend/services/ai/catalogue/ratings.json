@@ -1,5 +1,5 @@
 {
-  "about": "What the owner rates and recommends (S10 - MODEL-SELECTOR-M1; design checks/design-model-selector 3.1 and 3.4). The owner's part: written by the orchestrator from the owner's plain words in the weekly model review, one data change named in docs/RELEASES.md; nothing in the product writes it. Read only through services/ai/catalog.py (guard GM2). Seeded only with decisions already made, as the M1 task lists them: replies and search on Claude Sonnet 5.5, jobs on Claude Opus 5.5 (the picks of CONTRACT 10.1 and 10.3; design Part 13 question 4: Anthropic's picks stand until the OpenAI and Google run). Until M2 and M3 move the runtime onto this file, services/brain/data/models.json holds the same picks for the running code; a test fails if the two differ. `best_at`: per model, tags of rules.json best_at_tags; a model without one is 'Not rated yet' (all, today). `recommended`: per kind and provider, in order. `plans`: per plan, the models it offers (not decided yet). ANY-PROVIDER (S10.33, 15 Dec 2026): `recommended` also lists OpenAI and Google models per kind (the first proposal, to be confirmed by measurement). `tried`: per kind and provider one data switch, 'tried with the real AI' with its date and evidence; the orchestrator turns it on after the live run, nothing else writes it. A provider whose switch is off is never Kalmex's own recommendation for the kind (catalog.readiness: not_tried); a person may still pick its models by hand and the window says they were not tried.",
+  "about": "What the makers of Kalmex rate and recommend, changed by hand after a review of the models; nothing in the product writes it. Read only through services/ai/catalog.py. Seeded with replies and search on Claude Sonnet 5.5, jobs on Claude Opus 5.5 (Anthropic's picks stand until the OpenAI and Google run). Until the runtime reads this file, services/brain/data/models.json holds the same picks for the running code; a test fails if the two differ. `best_at`: per model, tags of rules.json best_at_tags; a model without one is 'Not rated yet' (all, today). `recommended`: per kind and provider, in order. `plans`: per plan, the models it offers (not decided yet). `recommended` also lists OpenAI and Google models per kind (the first proposal, to be confirmed by measurement). `tried`: per kind and provider one data switch, 'tried with the real AI' with its date and evidence; it is turned on after the live run, nothing else writes it. A provider whose switch is off is never Kalmex's own recommendation for the kind (catalog.readiness: not_tried); a person may still pick its models by hand and the window says they were not tried.",
   "best_at": {},
   "recommended": {
     "conversation": {
@@ -40,46 +40,46 @@
       "anthropic": {
         "tried": true,
         "date": "2026-11-22",
-        "evidence": "live runs of 22 Nov 2026 (speed probe) and the daily journey runs; CONTRACT 10.1 and 10.3"
+        "evidence": "live runs of 22 Nov 2026 (speed probe) and the daily journey runs"
       },
       "openai": {
         "tried": true,
         "date": "2026-12-15",
-        "evidence": "live run of 15 Dec 2026 (tools/journeys/real_providers.mjs)"
+        "evidence": "live run of 15 Dec 2026"
       },
       "google": {
         "tried": true,
         "date": "2026-12-15",
-        "evidence": "live run of 15 Dec 2026 (tools/journeys/real_providers.mjs)"
+        "evidence": "live run of 15 Dec 2026"
       }
     },
     "jobs": {
       "anthropic": {
         "tried": true,
         "date": "2026-11-22",
-        "evidence": "live runs of 22 Nov 2026 (speed probe) and the daily journey runs; CONTRACT 10.1 and 10.3"
+        "evidence": "live runs of 22 Nov 2026 (speed probe) and the daily journey runs"
       },
       "openai": {
         "tried": true,
         "date": "2026-12-15",
-        "evidence": "live run of 15 Dec 2026 (tools/journeys/real_providers.mjs)"
+        "evidence": "live run of 15 Dec 2026"
       },
       "google": {
         "tried": true,
         "date": "2026-12-15",
-        "evidence": "live run of 15 Dec 2026 (tools/journeys/real_providers.mjs)"
+        "evidence": "live run of 15 Dec 2026"
       }
     },
     "search": {
       "anthropic": {
         "tried": true,
         "date": "2026-11-22",
-        "evidence": "live runs of 22 Nov 2026 (speed probe) and the daily journey runs; CONTRACT 10.1 and 10.3"
+        "evidence": "live runs of 22 Nov 2026 (speed probe) and the daily journey runs"
       },
       "openai": {
         "tried": true,
         "date": "2026-12-25",
-        "evidence": "P2-WAITING/HANDBACK.md: Luna matched Sol on the main fact in 20 pairs, with comparable detail in 18. Median 2.43 vs 3.43 seconds, mean 1.24 vs 2.94 cents. Sol still answers and can search when Luna is unavailable."
+        "evidence": "Measured side by side: Luna matched Sol on the main fact in 20 pairs, with comparable detail in 18. Median 2.43 vs 3.43 seconds, mean 1.24 vs 2.94 cents. Sol still answers and can search when Luna is unavailable."
       },
       "google": {
         "tried": false,

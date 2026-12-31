@@ -1,4 +1,4 @@
-"""Go / no-go test 3 of feature 1.2: every use of the service key.
+"""Every use of the service key.
 
 The service key passes every database row rule. This test finds every place that can reach it and
 checks each against the reviewed allowlist (backend/services/service_key_allowlist.py):
@@ -51,12 +51,12 @@ DYNAMIC = {
     ('services/auth.py', 'service_scope', "f'{kind}:{method} {template}'"):
         'the auth gate: kind is admin or callback, and the route must be that kind in ROUTE_RULES',
     ('services/supabase_client.py', 'service_scope', 'name'):
-        "bound_job (feature 1.4): the job worker's scope for one job, always job:<kind> (checked there), and the "
+        "bound_job: the job worker's scope for one job, always job:<kind> (checked there), and the "
         "key it gives is bound to that job's business (services/background/job_client.py)",
 }
 
 
-# Feature 1.4 (VERIFY-2.md, round 3, review 1): a job scope gives the plain service key outside a job's bound
+# a job scope gives the plain service key outside a job's bound
 # context, so each job scope is reviewed where it is opened. A job's own code opens none: inside its job every
 # scope gives its bound client anyway, and a new place that opens one (a job that names `job:dispatcher` in a
 # thread of its own, say) fails here.
@@ -69,7 +69,7 @@ JOB_SCOPES = {
     ('services/background/worker.py', "'job:dispatcher'"): "the worker's dispatcher (queues every schedule)",
     ('services/feature_flags.py', "'job:feature_flags'"): 'the flags snapshot (the flags tables only)',
     ('services/log_store.py', "'job:service_logs'"): "the EU log copy's writer (the log table only)",
-    # S123 - LIVE-L2: the scope job:live_marks of services/service_key_allowlist.py (WORKER_FUNCTIONS, kalmex_live_marks)
+    # the scope job:live_marks of services/service_key_allowlist.py (WORKER_FUNCTIONS, kalmex_live_marks)
     ('services/live/watch.py', "'job:live_marks'"): "the live channel's watcher: one call of kalmex_live_marks a second "
                                                     'for the lines of this process, nothing else',
     ('services/mind/jobs.py', "'job:mind_jobs'"): 'the recovery of background jobs: one call of kalmex_mind_jobs_left, nothing else',
@@ -128,7 +128,7 @@ def test_every_trusted_scope_is_reviewed():
         assert len(review.get('verifies', '')) > 20 and len(review.get('workspace', '')) > 10, key
 
 
-# Feature 1.4 (VERIFY-2.md, item 1): a job's code runs in its business's bound context, where every client is
+# a job's code runs in its business's bound context, where every client is
 # the job's own. A thread or a fresh context it started itself would leave that context, so they start only in
 # these reviewed places, none of them a job's code; a new one is a reviewed change.
 FRESH_CONTEXTS = {
@@ -144,7 +144,7 @@ FRESH_CONTEXTS = {
                                      'one per platform service',
     'services/feature_flags.py': 'the flags refresh thread (scope job:feature_flags, the flags table only)',
     'services/db_retry.py': 'a timer gives back our own place of a lost database call after 20 s: a counter in memory, no '
-                            'database, no token, no scope (S18.351, read 14 Dec)',
+                            'database, no token, no scope',
     'services/logs.py': "the error tracker's sending thread (no database)",
     'services/log_store.py': "the EU log copy's writer thread (scope job:service_logs, the log table only)",
     'services/live/watch.py': "the live channel's watcher task (scope job:live_marks, kalmex_live_marks only), started "
@@ -152,9 +152,9 @@ FRESH_CONTEXTS = {
     'services/agent/evidence/values.py': 'warms the value grammar tables of a language in memory (no database, no request token)',
     'services/agent/evidence/zones.py': 'warms the time-zone name tables of a language in memory (no database, no request token)',
     'services/ai/local_check.py': "the check of a model on the person's own computer: its thread runs in copy_context(), so "
-                                  'it holds that person\'s token and opens no trusted scope (read 14 Dec)',
+                                  'it holds that person\'s token and opens no trusted scope',
     'services/brain/conversation.py': "the settlers' pool closes a finished answer's hold in copy_context(), the writer's "
-                                      'own context; it opens no trusted scope (S18.320, read 14 Dec)',
+                                      'own context; it opens no trusted scope',
     'voice_worker/safe_logs.py': "the voice worker's log forwarding threads (its own process, no service key)",
 }
 STARTERS = {
@@ -225,7 +225,7 @@ def test_only_the_worker_holds_its_key_and_threads_start_only_in_reviewed_places
     assert fresh_context_starts('import concurrent.futures as cf\ncf.ThreadPoolExecutor(2)\n') == [2]
     assert fresh_context_starts('import asyncio\nasyncio.to_thread(print)\n') == []
     assert fresh_context_starts('class Context:\n    pass\nContext()\n') == []
-    # every form the round 3 check found missing (VERIFY-2.md): a submodule by name, a submodule imported whole,
+    # every form that was once missed: a submodule by name, a submodule imported whole,
     # a pool of multiprocessing, a subclass of Thread; and a context handed to the loop
     assert fresh_context_starts('from concurrent.futures.thread import ThreadPoolExecutor\nThreadPoolExecutor(2)\n') == [2]
     assert fresh_context_starts('from concurrent.futures import thread\nthread.ThreadPoolExecutor(2)\n') == [2]

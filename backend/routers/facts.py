@@ -1,4 +1,4 @@
-"""The Facts window's API (feature 3.2, S15 rebuilt on the agent runtime): the facts a person may see with their
+"""The Facts window's API: the facts a person may see with their
 origin, corrections, forgetting and confirming.
 
     GET    /facts?view=all|business|mine|shared|waiting   the facts, each with its origin (the words, the message, when,

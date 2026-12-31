@@ -28,14 +28,16 @@ REPLY = 'Two plus two is four.'
 
 class LocalModelFake:
     def __init__(self, models=('qwen3:8b', 'mistral:latest', 'llama3.2:3b', 'my-own-model:1b', 'gpt-oss:120b-cloud'),
-                 *, ollama: bool = True, reply: str = REPLY, delay: float = 0.0, redirect_to: str = ''):
+                 *, ollama: bool = True, reply: str = REPLY, delay: float = 0.0, redirect_to: str = '', key: str = '', lists_openly: bool = True):
         self.models = list(models)
         self.ollama = ollama
         self.reply = reply
         self.delay = delay              # seconds before the first chunk (a model reading its prompt)
+        self.key, self.lists_openly = key, lists_openly      # started with a key; it may still list its models to everybody
         self.redirect_to = redirect_to  # every request answered with a 302 to this address (a redirect probe)
         self.chats: list[dict] = []
         self.gets: list[str] = []
+        self.keys: list[str] = []       # every Authorization it was ever sent, on any path
         self.headers: list[dict] = []
         self._server = None
         self._thread = None
@@ -64,8 +66,18 @@ class LocalModelFake:
                 self.send_header('Content-Length', '0')
                 self.end_headers()
 
+            def _locked(self, open_=False):
+                if said := self.headers.get('Authorization'):
+                    fake.keys.append(said)
+                if not fake.key or open_ or said == f'Bearer {fake.key}':
+                    return False
+                self._json(401, {'error': {'message': 'Invalid API Key', 'type': 'authentication_error'}})
+                return True
+
             def do_GET(self):
                 fake.gets.append(self.path)
+                if self._locked(fake.lists_openly):
+                    return None
                 if fake.redirect_to:
                     return self._redirect()
                 if self.path == '/v1/models':
@@ -82,6 +94,8 @@ class LocalModelFake:
                 if fake.redirect_to:
                     fake.chats.append(body)
                     return self._redirect()
+                if self._locked():
+                    return None
                 if self.path != '/v1/chat/completions':
                     return self._json(404, {'error': 'not found'})
                 fake.chats.append(body)

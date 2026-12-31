@@ -1,4 +1,4 @@
-"""The one reading of a word of a text and of what is glued to it (BRAIN-LINKS).
+"""The one reading of a word of a text and of what is glued to it.
 
 A link and a recipient are cut out of a text (a message of the person, a request, a record) as whole words. What a
 word is, what is taken off it and when it is refused whole is decided here and nowhere else, so the ledger of links

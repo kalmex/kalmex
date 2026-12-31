@@ -1,4 +1,4 @@
-"""S26 acceptance on the real API, migrations and PostgREST, with no provider calls."""
+"""Acceptance on the real API, migrations and PostgREST, with no provider calls."""
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from threading import Barrier
@@ -7,15 +7,12 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from db.migrate import with_review
 from db.tests import deck_helpers as h
 from db.tests.test_function_row_ids import rpc
 
 ROOT = Path(__file__).resolve().parents[2]
 @pytest.fixture
 def deck(app_stack):
-    if h.needs_home_review():
-        pytest.skip("deck home migration awaits review")
     s = app_stack
     a, wa = s.owner_with_workspace('Deck acceptance')
     r = s.call('POST', '/decks/main', a.token, wa)
@@ -127,7 +124,7 @@ def test_kind_height_limits_in_api_and_direct_rpc(deck, kind, minimum):
 
 @pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
 def test_later_guard_parts_keep_their_numbers(new_db):
-    """S14 round 6: a migration never changes, so the deck part stays part 8 and S10b's part 9; S14's chat approvals
+    """A migration never changes, so the deck part stays part 8 and the router's part 9; the chat approvals
     part (between them in time) is part 10, and its file is what the generator writes."""
     from db import migrate
     from db.tools import function_guards
@@ -141,7 +138,7 @@ def test_later_guard_parts_keep_their_numbers(new_db):
 
 @pytest.mark.parametrize('operation', ['restore', 'undo'])
 def test_restore_and_undo_refuse_versions_below_the_kind_height(deck, operation):
-    """S26 fix 4: a version saved before the minimum heights (a one-row chart) never comes back through
+    """A version saved before the minimum heights (a one-row chart) never comes back through
     restore or undo, through the API or the direct database call; the deck stays as it was."""
     import psycopg
     s,a,wa,row=deck
@@ -154,7 +151,7 @@ def test_restore_and_undo_refuse_versions_below_the_kind_height(deck, operation)
                   "where deck_id=%s and number=%s",(row['id'],old['head']))
     kw={'version':old['head']} if operation=='restore' else {}
     r=write((s,a,wa,cur),operation,**kw)
-    # the route refuses it first, with the size table's own code (HOME-SCREEN M3); the database holds its own rule below
+    # the route refuses it first, with the size table's own code; the database holds its own rule below
     assert r.status_code==422 and r.json()['code']=='deck_version_size',r.text
     args=dict(p_user=wa,p_deck=row['id'],p_expected=cur['revision'],p_operation=operation)
     if operation=='restore': args['p_version']=old['head']
@@ -165,8 +162,6 @@ def test_restore_and_undo_refuse_versions_below_the_kind_height(deck, operation)
 
 
 def test_start_layout_race_undo_restore_and_saved_empty(app_stack):
-    if h.needs_home_review():
-        pytest.skip("deck home migration awaits review")
     from services.metrics_catalog import catalog
     from services.saved_decks import start, validate
 
@@ -201,7 +196,7 @@ def test_start_layout_race_undo_restore_and_saved_empty(app_stack):
 
 
 def test_sizes_the_table_does_not_offer_are_refused_and_every_answer_carries_the_table(deck):
-    """Fix round 2: a card size where the actions row cannot fit is refused by the route (the size picker never offers
+    """A card size where the actions row cannot fit is refused by the route (the size picker never offers
     it), the narrowest offered size is saved, and every deck answer carries the one table the editor reads."""
     from services.saved_decks import KINDS, narrowest, sizes
     s,a,wa,row=deck
@@ -220,7 +215,7 @@ def test_sizes_the_table_does_not_offer_are_refused_and_every_answer_carries_the
 
 
 def test_restore_and_undo_never_bring_back_a_version_the_table_refuses(deck):
-    """HOME-SCREEN M3 on the real API and database: a version saved before the size table (written here as such a version
+    """On the real API and database: a version saved before the size table (written here as such a version
     was, straight through the database function, whose own rule holds only the least heights) never comes back by a
     restore or an undo: the route refuses it plainly (deck_version_size) and the deck stays as it was; a version the
     table offers is restored as before."""

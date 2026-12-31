@@ -22,20 +22,17 @@ person's request. This client does it instead, for every call the job's code mak
   - account administration (auth.admin) is not available.
 
 So a job for business A that asks for B's rows gets none, and cannot write any.
-Platform tables without a tenant key (heartbeats, fire claims) stay reachable: they hold no business data.
 """
 from __future__ import annotations
 
-import os
 import re
 import threading
 from typing import Any
 
 TENANT_COLUMN = {
     'workspaces': 'id', 'workspace_members': 'workspace_id', 'workspace_invites': 'workspace_id',
-    'workspace_access_events': 'workspace_id', 'meta_deletion_requests': 'owner_id',
+    'workspace_access_events': 'workspace_id',
 }
-PLATFORM_TABLES = frozenset({'fire_claims', 'loop_heartbeats'})
 WORKSPACE_ARGS = ('p_user', 'p_user_id', 'uid', 'p_workspace', 'p_workspace_id')
 UUID_LIKE = re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
 
@@ -71,7 +68,7 @@ class BoundQuery:
     column: the last one wins, so appending ours could be overridden by the caller's. A filter of the
     caller's that names another business, or any other operator on the tenant key, is refused.)"""
 
-    def __init__(self, builder, column: str | None, workspace_id: str, narrow: bool):
+    def __init__(self, builder, column: str, workspace_id: str, narrow: bool):
         self._b, self._column, self._ws, self._narrow = builder, column, workspace_id, narrow
 
     def _wrap(self, value):
@@ -80,7 +77,7 @@ class BoundQuery:
         return value
 
     def _guard(self):
-        if self._column is None or not self._narrow:
+        if not self._narrow:
             return
         import httpx
         items = list(self._b.request.params.multi_items())
@@ -107,11 +104,9 @@ class BoundQuery:
 class BoundTable:
     def __init__(self, builder, table: str, workspace_id: str):
         self._b, self.table, self.workspace_id = builder, table, workspace_id
-        self.column = None if table in PLATFORM_TABLES else TENANT_COLUMN.get(table, 'user_id')
+        self.column = TENANT_COLUMN.get(table, 'user_id')
 
     def _stamp(self, value):
-        if self.column is None:
-            return value
         rows = _rows(value)
         out = []
         for row in rows:
@@ -130,7 +125,7 @@ class BoundTable:
         return self._query(self._b.select(*columns, **kw))
 
     def update(self, json, **kw):
-        if (self.column is not None and isinstance(json, dict) and json.get(self.column) is not None
+        if (isinstance(json, dict) and json.get(self.column) is not None
                 and str(json[self.column]) != self.workspace_id):
             raise WorkspaceMismatch(f'a job cannot move {self.table} rows to another business')
         return self._query(self._b.update(json, **kw))

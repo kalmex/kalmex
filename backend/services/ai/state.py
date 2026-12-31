@@ -1,7 +1,7 @@
-"""The one state of a business's AI, read by every screen (ANY-PROVIDER, S10.33, part E3).
+"""The one state of a business's AI, read by every screen.
 
 works | no_key | key_rejected | no_credit | not_tried. It is worked out from facts the server already holds, never by a paid
-call: the names of the provider keys held (never a value), the catalogue's `tried` switch (rule 4: proven before
+call: the names of the provider keys held (never a value), the catalogue's `tried` switch (proven before
 offered) and the last failure kind the router recorded per provider (`failures`: provider -> 'rejected' | 'no_credit').
 
 A business with two providers is `works` while one of them can answer; it is `no_credit` or `key_rejected` only when

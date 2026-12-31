@@ -250,7 +250,7 @@ def test_flag_on_never_raises():
         ff.store = FlagStore(loader=lambda: (_ for _ in ()).throw(RuntimeError('no')), first_wait=0.2, retry=0)
         assert ff.flag_on('x', A) is False
         assert ff.flag_state('x', A) == OFF
-        assert ff.flags_for(A) == {}
+        assert ff.store.for_workspace(A) == {}
     finally:
         ff.store = original
 
@@ -264,7 +264,7 @@ def test_only_flags_that_are_on_or_coming_soon_are_listed_for_a_workspace():
 
 
 def test_a_switch_that_was_never_read_is_not_called_switched_off(monkeypatch):
-    """14 Dec: the first read of the switches took longer than its wait, and an Approve was told "switched off" (404)."""
+    """Seen on 14 Dec: the first read of the switches took longer than its wait, and an Approve was told "switched off" (404)."""
     import pytest
     from routers import brain_v2
     from services.refusals import Refused

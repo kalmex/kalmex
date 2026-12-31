@@ -18,7 +18,6 @@ import os
 import re
 from pathlib import Path
 
-PUBLIC_KEYS = ('status', 'version')
 _VERSION_SHAPE = re.compile(r'^[0-9A-Za-z._-]{1,40}$')
 PACKAGE = Path(__file__).resolve().parents[2] / 'VERSION'
 

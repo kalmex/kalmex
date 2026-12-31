@@ -68,7 +68,7 @@ async def complete(card, request: Request, key: str = '', *, http: httpx.AsyncCl
     """One call. The card's address is checked again first (services/urlguard.py) and the call goes
     to the address that was checked, never resolved again; redirects are refused. A model on the business's own
     machine (region local) is one usage ledger row too, provider 'local' at 0 USD, written before the call: when
-    it cannot be written nothing is sent (S118 LOCAL-MODEL-BASIC, services/ai/local_models.py); a model its
+    it cannot be written nothing is sent (services/ai/local_models.py); a model its
     runtime marks as cloud is refused."""
     if card.region != 'local':
         return await _complete(card, request, key, http=http, resolver=resolver)

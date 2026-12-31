@@ -1,7 +1,7 @@
-"""S18.387 FACTS-SAVE: a stated fact is kept by Kalmex's code, with a Saved line and Undo.
+"""A stated fact is kept by Kalmex's code, with a Saved line and Undo.
 
 Offline, the scripted model (no provider, 0 USD). This proves the plumbing and the code paths: a scripted model is not a
-proof that a real model behaves (the real run is checks/facts-save/real_cases.py, run by the orchestrator).
+proof that a real model behaves (the real run is separate).
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from services.stated_facts import terms
-from tests.b5_fakes import text
+from tests.chat_provider_fakes import text
 
 WS = 'ws-facts'
 ME, OTHER = 'person-1', 'p-other'
@@ -115,13 +115,7 @@ def scripted(first, extra=None):
     return script
 
 
-# ------------------------------------------------------------------ acceptance 1: a model that never calls remember
-
-
-# ------------------------------------------------------------------ acceptance 2: a model entry that cannot be forced
-
-
-# ------------------------------------------------------------------ acceptance 3: typing errors and a real contradiction
+# ------------------------------------------------------------------ Typing errors and a real contradiction
 
 
 @pytest.mark.parametrize('typed,quoted,ok', [
@@ -131,15 +125,3 @@ def scripted(first, extra=None):
 def test_own_spelling_is_a_typing_error_never_another_number_or_unit(typed, quoted, ok):
     got = terms.own_spelling(quoted, typed)
     assert (got is not None) == ok and (not ok or got in typed)
-
-
-# ------------------------------------------------------------------ acceptance 4: only a refusal speaks
-
-
-# ------------------------------------------------------------------ hard cases
-
-
-# ------------------------------------------------------------------ acceptance 5: Undo
-
-
-# ------------------------------------------------------------------ remark 88: a fact not kept is traceable from the log

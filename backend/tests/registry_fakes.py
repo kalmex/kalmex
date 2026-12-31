@@ -169,7 +169,7 @@ def charge(rid: str, cost, *, model='claude-sonnet-5-5', part='conversation', st
             'estimate_usd': 0.01, 'reserved_at': at, 'period': '2026-11-01'}
 
 
-# ------------------------------------------------------------------ slice 2: the work department over a record in memory
+# ------------------------------------------------------------------ the work department over a record in memory
 
 class _Not:
     def __init__(self, q):

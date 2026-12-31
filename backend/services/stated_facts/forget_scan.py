@@ -1,8 +1,8 @@
 """The scan of a forget: which stored texts state the forgotten fact.
 
-Why it failed: forget part 1 hides only the requests it can trace by provenance, so a reply in which Kalmex repeated the
+Why it failed: the forget by provenance hides only the requests it can trace, so a reply in which Kalmex repeated the
 fact in other words stayed readable. The class: forgetting judged by where a text came from, never by what it says.
-The general feature (fix round 1): the scan asks "how much of the fact does ONE sentence of this text say". One rule for
+The general feature: the scan asks "how much of the fact does ONE sentence of this text say". One rule for
 every business size and every fact length; no model call; the database checks every proposed row again before it hides
 it.
 
@@ -129,7 +129,7 @@ class Anchors:
     def whole_enough(self, n: int, part, held) -> bool:
         """The one rule of a part that comes from the quote: a quote of two or more items says the fact alone; a quote of
         one item (the word the person typed back, "Noa", "yes") counts only together with another item of the label or
-        the value. The safe side: a full name typed back is marked too often (S15.27 reads those), a fact like "heart
+        the value. The safe side: a full name typed back is marked too often, a fact like "heart
         disease" is never missed."""
         if n not in self.quote_parts or len(part) > 1:
             return True

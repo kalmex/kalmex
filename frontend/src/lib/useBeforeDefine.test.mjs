@@ -1,6 +1,6 @@
 // node src/lib/useBeforeDefine.test.mjs - a value read ABOVE its own `const` kills the page on load.
 //
-// 2026-09-18: Chat.jsx read `liveSpeaking` six lines above `const [liveSpeaking, ...] = useState()`.
+// 2026-09-18: the chat's file read `liveSpeaking` six lines above `const [liveSpeaking, ...] = useState()`.
 // The build passes (it is legal syntax), every unit guard passes (none of them mounts the page),
 // and the browser throws "Cannot access 'liveSpeaking' before initialization" on the first render:
 // the crash screen, for every visitor. This guard reads every source file with the real parser and

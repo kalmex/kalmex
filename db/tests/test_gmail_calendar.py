@@ -65,7 +65,7 @@ def test_mail_search_owner_and_tenant_isolation(app_stack, google):
         print(f'Search of 25 results across two mailboxes at 300 ms per request: {elapsed:.3f}s')
     finally:
         g.standin.delay = 0
-    assert len(result) == 25 and {m['mailbox'] for m in result} == {'mail-a@example.test', 'mail-c@example.test'}  # S18.315: called by its address
+    assert len(result) == 25 and {m['mailbox'] for m in result} == {'mail-a@example.test', 'mail-c@example.test'}  # called by its address
     assert all(item['id'].startswith((aid, cid)) for item in result)
     with owner(a, wa) as ctx:
         for i in range(5):
@@ -110,7 +110,7 @@ def test_mail_search_owner_and_tenant_isolation(app_stack, google):
 
 
 def test_every_run_carries_its_author_and_only_an_owner_author_reads(app_stack, google):
-    """S23 - CONNECTIONS-LIST fix 2 (check 2's probe, kept): the owner, an admin and a member of one business each
+    """The owner, an admin and a member of one business each
     search the mailbox and read the calendar in a request of their own and in a job run as its author (the worker's
     context), and a job with no author tries both. Only the owner's runs reach Google; every other run is refused
     before any Google call, as the Connections window tells them."""
@@ -163,7 +163,7 @@ def test_every_run_carries_its_author_and_only_an_owner_author_reads(app_stack, 
     print('[author door]', seen)
 
 
-# S23 - CONNECTIONS-LIST fix 3 (check 3, H1 and M-B): the author of a job is a fact the database stamps from who wrote
+# The author of a job is a fact the database stamps from who wrote
 # the row (20261206200100_job_author_stamped.sql), and the real worker runs a job only as that author.
 STAMP = 'supabase/migrations/20261206200100_job_author_stamped.sql'
 
@@ -201,7 +201,7 @@ def test_a_job_runs_only_as_the_author_the_database_stamped(app_stack, google):
         c.execute("insert into public.workspace_members (workspace_id, user_id, role) values (%s,%s,'member')",
                   (wa, member.user_id))
 
-    # ---- H1 in the database: a person's token never names another author, on insert or on update
+    # ---- In the database: a person's token never names another author, on insert or on update
     def insert(body):
         return _rest(s, 'POST', 'kalmex_jobs', member.token, json={
             'id': str(uuid.uuid4()), 'user_id': wa, 'kind': 'agent_task', 'request': 'Read the mailbox', **body})
@@ -324,7 +324,7 @@ def test_calendar_local_clock_shared_and_retry(app_stack, google, monkeypatch):
                 assert done == asyncio.run(connectors.LIVE.lookup('add_calendar_block', key, ctx))
                 assert done.outcome == 'done'
                 items = asyncio.run(connectors.LIVE.call('get_calendar', {'start': day, 'end': day}, ctx))['events']
-                assert len(items) == 1 and items[0]['start'].startswith(day + ' 10:00')  # b377adb3: a read time is plain local, no T
+                assert len(items) == 1 and items[0]['start'].startswith(day + ' 10:00')  # a read time is plain local, no T
                 assert items[0]['attendees'] == []
     with owner(person, ws, 'America/New_York') as ctx:
         args = {'start': '2026-11-01', 'end': '2026-11-01'}

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
 # tables that hold no business rows (job worker system tables) and the workspace tables themselves
-SYSTEM = {'fire_claims', 'loop_heartbeats', 'workspace_access_events',
+SYSTEM = {'workspace_access_events',
           # feature flags: service configuration, written only by service admins
           'kalmex_feature_flags', 'kalmex_flag_workspaces', 'kalmex_flag_groups', 'kalmex_flag_group_members',
           'kalmex_flag_changes',
@@ -29,16 +29,16 @@ SYSTEM = {'fire_claims', 'loop_heartbeats', 'workspace_access_events',
           # the stored files that wait for removal: their names are read by the server's clean-up only
           'kalmex_chat_blob_cleanup'}
 WORKSPACE_TABLES = {'workspaces', 'workspace_members', 'workspace_invites'}
-TENANT_COLUMN = {'meta_deletion_requests': 'owner_id'}
-# columns that name a person of the workspace (feature 3.1: the author of a chat, a message, a result):
+TENANT_COLUMN = {}
+# columns that name a person of the workspace (the author of a chat, a message, a result):
 # seeded with the workspace's first owner, so the seeded rows are that person's own
 PERSON_COLUMNS = {'author_id'}
-# a person's own row in one business (S118: a model on that person's own computer, owner rule 4)
+# a person's own row in one business (a model on that person's own computer)
 PERSON_TABLE_COLUMNS = {('kalmex_profile_pictures', 'person_id'),
                         ('kalmex_local_models', 'person_id'), ('kalmex_local_model_keys', 'person_id'),
-                        # S10 - MODEL-SELECTOR-M2: a chat pick is its author's (the seeded chat's owner)
+                        # A chat pick is its author's (the seeded chat's owner)
                         ('kalmex_model_settings', 'person_id'),
-                        # S10 - MODEL-SELECTOR-M5: a notice of the mover is its person's (a chat pick's notice)
+                        # A notice of the mover is its person's (a chat pick's notice)
                         ('kalmex_model_moves', 'person_id'),
                         # the entry of a task in a person's own calendar
                         ('kalmex_task_entries', 'person_id'),
@@ -49,23 +49,7 @@ PERSON_TABLE_COLUMNS = {('kalmex_profile_pictures', 'person_id'),
 OVERRIDES = {
     ('kalmex_profile_pictures', 'pixels'): r'\x' + 'ab' * 49152,
     ('kalmex_chat_erase_log', 'counts'): json.dumps({'kalmex_chat_turns': 0}),
-    ('product_analytics_events', 'dimension'): 'none',
-    ('product_analytics_events', 'amount'): 0,
     ('kalmex_request_reads', 'part'): 'work',
-    ('kalmex_calls', 'max_seconds'): 60,
-    ('kalmex_spend_sessions', 'seconds'): 60,
-    ('kalmex_spend_sessions', 'limit_usd'): 1,
-    ('kalmex_work_spend', 'estimate'): 1,
-    ('kalmex_work_spend', 'measured'): 0,
-    ('kalmex_session_receipts', 'estimate'): 1,
-    ('kalmex_session_receipts', 'measured'): 0,
-    ('kalmex_work_allowances', 'limit_usd'): 1,
-    ('kalmex_session_spend_scopes', 'scope'): 'agent:seed',
-    ('kalmex_work_context', 'sequence'): 1,
-    ('kalmex_browser_presence', 'client_id'): 'seed-client',
-    ('kalmex_session_receipts', 'response_id'): 'seed-response',
-    ('meta_deletion_requests', 'status'): 'pending_review',
-    ('follower_snapshots', 'captured_on'): date.today(),   # its default needs the time zone database
     ('kalmex_usage_ledger', 'specialist'): 'seed',          # a charge names a specialist or a build
     ('workspace_settings', 'timezone'): 'UTC',
     ('workspace_settings', 'currency'): 'USD',
@@ -76,10 +60,8 @@ OVERRIDES = {
     ('workspace_secrets', 'hint'): 'seed',
     # the model router: job types and model ids have a fixed shape; a job type is unique per
     # business, so each generated row gets its own (a complete row aimed at A must not collide with A's)
-    ('ai_model_choices', 'job_type'): lambda n: 'seed_' + 'abcdefghijklmnopqrstuvwxyz'[n % 26],
     # the fact store: a subject is a lowercase dotted key, one value in force per subject
     ('kalmex_stated_facts', 'subject'): lambda n: f'seed.fact_{n}',
-    ('ai_model_choices', 'model'): 'claude-haiku-5-5',
     # the one model setting: a seeded row is a chat pick (it names its chat and its person, the
     # shape check of the table), one per kind of work so two rows of one chat never share the unique key
     ('kalmex_model_settings', 'level'): 'chat',
@@ -95,36 +77,21 @@ OVERRIDES = {
     ('kalmex_model_moves', 'kind'): 'conversation',
     ('kalmex_model_moves', 'model'): 'claude-opus-4-6',
     ('kalmex_model_moves', 'provider'): 'anthropic',
-    ('ai_model_choices', 'effort'): 'low',
-    ('ai_model_choices', 'moved_from'): 'claude-sonnet-5-5',
     ('ai_request_log', 'error_kind'): 'timeout',
     ('ai_provider_models', 'model'): 'claude-haiku-5-5',
     ('ai_request_log', 'job_type'): 'writing',
     ('ai_request_log', 'model'): 'claude-haiku-5-5',
-    # feature 5.1: a provider key is a short lowercase word
+    # a provider key is a short lowercase word
     ('kalmex_connections', 'provider'): 'google',
     ('kalmex_connection_attempts', 'provider'): 'google',
     # an entry id is of Google's own alphabet, and a person has one entry for each task
     ('kalmex_task_entries', 'event_id'): lambda n: f'seed{n}',
     ('kalmex_task_entries', 'asked'): 'add',
-    # feature 4.1: an action kind is lower-case words joined by dots
+    # an action kind is lower-case words joined by dots
     ('kalmex_chat_approvals', 'kind'): 'seed.action',
     ('kalmex_chat_approvals', 'status'): 'approved',          # a waiting one needs open work of its own chat
-    # the smart router (feature 2.6, S10b): ids, models and options have a fixed shape; a card id is unique per
+    # the smart router: ids, models and options have a fixed shape; a card id is unique per
     # business, so each generated row gets its own
-    ('ai_router_cards', 'card_id'): lambda n: 'seed-card-' + 'abcdefghijklmnopqrstuvwxyz'[n % 26],
-    ('ai_router_cards', 'provider'): 'local',
-    ('ai_router_cards', 'model'): 'seed-model',
-    ('ai_router_cards', 'base_url'): 'http://127.0.0.1:9/v1',
-    ('ai_router_cards', 'key_name'): '',
-    ('ai_router_decisions', 'job_type'): 'writing',
-    ('ai_router_decisions', 'kind'): 'writing',
-    ('ai_router_decisions', 'option_id'): 'claude-haiku-5-5@low',
-    ('ai_router_decisions', 'provider'): 'anthropic',
-    ('ai_router_decisions', 'model'): 'claude-haiku-5-5',
-    ('ai_router_decisions', 'effort'): 'low',
-    ('ai_router_outcomes', 'kind'): 'writing',
-    ('ai_router_outcomes', 'option_id'): 'claude-haiku-5-5@low',
     # the request record: a request starts without an ack; a chat's requests, events, a work item's steps and
     # plan versions are numbered 1, 2, 3 without a gap; reason codes are lower-case words; the seeded answer is the
     # work's (it names the seeded work item)
@@ -137,8 +104,8 @@ OVERRIDES = {
     ('kalmex_request_answers', 'written_by'): 'work',
     ('kalmex_request_answers', 'kind'): 'result',
     ('kalmex_work_plans', 'version'): lambda n: n + 1,
-    # B4: a work item starts queued with nothing spent or reserved; the seeded items are quick work (a long item's
-    # steps exist only with its approved plan, DESIGN 3)
+    # A work item starts queued with nothing spent or reserved; the seeded items are quick work (a long item's
+    # steps exist only with its approved plan)
     ('kalmex_work_items', 'kind'): 'quick',
     ('kalmex_work_items', 'spent_usd'): 0,
     ('kalmex_work_items', 'reserved_usd'): 0,
@@ -149,17 +116,24 @@ OVERRIDES = {
     ('kalmex_work_plans', 'decided_at'): None,
     ('kalmex_work_plans', 'approved_usd'): None,
     ('kalmex_work_plans', 'expires_at'): None,
-    # S18 - FIGURES-F1-OPTB-FIX3C: a correction names an event of a corrected type, for the one reason there is
-    ('kalmex_request_event_corrections', 'event_type'): 'work.created',
-    ('kalmex_request_event_corrections', 'event_seq'): lambda n: n + 1,
-    ('kalmex_request_event_corrections', 'reason'): 'historical_figure_text',
+    # A correction names an event of a corrected type, for the one reason there is
 }
+
+try:                    # tables that later changes dropped, for a schema from before them (not part of a public copy)
+    from db.tests import seed_earlier
+except ImportError:
+    pass
+else:
+    SYSTEM |= seed_earlier.SYSTEM
+    TENANT_COLUMN |= seed_earlier.TENANT_COLUMN
+    PERSON_TABLE_COLUMNS |= seed_earlier.PERSON_TABLE_COLUMNS
+    OVERRIDES |= seed_earlier.OVERRIDES
 
 
 # Tables whose rows live in states, and the state column: the seed writes one more row in every other state its
 # CHECK allows (read from the database, so a state added later gets its row too). A row rule loosened only for
-# rows in one state ("... or status <> 'connected'") is then caught like any other (S23 follow-up, VERIFY.md
-# V4: every suite read other businesses' connections only while they were connected).
+# rows in one state ("... or status <> 'connected'") is then caught like any other
+# (for example another business's connections that are no longer connected).
 STATES = {'kalmex_connections': 'status'}
 # columns numbered without a gap within a parent column (the bulk seed numbers them per parent)
 GAPLESS = {('kalmex_request_events', 'seq'): 'conversation_id'}
@@ -383,7 +357,7 @@ class Plan:
             uniques = self.unique_columns(conn, t)
             unique_cols = set().union(*uniques) if uniques else set()
             limit = count
-            if t == 'product_analytics_consent' or any(t == pt for pt, _ in PERSON_TABLE_COLUMNS):
+            if any(t == pt for pt, _ in PERSON_TABLE_COLUMNS):
                 limit = 1  # one real person in this workspace fixture (a person's own row: one per person)
             # what every row of this seed holds the same: a fixed choice and the workspace's one real person
             same = set(table.choices) | PERSON_COLUMNS
@@ -433,7 +407,7 @@ class Plan:
             for c in cols:
                 v = row[c]
                 typ = types.get(c, '')
-                if (t == 'product_analytics_consent' and c == 'person_id') or (t, c) in PERSON_TABLE_COLUMNS:
+                if (t, c) in PERSON_TABLE_COLUMNS:
                     exprs.append('%s')
                     params.append(v)
                     continue
@@ -444,7 +418,7 @@ class Plan:
                     exprs.append('gen_random_uuid()')
                     continue
                 if (t, c) in GAPLESS and GAPLESS[(t, c)] in fk_cols:
-                    # numbered 1, 2, 3 within its parent with no gap (the event log of B3: a trigger refuses a gap)
+                    # numbered 1, 2, 3 within its parent with no gap (the event log: a trigger refuses a gap)
                     part = fk_cols[GAPLESS[(t, c)]]
                     exprs.append(f'(select coalesce(max(x.{c}), 0) from public.{t} x where x.{GAPLESS[(t, c)]} = {part})'
                                  f' + row_number() over (partition by {part} order by g)')

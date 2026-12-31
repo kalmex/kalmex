@@ -1,13 +1,13 @@
 """Quiet hours for outbound messages.
 
-A background job that sends a message (to the owner's phone, an e-mail ...) calls `deliver`. Inside the
+A background job that sends a message (a push message, an e-mail ...) calls `deliver`. Inside the
 business's quiet hours (services/background/clock.py, default 21:00 to 08:00 of its own clock) the
 message is held in public.kalmex_outbox instead, and the dispatcher releases it when the quiet hours
 end (the `outbox_release` schedule, every minute). Outside a background job (a person's own request)
 nothing is held: the person asked for it now.
 
     from services.background.outbox import deliver
-    sent = await deliver('owner_telegram', {'text': text}, lambda: send_now(text))
+    sent = await deliver('email', {'text': text}, lambda: send_now(text))
 
 A held message goes out at most once: the release marks it `sending` before the send, and one left in
 `sending` by a stopped worker is reported as unconfirmed, never sent again (a duplicate message is
@@ -79,7 +79,6 @@ async def release_due(workspace_id: str, now: datetime | None = None) -> dict:
     rows = await asyncio.to_thread(lambda: db.rpc('kalmex_outbox_due', {
         'p_user': workspace_id, 'p_at': now.isoformat(),
     }).execute().data or [])
-    rows = await _drop_retired(db, rows, now)
     sent = failed = 0
     for row in rows:
         started = asyncio.get_running_loop().time()
@@ -116,26 +115,6 @@ async def _send_claimed(handler, payload: dict, started: float) -> tuple[bool, s
         return False, 'delivery deadline exceeded'
     except Exception as exc:
         return False, type(exc).__name__
-
-
-async def _drop_retired(db, rows: list[dict], now: datetime) -> list[dict]:
-    """Messages held by a job of a retired routine are cancelled, never sent; the others are returned."""
-    from services.background.retired import job_retired
-    ids = sorted({str(r['job_id']) for r in rows if r.get('job_id')})
-    if not ids:
-        return rows
-    jobs = await asyncio.to_thread(lambda: db.table('kalmex_jobs').select('id,kind,schedule_key').in_('id', ids)
-                                   .execute().data or [])
-    retired = {str(j['id']) for j in jobs if job_retired(j)}
-    keep = []
-    for row in rows:
-        if str(row.get('job_id') or '') in retired:
-            await asyncio.to_thread(lambda r=row: db.table('kalmex_outbox').update({
-                'status': 'cancelled', 'error': 'held by a retired routine (S111): not sent',
-                'updated_at': now.isoformat()}).eq('id', r['id']).eq('status', 'held').execute())
-        else:
-            keep.append(row)
-    return keep
 
 
 async def workspaces_with_due(now: datetime | None = None) -> set[str]:

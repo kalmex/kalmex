@@ -28,15 +28,14 @@ RESULT_PAGE = 20
 STALE_SECONDS = 240             # a reply still "working" after this long has stopped (as kalmex_chat_begin)
 TURN_FIELDS = 'id,author_id,message,reply,status,metrics,created_at,started_at,retried_by,partial_reply,partial_at'
 THREAD_FIELDS = 'id,kind,title,title_custom,summary,summary_status,started_at,last_message_at,closed_at,author_id,shared_at,shared_by,title_source_turn_id'
-# a list shows no cost (S18 - WORK-HANDOFF-S1-FIX2, M-A): the one cost a saved result shows is read when it is opened
+# a list shows no cost: the one cost a saved result shows is read when it is opened
 RESULT_LIST_FIELDS = ('id,conversation_id,job_id,kind,title,model,provider,completed_at,'
                       'author_id,shared_at,details')
 RESULT_FIELDS = ('id,conversation_id,job_id,work_id,work_revision,kind,title,answer,details,inputs,model,provider,'
                  'usage,cost_usd,cost_basis,ledger_table,ledger_ref,completed_at,created_at,author_id,shared_at,shared_by')
 
-# Turns this backend process is answering right now, and turns whose failure it could not save.
+# Turns this backend process is answering right now.
 _answering: set[str] = set()
-_unsaved_failures: dict[str, float] = {}
 
 
 class NotFound(ValueError):
@@ -64,15 +63,6 @@ def answering(turn_id: str):
         finally:
             _answering.discard(str(turn_id))
     return mark()
-
-
-def note_unsaved_failure(turn_id: str):
-    """The reply of this turn failed and even saving the failure failed (the database refused writes):
-    this process remembers it, so the history offers a retry at once instead of after the stale limit."""
-    _unsaved_failures[str(turn_id)] = time.time()
-    if len(_unsaved_failures) > 5000:
-        for key, _ in sorted(_unsaved_failures.items(), key=lambda kv: kv[1])[:1000]:
-            _unsaved_failures.pop(key, None)
 
 
 # ------------------------------------------------------------------ cursors
@@ -108,7 +98,7 @@ WAITING_STALE_SECONDS = 15 * 60     # as the database closes a message left wait
 def turn_state(turn: dict, now: float | None = None) -> str:
     """done | failed | working | stopped (a reply that stopped without saving its end).
 
-    Feature 4.1: an answer of this chat saves its text and a heartbeat every few seconds (partial_at); a
+    An answer of this chat saves its text and a heartbeat every few seconds (partial_at); a
     working turn whose last save is older than STALE_HEARTBEAT has lost its answering process and shows
     Retry at once, instead of after the 4-minute limit."""
     status = turn.get('status')
@@ -117,11 +107,9 @@ def turn_state(turn: dict, now: float | None = None) -> str:
     tid = str(turn.get('id'))
     if tid in _answering:
         return 'working'
-    if tid in _unsaved_failures:
-        return 'stopped'
     now = time.time() if now is None else now
     if status == 'waiting':
-        # BRAIN-CONTEXT: a message sent while the reply before it was still being written; it starts by itself
+        # A message sent while the reply before it was still being written; it starts by itself
         try:
             waited = now - _stamp(turn['created_at']).timestamp()
         except Exception:
@@ -167,7 +155,7 @@ def messages_of(turn: dict, me: str | None, writable: bool, now: float | None = 
             'model_calls': metrics.get('model_calls'), 'path': metrics.get('path'),
             # only the two records the reply details read: the rest of the row's figures stay on the server
             'metrics': {k: metrics[k] for k in ('routing', 'stages') if metrics.get(k)},
-            # the chat's meter (BRAIN-CONTEXT): how full the conversation was at this reply, when it was summarized
+            # the chat's meter: how full the conversation was at this reply, when it was summarized
             **({'context': {k: metrics['context'].get(k) for k in METER_FIELDS}}
                if isinstance(metrics.get('context'), dict) else {}),
         })
@@ -177,7 +165,7 @@ def messages_of(turn: dict, me: str | None, writable: bool, now: float | None = 
             'content': turn.get('reply') or 'This reply did not finish. Your message is saved.',
             'created_at': turn.get('created_at'), 'can_retry': bool(retry), 'retried_by': turn.get('retried_by'),
             # the application's failure code (never provider text): the screens say it in the person's language;
-            # the AI provider paused requests (owner feedback item 48) also says when Kalmex can answer again
+            # when the AI provider paused requests, they also say when Kalmex can answer again
             'failure_code': failure_code(metrics),
             'failure_reason': failure_code({'failure_code': metrics.get('router_code')}),
             'failure_model': metrics.get('model') if failure_code(metrics) == 'model_unavailable' else None,
@@ -239,7 +227,7 @@ FIRST_TURNS_MAX = 1000     # one page's read of first messages; past it, the per
 
 def _title_sources(client, workspace, rows) -> dict:
     """The first message of every chat of one page whose title is at the ambiguous boundary (see _title_source), in
-    ONE read for the page, not one per chat (CHECK-P2-FIX M-2): the earliest turns of those chats, the first of each
+    ONE read for the page, not one per chat: the earliest turns of those chats, the first of each
     kept. A chat with no turn has none (its title is never taken as cut); only when the read reached its bound does a
     chat it did not reach get its own read."""
     need = [str(r['id']) for r in rows
@@ -437,11 +425,11 @@ def share_thread(client, workspace: str, cid: str, shared: bool) -> dict:
 # ------------------------------------------------------------------ saved results
 
 def _cost_of(client, workspace: str, row: dict) -> dict:
-    """The one cost a saved result shows (S18 - WORK-HANDOFF-S1-FIX2, check CHECK-S1-FIX.md M-A; engineering rules 6
-    and 8). A result made by a request of the chat (its request through kalmex_result_requests: a document a work made,
+    """The one cost a saved result shows.
+    A result made by a request of the chat (its request through kalmex_result_requests: a document a work made,
     a report of a turn) shows THE REQUEST'S settled ledger total, `ledger.request_cost`, the one read behind the chat's
     price mark and the conversation's own answer: the conversation's charges and its work's. The saved row's own figure
-    is never shown for it: the S13 trigger (kalmex_private.chat_result_cost) reads only the job's own ledger rows, and a
+    is never shown for it: the trigger (kalmex_private.chat_result_cost) reads only the job's own ledger rows, and a
     work's charges are under the request's tag, so a work's document was saved with no cost of its own. While a charge
     of the request is still open it shows no amount (not settled yet); with no charge recorded, no amount either (no
     record is never shown as 0). A result older than the request record (no request) keeps the figure saved with it."""

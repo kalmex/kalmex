@@ -1,9 +1,9 @@
-"""Repeat S22 evaluation: --fakes, --weather, or --live-search against the owner's configured local backend.
+"""Repeat the search evaluation: --fakes, --weather, or --live-search against the owner's configured local backend.
 
-Live search needs S22_BACKEND_URL, S22_PERSON_TOKEN, S22_WORKSPACE_ID and S22_ANTHROPIC_MODEL in the environment.
+Live search needs KALMEX_SEARCH_BACKEND_URL, KALMEX_SEARCH_PERSON_TOKEN, KALMEX_SEARCH_WORKSPACE_ID and KALMEX_SEARCH_ANTHROPIC_MODEL in the environment.
 The verification read also needs SUPABASE_URL and SUPABASE_ANON_KEY for the same install.
 It uses the person's token and normal runtime, vault, flags and ledger. It never reads a provider key.
-The live run is intentionally manual until the owner connects a search provider. No credentials are printed.
+The live run is intentionally manual until a search provider is connected. No credentials are printed.
 """
 import argparse
 import asyncio
@@ -34,7 +34,7 @@ async def live_search():
     import httpx
     from services.web_search import answer_problems
     url, token, workspace, model = [os.environ[k] for k in
-        ('S22_BACKEND_URL', 'S22_PERSON_TOKEN', 'S22_WORKSPACE_ID', 'S22_ANTHROPIC_MODEL')]
+        ('KALMEX_SEARCH_BACKEND_URL', 'KALMEX_SEARCH_PERSON_TOKEN', 'KALMEX_SEARCH_WORKSPACE_ID', 'KALMEX_SEARCH_ANTHROPIC_MODEL')]
     if not model.startswith('claude-'):
         raise ValueError('An Anthropic model is required')
     cases = json.loads((ROOT / 'backend/tests/fixtures/search/questions.json').read_text(encoding='utf-8'))
@@ -63,7 +63,7 @@ async def live_search():
                 if answer or req.get('state') in ('failed', 'stopped'):
                     break
                 await asyncio.sleep(.3)
-            records = await c.post(os.environ['SUPABASE_URL'].rstrip('/') + '/rest/v1/rpc/kalmex_chat_research_list',
+            records = await c.post(os.environ['SUPABASE_URL'].rstrip('/') + '/rest/v1/rpc/kalmex_chat_research_for_model',
                                    headers={'apikey': os.environ['SUPABASE_ANON_KEY']},
                                    json={'p_user': workspace}, params={'conversation_id': 'eq.' + cid})
             records.raise_for_status()
@@ -88,7 +88,7 @@ if __name__ == '__main__':
     modes.add_argument('--fakes', action='store_true')
     modes.add_argument('--weather', action='store_true')
     modes.add_argument('--live-search', action='store_true')
-    p.add_argument('--out', default='docs/evidence/s22/weather-live.json')
+    p.add_argument('--out', default='docs/evidence/web-search/weather-live.json')
     args = p.parse_args()
     if args.fakes:
         raise SystemExit(subprocess.call([sys.executable, '-m', 'pytest', 'backend/tests/test_web_search.py',

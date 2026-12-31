@@ -9,7 +9,7 @@ export const ICON_BODY = Object.freeze({
   'widget-table': '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M11 3v18"/>',
   'widget-action': '<path d="m13 2-9 12h7l-1 8 10-13h-7z"/>',
   open: '<path d="M7 17 17 7M9 7h8v8"/>',
-  // a window's More: a fold that opens its note under the body (the owner's rule: plus only adds)
+  // a window's More: a fold that opens its note under the body (a plus only adds)
   more: '<path d="m6 9 6 6 6-6"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
   reload: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
@@ -17,7 +17,7 @@ export const ICON_BODY = Object.freeze({
   eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   'eye-off': '<path d="M3 3l18 18M10.6 10.6A3 3 0 0 0 13.4 13.4M9.9 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6C4 8.4 2 12 2 12s3.5 7 10 7a9.8 9.8 0 0 0 4.4-1"/>',
   talk: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
-  // navigation and the compact menu (build round 2): the arrow back, a section that opens, and one icon per place
+  // navigation and the compact menu: the arrow back, a section that opens, and one icon per place
   forward: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
@@ -45,7 +45,7 @@ export const ICON_BODY = Object.freeze({
   megaphone: '<path d="M3 10v4h3l8 4V6l-8 4H3zM17 9a4 4 0 0 1 0 6"/>',
   share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.6M8.2 13.2l7.6 4.6"/>',
   dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
-  // the main screen's corner controls and the chat's composer (feedback item 29)
+  // the main screen's corner controls and the chat's composer
   tasks: '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M9 14l2 2 4-4"/>',
   // the command deck: a day, money, a rising line, a bill
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',

@@ -1,11 +1,10 @@
-"""S18.367 CHAT-MODELS: models.json is the one list of the models a chat may run on. The fake provider only records the
+"""models.json is the one list of the models a chat may run on. The fake provider only records the
 request the adapter builds; no real AI is called."""
 import re
 
 import pytest
 
 from services.ai import catalog
-from services.brain import record
 from _ai_fakes import Capture, answer, call, run
 
 NEW = ('claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-4-5')
@@ -24,10 +23,9 @@ def test_the_three_models_are_priced_and_can_answer_a_chat():
 
 def test_the_begin_trip_list_the_menu_and_the_database_list_follow_the_file():
     from services import main_brain_settings as mbs
-    assert set(record.FRONT_MODELS) == set(catalog.chat_models())
     from db.tools import final_schema
     listed = re.search(r'\{([^}]+)\}', final_schema.rows('kalmex_private.front_settings')).group(1)
-    assert set(listed.split(',')) == set(record.FRONT_MODELS)
+    assert set(listed.split(',')) == set(catalog.chat_models())
     assert set(NEW) <= mbs.MENU_MODELS['anthropic']
     for m in NEW:
         provider, levels, incoming, outgoing = mbs.MODELS[m]
@@ -41,7 +39,7 @@ def test_the_begin_trip_list_the_menu_and_the_database_list_follow_the_file():
 
 def test_a_model_that_is_not_in_the_file_is_not_a_chat_model():
     from services import main_brain_settings as mbs
-    assert 'claude-unknown-9' not in record.FRONT_MODELS
+    assert 'claude-unknown-9' not in catalog.chat_models()
     with pytest.raises(ValueError):
         mbs.validate({'model': 'claude-unknown-9', 'effort': 'auto'})
 

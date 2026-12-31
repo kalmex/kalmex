@@ -1,4 +1,4 @@
-"""S18.339 part 7: the shares of a split are worked out by the calculator (they add up to the total and say
+"""The shares of a split are worked out by the calculator (they add up to the total and say
 how the last cent went), and a count keeps the name of the row it counts, by the same `row_owner` that holds a price
 under its name. No model is called."""
 from __future__ import annotations

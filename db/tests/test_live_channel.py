@@ -1,12 +1,12 @@
-"""S123 - LIVE-L2 (S18 - LIVE-CHANNEL-DESIGN, slice L2): the live line and the wake across backend processes, on a
+"""The live line and the wake across backend processes, on a
 database built with every migration in the real order, behind real PostgREST, with two backend processes: the one of
 this test session (served by uvicorn in a thread) and a second one (uvicorn in a process of its own). No model, no
 network outside this machine.
 
     case 1   two processes on one database: a note written by a worker-bound client reaches a line on each process;
              p95 from commit to frame at most 1.5 s over 50 notes
-    case 2   frames: only ready, note, reset, again, closed and the keepalive comment, each in the contract; a note frame
-             has exactly type, seq, kind, ref and chat
+    case 2   frames: only ready, note, reset, again, closed and the keepalive comment, each in the contract; a note
+             frame has exactly type, seq, kind, ref and chat
     case 3   catch-up: after=k replays every note above k, folded per (kind, ref); a cursor below the oldest kept gives
              reset before any note; a cursor above the newest gives reset; a negative one is refused (422)
     case 5   ends: removing B, changing his role and signing him out everywhere each end his lines on both processes
@@ -18,8 +18,8 @@ network outside this machine.
              4 frames a second
     case 9   cap: the ninth line of one person on one process gets 429 (another process still takes one)
 
-Cases 4 and 6 (silence, the wrong business, another person's cursor) are in test_live_channel_rights.py. Evidence when
-KALMEX_WRITE_EVIDENCE=1: docs/evidence/live/l2-channel.json.
+Cases 4 and 6 (silence, the wrong business, another person's cursor) are in test_live_channel_rights.py. Evidence is
+written when KALMEX_WRITE_EVIDENCE=1.
 """
 from __future__ import annotations
 
@@ -381,5 +381,5 @@ def test_case9_the_ninth_line_of_one_person_on_one_process_gets_429(two):
 
 def test_zz_report():
     if os.getenv('KALMEX_WRITE_EVIDENCE') == '1' and REPORT:
-        out = ROOT / 'docs' / 'evidence' / 'live' / 'l2-channel.json'
+        out = ROOT / 'docs' / 'evidence' / 'live' / 'channel.json'
         out.write_text(json.dumps(REPORT, indent=2) + '\n', encoding='utf-8', newline='\n')

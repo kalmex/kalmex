@@ -1,6 +1,6 @@
-"""S18 - BUSINESS-READ-S1: one business context, read once, given to the conversation, every work item, the calculator
-and the truth check (checks/design-business-read DESIGN.md 3.1, 3.2, 3.5; the task's acceptance lines in brackets).
-Fakes only: the conversation model is the b5 fake provider, the database a fake client; no model call, no outside
+"""One business context, read once, given to the conversation, every work item, the calculator
+and the truth check (its rules are numbered in brackets).
+Fakes only: the conversation model is the fake chat provider, the database a fake client; no model call, no outside
 request. The database's own zone rule and the rights between businesses are proven in
 db/tests/test_business_read_db.py.
 
@@ -8,14 +8,14 @@ db/tests/test_business_read_db.py.
     [2]  at 23:30 UTC, when Jerusalem is already the next day: the context's, the calculator's and the truth check's day
     [3]  the business block holds every fact; the same facts give the same bytes; a Region change shows at once
     [4]  work: the planning call and the opening message hold the same part and the clock; every tool context carries it
-    [5]  the truth checks get zone, today and currency from the context; no settings read in services/brain (BR1)
+    [5]  the truth checks get zone, today and currency from the context; no settings read in services/brain
     [6]  no Region row: every fact under not_set, no UTC, USD or English given as the business's
     [7]  a failed or slow read: the request goes on, said unavailable, its clock UTC and labelled
-    [8]  get_business_profile in the chat and in a worker item: the business's own fields (R1 tested)
-    [9]  the old runtime: no reading body of its own; its dict the old shape, byte for byte
+    [8]  get_business_profile in the chat and in a worker item: the business's own fields
+    [9]  the earlier runtime: no reading body of its own; its dict the old shape, byte for byte
     [12] speed: the read adds at most 20 ms to the median before the first model call and never passes its cut
     [13] the locale pack: every country has a date order; regenerating gives the same bytes
-    [14] guards BR1, BR2, BR3 pass and fail on their plants; the parity rows 3a to 3o
+    [14] the guards pass and fail on their plants; the parity rows 3a to 3o
 """
 from __future__ import annotations
 
@@ -140,9 +140,6 @@ def test_2_a_daylight_saving_day_has_the_right_offset_on_both_sides():
     assert before['today'] == after['today'] == '2026-10-25'
 
 
-# ------------------------------------------------------------------ [3] the business block
-
-
 # ------------------------------------------------------------------ [6] [7] not set, unavailable, slow
 
 
@@ -175,7 +172,7 @@ def test_5_no_settings_read_in_services_brain():
         assert 'workspace_settings.fresh' not in path.read_text(encoding='utf-8'), path
 
 
-def test_8_r1_the_worker_runs_an_agent_run_with_its_business_bound(monkeypatch):
+def test_8_r1_the_worker_runs_a_job_with_its_business_bound(monkeypatch):
     from services import connections
     from services.background import worker as worker_mod
     from services.supabase_client import bound_workspace
@@ -190,9 +187,12 @@ def test_8_r1_the_worker_runs_an_agent_run_with_its_business_bound(monkeypatch):
 
     async def renew(job, work):
         await asyncio.sleep(3600)
-    monkeypatch.setitem(worker_mod.HANDLERS, 'agent_run', (handler, True))
+
+    async def complete(job_id, worker_id, result):
+        seen.update(done=(job_id, worker_id, result))
+    monkeypatch.setitem(worker_mod.HANDLERS, 'schedule:chat_memory', handler)
     monkeypatch.setattr(connections, 'warm', warm)
-    monkeypatch.setattr('services.background.retired.job_retired', lambda job: False)
+    monkeypatch.setattr(worker_mod.durable_jobs, 'complete', complete)
     w = worker_mod.Worker.__new__(worker_mod.Worker)
     w.worker_id, w.stats, w.stopping, w.running = 'w-test', {'completed': 0}, False, {}
     w._renew = renew
@@ -200,15 +200,10 @@ def test_8_r1_the_worker_runs_an_agent_run_with_its_business_bound(monkeypatch):
     w.own_calls = nullcontext                 # the worker's own calls after the job (no key in a test)
     workspace_settings.pin(WS_IL, timezone='Asia/Jerusalem')
     try:
-        asyncio.run(w.execute({'id': 'j1', 'kind': 'agent_run', 'user_id': WS_IL}))
+        asyncio.run(w.execute({'id': 'j1', 'kind': 'schedule:chat_memory', 'user_id': WS_IL}))
     finally:
         workspace_settings.unpin(WS_IL)
-    assert seen == {'ws': WS_IL, 'bound': WS_IL, 'zone': 'Asia/Jerusalem'}
-
-
-# ------------------------------------------------------------------ [9] the old runtime
-
-# ------------------------------------------------------------------ [12] speed and size
+    assert seen == {'ws': WS_IL, 'bound': WS_IL, 'zone': 'Asia/Jerusalem', 'done': ('j1', 'w-test', {'result': None})}
 
 
 # ------------------------------------------------------------------ [13] the locale pack
@@ -280,8 +275,8 @@ def test_14_br2_fails_on_a_utc_now_put_back_in_prepare():
 
 @pytest.mark.needs_source('tools/guards/business_read.py', 'tools/guards/parity/chat-runtime.json')
 def test_14_the_parity_file_holds_rows_3a_to_3o():
-    # each row's state is judged by the parity guard (tools/guards/parity_check.py, S18 - WORK-HANDOFF-S5): carried
-    # with the code that carries it, open with its step and slice, or dropped only with the owner's recorded yes
+    # each row's state is judged by the maintainers' parity guard: carried
+    # with the code that carries it, open with its step, or dropped with its reason
     import importlib.util
     data = json.loads((ROOT / 'tools' / 'guards' / 'parity' / 'chat-runtime.json').read_text(encoding='utf-8'))
     rows = {r['row']: r for r in data['rows']}

@@ -34,8 +34,8 @@ def providers(rows: list | None = None, modes: dict | None = None, setup: bool =
     each from the rule the tools themselves run by (google_tools.read_from and write_to); `asks`, the provider
     services its Connect asks for; `modes`, for each tool of it that acts, how the business's settings let it act
     now (ask, auto or off: the tool's kind in `modes`, the settings' modes, kinds.effective_modes), so its line says
-    what the tool does under that setting (S23 - CONNECTIONS-LIST fix 3, L7). Never a name, a label or the server's own reason in words (S18 -
-    CONNECTIONS-PROVIDER-NAMES; S23 - CONNECTIONS-LIST fixes 1 and 2: the window draws only lines that are true for
+    what the tool does under that setting. Never a name, a label or the server's own reason in words
+    (the window draws only lines that are true for
     this person and this account). `setup`: for whoever may change it, what the page needs that brings the business's own
     app on an own server (GoogleAdapter.setup)."""
     from services.agent import kinds, tools

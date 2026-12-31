@@ -1,4 +1,4 @@
-"""2.20 part 2: what Kalmex made and the chats as registry items (results.results, chats.chats).
+"""What Kalmex made and the chats as registry items (results.results, chats.chats).
 
 Both reads are the History screen's own functions (services/chat_history.py) with the caller's own client; here they
 are stood in (the automatic code checks of rule 43), so these tests prove the slip, the places, the filters and the
@@ -113,7 +113,7 @@ def test_a_period_filter_reads_the_business_clock_bounds(history_reads):
     client = Client()
     out, _ = run({'item': 'results.results', 'op': 'list', 'period': 'last_7_days'}, client)
     assert [r['place'] for r in out['rows']] == [1] and set(client.calls) == {'kalmex_usage_bounds'}
-    assert out['starts_at'] and out['ends_at'], 'the days of the period are given with it, so the reply may name them (S18.316)'
+    assert out['starts_at'] and out['ends_at'], 'the days of the period are given with it, so the reply may name them'
 
 
 def test_a_place_with_nothing_readable_is_no_record(history_reads):
@@ -125,7 +125,7 @@ def test_a_place_with_nothing_readable_is_no_record(history_reads):
 def test_find_my_chat_about_bread_prices(history_reads):
     out, got = run({'item': 'chats.chats', 'op': 'list', 'filter': {'words': 'bread prices'}}, Client())
     assert out['count'] == 1 and out['rows'][0]['title'] == 'Bread prices for the market'
-    assert got.outside, 'a chat title may be another person\'s words and its summary the model\'s (CHECK-P2 L-2)'
+    assert got.outside, 'a chat title may be another person\'s words and its summary the model\'s'
     out, _ = run({'item': 'chats.chats', 'op': 'list', 'filter': {'words': 'invoices'}}, Client())
     assert out == {**out, 'recorded': False, 'why': 'none'} and 'count' not in out
 
@@ -149,8 +149,8 @@ def test_a_slip_these_items_do_not_allow_reads_nothing(slip, field):
                                   {'item': 'results.results', 'op': 'one', 'of': 'last'},
                                   {'item': 'chats.chats', 'op': 'list'}])
 def test_background_work_never_reads_a_persons_chats_or_results(slip):
-    """Work runs on the business's bound client, which passes the row rules: a person's private chats are refused to it
-    (registry design 3.7, ruling 5), with nothing read."""
+    """Work runs on the business's bound client, which passes the row rules: a person's private chats are refused to it,
+    with nothing read."""
     got = look.run(slip, look.Context(client=Raising(), workspace_id=WS, reader='work'))
     out = json.loads(got.content)
     # `none`, not `unavailable`: refused before any read (a read of the Raising client would be `unavailable`)
@@ -186,7 +186,7 @@ def older(n, days=40):
 
 
 def test_m1_a_search_reads_the_whole_store_page_by_page(history_reads):
-    """CHECK-P2 M-1: past the newest 50 the row is still found, with its place among all of them."""
+    """Past the newest 50 the row is still found, with its place among all of them."""
     history_reads['results'] = older(120)[:-1] + [dict(RESULTS[1])]
     out, _ = run({'item': 'results.results', 'op': 'list', 'filter': {'words': 'sales'}}, Client())
     assert out['recorded'] and [r['place'] for r in out['rows']] == [120] and out['limits']['cut'] is False
@@ -241,7 +241,7 @@ def test_l3_search_words_of_every_script_with_marks_apostrophes_and_hyphens():
 
 
 def test_m2_a_paged_read_stops_by_the_lookups_time_and_says_how_many_it_searched(history_reads, monkeypatch):
-    """CHECK-P2-FIX M-2: a slow store is read only while the lookup's time lasts; the answer is `cut` with the count
+    """A slow store is read only while the lookup's time lasts; the answer is `cut` with the count
     it searched, before the deadline, never a read that goes on after it."""
     import time
     history_reads['results'] = older(2000)

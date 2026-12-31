@@ -262,6 +262,44 @@ def read_back(conn, constraint: str, definition: str) -> str:
     return again + definition[len(text):]
 
 
+def trigger_read_back(conn, trigger: str, definition: str) -> str:
+    """The same for the condition of a trigger."""
+    table, name = trigger.rsplit('.', 1)
+    text = definition.split(' | ')[0]
+    with conn.transaction(force_rollback=True):
+        conn.execute(f'drop trigger {name} on {table}')
+        conn.execute(text)
+        again = conn.execute('select pg_get_triggerdef(oid) from pg_trigger where tgrelid = %s::regclass and tgname = %s',
+                             (table, name)).fetchone()[0]
+    return again + definition[len(text):]
+
+
+def plain_words(conn):
+    """The baseline is read by people who know only what is published. Comments of the older files that point to papers of
+    their time are written out here (plain_words.json, kept beside this tool); no line of code changes."""
+    path = Path(__file__).with_name('plain_words.json')
+    if not path.is_file():
+        return
+    bodies = {}
+    for word in json.loads(path.read_text(encoding='utf-8')):
+        if word['kind'] == 'description':
+            conn.execute(f"comment on {word['where']} is '{word['new']}'")
+        else:
+            bodies.setdefault(word['where'], []).append(word)
+    without = re.compile(r'[ \t]*--[^\n]*|\n[ \t]*(?=\n)')
+    for name, words in bodies.items():
+        for (oid, text) in conn.execute('select p.oid, pg_get_functiondef(p.oid) from pg_proc p join pg_namespace n on '
+                                        "n.oid = p.pronamespace where n.nspname || '.' || p.proname = %s", (name,)).fetchall():
+            new = text
+            for word in words:
+                old = word['old'] + ('\n' if not word['new'] else '')
+                new = new.replace(old, word['new'])
+            if without.sub('', new) != without.sub('', text):
+                raise SystemExit(f'{name}: plain_words.json would change more than a comment')
+            if new != text:
+                conn.execute(new)
+
+
 HEADING = re.compile(r'\n--\n-- Name: ([^\n]*); Type: ([^\n;]*); Schema: ([^\n;]*); [^\n]*\n--\n')
 
 
@@ -428,15 +466,17 @@ def compare(files_dsn: str, baseline_dsn: str) -> list[tuple]:
     found = differences(catalogue(files_dsn), catalogue(baseline_dsn))
     with psycopg.connect(baseline_dsn) as conn:
         return [(what, name, a, b) for what, name, a, b in found
-                if not (what == 'constraint' and a and b and a.startswith('CHECK ') and read_back(conn, name, a) == b)]
+                if not (a and b and (what == 'constraint' and a.startswith('CHECK ') and read_back(conn, name, a) == b
+                                     or what == 'trigger' and ' WHEN ' in a and trigger_read_back(conn, name, a) == b))]
 
 
 # Keep the migrations needed by installations made from the first distributed baseline.
-UPGRADE_FROM = '20270103110000'
+UPGRADE_FROM = '20270107420000'
 
 
 def make(log=print) -> tuple[str, str, str]:
     """-> (version, the SQL, the list of its files), proven equal to the migrations."""
+    import psycopg
     migrations = [m for m in migrate.list_migrations() if m.path.parent == migrate.MIGRATIONS]
     version = migrations[-1].version
     with Cluster(bin_dir=find_bin(('initdb', 'pg_ctl', 'postgres', 'pg_dump'))) as cluster, \
@@ -448,6 +488,8 @@ def make(log=print) -> tuple[str, str, str]:
         started = time.time()
         migrate.apply_release(cluster.dsn('files'), folder=alone, shim=True, log=lambda *_: None)
         log(f'{len(migrations)} migrations replayed in {time.time() - started:.1f} s')
+        with psycopg.connect(cluster.dsn('files'), autocommit=True) as conn:
+            plain_words(conn)
         sql = compose(cluster.bin, cluster.dsn('files'), migrations)
         files = json.dumps({'files': [m.path.name for m in migrations], 'checksum': migrate.checksum_of(migrations),
                             'upgrade_from': UPGRADE_FROM, 'upgrade_checksum': migrate.checksum_of(

@@ -1,16 +1,12 @@
-// The locale pack (S18 - BUSINESS-READ-DESIGN 3.4, slice S1): backend/services/locale_pack.json, generated from the
-// standard data (CLDR through Node's Intl), one entry per country of the owner's list (COUNTRY_CODES of
+// The locale pack: backend/services/locale_pack.json, generated from the
+// standard data (CLDR through Node's Intl), one entry per country of the list (COUNTRY_CODES of
 // backend/services/locale_defaults.py, read as it is: extending the list is a product decision).
-//
-// Slice S1 writes, per country, only the date order (dmy, mdy or ymd) and the numeric date sample of one fixed day.
-// Slice S3 adds the other fields to the same file.
-//
+// It writes, per country, only the date order (dmy, mdy or ymd) and the numeric date sample of one fixed day.
 // Where it comes from, per country: the numeric date parts of `en-<country>`. When Intl has no English data of its
 // own for the country (it would fall back to plain `en`, the United States' order), the country's likely language
 // with the country (CLDR likely subtags, `und-<country>` maximized), on the Gregorian calendar with Latin digits;
 // when even that has no data of the country, or an order other than the three (Kyrgyz writes year-day-month),
 // world English (`en-001`). `from` names the locale used, so a reader sees which rule gave each entry.
-//
 //     node tools/locale/make_pack.mjs            write the file
 //     node tools/locale/make_pack.mjs --print    print it (the test compares it with the file, byte for byte)
 import { readFileSync, writeFileSync } from 'node:fs';

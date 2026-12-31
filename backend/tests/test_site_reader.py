@@ -1,4 +1,4 @@
-"""S18.379. Only fake network responses. Exercise the existing call and the actual evidence projection."""
+"""Only fake network responses. Exercise the existing call and the actual evidence projection."""
 import asyncio
 
 import pytest
@@ -8,7 +8,7 @@ from services.agent import connectors, work_read
 from services.site_record import RESULT_CHARS
 from tests.older_rows import envelope
 from services.agent.tools import BY_NAME
-from tests.test_work_handoff_s2_fix import _ledger, _read, _web
+from tests.test_work_refused_tools_and_redirects import _ledger, _read, _web
 
 HOME = 'https://shop.example/'
 SPEC = BY_NAME['browse_page']

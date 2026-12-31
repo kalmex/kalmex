@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from urllib.parse import quote
 
 from postgrest.exceptions import APIError
 
@@ -26,6 +27,8 @@ TOOL_ROWS = 10            # rows a search gives the chat
 NAME_ROWS = 100           # names the planner may match a request against
 WORDS = 6                 # words of a search that count
 MAX_WORD = 60
+NET = 800                 # length of the pattern that looks for called names: about sixty words, 0.1 s with 10,000 customers
+NET_ROWS = 2000
 LIST_FIELDS = 'id,name,company,kind,phone,email,updated_at'
 ONE_FIELDS = 'id,name,company,kind,phone,email,address,notes,created_at,updated_at'
 KINDS = ('individuals', 'families', 'small businesses', 'companies', 'public bodies', 'other')
@@ -214,6 +217,46 @@ def names(client, workspace_id: str, limit: int = NAME_ROWS) -> list[str]:
     rows = (client.table(TABLE).select('name').eq('user_id', str(workspace_id)).order('name').order('id')
             .limit(limit).execute().data or [])
     return [r['name'] for r in rows]
+
+
+def _net(words) -> str:
+    """One pattern for the names that may hold one of these folded words (services/mind/near.py), the first words first, as many
+    as fit. It also lets through a letter with an accent and one slip: one half of the word is then still right. A letter is
+    told from the sign beside it without the language settings of the database, which know no accents in every installation."""
+    whole, starts, ends, size = [], [], [], 0
+    for word in words:
+        if not word.isalnum() or len(word) > MAX_WORD:
+            continue
+        half, plain = max(3, len(word) // 2), word.isascii()
+        short = ([word[:i] + '.' + word[i + 1:] for i in range(len(word))] if plain else [word]) if len(word) < 5 else \
+            [word[:2] + '.' + word[3:]] if len(word) == 5 else []
+        long = [word[:half], word[-half:]] if len(word) > 4 else []
+        size += sum(len(quote(part)) + 3 for part in (*short, *long))
+        if size > NET:
+            break
+        whole += short
+        starts += long[:1]
+        ends += long[1:]
+    before, after = '(^|[^a-z0-9])', '($|[^a-z0-9])'
+    return '|'.join([*([f"{before}({'|'.join(whole)}){after}"] if whole else []),
+                     *([f"{before}({'|'.join(starts)})", f"({'|'.join(ends)}){after}"] if starts else [])])
+
+
+def maybe_called(client, workspace_id: str, words) -> list[dict]:
+    """The id and name of the customers whose name may hold one of these words, the newest first: a rough net the database
+    casts in one read, whatever the number of customers. Who is really called is decided by near.called."""
+    pattern = _net(words)
+    if not pattern:
+        return []
+    return (client.table(TABLE).select('id,name').eq('user_id', str(workspace_id)).filter('name', 'imatch', pattern)
+            .order('created_at', desc=True).order('id').limit(NET_ROWS).execute().data or [])
+
+
+def names_of(client, workspace_id: str, ids) -> dict:
+    """{id: name} of these customers as they stand now; one that is gone is not there."""
+    ids = sorted({str(i) for i in ids})
+    rows = (client.table(TABLE).select('id,name').eq('user_id', str(workspace_id)).in_('id', ids).execute().data or []) if ids else []
+    return {str(r['id']): r['name'] for r in rows}
 
 
 def duplicate(client, workspace_id: str, fields: dict, *, but: str | None = None) -> dict | None:

@@ -8,14 +8,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  setLocaleSettings, setPersonLanguage, resetLocale, subscribeLocale, zone, lang, dir, currency, reportCurrency,
-  formatDate, formatTime, formatDateTime, formatWeekdayTime, localDay, wallClock, zoneCity, zoneLabel,
-  formatMoney, formatReportMoney, currencySign, moneyWord, parseAmount, MONEY_IN_TEXT,
-  wallStamp, wallDate, weekStartDay, formatStamp,
+  setLocaleSettings, setPersonLanguage, resetLocale, subscribeLocale, zone, lang, currency,
+  formatDate, formatTime, formatDateTime, localDay, wallClock, formatMoney, currencySign, wallStamp, weekStartDay,
 } from './format.js'
 
 const NEW_YORK = { timezone: 'America/New_York', currency: 'USD', language: 'en' }
-const JERUSALEM = { timezone: 'Asia/Jerusalem', currency: 'ILS', report_currency: 'USD', language: 'en' }
+const JERUSALEM = { timezone: 'Asia/Jerusalem', currency: 'ILS', language: 'en' }
 // Hebrew output carries direction marks; compare what a reader sees.
 const seen = text => text.replace(/[‎‏\s]/g, '')
 
@@ -25,7 +23,6 @@ test('one instant, two workspaces: each shows its own wall clock', () => {
   assert.equal(formatDateTime(at), 'Oct 24, 2026, 09:00')
   assert.equal(formatTime(at), '09:00')
   assert.equal(formatDateTime(at, { withZone: true }), 'Oct 24, 2026, 09:00')
-  assert.equal(formatWeekdayTime(at), 'Saturday, October 24 at 09:00')
   assert.deepEqual(wallClock(at), { hour: 9, minute: 0 })
   setLocaleSettings(JERUSALEM)
   assert.equal(formatDateTime(at), 'Oct 24, 2026, 16:00')
@@ -71,16 +68,11 @@ test('the calendar day turns at the workspace\'s midnight', () => {
   assert.equal(localDay('2026-10-24T21:00:00Z'), '2026-10-25')   // 00:00 in Jerusalem
 })
 
-test('zone labels name the workspace\'s city, or UTC', () => {
+test('the zone is the workspace\'s own, or UTC', () => {
   setLocaleSettings(NEW_YORK)
   assert.equal(zone(), 'America/New_York')
-  assert.equal(zoneCity(), 'New York')
-  assert.equal(zoneLabel(), 'New York time')
-  setLocaleSettings(JERUSALEM)
-  assert.equal(zoneLabel(), 'Jerusalem time')
   setLocaleSettings({})
   assert.equal(zone(), 'UTC')
-  assert.equal(zoneLabel(), 'UTC')
   setLocaleSettings({ timezone: 'Not/A_Zone' })
   assert.equal(zone(), 'UTC')                                       // an unknown zone falls back, never throws
 })
@@ -96,7 +88,6 @@ test('money in its own currency, in English and in Hebrew', () => {
   assert.equal(formatMoney(null), '')
   assert.equal(formatMoney('abc'), 'abc')
   setLocaleSettings({ ...NEW_YORK, language: 'he' })
-  assert.equal(dir(), 'rtl')
   assert.equal(seen(formatMoney(1234.5, 'USD')), '1,234.50$')
   assert.equal(seen(formatMoney(1234.5, 'ILS')), '1,234.50₪')
   assert.equal(seen(formatMoney(1234.5, 'EUR')), '1,234.50€')
@@ -115,51 +106,31 @@ test('a stored reminder (an instant) on the business clock, and the business wee
   // 09:00 New York on both sides of the US autumn change, as the database returns it
   assert.equal(wallStamp('2026-10-30T13:00:00+00:00'), '2026-10-30T09:00:00')
   assert.equal(wallStamp('2026-11-02T14:00:00+00:00'), '2026-11-02T09:00:00')
-  assert.equal(formatStamp('2026-10-23T02:37:00+00:00'), '2026-10-22 22:37')   // not the raw UTC stamp
-  assert.equal(formatStamp(null), '')
+  assert.equal(wallStamp('2026-10-23T02:37:00+00:00'), '2026-10-22T22:37:00')   // not the raw UTC stamp
+  assert.equal(wallStamp(null), '')
   assert.equal(weekStartDay(), 0)
-  // 21:46 New York is already the next day in Asia: the wall date stays New York's
-  const d = wallDate('2026-10-24T01:46:00Z')
-  assert.equal(`${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()} ${d.getHours()}:${d.getMinutes()}`, '2026-10-23 21:46')
   setLocaleSettings({ timezone: 'Asia/Kolkata', currency: 'JPY', language: 'en', week_start: 'monday' })
   assert.equal(wallStamp('2026-11-02T03:30:00Z'), '2026-11-02T09:00:00')
   assert.equal(weekStartDay(), 1)
   resetLocale()
 })
 
-test('the report currency is the workspace\'s own unless it chose another one', () => {
+test('the currency is the workspace\'s own, and an unknown one falls back', () => {
   setLocaleSettings(NEW_YORK)
   assert.equal(currency(), 'USD')
-  assert.equal(reportCurrency(), 'USD')
-  setLocaleSettings({ ...JERUSALEM, currency: 'ils', report_currency: 'usd' })
+  setLocaleSettings({ ...JERUSALEM, currency: 'ils' })
   assert.equal(currency(), 'ILS')
-  assert.equal(reportCurrency(), 'USD')
-  assert.equal(formatReportMoney(10), '$10.00')
   setLocaleSettings({ currency: 'XX1' })
   assert.equal(currency(), 'USD')                                    // an unknown currency falls back
 })
 
-test('currency signs and spoken names come from the browser', () => {
+test('currency signs come from the browser', () => {
   setLocaleSettings({ ...NEW_YORK, language: 'en' })
   assert.equal(currencySign(), '$')
   assert.equal(currencySign('ILS'), '₪')
   assert.equal(currencySign('EUR'), '€')
-  assert.equal(moneyWord(2, 'USD'), 'dollars')
-  assert.equal(moneyWord(1, 'ILS'), 'shekel')
-  assert.equal(moneyWord(5, 'EUR'), 'euros')
   setLocaleSettings(JERUSALEM)
   assert.equal(currencySign(), '₪')
-})
-
-test('amounts are read whatever sign they carry', () => {
-  assert.deepEqual(parseAmount('₪350'), { amount: 350, sign: '₪' })
-  assert.deepEqual(parseAmount('1,250.00 €'), { amount: 1250, sign: '€' })
-  assert.deepEqual(parseAmount(' 350 '), { amount: 350, sign: null })
-  assert.deepEqual(parseAmount('$-12.5'), { amount: -12.5, sign: '$' })
-  assert.deepEqual(parseAmount(''), { amount: null, sign: null })
-  assert.equal(MONEY_IN_TEXT.test('it cost ₪350 in the end'), true)
-  assert.equal(MONEY_IN_TEXT.test('it cost 20 € in the end'), true)
-  assert.equal(MONEY_IN_TEXT.test('350 followers'), false)
 })
 
 test('the person\'s own language wins, and listeners hear every change', () => {
@@ -167,7 +138,6 @@ test('the person\'s own language wins, and listeners hear every change', () => {
   assert.equal(lang(), 'he')
   setPersonLanguage('en-US')
   assert.equal(lang(), 'en')
-  assert.equal(dir(), 'ltr')
   setPersonLanguage(null)
   assert.equal(lang(), 'he')
   const heard = []

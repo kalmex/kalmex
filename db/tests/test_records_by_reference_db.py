@@ -4,7 +4,7 @@ import uuid
 import psycopg
 import pytest
 
-from db.tests.test_b5_conversation_acceptance import db, new_chat, plain, world as readable  # noqa: F401
+from db.tests.test_conversation_db import db, new_chat, plain, world as readable  # noqa: F401
 from db.tests.test_mind_db import chat, say, state, world  # noqa: F401
 
 SCRIPTS = {'latin': 'The alarm panel in the storage room reports a low battery and asks for a visit. ',

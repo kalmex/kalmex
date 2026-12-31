@@ -5,21 +5,20 @@
     clock.in_quiet_hours(ws, at)        # inside 21:00 to 08:00 (default) of the business's own clock?
     clock.quiet_hours_end(ws, at)       # when the current quiet hours end (UTC)
 
-The time zone is read through ONE function, `workspace_timezone`: the business's own setting of feature
-1.3 (`services/workspace_settings`: `current().timezone` inside the business's own job or request, `load(ws)`
+The time zone is read through ONE function, `workspace_timezone`: the business's own setting
+(`services/workspace_settings`: `current().timezone` inside the business's own job or request, `load(ws)`
 for the dispatcher, which looks at every business), whose default for a business that set none is UTC.
-Times shown to people are formatted with S08's helper (services/locale_format.py). Tests set a zone the
-way the product does (the workspace settings row), or pin one with `pin_timezone` (S08's settings pin).
+Times shown to people are formatted with services/locale_format.py. Tests set a zone the
+way the product does (the workspace settings row), or pin one with `pin_timezone` (a settings pin).
 
-Quiet hours are a per-business setting (public.kalmex_job_settings, default on, 21:00 to 08:00; pending
-the owner's approval). During them a background job sends no outbound message: messages are held in
+Quiet hours are a per-business setting (public.kalmex_job_settings, default on, 21:00 to 08:00).
+During them a background job sends no outbound message: messages are held in
 the outbox (services/background/outbox.py) and schedules that send are deferred, and both go out once
 the quiet hours end.
 """
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import time
 from dataclasses import dataclass
@@ -37,7 +36,7 @@ _lock = threading.Lock()
 
 
 def default_timezone() -> str:
-    """The zone of a business that set none: S08's default (services/locale_defaults.py), UTC."""
+    """The zone of a business that set none: the default (services/locale_defaults.py), UTC."""
     from services.workspace_settings import DEFAULT
     return DEFAULT.timezone
 
@@ -55,7 +54,7 @@ def workspace_timezone(workspace_id: str | None) -> str:
         if name:
             ZoneInfo(name)
             return name
-    except Exception as exc:  # noqa: BLE001 - a settings blip: S08 keeps the last known settings, else UTC
+    except Exception as exc:  # noqa: BLE001 - a settings blip: keep the last known settings, else UTC
         logger.debug('workspace time zone unavailable: %s', type(exc).__name__)
     return default_timezone()
 
@@ -132,11 +131,6 @@ def quiet_hours(workspace_id: str | None) -> QuietHours:
     return QuietHours(*(row or DEFAULT_QUIET))
 
 
-def forget_quiet_hours():
-    with _lock:
-        _quiet_cache.update(at=0.0, rows={})
-
-
 def in_quiet_hours(workspace_id: str | None, at: datetime | None = None, hours: QuietHours | None = None) -> bool:
     q = hours or quiet_hours(workspace_id)
     if not q.enabled or q.start == q.end:
@@ -166,10 +160,10 @@ def quiet_hours_end(workspace_id: str | None, at: datetime | None = None,
     return at + timedelta(hours=12)
 
 
-# ------------------------------------------------------------------ tests and the S08 merge
+# ------------------------------------------------------------------ tests
 
 def pin_timezone(workspace_id: str, name: str | None):
-    """Tests: fix one business's zone in this process (S08's settings pin, so its formatting agrees)."""
+    """Tests: fix one business's zone in this process (a settings pin, so its formatting agrees)."""
     from services import workspace_settings
     ZoneInfo(name) if name else None
     if name:
@@ -179,9 +173,3 @@ def pin_timezone(workspace_id: str, name: str | None):
         _pinned_zones.pop(str(workspace_id), None)
         workspace_settings.unpin(str(workspace_id))
 
-
-def pin_quiet_hours(workspace_id: str, enabled: bool | None = None, start: str = '21:00', end: str = '08:00'):
-    if enabled is None:
-        _pinned_quiet.pop(str(workspace_id), None)
-    else:
-        _pinned_quiet[str(workspace_id)] = (bool(enabled), _parse_time(start), _parse_time(end))

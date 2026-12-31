@@ -1,5 +1,5 @@
 {
-  "about": "One or more look slips per lookup item, as the model would write them, each run end to end through the conversation's real argument check (services/ai/arguments.py accept and accept_closed) and the slip check (services/registry/look.py check): tests/test_registry_prices.py test_every_lookup_item_has_a_slip_through_the_real_argument_check. Every askable item needs an entry and every filter key an item declares must appear in one of its slips, so a rule an item declares can never be refused by a shape another item needs (S18 - FIGURES-PRICE-SOURCE fix 2, check 2 M2).",
+  "about": "One or more look slips per lookup item, as the model would write them, each run end to end through the conversation's real argument check (services/ai/arguments.py accept and accept_closed) and the slip check (services/registry/look.py check): tests/test_registry_prices.py test_every_lookup_item_has_a_slip_through_the_real_argument_check. Every askable item needs an entry and every filter key an item declares must appear in one of its slips, so a rule an item declares can never be refused by a shape another item needs.",
   "slips": {
     "costs.charges": [{"item": "costs.charges", "op": "one", "of": "last"},
                       {"item": "costs.charges", "op": "list", "period": "this_month",

@@ -78,7 +78,7 @@ class Adapter:
         if status in (400, 403) and any(w in f'{code} {low}'.lower() for w in (
                 'usage limit', 'regain access', 'insufficient_quota', 'billing_hard_limit', 'credit balance',
                 'resource_exhausted', 'spending limit')):
-            # a spending limit by the provider's type or words, not a broken request (owner feedback item 48)
+            # a spending limit by the provider's type or words, not a broken request
             cls, text = QuotaExceededError, 'the account spending limit is reached'
         elif status == 401:
             cls, text = AuthenticationError, 'the provider rejected the key'
@@ -204,13 +204,9 @@ def cache_marks(request: Request, *, tools_mark: bool = False) -> list[str]:
     return marks
 
 
-def count_breakpoints(request: Request) -> int:
-    return len(cache_marks(request))
-
-
 def check_breakpoints(adapter: Adapter, request: Request, *, limit: int = 4, ordered: bool = False):
     """At most `limit` cache points; with `ordered` (Anthropic) a long lifetime never after a short one (the provider
-    answers 400 to both: the reference, prompt-caching.md, "entries with the longer TTL must appear before shorter
+    answers 400 to both: its reference on prompt caching, "entries with the longer TTL must appear before shorter
     ones")."""
     marks = cache_marks(request, tools_mark=ordered)
     if len(marks) > limit:

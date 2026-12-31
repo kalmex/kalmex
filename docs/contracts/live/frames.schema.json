@@ -1,0 +1,54 @@
+{
+  "about": "The frames of the live line GET /brain/v2/live?after=<cursor>, a closed list. Server-sent events over a fetch read: each frame is one `data:` line of JSON; the keepalive is an SSE comment. A frame holds exactly the fields named here (extra: forbidden). A note says only that something changed (a registry item key, the id of what changed, its chat): never a word, title, amount or state. Read by the backend's contract tests and guard G16 (frame part), and by the web reader.",
+  "transport": {
+    "route": "GET /brain/v2/live",
+    "query": {"after": "absent: from now; an integer >= 0: the cursor the tab holds; negative or not an integer: 422"},
+    "headers": ["Authorization: Bearer <the person's token>", "X-Kalmex-Workspace: <the business>"],
+    "refusals": {"401": "not signed in", "403": "not a member of the named business (before the first byte)", "422": "a bad cursor", "429": "more than 8 lines of one person on one backend process"},
+    "keepalive_comment": ": keepalive",
+    "keepalive_seconds": 15,
+    "window_seconds": 60,
+    "fold_seconds": 0.3
+  },
+  "extra": "forbidden",
+  "frames": {
+    "ready": {
+      "when": "first, always",
+      "fields": {
+        "type": {"type": "string", "const": "ready"},
+        "after": {"type": "integer", "min": 0, "about": "the newest note number this person can read in this business (0: none)"}
+      }
+    },
+    "note": {
+      "when": "a note above the cursor; the notes of one flush are folded per (kind, ref), the newest number kept",
+      "fields": {
+        "type": {"type": "string", "const": "note"},
+        "seq": {"type": "integer", "min": 1},
+        "kind": {"type": "string", "enum": ["actions.done", "actions.waiting", "chats.chats", "chats.requests", "connections.keys", "costs.cap", "costs.charges", "deck.reads", "results.results", "settings.permissions", "team.members", "work.items"]},
+        "ref": {"type": "string", "format": "uuid", "nullable": true},
+        "chat": {"type": "string", "format": "uuid", "nullable": true}
+      }
+    },
+    "reset": {
+      "when": "the cursor cannot be continued: below the oldest note kept, a note the person can no longer read, or above the newest; every screen reads everything it shows again, once",
+      "fields": {
+        "type": {"type": "string", "const": "reset"},
+        "after": {"type": "integer", "min": 0}
+      }
+    },
+    "again": {
+      "when": "the window ended (60 s without a note): the tab connects again at once with after=seq",
+      "fields": {
+        "type": {"type": "string", "const": "again"},
+        "seq": {"type": "integer", "min": 0}
+      }
+    },
+    "closed": {
+      "when": "the line ends for good: 4403 the membership was removed or the role changed, 4401 the sign-in ended or the token was refused; nothing follows it",
+      "fields": {
+        "type": {"type": "string", "const": "closed"},
+        "code": {"type": "integer", "enum": [4401, 4403]}
+      }
+    }
+  }
+}

@@ -149,7 +149,7 @@ def lose(monkeypatch, method, *, happens=True, look=True):
 
 @pytest.fixture(autouse=True)
 def with_colleagues(monkeypatch):
-    """The whole follower is tested, also the part that waits for the owner's yes."""
+    """The whole follower is tested, also the part behind the OTHERS switch."""
     from services import task_calendar
     monkeypatch.setattr(task_calendar, 'OTHERS', True)
 

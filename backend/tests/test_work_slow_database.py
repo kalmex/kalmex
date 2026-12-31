@@ -1,4 +1,4 @@
-"""S18.320: what the work does when its database does not answer. Offline: no database, no model.
+"""What the work does when its database does not answer. Offline: no database, no model.
 
   - a work whose database is away stands down with its checkpoint (WorkAway), never writes "failed"
   - one rule asks again, once: paid_call and WorkDb hold no retry of their own beside services/db_retry.py
@@ -74,7 +74,7 @@ def test_the_business_context_read_holds_no_retry_of_its_own():
     assert 'for attempt' not in src and 'retry' not in src.lower() and 'sleep' not in src
 
 
-# ------------------------------------------------------------------ the three planted mistakes nobody caught (check of 18fa16b1)
+# ------------------------------------------------------------------ three mistakes no test caught before
 
 def test_every_event_and_note_has_a_unique_id_for_retries(monkeypatch):
     from services.brain.record import DbRecord

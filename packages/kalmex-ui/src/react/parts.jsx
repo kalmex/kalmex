@@ -85,8 +85,8 @@ export function passProps(props) {
 
 /**
  * Someone's data on a screen: a person's own words, a model's answer, a chat's title, a business's name, figure or
- * chosen place. The one place the data marker of the visible-string check is written: tools/journeys/visible_lines.mjs
- * reads it on every rendered screen. of: "person" | "model" | "business"; a slot that holds data only sometimes passes its own `of`
+ * chosen place. The one place the data marker of the visible-string check is written: the browser journeys
+ * read it on every rendered screen. of: "person" | "model" | "business"; a slot that holds data only sometimes passes its own `of`
  * (undefined: the text is drawn plain, and the visible-string check reads it as a line). block: the data is made of
  * blocks (a model's answer with its paragraphs and tables, a person's whole line), drawn in a block that finds its
  * own direction (dir="auto"; an inline isolate would hide the text from the direction of the line around it) and keeps
@@ -243,7 +243,7 @@ export function Picture({ src, alt, width, height, open, waiting, onOpen, ...res
  * type="password" (a password, a key, any secret) always has one eye inside the field that shows or hides what is
  * typed; revealLabel names it for screen readers. multiline (rows): a text area for longer words (notes).
  */
-// What is typed stands at its own side: Hebrew at the right, English at the left (owner, 27 Dec: a Hebrew draft stood at the left)
+// What is typed stands at its own side: Hebrew at the right, English at the left
 export const Field = forwardRef(function Field({ label, type = "text", placeholder, value, defaultValue, onChange, revealLabel, glass, multiline, rows = 3, ...rest }, ref) {
   if (!label) throw new Error("Kalmex Field needs a label");
   const t = useKalmexT();
@@ -552,8 +552,7 @@ export function MenuFold({ id, icon, title, label = title, action = null, note, 
  *  figures: a table of figures (an answer's table, a form of fields in an answer): no value is ever cut. Its cells wrap
  *  between words and never clip; its columns are never narrower than their longest word (by default one per head,
  *  `minmax(min-content, 1fr)`; a caller's own `cols` gives each a `min-content` minimum), so a figure never breaks
- *  inside, and a table wider than its room scrolls sideways inside its own focusable region (S28 - CHAT-PANEL-NARROW
- *  fix 1). */
+ *  inside, and a table wider than its room scrolls sideways inside its own focusable region. */
 export function Table({ cols, head = [], label, stack = true, end = false, figures = false, children, ...rest }) {
   // a table of figures: by default one column per head, each at least its longest word
   const template = cols || (figures ? `repeat(${Math.max(1, head.length)}, minmax(min-content, 1fr))` : "1fr");

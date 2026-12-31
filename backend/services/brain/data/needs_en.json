@@ -1,5 +1,5 @@
 {
-  "about": "S18 - B6-P1: the labels of the needs tools declare (CONTRACT 8.1, the fields of the one fill-in form, 8.3), by each Need's `label_key` (services/agent/tools.py). English only until the language system; the owner of en.json merges these keys into it.",
+  "about": "The labels of the needs tools declare (the fields of the one fill-in form), by each Need's `label_key` (services/agent/tools.py). English only until the language system; these keys are to be merged into en.json.",
   "need.recipient": "Recipient",
   "need.purpose": "Purpose",
   "need.what": "What",

@@ -69,35 +69,10 @@ def take(text, keys, release=None):
     return re.sub(r' +(?=[.,!?]|$)', '', REF.sub('', text))
 
 
-def repeat_note(rows, person, keys):
-    """Only references to visible conversation replies. The screen reads the words from those rows."""
-    decision = REPEAT_KEYS.intersection(keys)
-    if len(decision) != 1:
-        return None
-    replies = [r for r in reversed(rows) if r.get('author_id') == person
-               and (r.get('answer') or {}).get('text') and r['answer'].get('written_by') != 'work']
-    if not replies:
-        return None
-    if 'repeat:same' in decision:
-        return {'repeat': 'same'}
-    main = [int(k[5:]) for k in keys if k.startswith('main:')]
-    index = main[0] if main else 2
-    if len(main) <= 1 and 2 <= index <= len(replies):
-        return {'which': [str(replies[0]['id']), str(replies[index - 1]['id'])]}
-    return None
-
-
 def action(row):
     if row.get('status') == 'yes':
         return None
     return ACTIONS.get(row.get('reason_code')) or ('connect' if row.get('status') == 'needs_connection' else None)
 
 
-ANSWER_WORDS = 8          # a confirmation that deletes is at most this many words (the old plain-yes cap was 6)
 
-
-def short_answer(message: str) -> bool:
-    """A short answer of the person's own: few words, one line, no quote mark or code fence. Shape only, no word list."""
-    text = str(message or '').strip()
-    return (bool(text) and len(re.findall(r'\w+', text, re.UNICODE)) <= ANSWER_WORDS and '\n' not in text
-            and not any(mark in text for mark in ('"', '\u201c', '\u201d', '\u05f4', '```', '>')))

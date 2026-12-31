@@ -53,7 +53,7 @@
   "chat.check.ok": "Passed",
   "chat.check.failed": "Failed",
   "chat.check.not_tested": "Not tested",
-  "about": "B4's words for the plan card and the work's plain answers, by the keys the database and the engine write (notes of an answer, reasons of a plan version, reason codes). English only until the language system; the screen (S14 - B7) takes these into the translation file when it draws the card. A sentence the database writes into an answer is the same as here. B5 (P3a): the conversation role's words, nested under chat; the ability words of P2 (ability.*) copied in unchanged (P2-SPEC 3).",
+  "about": "The words for the plan card and the work's plain answers, by the keys the database and the engine write (notes of an answer, reasons of a plan version, reason codes). English only until the language system; the screen takes these into the translation file when it draws the card. A sentence the database writes into an answer is the same as here. The conversation role's words are nested under chat; the ability words (ability.*) are copied in unchanged.",
   "chat": {
     "pictures": {
       "label": "Picture {n} of {total}, sent with this message",

@@ -217,13 +217,13 @@ def log_dir() -> Path | None:
 
 ID_IN_PATH = re.compile(r'/(?:[0-9a-fA-F-]{8,}|\d+)(?=/|$)')
 
-# handlers of other features that configure() keeps: the in-process error ring and S05's EU copy of the
+# handlers of other features that configure() keeps: the in-process error ring and the EU copy of the
 # logs (services/log_store.py)
 KEEP_HANDLERS = ('_Ring', 'EuLogStore')
 
 
 class EuCopyFormatter(logging.Formatter):
-    """The line of S05's EU copy (kalmex_service_logs.message): the message as before, then the business,
+    """The line of the EU copy (kalmex_service_logs.message): the message as before, then the business,
     person and request or job id, so one search of that table also answers what one business did:
     message like '%workspace=<id>%' and at > now() - interval '1 hour'."""
 
@@ -241,7 +241,7 @@ class EuCopyFormatter(logging.Formatter):
 
 
 def keep_eu_copy():
-    """Switch on S05's EU copy of the logs (when KALMEX_LOG_STORE is on) with the same business, person
+    """Switch on the EU copy of the logs (when KALMEX_LOG_STORE is on) with the same business, person
     and request id as the JSON lines. Called by main.py and worker.py after configure()."""
     try:
         from services import log_store

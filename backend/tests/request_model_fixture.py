@@ -21,8 +21,8 @@ def for_work(choose: Callable[[str], Choice], *, work_kind: str = 'long') -> dic
     job = choose('jobs')
     out = {'option': f'{job.model}@{job.effort}' if job.model and job.effort else job.model, **_stored(job)}
     if job.local is not None and not job.local.setup.cloud_fallback:
-        # the work runs on the person's own model and they did not allow a cloud model: no web search and no cloud call at all
-        # (E6 point 6); the work says what it could not do
+        # the work runs on the person's own model and they did not allow a cloud model: no web search and no cloud call at all;
+        # the work says what it could not do
         search = Choice('search', None, dropped=(('local', '', 'cloud_not_allowed'),))
         out['search'] = _stored(search)
         return out
@@ -62,7 +62,7 @@ class WorkModels:
         if not isinstance(model, str) or not model:
             return Choice(kind, None)
         if kind == 'jobs' and model.startswith('local:') and row.get('layer') == 'local':
-            # the author's own model (E6 point 6): not in the catalogue by design; whether it may run is read again, as the
+            # the author's own model: not in the catalogue by design; whether it may run is read again, as the
             # call starts (local_models.job_ready), and the search kind never takes one
             return Choice(kind, model, 'local', None, 'local')
         cat = catalog.default()

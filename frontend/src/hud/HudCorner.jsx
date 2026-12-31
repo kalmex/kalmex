@@ -3,7 +3,7 @@
 // bottom corner the chat menu (new / name / export / chats), the work launcher and the modes menu.
 //
 // What changed: every control is a kit part (icon buttons, menus in a glass panel), so the main screen's
-// buttons are one family with the rest of the app (feedback item 29); words come from the translation
+// buttons are one family with the rest of the app; words come from the translation
 // file. Positions use logical sides (inset-inline-end), so a
 // right-to-left language mirrors them; the anchors are the original's.
 import { isRefusal } from '../shell/backend/refusal.js'
@@ -15,7 +15,7 @@ import { LanguageButton } from '../shell/ui/pieces.jsx'
 import { WorkLauncher } from './work/WorkLauncher.jsx'
 
 /** One foldable CHAT control: new chat, name, export. The list is a kit popover above its button, grown
- *  toward the screen's middle, always wholly on screen (feedback item 46). */
+ *  toward the screen's middle, always wholly on screen. */
 function ChatMenu({ onNew, onSave, onExport, onChats, exportMsg }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -31,7 +31,7 @@ function ChatMenu({ onNew, onSave, onExport, onChats, exportMsg }) {
             <MenuItem icon="plus" data-testid="new-chat-btn" onClick={run(onNew)}>{t('hud.chatMenu.new')}</MenuItem>
             <MenuItem icon="save" data-testid="save-chat-btn" onClick={run(onSave)}>{t('hud.chatMenu.name')}</MenuItem>
             <MenuItem icon="copy" data-testid="export-chat-btn" onClick={run(onExport)}>{isRefusal(exportMsg) ? <RefusalText value={exportMsg} /> : exportMsg || t('hud.chatMenu.export')}</MenuItem>
-            {/* the person's chats (S13's list, feature 4.1): open another one or start a new one*/}
+            {/* the person's chats: open another one or start a new one*/}
             {onChats ? <MenuItem icon="chat" data-testid="chats-btn" onClick={run(onChats)}>{t('hud.chatMenu.chats')}</MenuItem> : null}
           </Menu>
         </Popover>
@@ -41,7 +41,7 @@ function ChatMenu({ onNew, onSave, onExport, onChats, exportMsg }) {
 }
 
 /** The modes menu: a kit popover above the diamond button, sized to its rows, never past the screen's
- *  edge and never scrolling (feedback item 46). Each row is a compact kit row: the label, then its value
+ *  edge and never scrolling. Each row is a compact kit row: the label, then its value
  *  or state at the end. */
 export function ModeMenu({ wavesOn, onToggleWaves, onModel, flowOn, onToggleFlow }) {
   const { t } = useTranslation()

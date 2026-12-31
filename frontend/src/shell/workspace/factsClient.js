@@ -1,6 +1,5 @@
-// The facts of the open business (feature 3.2, S15 rebuilt on the agent runtime) through the shell's backend client
+// The facts of the open business through the shell's backend client
 // (it names the person and the open business on every request).
-//
 //   createFactsClient({ backend })
 //   client.list(view, offset)          -> { facts, total, next_offset, mode, can_confirm, today, cut, answer_rules }
 //                                         view: all | business | mine | shared | waiting
@@ -9,7 +8,6 @@
 //                                         value comes back waiting for confirmation)
 //   client.forget(id)                  -> { forgotten, places }: hidden until restored. A refusal throws.
 //   client.confirm(id)                 -> the confirmed fact (owners and admins; the backend checks)
-//
 // Errors throw Error { status, code, message }. Every fact carries its origin: the exact words, when, who (name and
 // role) and how (in chat, in pasted text, second-hand, in this window); `corrects` says when the earlier statement it
 // replaced was made (never its value).

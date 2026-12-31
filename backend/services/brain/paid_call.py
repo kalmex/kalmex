@@ -12,7 +12,7 @@ from services import db_retry
 
 logger = logging.getLogger(__name__)
 
-# landed's own limit in seconds, read at every call (P5-DESIGN R4): the database client's own worst case for one write,
+# landed's own limit in seconds, read at every call: the database client's own worst case for one write,
 # which is the work's patience under the one rule for a slow database (services/db_retry.py) and one ask more. An
 # engine whose write hangs this long has lost its lease anyway (it is 30 s): its write then finds the lease taken.
 LANDED_SECONDS = db_retry.PATIENCE_SECONDS + db_retry.ASK_SECONDS
@@ -27,7 +27,7 @@ def _retrieve(task) -> None:
         task.exception()
 
 
-# the end of the read a paid write runs inside (P5-DESIGN R5, fix round 1 S4): a write inside a read waits at most what
+# the end of the read a paid write runs inside (the paid write runs inside it): a write inside a read waits at most what
 # remains of the read, so the read ends within its own limit even when its paid write hangs
 # (end, span): the end on the monotonic clock and the block's own length; `end - now` is a difference of two large
 # floats, which can exceed the block's own seconds by a rounding step when the clock has not moved (Windows reads it in
@@ -38,7 +38,7 @@ _READ_ENDS: contextvars.ContextVar[tuple[float, float] | None] = contextvars.Con
 @contextlib.contextmanager
 def within(seconds: float):
     """The paid writes made inside this block wait at most until `seconds` from now (a read's limit); a block inside
-    another never lengthens it (the smaller of the two ends, N5)."""
+    another never lengthens it (the smaller of the two ends)."""
     ends = (time.monotonic() + float(seconds), float(seconds))
     outer = _READ_ENDS.get()
     token = _READ_ENDS.set(ends if outer is None or ends[0] < outer[0] else outer)
@@ -51,7 +51,7 @@ def within(seconds: float):
 
 def _limit(seconds) -> float:
     """landed's wait: LANDED_SECONDS, or a caller's smaller finite positive limit (anything else: NaN, infinity, zero,
-    a negative, not a number, falls back to LANDED_SECONDS; fix round 1 S7); inside a read, never past the read."""
+    a negative, not a number, falls back to LANDED_SECONDS); inside a read, never past the read."""
     top = float(LANDED_SECONDS)
     if seconds is not None:
         try:
@@ -72,7 +72,7 @@ async def landed(aw, *, seconds: float | None = None, end: bool = False):
     landed, and is raised again afterwards. The wait has its own limit (`_limit`: LANDED_SECONDS,
     a smaller limit of the caller, never past the read it runs inside): past it a cancel is raised, else
     WriteNotLanded; an end step (`end=True`, the settle after an answer or the release) logs instead of raising, so an
-    answer in hand is kept (P5-DESIGN R4)."""
+    answer in hand is kept."""
     limit = _limit(seconds)
     loop = asyncio.get_running_loop()
     task = asyncio.ensure_future(aw)

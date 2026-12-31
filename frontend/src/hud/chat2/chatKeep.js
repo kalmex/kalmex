@@ -1,9 +1,8 @@
-// S28 - CHAT-PANEL-NARROW fix 2: the one home of what a person is doing in the chat (the words being typed, the files
+// The one home of what a person is doing in the chat (the words being typed, the files
 // attached, the result opened, the place read in the transcript, the open model menu, the answers given in an open
 // card), outside both layouts. The computer's HUD (HudScreen.jsx) and the phone page (PhoneChat.jsx) each draw their
 // own chat screen, and the app swaps one for the other when the window crosses the phone switch (shell/phone.js PHONE,
 // on either axis) or when the route changes; each screen reads and writes this store, so the swap keeps all of it.
-//
 // The store lives in the shell, above the routes (shell/App.jsx `ChatKeepScope`), one per signed-in person and open
 // business: a new person or business starts empty, so nothing typed for one business shows in another. It is held in
 // memory except for a one-use version transfer; nothing in it is sent anywhere. A screen drawn without a store (a test

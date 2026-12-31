@@ -1,6 +1,6 @@
-"""S18 - FIGURES-STRUCTURE-NOT-FIGURES: structure is never a figure; the person's own words are proven by the person.
+"""Structure is never a figure; the person's own words are proven by the person.
 
-The green builder's finding (db/tests/test_agent_runtime_db.py 3b, 4 and 5): once records were read, "Step 1:" of a
+Seen in db/tests/test_agent_runtime_db.py: once records were read, "Step 1:" of a
 background message was held against the invoices' amounts, and the person's own "Monday" in a schedule's title was
 held against the invoices' dates. Two rules, each in one place in the figures reader (services/agent/evidence/values.py):
 
@@ -8,7 +8,7 @@ held against the invoices' dates. Two rules, each in one place in the figures re
               its words (`_label_re`, `_counters`): a bare counter that is the first token of its line or heading
               ("1.", "2)", "## 1. Plan"); a word and a counter ("Step 3:") only when the same word marks the
               neighbouring list line. A word followed by a number on its own ("Overdue 12:") is a figure;
-  the person  a value the person wrote in this request is given, whatever it is about (S18.316: whose figure it is,
+  the person  a value the person wrote in this request is given, whatever it is about (whose figure it is,
               is never asked).
 
 A figure that nothing read and nothing the person wrote holds is missing, wherever it stands.

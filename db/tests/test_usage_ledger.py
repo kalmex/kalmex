@@ -1,4 +1,4 @@
-"""Feature 2.3, the usage ledger: go/no-go tests 2 to 5 on the real database, the real meter (the httpx
+"""The usage ledger: tests on the real database, the real meter (the httpx
 transports wrapped by services/usage/meter.py) and a fake model provider in the Anthropic shape.
 
   2 crash between reserve and settle: 20 processes killed after their reservation, before the answer;
@@ -10,8 +10,6 @@ transports wrapped by services/usage/meter.py) and a fake model provider in the 
     of the receipts exactly; overshoot at most $0.10.
   5 every charge tagged: 0 charges without business, feature, and specialist or build; a person's request,
     a job and a retried, timed-out and cut attempt each recorded.
-
-Reports: docs/evidence/s11/test-2.3-*.json (with KALMEX_EVIDENCE_DIR).
 """
 from __future__ import annotations
 
@@ -27,8 +25,8 @@ import httpx
 import psycopg
 import pytest
 
-from db.tests.s11_evidence import write
-from db.tests.s11_fakes import BACKEND, ROOT, FakeProvider, WorkerProcess, worker_env
+from db.tests.job_reports import write
+from db.tests.job_worker_fakes import BACKEND, ROOT, FakeProvider, WorkerProcess, worker_env
 
 
 @pytest.fixture(scope='module')
@@ -110,7 +108,7 @@ def test_2_crash_between_reserve_and_settle(app_stack, fake):
     env = worker_env()
     for k in range(20):
         job = new_job(c, ws)
-        p = subprocess.Popen([sys.executable, '-m', 'db.tests.s11_metered_call', ws, job['id'], fake.url, '60'],
+        p = subprocess.Popen([sys.executable, '-m', 'db.tests.job_metered_call', ws, job['id'], fake.url, '60'],
                              cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         end = time.time() + 60
         while time.time() < end and not rows(c, ws, 'build = %s', (f"job:{job['id']}",)):

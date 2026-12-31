@@ -60,8 +60,8 @@ def test_the_background_route_is_the_one_read_of_work_with_the_person(monkeypatc
 
 @pytest.mark.needs_source('tools/guards/old-code.json')
 def test_the_work_departments_guards_pass_on_the_repository():
-    """G2 (and its routes), G3, G4 (with `not_read`), G6, G10 and G15 on the repository: a planted mistake of the
-    slice's list fails one of them here (db/tools/registry_work_mutations.py)."""
+    """G2 (and its routes), G3, G4 (with `not_read`), G6, G10 and G15 (services/registry/guard.py) on the repository: a planted mistake
+    fails one of them here."""
     from services.registry import guard
     r = guard.load()
     assert guard.g2(r) + guard.g2_routes(r) + guard.g3(r) + guard.g4(r) + guard.g6() + guard.g10(r) + guard.g15(r) == []
@@ -137,7 +137,7 @@ def test_saved_open_never_reads_or_saves_the_starter(monkeypatch):
 
 
 def test_deck_sizes_one_table_for_the_editor_and_every_save():
-    """Fix round 2: a size the table does not offer (the card's actions row would not fit beside its least content) is
+    """A size the table does not offer (the card's actions row would not fit beside its least content) is
     refused on save, every size it offers is accepted, the starting deck obeys it, and the deck answers carry it."""
     from routers import saved_decks as route
     from services import saved_decks
@@ -190,7 +190,7 @@ def test_deck_sizes_table_is_refused_when_broken(monkeypatch, tmp_path):
         saved_decks.table.cache_clear()
 
 
-# HOME-SCREEN M4: the backend half of "one table for the editor and every save" proven on fixed answers. The cases are
+# The backend half of "one table for the editor and every save" proven on fixed answers. The cases are
 # written by hand (tests/fixtures/deck_size_cases.json) and the editor's test reads the same file, so a rule that
 # drifts on either side (a narrowest width that ignores the height, an off-by-one) fails here or there.
 DECK_SIZE_CASES = json.loads((Path(__file__).parent / 'fixtures' / 'deck_size_cases.json').read_text(encoding='utf-8'))['cases']
@@ -281,7 +281,7 @@ def test_deck_save_route_refuses_every_size_the_table_does_not_offer(deck_route)
 
 
 def test_deck_restore_and_undo_go_through_the_same_table(deck_route):
-    """HOME-SCREEN M3: a version saved before the table (or before it changed) never comes back through a restore or an
+    """A version saved before the table (or before it changed) never comes back through a restore or an
     undo: the route refuses it plainly (deck_version_size) and the database is not asked; a version the table offers
     comes back; a stale revision is refused before anything is read as the version to bring back."""
     client, calls, given = deck_route

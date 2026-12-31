@@ -6,7 +6,7 @@
 //   entranceArmed()        the main view asks whether to play it
 //   finishEntrance()       played or skipped: it will not play again until the next log-in
 //   holdGuestRedirect()    the log-in screen keeps itself on screen while its form folds into the orb
-//   TIMELINE, PARTS        when each part of the main view arrives (seconds)
+//   TIMELINE               when each part of the main view arrives (seconds)
 //   entranceLetsThrough()  which press still reaches the chat during the entrance
 
 const KEY = 'kalmex.entrance'
@@ -104,10 +104,6 @@ export function boilAt(t) {
 }
 /** Before the timeline: the background only while the view mounts (ms): at least `min`, at most `max`. */
 export const HOLD = Object.freeze({ min: 350, max: 1300 })
-export const PARTS = Object.freeze(['orb', 'core', 'frame', 'corners', 'bars', 'windows'])
-
-/** Under prefers-reduced-motion the entrance is one short fade of the whole view. */
-export const REDUCED_MS = 360
 
 export const prefersReducedMotion = () =>
   typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches

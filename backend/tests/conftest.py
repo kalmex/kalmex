@@ -67,7 +67,7 @@ def flags_read_and_none_on(monkeypatch):
 @pytest.fixture(autouse=True)
 def businesses_run_unless_paused_here(monkeypatch):
     """No database here: a business is not paused unless a test pauses it (autonomy.set_memory_pause). The product
-    reads the switch and fails closed (S18 - REGISTRY-SLICE-3: the work engine reads it before every step)."""
+    reads the switch and fails closed (the work engine reads it before every step)."""
     from services.agent import autonomy
     monkeypatch.setattr(autonomy, '_memory_default', False)
     yield
@@ -75,7 +75,7 @@ def businesses_run_unless_paused_here(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_model_skipped_from_another_test():
-    """The skip mark of a model that paused (S10 - MODEL-SELECTOR-M5, services/ai/pauses.py) is this process's memory:
+    """The skip mark of a model that paused (services/ai/pauses.py) is this process's memory:
     each test starts and ends with none, as a fresh server process does."""
     from services.ai import pauses
     pauses.clear()

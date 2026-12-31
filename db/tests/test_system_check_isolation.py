@@ -1,4 +1,4 @@
-"""S114: real local authorization and worker liveness; no external credentials."""
+"""Real local authorization and worker liveness; no external credentials."""
 import httpx
 import psycopg
 import pytest
@@ -6,7 +6,7 @@ import pytest
 pytestmark = pytest.mark.isolation
 
 
-def test_s114_worker_and_cross_business_refusal(app_stack):
+def test_worker_and_cross_business_refusal(app_stack):
     s = app_stack
     a, wa = s.owner_with_workspace('Check A')
     b, wb = s.owner_with_workspace('Check B')
@@ -25,8 +25,8 @@ def test_s114_worker_and_cross_business_refusal(app_stack):
         assert rpc(a.token, wa, wa, 'kalmex_worker_settings').json() == ['ONE', 'TWO']
         c.execute("insert into kalmex_private.worker_heartbeats(worker_id,configured_names) values ('other',array['TWO'])")
         assert rpc(a.token, wa, wa, 'kalmex_worker_settings').json() == ['TWO']
-        assert rpc(b.token, wb, wa).status_code in (401, 403), 'S114 worker cross-business access'
-        assert rpc(b.token, wa, wa).status_code in (401, 403), 'S114 worker header forgery'
+        assert rpc(b.token, wb, wa).status_code in (401, 403), 'worker cross-business access'
+        assert rpc(b.token, wa, wa).status_code in (401, 403), 'worker header forgery'
         c.execute("update kalmex_private.worker_heartbeats set seen_at=now()-interval '121 seconds'")
         assert rpc(a.token, wa, wa).json() is False
         c.execute('set role authenticated')
@@ -36,7 +36,7 @@ def test_s114_worker_and_cross_business_refusal(app_stack):
             c.execute('select public.kalmex_check_worker(%s)', (wa,))
         c.execute('reset role')
     refused = s.call('POST', '/system-check/run', b.token, wa)
-    assert refused.status_code == 403, 'S114 explicit check cross-business access'
+    assert refused.status_code == 403, 'explicit check cross-business access'
     response = s.call('POST', '/system-check/run', b.token, wb)
     assert response.status_code == 200
     assert {r['key'] for r in response.json()} >= {'worker', 'database', 'ai_keys'}

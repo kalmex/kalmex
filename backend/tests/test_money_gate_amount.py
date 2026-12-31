@@ -1,6 +1,6 @@
-"""MONEY-GATE-AFTER-LANDING: the reserved amount is proved by what it does, not by reading its source.
+"""The reserved amount is proved by what it does, not by reading its source.
 
-The documented formula (docs/evidence/money-gate-after-landing/DECISIONS.md, fix rounds 2 and 3; the database's
+The documented formula (the database's
 work_call_amount_v2 and work_closing_v2): one call is priced at
 
     input x rate in + output x rate out + searches x the search fee        (a model call; input is call_input_tokens
@@ -14,9 +14,9 @@ call's own input size (the long-prompt tier), times the provider's cache-write m
 cache mark, per token; a model the catalogue does not price takes prices.json's unpriced rates. Every count is the
 plan's own: the body's bound (after a measured call: the measured input, the answer in its billed unit and what was
 added), the wire output cap, the search uses, the pictures and pages at the routing data's sizes, the model's window.
-The database stores each amount at its own precision, rounded up (fix round 3).
+The database stores each amount at its own precision, rounded up.
 
-The plans are built from the data, never listed by hand (fix round 3, check 3 H1):
+The plans are built from the data, never listed by hand:
   - work calls: one per provider and model family the business's model setting can choose for work
     (services/ai/selection.candidates of the work kind), each family's model at its long-prompt tier when it has one,
     and the lead family in every work mode of the routing data, every cache lifetime of the catalogue and every call
@@ -30,7 +30,7 @@ The plans are built from the data, never listed by hand (fix round 3, check 3 H1
     history of a work call and the closing room a side call carries are payload numbers the walks change;
   - the reservation's code is run with every plan while its branches are recorded: a branch no plan reaches fails.
 
-Proofs, all offline (the database's half is db/tests/test_money_gate_amount_db.py):
+Proofs, all offline:
   1. Golden: for every plan in both contexts, the whole payload that metered.call and WorkSpend.reserve hand to the
      open equals the payload computed here by hand from the data files.
   2. The walks: every number of every data file the reservation may depend on and every input of every plan is changed
@@ -244,8 +244,8 @@ def plans() -> tuple[dict, dict]:
     D = _load()
     models, routing = D['catalogue']['models'], D['routing']['search']
     work, side = {}, {}
-    # work calls: every model the model setting can choose for work (its allowed values, not one per family: fix
-    # round 4, check 4 H1), each with its own rates, cache rate, window and tier, and its approved inputs (its own
+    # work calls: every model the model setting can choose for work (its allowed values, not one per family),
+    # each with its own rates, cache rate, window and tier, and its approved inputs (its own
     # cache-read rate among them) in the first work mode after long
     jobs = _selectable(['jobs'])
     other_mode = next(mode for mode in routing['modes'] if mode != 'long')
@@ -456,7 +456,7 @@ def _route(D: dict, kind: str) -> dict:
 def _search_bound(D: dict, model: str, uses: int, output: int, cache: str = '', opening: int = 0) -> dict:
     row = D['catalogue']['models'][model]
     if row['provider'] == 'openai':
-        # S10.33: the page's 128k search window plus the request's own text (at least the floor), per step, one step
+        # The page's 128k search window plus the request's own text (at least the floor), per step, one step
         # more than the searches; the price step is read on one step, not on the sum
         sr = D['routing']['search']
         step = min(int(row['context_tokens']),
@@ -472,7 +472,7 @@ def _inputs(D: dict, model: str, search_model: str, kind: str) -> dict:
     """The price inputs a think or quick work sends with each call (the approved inputs of a long work)."""
     est = D['estimate']
     # the card check is priced on the fixed check model when it is of the job model's own provider, else on the job model
-    # itself (ANY-PROVIDER, S10.33: nothing of a business with only an OpenAI or Google key is priced on Anthropic)
+    # itself (nothing of a business with only an OpenAI or Google key is priced on Anthropic)
     from services.ai import catalog as _catalog
     check_model = est['check_model'] if _catalog.provider_for(est['check_model']) == _catalog.provider_for(model) else model
     do, check, search = (_per_million(D, name, 0) for name in (model, check_model, search_model))
@@ -482,13 +482,13 @@ def _inputs(D: dict, model: str, search_model: str, kind: str) -> dict:
              'search_out': search['output'] / 1e6}
     route = _route(D, kind)
     opening = 0 if kind == 'long' else route['max_added_per_call']
-    # a short work's searches run on its own search model (core-dev a482868f): its bound is that model's window
+    # a short work's searches run on its own search model: its bound is that model's window
     bounded = route['model'] if kind == 'long' else search_model or route['model']
     return {'model': model, 'provisional': bool(est.get('provisional', False)),
             'tokens': {**est['tokens'], 'max_added_per_call': route['max_added_per_call']}, 'band': dict(est['band']),
             'auto_start_margin': float(est['auto_start_margin']), 'rates': rates,
             'fees': {'search': float(D['prices']['tools']['anthropic:web_search']['per_call'])},
-            'search_price_known': True,       # S18.334: the table has the price of every search model in it
+            'search_price_known': True,       # The table has the price of every search model in it
             'search_bound': _search_bound(D, bounded, route['max_uses'], route['max_output'], opening=opening)}
 
 
@@ -920,7 +920,7 @@ def test_the_plans_are_built_from_the_data():
     D = _load()
     work, side = plans()
     models = D['catalogue']['models']
-    # every model the setting can choose for work, not one per family (fix round 4, check 4 H1): its own call, its
+    # every model the setting can choose for work, not one per family: its own call, its
     # pictures (its window) and its approved inputs (its own cache-read rate) in a work mode other than long
     jobs = _selectable(['jobs'])
     assert set(jobs) == {p['model'] for p in work.values() if p['model'] in models}
@@ -952,13 +952,13 @@ def test_the_plans_are_built_from_the_data():
     assert len(_keys()) == 2 * (len(work) + len(side))
 
 
-# The usage shapes a charge prices (fix round 5, check 5 H1): an answer's input is plain, written to the cache at the
+# The usage shapes a charge prices : an answer's input is plain, written to the cache at the
 # lifetime the call asks for, or read from the cache, and its output may count the thinking apart. Every model's call
 # is answered in each shape, in its provider's own wire shape, and charged by the path that charges it.
 SHAPES = ('plain', 'write', 'read', 'mixed')
 # What a charge path reads from a dialect's wire beyond plain input, cache reads, output and thinking: the work call's
 # provider client (services/ai/*_adapter.py usage()) and the side call's meter (services/usage/meter.Call.cost). The
-# meter reads no OpenAI cache-write field and no Google tool-use prompt count (DECISIONS.md, fix round 5). A field a
+# meter reads no OpenAI cache-write field and no Google tool-use prompt count. A field a
 # charge prices that no shape names fails the own-row test (_priced_fields), so this list cannot fall behind the code.
 CARRIES = {('work', 'messages'): {'write'}, ('work', 'responses'): {'write'}, ('work', 'google'): {'tool_use'},
            ('side', 'messages'): {'write'}, ('side', 'responses'): {'write'}, ('side', 'google'): {'tool_use'}}
@@ -1138,10 +1138,10 @@ def _priced_fields(charge) -> set[tuple]:
 
 
 def charged_side_plans() -> dict:
-    """The side calls whose charge is compared with a model's own row (fix round 5): the meter charges whatever model a
+    """The side calls whose charge is compared with a model's own row : the meter charges whatever model a
     side call names at that model's row, so every priced model of the catalogue whose provider the meter prices on a
-    model-call shape, not only the models the setting can choose today (merging core-dev f8d14e1c made pictures a
-    runtime kind, leaving no OpenAI or Google model choosable for a side call, while the meter still charges them): on
+    model-call shape, not only the models the setting can choose today (pictures are a
+    runtime kind, so no OpenAI or Google model is choosable for a side call, while the meter still charges them): on
     each model-call shape of its provider, a plain call and a cached call naming no output cap (the walk's own plans
     where it has them)."""
     from services.usage import meter

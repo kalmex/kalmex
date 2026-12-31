@@ -1,4 +1,4 @@
-"""S15.30 - forget in the chat asks in Kalmex's own line and forgets after one yes (acceptance, offline).
+"""Forget in the chat asks in Kalmex's own line and forgets after one yes (acceptance, offline).
 
 Why it failed: deleting is "Ask first" by default and the chat's forget had no way to ask, so it refused and pointed to
 another window. The general feature: an action that is "Ask first" has a way to be asked where it is asked for: Kalmex's
@@ -56,7 +56,7 @@ def test_no_old_dead_end_text_is_left():
     assert 'do not ask it yourself' in facts_chat.WORDS['ask']
 
 
-# ------------------------------------------------------------------ rule 56 check of S18.398 (21 Dec)
+# ------------------------------------------------------------------ further checks
 
 
 @pytest.mark.parametrize('code, attempts', [('40001', 2), ('42501', 1)])

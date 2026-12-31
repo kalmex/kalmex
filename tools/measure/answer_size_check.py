@@ -1,4 +1,4 @@
-"""The answer-size checker of S18 - B5-P3B ACCEPTANCE section 6 (18.46): pure, stdlib only, a test tool.
+"""The answer-size checker: pure, stdlib only, a test tool.
 
 It measures a committed answer text against one row of tests/data/answer_size_kinds.json (the one kinds file; the
 fake test and the paid run both read it through `load_kinds` here):
@@ -9,10 +9,10 @@ fake test and the paid run both read it through `load_kinds` here):
     offer   the closing question: the number of question sentences at the very end of the text (so two closing
             questions are two offers, and a question followed by a statement is no offer). On a broad kind (points
             asked for), a closing line that is not a list line, after the points, is the one offer whether it asks
-            or states (18.46 asks for "one line offering more"). A social kind (`shape.social`: a greeting, thanks)
+            or states (such a kind asks for "one line offering more"). A social kind (`shape.social`: a greeting, thanks)
             may close with a question: it is no offer; nor is the question of an ask (its form is beside it).
 
-Corrections of the design review's 8.15 (Design 2): statement offers on broad kinds; points counted at the top level;
+Further rules: statement offers on broad kinds; points counted at the top level;
 a label of the ability list found when each of its words of four or more letters is in the text (a reply may group
 "Read email" and "Read payments" as "read email and payments"); the social closing line. Kind 4's points against a
 board of 3, kind 17's phrases and outcome, kind 18's modes are data in the kinds file.
@@ -271,7 +271,7 @@ def check(row: dict, text: str, outcome: str, *, business: dict, ack_quality: di
 # ------------------------------------------------------------------ the pass rule over runs
 
 def run_rule(rows: list[dict], results: list[dict]) -> dict:
-    """The pass rule of section 6 over `results` (each a `check` result with `n` added): every kind passes size,
+    """The pass rule over `results` (each a `check` result with `n` added): every kind passes size,
     shape and quality in at least 2 of its 3 runs (2/3 of the runs it had); no answer is over 1.5 times its limit;
     no specific kind ever closes with an offer. A kind with `needs_channel` and no results is skipped (it runs only
     once the front call carries a channel); any other kind with no results fails."""

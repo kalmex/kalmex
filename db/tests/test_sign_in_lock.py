@@ -1,7 +1,7 @@
-"""Feature 1.11: the sign-in lock lasts 15 minutes after the tenth failed try.
+"""The sign-in lock lasts 15 minutes after the tenth failed try.
 
-The S07 check found the lock counted in windows aligned to :00, :15, :30 and :45, so ten wrong passwords at
-12:14:5x locked the account for a few seconds only, and twenty tries fit across a quarter hour. Now the
+A lock counted in windows aligned to :00, :15, :30 and :45 would let ten wrong passwords at
+12:14:5x lock the account for a few seconds only, and twenty tries would fit across a quarter hour. So the
 failures and the lock keep their own times (kalmex_private.sign_in_attempt, called by the Supabase hook with
 now()). These tests call the decision with fixed times, straight in a migration-built database:
 
@@ -82,10 +82,15 @@ def test_tries_across_a_quarter_hour_are_counted_together(dsn):
 def test_the_hook_decides_with_the_clock_and_nobody_else_can_call_it(dsn):
     person = str(uuid.uuid4())
     with psycopg.connect(dsn, autocommit=True) as c:
-        out = c.execute('select kalmex_private.sign_in_attempt_hook(%s::jsonb)',
+        out = c.execute('select kalmex_private.sign_in_try_hook(%s::jsonb)',
                         (json.dumps({'user_id': person, 'valid': True}),)).fetchone()[0]
         assert out == {'decision': 'continue'}
-        for fn in ('sign_in_attempt(jsonb, timestamptz)', 'sign_in_attempt_hook(jsonb)'):
+        # a two-step code is counted by the decision above, at the clock's time
+        event = json.dumps({'user_id': person, 'factor_id': str(uuid.uuid4()), 'valid': False})
+        for i in range(11):
+            out = c.execute('select kalmex_private.sign_in_try_hook(%s::jsonb)', (event,)).fetchone()[0]
+            assert ('error' in out) == (i == 10), (i, out)
+        for fn in ('sign_in_attempt(jsonb, timestamptz)', 'sign_in_try_hook(jsonb)'):
             for role in ('anon', 'authenticated'):
                 allowed = c.execute('select has_function_privilege(%s, %s, %s)',
                                     (role, f'kalmex_private.{fn}', 'EXECUTE')).fetchone()[0]

@@ -2,15 +2,15 @@
 provider serves a model, what it supports, what it costs, what Kalmex measured on it, what the owner rates, which kinds
 of work it can do, whether it is light or heavy and whether it is ready for a kind.
 
-Three files with three writers and this one reader (guard GM2: nothing else opens them):
+Three files with three writers and this one reader (nothing else opens them):
   models.json             provider facts      the price check and the daily provider list
   catalogue/measured.json Kalmex's figures    the measurement runs only (record_measure; the speed probe today)
-  catalogue/ratings.json  the owner's ratings the orchestrator, from the owner's words in the weekly model review
+  catalogue/ratings.json  the owner's ratings from the weekly model review
 and two data files of rules: catalogue/kinds.json (the kinds of work, their needs and bars) and catalogue/rules.json
 (the light and heavy line, the kinds' version rule, the closed list of tags).
 
 Class, kinds and readiness are computed on every read from figures, never typed and never from an id or a label
-(guard GM3 renames every id and label and expects the same answers)."""
+(renaming every id and label gives the same answers)."""
 from __future__ import annotations
 
 import json
@@ -48,7 +48,7 @@ class ModelInfo:
     cache_min_tokens: int | None = None
     entry: Mapping[str, Any] | None = None
     # the `thinking` types the model accepts (Anthropic: adaptive, between_tools, disabled); None: not listed, no local
-    # check. The client refuses any other type before sending (docs/evidence/b5/DESIGN.md 6, F5)
+    # check. The client refuses any other type before sending
     thinking_types: tuple | None = None
 
 
@@ -87,7 +87,7 @@ def model_info(model: str, provider: str = '') -> ModelInfo:
 
 
 def label(model: str) -> str | None:
-    """The one name people read for a model (its catalog `label`, S18 - FIGURES-F1): the Models window and a breakdown
+    """The one name people read for a model (its catalog `label`): the Models window and a breakdown
     of costs by model read it here. None: not in the catalog (the caller's own rule names it)."""
     entry = data()['models'].get(str(model))
     return str(entry['label']) if entry and entry.get('label') else None
@@ -194,7 +194,7 @@ def source_transcription_models() -> Mapping[str, str]:
 # ------------------------------------------------------------------ the catalogue
 
 CLASSES = ('light', 'heavy')
-# what the catalogue computes and a file never holds (GM0): a typed value would be a second home of a computed fact
+# what the catalogue computes and a file never holds: a typed value would be a second home of a computed fact
 COMPUTED = ('class', 'light', 'heavy', 'kinds', 'ready', 'readiness')
 
 
@@ -204,7 +204,7 @@ def _catalogue_file(name: str, root: Path | None = None) -> Any:
 
 @dataclass(frozen=True)
 class Readiness:
-    """Whether a model is ready for a kind (design 3.3): it can do the kind, it is of the kind's class in the quick
+    """Whether a model is ready for a kind: it can do the kind, it is of the kind's class in the quick
     select, and it was measured for the kind and met every bar readiness needs. `reason` says why not (None: ready):
     cannot:<why> (cannot_do), retired, class:<its class>, no_bar (the kind has no bar yet), not_measured,
     not_measured:<bar>, under_bar:<bar>. A kind of rules.json ready_by_rating with no figures yet is ready on its rated
@@ -227,7 +227,7 @@ BAR_VALUES = {
     'lookups_share': lambda m: m.get('lookups_share'),
     'checked_share': lambda m: _share((m.get('jobs') or {}).get('checked'), (m.get('jobs') or {}).get('started')),
 }
-# the counts behind a share bar, for the reliability warning W6 ("got {{right}} of {{total}} right")
+# the counts behind a share bar, for the reliability warning ("got {{right}} of {{total}} right")
 RIGHT_OF_TOTAL = {
     'decision_share': lambda m: ((m.get('decision') or {}).get('right'), (m.get('decision') or {}).get('total')),
     'committed_share': lambda m: ((m.get('committed') or {}).get('committed'), (m.get('committed') or {}).get('turns')),
@@ -237,7 +237,7 @@ RIGHT_OF_TOTAL = {
 
 class Catalogue:
     """The catalogue over its five documents. Every answer is computed from figures and rules; no method reads a
-    model's id or label to decide anything (guard GM3)."""
+    model's id or label to decide anything."""
 
     def __init__(self, models_doc: Mapping[str, Any], measured: Mapping[str, Any], ratings: Mapping[str, Any],
                  kinds: Mapping[str, Any], rules: Mapping[str, Any]):
@@ -299,7 +299,7 @@ class Catalogue:
     def cannot(self, model: str, kind: str) -> str | None:
         """Why the model cannot do the kind (None: it can): the kind's needs against the model's capabilities and
         context. A figure the catalogue does not have is not met (`unknown:<need>`); a person's own local model does
-        no kind until Kalmex's format check on their computer exists and passed (local models design, step 2)."""
+        no kind until Kalmex's format check on their computer exists and passed."""
         spec = self.kind(kind)
         if self.entry(model) is None:
             return 'local_check' if self.free(model) else 'not_in_catalogue'
@@ -322,7 +322,7 @@ class Catalogue:
         return tuple(k for k in self.kinds() if self.cannot(model, k) is None)
 
     def kinds_shown(self, ability_rows) -> tuple:
-        """The kinds this deployment shows, by the rule of 'what can you do' (design Part 4): every ability row a kind
+        """The kinds this deployment shows, by the rule of 'what can you do': every ability row a kind
         names exists and has none of rules.json kind_hidden_statuses. `ability_rows`: services.brain.abilities.derive's
         rows for this business."""
         status = {row['key']: row['status'] for row in ability_rows}
@@ -345,7 +345,7 @@ class Catalogue:
         return out or None
 
     def class_of(self, model: str, on: date | None = None) -> str | None:
-        """light or heavy (design 3.3), from the output price in force on `on` and, when measured on the reply prompt,
+        """light or heavy, from the output price in force on `on` and, when measured on the reply prompt,
         the first-word median on answers; None for a model with no price."""
         price = self.prices_on(model, on)
         if price is None:
@@ -372,11 +372,11 @@ class Catalogue:
                 return Readiness(False, f'class:{got}')
         tried = self.tried(kind, self.provider_of(model))
         if tried is False:
-            # ANY-PROVIDER: the provider's models were never run with the real AI for this kind, so none is
+            # The provider's models were never run with the real AI for this kind, so none is
             # Kalmex's own recommendation (a person may still pick one by hand, the window says it was not tried)
             return Readiness(False, 'not_tried')
         if self.by_rating(kind):
-            # the ruling of 28 Nov 2026 (rules.json ready_by_rating): no figures for this kind yet, so its rated pick
+            # rules.json ready_by_rating: no figures for this kind yet, so its rated pick
             # is ready and every other model is not measured
             return Readiness(True) if model in self.recommended(kind) else Readiness(False, 'not_measured')
         if (tried and model in self.rated(kind)
@@ -402,7 +402,7 @@ class Catalogue:
         """The models a chat may run on: the ones of a paid provider that are current or still supported for chat, have prices, can do the
         conversation's needs (tools, streaming, context: `cannot`) and, for Anthropic, a first-token figure
         (`chat_first_token`; the other providers run on the writer's own deadline). This is the one rule: the begin
-        trip's list (record.FRONT_MODELS), the owner's model menu and the database list all follow it. A model that
+        trip's list (kalmex_private.front_settings), the owner's model menu and the database list all follow it. A model that
         is not in models.json is never in it."""
         out = []
         for model, entry in self.models.items():
@@ -428,29 +428,15 @@ class Catalogue:
             return None
         return bool((per.get(provider or '') or {}).get('tried'))
 
-    def provider_table(self) -> list[dict]:
-        """Provider x kind of work (ANY-PROVIDER acceptance 1): the models of the provider that can do the kind, Kalmex's
-        recommended ones and whether the provider was tried for the kind. Computed, never typed."""
-        rows = []
-        for provider in self.providers:
-            if self.providers[provider].get('free'):
-                continue
-            for kind in self.setting_kinds():
-                can = [m for m, e in self.models.items() if e.get('provider') == provider and e.get('status') != 'retired'
-                       and self.cannot(m, kind) is None]
-                rows.append({'provider': provider, 'kind': kind, 'can_do': can,
-                             'recommended': list(self.rated(kind, provider)), 'tried': self.tried(kind, provider)})
-        return rows
-
     def by_rating(self, kind: str) -> bool:
-        """Whether the kind's readiness follows the owner's rating (rules.json ready_by_rating, the ruling of 28 Nov
-        2026): the kind is listed and no model has measured figures for it yet. Figures for the kind end it."""
+        """Whether the kind's readiness follows Kalmex's own rating (rules.json ready_by_rating):
+        the kind is listed and no model has measured figures for it yet. Figures for the kind end it."""
         listed = (self.rules.get('ready_by_rating') or {}).get('kinds') or ()
         if kind not in listed:
             return False
         return not any(self.measured(model, kind) for model in (self.measured_doc.get('models') or {}))
 
-    # -------------------------------------------------------------- typical cost (design 6.2)
+    # -------------------------------------------------------------- typical cost
     def typical_usage(self, kind: str) -> tuple[Usage | None, bool]:
         """(the token mix of one unit of this kind, provisional). Replies: the mean mix per reply of the newest
         measurements of the kind that recorded one (several on that day: their mean). Jobs: one think item of the
@@ -503,7 +489,7 @@ class Catalogue:
                  listed: Mapping | None = None, on: date | None = None) -> list[dict]:
         """The warnings and notes of choosing `candidate` for the kind instead of `reference` (what would run without
         this choice), in the order the screen shows them; each {'code', 'level': warning or note, and its figures}.
-        Computed from catalogue figures only, never from an id or a label (guard GM3): the figures are numbers and
+        Computed from catalogue figures only, never from an id or a label: the figures are numbers and
         dates, and the screen names the models and the kind in its own words (the language pack, models.warn.<code>).
         `chat`: the chat's last reply ({'age_seconds', 'input_tokens', 'model'}: the model whose cache is warm), for
         the cost of switching; `listed`: the provider list's row of the candidate ({'status', 'retires_on'}).
@@ -568,7 +554,7 @@ class Catalogue:
 
     def switching_cost(self, candidate: str, chat: Mapping | None, on: date | None = None) -> float | None:
         """US dollars more on the next reply when the chat moves to `candidate` while the cache of its last reply's
-        model is still warm (design 6.2): the candidate writes the whole input to its cache once, where the current
+        model is still warm: the candidate writes the whole input to its cache once, where the current
         model would have read it. The whole input is counted at the short write rate (the lower one), so the figure
         is the least the switch costs. None: no warm cache, the same model, or a figure missing."""
         chat = chat or {}

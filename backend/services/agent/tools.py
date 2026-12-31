@@ -58,7 +58,7 @@ class Need:
     services/brain/data/needs_en.json."""
     key: str
     label_key: str
-    kind: str                       # text, person, date, time, amount, choice (the form's field kinds, CONTRACT 8.3)
+    kind: str                       # text, person, date, time, amount, choice (the form's field kinds)
     look: tuple = ('chat',)
     ask: bool = True
 
@@ -68,9 +68,8 @@ def _need(key: str, kind: str, look: tuple = ('chat',)) -> Need:
 
 
 RECIPIENT = _need('recipient', 'person', ('search_crm', 'search_email', 'get_tasks', 'chat'))
-PURPOSE, WHAT, TITLE, REASON, TEXT = (_need(k, 'text') for k in ('purpose', 'what', 'title', 'reason', 'text'))
+PURPOSE, WHAT, TITLE, TEXT = (_need(k, 'text') for k in ('purpose', 'what', 'title', 'text'))
 WHEN, AMOUNT = _need('when', 'date'), _need('amount', 'amount')
-PLATFORM = _need('platform', 'choice')
 
 FAILS = (('default', 'failure.default'), ('not_connected', 'failure.not_connected'),
          ('no_permission', 'failure.no_permission'), ('timeout', 'failure.timeout'))
@@ -79,7 +78,7 @@ ACT_FAILS = FAILS + (('switched_off', 'failure.switched_off'), ('paused', 'failu
 
 def _read(ability: str, *, time_class: str = QUICK) -> dict:
     """A read: no needs, a stop may skip it, makes nothing. Where its result can come from (the business's own or
-    outside) is declared in one list in data, services/agent/read_origins.json (S18 - HELD-ACTION-CARD fix 1, read by
+    outside) is declared in one list in data, services/agent/read_origins.json (read by
     services/agent/outside.py): a read that list does not name as own is outside."""
     return dict(needs=(), time_class=time_class, stop_point=BEFORE, outputs=(), failures=FAILS, ability=ability)
 
@@ -137,7 +136,7 @@ def _when(a: dict) -> str:
     return ' '.join(str(a.get(k)) for k in ('start', 'at', 'due') if a.get(k))
 
 
-# Feature 3.2 (S15 rebuilt): what Kalmex keeps and how. In the tool list, so it is read from the provider's cache; the
+# What Kalmex keeps and how. In the tool list, so it is read from the provider's cache; the
 # memory in the turn's context says whether this business keeps every stated fact or only what a person asks to keep.
 FACT_CATEGORIES = ('price', 'discount', 'payment_terms', 'hours', 'policy', 'service', 'staff', 'schedule', 'supplier',
                    'customer', 'stock', 'equipment', 'preference', 'personal', 'other')
@@ -444,10 +443,6 @@ def _custom(t: custom_tools.Tool) -> ToolSpec:
 
 CATALOG += [_custom(t) for t in custom_tools.TOOLS]
 BY_NAME: dict[str, ToolSpec] = {t.name: t for t in CATALOG}
-
-
-def spec(name: str) -> ToolSpec | None:
-    return BY_NAME.get(name)
 
 
 def names() -> frozenset:

@@ -14,7 +14,7 @@ import pytest
 
 from db.tests import chat_fakes
 from db.tests.chat_stream_fakes import business_with_a_key, flag_on
-from db.tests.s11_fakes import FakeProvider
+from db.tests.job_worker_fakes import FakeProvider
 from db.tests.test_agent_runtime_db import Book, approvals, decide, pending_card, receipts
 
 BODY = {'model': 'claude-haiku-5-5', 'max_tokens': 200, 'messages': [{'role': 'user', 'content': 'x' * 800}]}
@@ -71,7 +71,7 @@ def day(app_stack, request):
     cid = api.post('/brain/v2/chats', headers=h).json()['conversation_id']
     w = {'s': s, 'api': api, 'h': h, 'ws': ws, 'owner': owner, 'cid': cid, 'fake': fake}
 
-    from db.tests.test_receipt_truth_round3 import _stream
+    from db.tests.test_receipt_cost_readers import _stream
     w['t_first'], w['a_first'], code, card = approve_a_delete(w, 'spring offer', 'Spring offer')
     assert code == 200 and card['state'] == 'done', card
     w['t_follow'] = _stream(w, h, cid, 'Please prepare a follow up delete.')
@@ -160,10 +160,10 @@ def test_the_cost_of_each_turn_and_each_action_sums_from_its_tag_in_the_one_ledg
     assert cost_by_tag(client, day['ws'], 'receipt:00000000-0000-0000-0000-000000000000')['recorded'] is False
 
 
-# ------------------------------------------------------------------ fix round 1
+# ------------------------------------------------------------------ one ledger and its tags
 
 def approve_a_delete(w, word, subject):
-    from db.tests.test_receipt_truth_round3 import _stream
+    from db.tests.test_receipt_cost_readers import _stream
     tid = _stream(w, w['h'], w['cid'], f'Delete the {word} e-mail from Ruth.')
     card = pending_card(w, 'delete_email', {'id': f'mail-{uuid.uuid4()}', 'subject': subject}, tid)
     code, decided = decide(w, card['id'], True)
@@ -252,15 +252,15 @@ def test_a_tags_cost_is_read_only_by_a_person_who_can_read_the_turn_itself(day):
             c.execute('update kalmex_chat_directory set shared_at = null where id = %s', (w['cid'],))
 
 
-# ------------------------------------------------------------------ fix round 2
+# ------------------------------------------------------------------ a long thread
 
 def new_thread(w):
     return w['api'].post('/brain/v2/chats', headers=w['h']).json()['conversation_id']
 
 
 def test_in_a_thread_with_two_hundred_older_receipts_an_unknown_delete_is_seen_shown_and_not_done_again(day):
-    """The second check's long-thread probe. On the head of fix round 1 the guard and the card read the 200 oldest
-    receipts: two deletes, and neither shown."""
+    """The guard and the card must not read only the 200 oldest
+    receipts: there would be two deletes, and neither shown."""
     w, s = day, day['s']
     cid = new_thread(w)
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
@@ -286,7 +286,7 @@ def test_in_a_thread_with_two_hundred_older_receipts_an_unknown_delete_is_seen_s
 
 
 def test_a_member_reads_no_tag_of_the_owners_private_turns_from_the_ledger_route_and_the_owner_reads_them(day):
-    """The second check's probe: the member cannot open the owner's chat and `cost_by_tag` refuses them, but
+    """The member cannot open the owner's chat and `cost_by_tag` refuses them, but
     `GET /usage/ledger` gave them every row's tag, so the exact cost of each private turn."""
     from services.supabase_client import RequestAccess
     from services.usage.ledger import cost_by_tag
@@ -315,7 +315,7 @@ def test_a_member_reads_no_tag_of_the_owners_private_turns_from_the_ledger_route
     theirs, by_tag = ledger(hm)
     assert [t for t in by_tag if t] == [], f'a member reads a tag of a private turn, receipt or job: {sorted(by_tag)}'
     mine, tags = ledger(w['h'])
-    # fix round 3: the ledger's read rule itself keeps every charge of the owner's private chat from the member (the
+    # The ledger's read rule itself keeps every charge of the owner's private chat from the member (the
     # rows, not only their tags); this day has no charge of shared work, so the member reads none of it
     assert not {r['id'] for r in theirs} & {r['id'] for r in mine if r['build']}, 'no charge of the private chat'
     assert float(tags[turn]) == pytest.approx(owners['total_usd'], abs=1e-9), 'the owner reads their own turn'

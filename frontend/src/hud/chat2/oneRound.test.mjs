@@ -1,4 +1,4 @@
-// S18 - WORK-HANDOFF-S3 acceptance 4 on the chat screen (design checks/design-work-handoff Part 3 (b)): a question the
+// On the chat screen, a question the
 // model wrote shows its fields (at most 4, with their choices) and "Use your defaults" while the round is open; the
 // button sends the person's own message once; a side answer keeps the question open;
 // a code-built form (a stop's confirm) never shows it. The real screen over a fake stream (deliveryFakes.mjs).

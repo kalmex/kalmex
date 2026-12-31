@@ -1,13 +1,14 @@
 """One forget, begin to finish. The Facts window and the chat both call forget_fact; nothing else
 forgets a fact.
 
-    1 begin   (the person's token)  rights, the forget record, provenance rules R1, R2, R5          -> a forget id
+    1 begin   (the person's token)  rights, the forget record, the rows it hides by origin: R1 the message that said
+                                    the fact, R2 what read it, R5 what is in flight          -> a forget id
     2 scan    (server, forget:*)    the fact's text read with the forgetter's own token and held in memory only; each
-                                    request from a writer without fact links checked by rules R3 and R4; the database checks each
-                                    proposed row again and hides it; the forget's state becomes "scanned"
+                                    request from a writer without fact links checked: R3 Kalmex states it, R4 a person
+                                    states it; the database checks each proposed row again and hides it; the forget's state becomes "scanned"
     3 finish  (the person's token)  deletes the fact, removes the stater's own source message, adds R5, moves the chats
 
-The scan runs inside the forget, before the answer (measured at 10,000 requests: docs/evidence/forget-f2). A forget that does not
+The scan runs inside the forget, before the answer (measured at 10,000 requests). A forget that does not
 finish (scan or finish fails, the request is cancelled) is ended by kalmex_forget_abort, and one nobody ended (a dead
 process) stops holding the fact after 10 minutes. A scan that
 fails ends the forget before finish: nothing is deleted, nothing is hidden (rows hide only when the forget is done),

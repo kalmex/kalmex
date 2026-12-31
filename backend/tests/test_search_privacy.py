@@ -6,7 +6,7 @@ import pytest
 from services import page_reader, tenancy
 from services.agent import search_privacy as privacy
 from services.agent.tool_context import ToolContext
-from tests.test_work_handoff_s2_fix import _web
+from tests.test_work_refused_tools_and_redirects import _web
 
 
 @pytest.mark.parametrize('body', [
@@ -39,7 +39,7 @@ def test_public_only_links_open(monkeypatch):
 
 
 def test_a_given_link_opens_as_given_even_when_a_mail_shares_its_numbers():
-    # owner 16 Dec: an address the person, a search or a page gave carries nothing Kalmex put in it; a year or a number
+    # An address the person, a search or a page gave carries nothing Kalmex put in it; a year or a number
     # a private mail happens to share (a date "2026", a phone part) never blocks it
     ctx = ToolContext('a', 'one', 'chat', question='Read the article')
     privacy.record(ctx, 'read_email', {'body': 'Meeting on 12.03.2026, call 0541234567, code 77314.'})

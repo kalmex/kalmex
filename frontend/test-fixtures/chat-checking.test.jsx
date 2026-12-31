@@ -4,7 +4,7 @@ import { KalmexProvider } from '@kalmex/ui/react'
 import '@kalmex/ui/tokens.css'
 import '@kalmex/ui/kit.css'
 import { initI18n, kitMessages } from '../src/shell/i18n/index.js'
-// chat screen slice 1: the one chat screen on the runtime, on the computer and with `phone` (no old panel any more)
+// The one chat screen on the runtime, on the computer and with `phone` (no old panel any more)
 import ChatScreen from '../src/hud/chat2/ChatScreen.jsx'
 
 const i18n = initI18n({ language: 'en' })

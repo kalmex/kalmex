@@ -1,4 +1,4 @@
-// Go / no-go 6. One change, everywhere: change the cyan, the glass blur and the edge-light strength
+// One change, everywhere: change the cyan, the glass blur and the edge-light strength
 // in the kit settings (tokens.css only) and every screen shows all three.
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";

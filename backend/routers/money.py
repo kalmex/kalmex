@@ -1,15 +1,11 @@
 """routers/money.py - what one currency is worth in another today, for the screens that add money up.
 
-The owner, 2026-08-24: "i need an auto conversion to dollars from [his own currency], also on kalmex,
-no money in count."
-
-The Revenue panel summed his orders in the browser and printed a $ in front of the result - and every
-one of those amounts was in his own currency, because that is what his price list is in. The number
-was never wrong; the symbol was, on every screen, from the beginning.
+A sum added up in the browser must not get another currency's sign: amounts are in the business's
+own currency until they are converted.
 
 Rather than have the browser guess a rate (and drift from what the backend counts), it asks for the
 same one `services/currency.py` uses - live, refreshed daily, with a fixed fallback that says so. One
-rate, one answer, both sides. Since feature 1.3 any pair: GET /money/rate?currency=EUR&to=USD, `to`
+rate, one answer, both sides. Any pair: GET /money/rate?currency=EUR&to=USD, `to`
 defaulting to the workspace's report currency and `currency` to the workspace's own currency.
 """
 
@@ -18,9 +14,6 @@ import re
 
 from fastapi import APIRouter, Depends, Query
 
-# services.auth, NOT routers.auth. I wrote the wrong one and the import error took the WHOLE
-# BACKEND DOWN on deploy - uvicorn could not load the app at all, so every endpoint died, not
-# just this one. A router that cannot be imported is not a broken feature, it is a broken server.
 from services.auth import current_user
 from services import currency as fx
 from services import locale_format as lf

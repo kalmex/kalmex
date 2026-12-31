@@ -1,8 +1,8 @@
-"""S18 - FIGURES-PRICE-SOURCE: what an AI model or an outside service costs in general, read by the conversation
+"""What an AI model or an outside service costs in general, read by the conversation
 through the one lookup (`look prices.outside list`) from Kalmex's own dated price tables: AI models through the
 catalogue (services/ai/catalog.py, the same prices the Models window shows), every other service and tool through
 services/usage/prices.py. Every price a reference with its date and page; the example request worked by code.
-Stand-ins only (the automatic code checks of rule 43); the feature is proven on the real AI
+Stand-ins only; the feature is proven on the real AI
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from tests.registry_fakes import FakeClient, Raising
 
 def _ref_words(reference) -> str:
     """The words inside a reference ({{n_xxxxx:15 December 2026}} -> 15 December 2026): a count, a date or a percentage
-    a record gives reaches the model as a reference like money does (S18.357 point 2)."""
+    a record gives reaches the model as a reference like money does."""
     got = re.fullmatch(r'\{\{[a-z]_\w+:(.*)\}\}', str(reference))
     assert got, reference
     return got.group(1)
@@ -90,7 +90,7 @@ def test_a_price_change_dated_on_the_business_day_is_in_force(monkeypatch):
     ((2099, 5, 31, 20, 0), 'Asia/Tokyo', 'claude-haiku-5-5'),
 ])
 def test_the_price_in_force_is_the_one_of_the_businesss_own_day(monkeypatch, utc, zone, model):
-    """Plant C2: the read's day is today on the business's calendar (its Region), never UTC's or the server's."""
+    """The read's day is today on the business's calendar (its Region), never UTC's or the server's."""
     from datetime import datetime, timedelta, timezone
     from services import business_context, workspace_settings
     at = datetime(*utc, tzinfo=timezone.utc)
@@ -175,8 +175,8 @@ def test_a_filter_on_a_models_own_property_lists_models_only():
     assert {r['provider'] for r in google} == {'google'} and {'ai_model'} < {r['what'] for r in google}
 
 
-# ------------------------------------------------------------------ a filter says what it left out (fix 1, M2)
-# "GPT 6 Sol is not listed" (check 1, real AI): the default read lists current models only and said nothing of the
+# ------------------------------------------------------------------ a filter says what it left out
+# "GPT 6 Sol is not listed" (real AI): the default read lists current models only and said nothing of the
 # rest, so a legacy model the table holds was said to be missing. The rule: the result counts per status the models
 # every other filter keeps and the status leaves out, and the words say to look again with that status first.
 
@@ -244,8 +244,8 @@ def test_the_words_say_look_again_with_the_left_out_status_before_not_listed():
     assert 'Before you say a model is not listed, look it up by its name' in words
 
 
-# ------------------------------------------------------------------ a named lookup finds every status (fix 1b, M2)
-# The real model (fix 1 run) was told what a list left out and still answered "I think you mean GPT 6.1 Sol" for the
+# ------------------------------------------------------------------ a named lookup finds every status
+# The real model was told what a list left out and still answered "I think you mean GPT 6.1 Sol" for the
 # legacy GPT 6 Sol. The rule no longer depends on the model looking again: a lookup that names an item finds it
 # whatever its status, with its status and date; the status filter applies only to a list with no name.
 
@@ -296,7 +296,7 @@ def test_a_named_service_is_found_and_a_name_nothing_answers_is_none():
 def test_the_words_say_to_name_the_item_and_give_every_match():
     words = look.description()
     assert 'filter words with its name: found whatever its status' in words
-    assert 'more than one: give each with its status, never pick one' in words    # check 3 L2
+    assert 'more than one: give each with its status, never pick one' in words
 
 
 def test_the_provider_list_of_the_slip_is_every_provider_with_a_row():
@@ -520,8 +520,8 @@ def test_the_words_give_the_range_and_the_currency_of_a_worked_size():
 # out. The rule: a result worked from one currency's money figures by plain numbers is money in that currency.
 
 
-# ------------------------------------------------------------------ an item's arguments are its own (fix 2, M2)
-# Check 2: the conversation's argument check refused filter words with a digit (a shape shared by every lookup), so
+# ------------------------------------------------------------------ an item's arguments are its own
+# The conversation's argument check refused filter words with a digit (a shape shared by every lookup), so
 # every named model ("GPT 6 Sol", "Claude Sonnet 4.6") was refused on the real path. The rule: a filter value is
 # checked by the form its own item declares (stores.json filter), and every lookup item has slips run end to end
 # through the real argument check (tests/data/look_item_slips.json).
@@ -581,7 +581,7 @@ def test_a_name_nothing_answers_lists_the_tables_names():
 
 @pytest.mark.parametrize('words', ['-', ' - ', '_', ':'])
 def test_a_lone_separator_is_no_name(words):
-    """Check 2 L1: a name of no word finds nothing (never every row)."""
+    """A name of no word finds nothing (never every row)."""
     got = read({'words': words})
     assert got.get('rows') is None or got['count'] == read()['count'], 'a lone separator is no name: the plain list'
 
@@ -591,7 +591,7 @@ def test_a_provider_and_a_label_together_name_the_model():
     assert [r['name'] for r in got['rows']][:2] == ['GPT 6 Sol', 'GPT 6.1 Sol'], got['rows'][:2]
 
 
-# ------------------------------------------------------------------ a price name meets the money reader (check 3 L1)
+# ------------------------------------------------------------------ a price name meets the money reader
 
 @pytest.mark.parametrize('words', ['5 dollars', 'five dollars', '10 eur', 'GPT 6.1 Sol 5 dollars'])
 def test_price_filter_words_that_hold_money_are_refused(words):
@@ -615,7 +615,7 @@ def test_every_name_of_the_price_table_in_the_name_form_passes_the_argument_chec
 
 
 def test_a_listed_filter_value_is_taken_only_as_listed():
-    """Plant Q5: a filter key whose item lists its values takes only those values, exactly as listed; the same value
+    """A filter key whose item lists its values takes only those values, exactly as listed; the same value
     in another case is refused by the slip check and the argument check alike (the read compares the value as
     written, so a value in another case would pass and find nothing)."""
     tried = 0
@@ -634,7 +634,7 @@ def test_a_listed_filter_value_is_taken_only_as_listed():
     assert tried > 10, tried
 
 
-# ------------------------------------------------------------------ a price name in the forms people write it (check 4 M1)
+# ------------------------------------------------------------------ a price name in the forms people write it
 # "GPT-6.1 Sol" (how GPT names are usually written) and "GPT6.1 Sol" were refused as 6.1 soles. The rule: price filter
 # words that are a name of the price tables once case, hyphens and spaces are folded (reads.name_form) are proven
 # names; anything else still meets the money reader.
@@ -664,7 +664,7 @@ def test_every_price_name_in_every_written_form_passes_and_finds_its_row():
     tried = 0
     for name in sorted(reads.price_names()):
         if arguments._table_name(name) is None:
-            continue                    # an internal id with ":" or "/" (check 4 L2): not a name people write
+            continue                    # an internal id with ":" or "/": not a name people write
         for form in sorted(_written_forms(name)):
             if arguments._table_name(form) is None:
                 continue
@@ -689,6 +689,6 @@ def test_any_other_price_words_still_meet_the_money_reader(words):
                                           ('6 Sol', False), ('GPT 6.1', False), ('GPT-6.1 Sol', True),
                                           ('eleven v3', True), ('Eleven-V3', True)])
 def test_only_a_whole_price_name_in_a_written_form_is_proven(words, proven):
-    """Check 5 L2 (plants C2, C3, C11): the folded form joins words (case, spaces, hyphens, underscores), never a dot
+    """The folded form joins words (case, spaces, hyphens, underscores), never a dot
     or a digit, and only a whole name is proven; anything else meets the money reader."""
     assert reads.is_price_name(words) is proven, words

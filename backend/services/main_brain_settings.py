@@ -3,12 +3,12 @@ import asyncio
 import os
 import time
 from copy import deepcopy
+from uuid import UUID
 
 from services.ai import catalog as ai_catalog
 
 DEFAULT = {'model': 'claude-opus-5-5', 'effort': 'auto'}
-LEVELS = ('low', 'medium', 'high', 'xhigh', 'max')
-# S18.367: the contracts and prices are services/ai/models.json (read through services/ai/catalog), never typed here. A
+# the contracts and prices are services/ai/models.json (read through services/ai/catalog), never typed here. A
 # model of the file keeps its contract even when it is legacy, so a choice saved earlier still validates; a discovered
 # model that is not in the file is shown as "not yet verified" and cannot be chosen.
 MODELS = {m: (e['provider'], tuple(e.get('efforts') or ()), e['prices']['input'], e['prices']['output'])
@@ -46,8 +46,7 @@ def validate(value):
 
 async def get(user, client=None):
     from services.supabase_client import get_supabase
-    from services.work_context import identity
-    user = identity(user)
+    user = str(UUID(user))
     now = time.monotonic()
     hit = _cache.get(user)
     if hit and hit[0] > now:

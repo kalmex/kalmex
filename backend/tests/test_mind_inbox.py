@@ -1,4 +1,4 @@
-"""What Kalmex knows of the inbox itself (owner's test, 27 Dec 2026: a small model counted 12 and 4 where Gmail said 11 and 9)."""
+"""What Kalmex knows of the inbox itself (seen in use, 27 Dec 2026: a small model counted 12 and 4 where Gmail said 11 and 9)."""
 import asyncio
 from types import SimpleNamespace
 

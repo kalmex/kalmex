@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from difflib import SequenceMatcher
 
 _WORD = re.compile(r"[^\W_]+(?:['\u2019][^\W_]+)*")
@@ -50,6 +51,47 @@ def names(query: str, known: list[str], limit: int = 5) -> list[str]:
         if score >= CLOSE:
             scored.append((-score, name))
     return [name for _, name in sorted(scored)[:limit]]
+
+
+# ------------------------------------------------------------------ the names a chat calls
+
+SLIP, SURE = 5, 7            # a word this long is known with one slip of the finger; this long it needs no second word beside it
+MANY = 10                    # a word that more names than this have says nothing alone
+
+
+def spoken(text) -> list[str]:
+    """The words of a text as they may call somebody, in their order: "Dana's" calls Dana."""
+    return list(dict.fromkeys(words(re.sub(r"['\u2019]s\b", ' ', str(text or ''), flags=re.I))))
+
+
+def slip(word: str, known: str) -> bool:
+    """The same word with one letter wrong, missing or too many, or two in the wrong order; both folded."""
+    if min(len(word), len(known)) < SLIP or abs(len(word) - len(known)) > 1 or word[0] != known[0] or word == known:
+        return False
+    at = next((i for i, (a, b) in enumerate(zip(word, known)) if a != b), min(len(word), len(known)))
+    a, b = word[at:], known[at:]
+    return a[1:] == b[1:] or a[1:] == b or a == b[1:] or (a[:2] == b[1::-1] and a[2:] == b[2:])
+
+
+def called(typed: list[str], written: list[str], rows: list[dict], everyday: set) -> list[dict]:
+    """The rows whose name is called here, those with their whole name first. `typed`: the words the person typed, where one word of
+    a name is enough; `written`: other texts of the chat, where the whole name has to stand. A word of everyday language ("The
+    Green Door") or a number calls nobody alone."""
+    said, texts, slips = set(typed), [f" {' '.join(words(t))} " for t in written], {}
+    for w in said - everyday:
+        slips.setdefault(w[0], []).append(w)
+    names = [(r, own, [w for w in own if w not in everyday and not w.isdigit()]) for r in rows if (own := words(r['name']))]
+    bearers = Counter(w for _, _, telling in names for w in set(telling))
+    whole, part = [], []
+    for row, own, telling in names:
+        exact = [w for w in telling if w in said]
+        close = [w for w in telling if w not in said and any(slip(s, w) for s in slips.get(w[0], ()))]
+        if telling and len(exact) + len(close) == len(telling) and (exact or max(map(len, close)) >= SURE) \
+                or telling and any(f" {' '.join(own)} " in t for t in texts):
+            whole.append(row)
+        elif any(bearers[w] <= MANY for w in exact):
+            part.append(row)
+    return whole + part
 
 
 # ------------------------------------------------------------------ a Gmail search that found nothing

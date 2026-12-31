@@ -1,4 +1,4 @@
-// The glass comes from the kit only (DESIGN-BUILD): no screen writes the glass's values or shapes the glass
+// The glass comes from the kit only: no screen writes the glass's values or shapes the glass
 // surfaces (the message box, the chat cards, the approval card) itself. Any such value outside
 // packages/kalmex-ui is a second source that drifts from the approved one.
 import test from 'node:test'
@@ -17,7 +17,7 @@ const files = (dir, out = []) => {
   return out
 }
 const strip = code => code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-// the approved glass's own values (tokens.css, block "Glass (approved 16 Nov 2026)")
+// the approved glass's own values (tokens.css, block "Glass")
 const VALUES = [/blur\(\s*22px\s*\)/, /saturate\(\s*150%\s*\)/, /150,\s*215,\s*240/, /80,\s*160,\s*200/, /40,\s*105,\s*145/,
   /235,\s*250,\s*255/, /225,\s*248,\s*255/, /170,\s*225,\s*250/, /0,\s*4,\s*12,\s*\.55/]
 const SURFACE = /\[data-hud="composer"\]|\.k-glass|\[data-card/
@@ -59,7 +59,7 @@ test('gold glass is for a pending approval only (a question card or a decided ap
     for (const line of code.split('\n')) if (/glass=(\{[^}]*'gold'|"gold")/.test(line)) asks.push(`${relative(SRC, f).split('\\').join('/')}:${line.trim().slice(0, 240)}`)
   }
   assert.deepEqual(asks, [])
-  // S28 - CHAT-EXCHANGE-WINDOW: one glass window per exchange, drawn by the kit's Exchange; it turns gold (its tone) only
+  // One glass window per exchange, drawn by the kit's Exchange; it turns gold (its tone) only
   // while an approval or a plan in it waits for a decision. No part inside it draws glass of its own.
   const tones = []
   for (const f of files(SRC)) {

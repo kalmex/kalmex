@@ -1,4 +1,4 @@
-"""Go / no-go test 5 of feature 1.2: bad tokens.
+"""Bad tokens.
 
 Expired, tampered (payload changed, signature changed, "none" algorithm, another project's secret),
 not a person's token (the anonymous and service keys), signed out, a business the person does not

@@ -141,8 +141,7 @@ export function GuideStep({ text, children, ...rest }) {
 export function GuideCopy({ children, action, ...rest }) { return <div className="k-guide__copy" {...passProps(rest)}>{children}{action}</div>; }
 
 /**
- * One of several, as rows: the whole row is pressed and the chosen one has the golden ring. Never a row of equal buttons (owner, 24 and
- * 27 Dec 2026). `on` left out: the press itself is the answer, and the row says so with its arrow. note: a second, smaller line; it can
+ * One of several, as rows: the whole row is pressed and the chosen one has the golden ring. Never a row of equal buttons. `on` left out: the press itself is the answer, and the row says so with its arrow. note: a second, smaller line; it can
  * be somebody else's words (the title of a mail), so it describes the row and is never part of its name.
  *   <Picks label="Which one?"><Pick on={..} onClick={..}>Monday</Pick></Picks>
  */

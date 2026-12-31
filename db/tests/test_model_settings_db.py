@@ -1,22 +1,22 @@
-"""S10 - MODEL-SELECTOR-M2: the one model setting on a database built with every migration and the test site's grants,
+"""The one model setting on a database built with every migration and the test site's grants,
 through the real backend's routes (uvicorn) and the real conversation role. Only the provider's HTTP answers are faked
-(B5Model of test_b5_conversation_acceptance: the front call answered as the real model answers); the business's key
+(ConversationModel of test_conversation_db: the front call answered as the real model answers); the business's key
 is a test string. No paid call, no outside service.
 
-  line 1    a chat's quick pick answers that chat, the ledger row of its call is on the picked model, older chats keep their model and
-            new chats use the personal default                                                  (P1, P5, P6)
-  line 2    a person's own default answers a new chat; a chat with its own pick keeps its pick
-  line 4    nothing set: Kalmex's recommendation of a provider with a key; no model listed of a provider without a key
-  line 9    a member with the starting rule cannot pick (409 not_allowed); a pick saved while allowed is not used once
-            the owner narrows the rule, and the reply's routing says so                                    (P2, A1)
-  A1        a member: the business default (403), a model field in the send body (422), their own row written with
-            their token is theirs, and skipped                                                         (P9)
-  A2        a pick on another person's chat: the route and the row rule refuse it, nothing written       (P8)
-  A3        a model of a provider without a key: 409 no_key                                            (P3)
-  A5        another business reads or writes nothing of these tables and cannot call the read for this business
-  A6, A7    a kind this version does not show (422), someone's local model as the business default (409)
-  A10       two tabs at once: one row
-  schema    the kinds the table accepts are the catalogue's kinds (read from the database)
+  -  a chat's quick pick answers that chat, the ledger row of its call is on the picked model, older chats keep their
+     model and new chats use the personal default
+  -  a person's own default answers a new chat; a chat with its own pick keeps its pick
+  -  nothing set: Kalmex's recommendation of a provider with a key; no model listed of a provider without a key
+  -  a member with the starting rule cannot pick (409 not_allowed); a pick saved while allowed is not used once
+            the owner narrows the rule, and the reply's routing says so
+  -  a member: the business default (403), a model field in the send body (422), their own row written with
+            their token is theirs, and skipped
+  -  a pick on another person's chat: the route and the row rule refuse it, nothing written
+  -  a model of a provider without a key: 409 no_key
+  -  another business reads or writes nothing of these tables and cannot call the read for this business
+  -  a kind this version does not show (422), someone's local model as the business default (409)
+  -  two tabs at once: one row
+  -  the kinds the table accepts are the catalogue's kinds (read from the database)
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from psycopg.rows import dict_row
 from db.tests import chat_fakes
 from db.tests.chat_stream_fakes import business_with_a_key
 from db.tests.planner_fakes import wait_for
-from db.tests.test_b5_conversation_acceptance import B5Model
+from db.tests.test_conversation_db import ConversationModel
 from db.tests.test_staging_grants import apply_staging_rights
 
 SONNET, HAIKU, OPUS, ARGON = 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'gemini-4-hydrogen'
@@ -52,7 +52,7 @@ def w(app_stack, request):
         for p, role in ((admin, 'admin'), (member, 'member')):
             c.execute('insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, %s)',
                       (ws, p.user_id, role))
-    model = B5Model()
+    model = ConversationModel()
     ctx = model.installed()
     ctx.__enter__()
     request.addfinalizer(lambda: ctx.__exit__(None, None, None))
@@ -63,7 +63,7 @@ def w(app_stack, request):
 
 
 def own_grants(c) -> None:
-    """The test site's rights snapshot (db/tests/test_staging_grants.py) predates this slice's two tables, so applying
+    """The test site's rights snapshot (db/tests/test_staging_grants.py) predates these two tables, so applying
     it takes back their column grants; until the deploy writes them to the test site, they are given again here exactly
     as the database text gives them (read from it, never a copied list)."""
     import re
@@ -268,7 +268,7 @@ def test_line_4_nothing_set_runs_the_recommendation_of_a_provider_with_a_key(w):
     got = reply(w, new_chat(w))
     assert on(got, SONNET) and 'chosen' not in got['routing']
     r = put(w, 'mine/conversation', ARGON)
-    assert r.status_code == 409 and r.json()['code'] == 'no_key'                   # A3 / P3
+    assert r.status_code == 409 and r.json()['code'] == 'no_key'
     assert ARGON not in r.json()['models'] and SONNET in r.json()['models']
 
 
@@ -302,7 +302,7 @@ def test_a1_a_member_cannot_choose_for_the_business_nor_through_the_send_body(w)
                   json={'user_id': w['ws'], 'kind': 'conversation', 'mode': 'any', 'models': []})
     assert denied.status_code == 403, denied.text
     r = rest(w, member, w['ws'], 'kalmex_model_settings', 'POST', prefer='return=minimal', json={
-        'user_id': w['ws'], 'level': 'business', 'kind': 'conversation', 'model': HAIKU})          # P9
+        'user_id': w['ws'], 'level': 'business', 'kind': 'conversation', 'model': HAIKU})
     assert r.status_code in (401, 403), r.text
     assert rows(w, "user_id = %s and level = 'business'", w['ws']) == []
     cid = new_chat(w, member)
@@ -327,7 +327,7 @@ def test_a2_a_pick_on_another_persons_chat_is_refused(w):
     member = w['member']
     r = put(w, f'chats/{owners}/conversation', HAIKU, member)
     assert r.status_code in (403, 404), r.text
-    r = rest(w, member, w['ws'], 'kalmex_model_settings', 'POST', prefer='return=minimal', json={     # P8
+    r = rest(w, member, w['ws'], 'kalmex_model_settings', 'POST', prefer='return=minimal', json={
         'user_id': w['ws'], 'level': 'chat', 'person_id': str(member.user_id), 'chat_id': owners,
         'kind': 'conversation', 'model': HAIKU})
     assert r.status_code in (401, 403), r.text
@@ -343,7 +343,7 @@ def test_a2_a_pick_on_another_persons_chat_is_refused(w):
 
 
 def test_a_refused_key_is_not_chosen_while_another_key_can_work(w):
-    """S18.363: the model choice's one read leaves out a key its provider refused, and one out of credit for a quarter of
+    """The model choice's one read leaves out a key its provider refused, and one out of credit for a quarter of
     an hour; with no other key left it stays in (the person is told what the provider said, never "no key")."""
     clear(w)
     both = {'ANTHROPIC_API_KEY', 'OPENAI_API_KEY'}

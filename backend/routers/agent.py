@@ -60,6 +60,6 @@ async def resume(user=Depends(current_user)):
     return await asyncio.to_thread(autonomy.set_paused, get_supabase(), user, False)
 
 
-# The Facts window (feature 3.2, S15 rebuilt): the facts the agent keeps, mounted with the agent's own routes
+# The Facts window: the facts the agent keeps, mounted with the agent's own routes
 from routers import facts as _facts  # noqa: E402
 router.include_router(_facts.router)

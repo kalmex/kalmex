@@ -1,16 +1,16 @@
-"""S18 - FIGURES-F1: money by reference, the parts (checks/design-figures-by-reference DESIGN.md Parts 4 to 7, 10, 12).
+"""Money by reference, the parts.
 
-    S18.316        after a lookup of the records an amount nothing gave is replaced (the 163 sentences of the failed
-                   check's evidence), the same sentences with references stand; with no lookup nothing is replaced
-    acceptance 4   an unknown id and a hint with another amount are refused
-    acceptance 6   a reference split across stream pieces is one unit, rendered once; the cutter never cuts inside one;
+    lookup         after a lookup of the records an amount nothing gave is replaced (163 recorded
+                   sentences), the same sentences with references stand; with no lookup nothing is replaced
+    unknown id     an unknown id and a hint with another amount are refused
+    streaming      a reference split across stream pieces is one unit, rendered once; the cutter never cuts inside one;
                    no frame of a release ever holds '{{'
-    acceptance 7   nothing recorded has no id: a read that answers recorded false, an all-open group, a spend of 0
-    R0 additions   the arithmetic of Part 6 with its refusals (a), the person's amounts as quote ids (b), one origin per
+    no record      nothing recorded has no id: a read that answers recorded false, an all-open group, a spend of 0
+    additions      the arithmetic with its refusals (a), the person's amounts as quote ids (b), one origin per
                    fact through the registry's links (c), one home of model labels (d)
     the format     locale_format.fmt_cost writes what the web app's formatCost writes, on 200 values (0 mismatches);
                    the under words are the web app's
-    attack 12      no source code builds can write a reference: every other '{' reaches the model escaped
+    escaping       no source code builds can write a reference: every other '{' reaches the model escaped
 
 No database, no network, no model."""
 from __future__ import annotations
@@ -96,7 +96,7 @@ def test_a_cost_is_written_as_the_price_under_a_reply_writes_it():
     assert [f.shown for f in t.figures.values()] == ['$0.0041', '$0.0042', '$0.25', '$12.50']
 
 
-# ------------------------------------------------------------------ S18.316: a figure after a lookup of the records
+# ------------------------------------------------------------------ a figure after a lookup of the records
 
 SENTENCES = json.loads((DATA / 'figures_typed_sentences.json').read_text(encoding='utf-8'))['sentences']
 
@@ -105,7 +105,7 @@ def test_the_typed_sentences_of_the_failed_check_are_replaced_when_the_records_h
     t = table_with((7.77, 'USD'))
     assert len(SENTENCES) == 163
     stood = [s for s in SENTENCES if not figure_ids.after_read(s, t).missing]
-    # an amount in words is no figure the check reads (design 4.2: values, matched by kind and value)
+    # an amount in words is no figure the check reads (values, matched by kind and value)
     assert stood == ['Claude Haiku cost twenty-five cents this month.', 'Claude Haiku cost a quarter of a dollar this month.',
                      'Claude Haiku cost zero dollars this month.', 'Claude Haiku cost nothing this month.',
                      'Claude Haiku cost less than a cent this month.']
@@ -130,7 +130,7 @@ def test_no_lookup_no_figure_check_and_an_amount_is_labelled_as_general():
                                          ('11 Dec 2026, 21:36', True), ('12/12/2026 at 9:36 PM', False),
                                          ('10/11/2026 at 9:36 PM', False), ('12/11/2026 at 8:36 PM', False)])
 def test_a_time_beside_a_numeric_date_is_read_with_the_day_first_and_with_the_month_first(words, given):
-    """S18.316, the real run of 12 Dec: 3 of 3 mail answers were sent back because "12/11/2026 at 9:36 PM" (11 Dec, as
+    """Seen in a real run: 3 of 3 mail answers were sent back because "12/11/2026 at 9:36 PM" (11 Dec, as
     the business writes dates) was read as 12 Nov once a time stood beside it; the date alone had both readings."""
     scope = ladder.Scope(question='my mail', sources=('{"received": "2026-12-11T21:36:00-08:00"}',), business=True,
                          tz='America/Los_Angeles', now=datetime(2026, 12, 12, 14, 0, tzinfo=timezone.utc))
@@ -143,7 +143,7 @@ def test_a_time_beside_a_numeric_date_is_read_with_the_day_first_and_with_the_mo
     ('1. **Dana Reed**: "Cake for Friday", 09:52', True), ('**"Cake for Friday"** (9:52 AM)', True),
     ('"Cake for Friday", 10:52', False), ('Dana wrote on Friday, 09:52.', False), ('"See you Friday, 09:52"', False)])
 def test_a_day_inside_a_quoted_name_is_no_date_of_the_time_beside_it(said, given):
-    """S18.316 fix round 1, the real run of 12 Dec: the mail "Cake for Friday" came on a Saturday, and the time it came
+    """Seen in a real run: the mail "Cake for Friday" came on a Saturday, and the time it came
     at was shown as missing."""
     mail = '{"subject": "Cake for Friday", "received": "12 Dec 2026, 09:52"}'
     scope = ladder.Scope(question='my mail', sources=(mail,), business=True,
@@ -151,13 +151,13 @@ def test_a_day_inside_a_quoted_name_is_no_date_of_the_time_beside_it(said, given
     assert (not ladder.read_unit(said, scope).missing) is given
 
 
-# ------------------------------------------------------------------ acceptance 4: a figure not given, a copy error
+# ------------------------------------------------------------------ A figure not given, a copy error
 
 def test_an_unknown_id_and_a_copy_error_are_refused():
     t = table_with((0.25, 'USD'), (0.10, 'USD'))
-    unknown = rendered('Claude Haiku cost {{c9}} this month.', t)            # attack 11
+    unknown = rendered('Claude Haiku cost {{c9}} this month.', t)
     assert [c for c, _ in unknown.missing] == ['unknown_reference'] and '{' not in unknown.text
-    copy = rendered('Claude Haiku cost {{c2:$0.25}} this month.', t)        # attack 10
+    copy = rendered('Claude Haiku cost {{c2:$0.25}} this month.', t)
     assert [c for c, _ in copy.missing] == ['reference_mismatch']
     assert rendered('Claude Haiku cost {{c2:$0.10}} this month.', t).text == 'Claude Haiku cost $0.10 this month.'
     assert 'malformed_reference' in figure_ids.codes('A {{c1 and {{c2}}.', t)
@@ -169,11 +169,11 @@ def test_an_id_of_another_turn_is_unknown_to_this_one():
     assert figure_ids.codes('It cost {{c1}}.', now) == ['unknown_reference']
 
 
-# ------------------------------------------------------------------ Part 6: arithmetic by code (R0 addition a)
+# ------------------------------------------------------------------ arithmetic by code
 
 def test_sums_differences_and_shares_are_worked_out_by_code():
     t = table_with((0.2783, 'USD'), (0.0779, 'USD'), (0.3562, 'USD'))
-    assert rendered('Together {{c1+c2}}.', t).text == 'Together $0.36.'                     # attack 7
+    assert rendered('Together {{c1+c2}}.', t).text == 'Together $0.36.'
     assert rendered('Sonnet cost {{c1-c2}} more than Haiku.', t).text == 'Sonnet cost $0.20 more than Haiku.'
     assert rendered('Haiku was {{c2/c3}} of the month.', t).text == 'Haiku was 22% of the month.'
     assert rendered('Haiku was {{c2/c1}} of Sonnet.', t).text == 'Haiku was 28% of Sonnet.'
@@ -183,19 +183,19 @@ def test_sums_differences_and_shares_are_worked_out_by_code():
 
 def test_a_negative_difference_is_refused():
     t = table_with((0.2783, 'USD'), (0.0779, 'USD'))
-    assert figure_ids.codes('Haiku cost {{c2-c1}} more than Sonnet.', t) == ['not_computable']      # attack 13
+    assert figure_ids.codes('Haiku cost {{c2-c1}} more than Sonnet.', t) == ['not_computable']
 
 
 def test_mixed_currencies_are_refused():
     t = table_with((0.25, 'USD'), (100, 'ILS'))
-    assert figure_ids.codes('Together {{c1+c2}}.', t) == ['not_computable']                         # attack 14
+    assert figure_ids.codes('Together {{c1+c2}}.', t) == ['not_computable']
     assert figure_ids.codes('It is {{c1/c2}} of it.', t) == ['not_computable']
 
 
 def test_a_share_of_zero_is_refused():
     t = table_with((0.25, 'USD'), (0, 'USD'))
     assert figure_ids.codes('It is {{c1/c2}} of it.', t) == ['not_computable']
-    # a zero of a zero: refused for the zero alone (a share over 100% is refused on its own, FIGURES-F1-FIX L10)
+    # a zero of a zero: refused for the zero alone (a share over 100% is refused on its own)
     both = table_with((0, 'USD'), (0, 'USD'))
     assert figure_ids.codes('It is {{c1/c2}} of it.', both) == ['not_computable']
 
@@ -207,7 +207,7 @@ def test_a_breakdown_takes_no_arithmetic():
     assert figure_ids.codes('{{g1+c1}}', t) == ['not_computable']
 
 
-# ------------------------------------------------------------------ the person's own amounts (R0 addition b)
+# ------------------------------------------------------------------ the person's own amounts
 
 def test_the_persons_amounts_are_quote_ids_with_their_own_characters():
     t = figure_ids.table()
@@ -235,7 +235,7 @@ def test_a_look_result_carries_references_beside_every_money_value_and_nothing_e
     row = got['row']
     row = json.loads(figure_ids.ordinals(json.dumps(row), t))
     assert row['cost_usd'] == '{{c1:$0.0041}}' and row['total_usd'] == '{{c2:$0.25}}'
-    # a count a record gives reaches the model as a reference, like money (S18.357 point 2); neither is money
+    # a count a record gives reaches the model as a reference, like money; neither is money
     assert row['charges'] == '{{n3:3}}' and row['request'] == '{{n1:2}}', 'counts and numbers are references, not money'
     assert [p['cost_usd'] for p in row['parts']] == ['{{c3:$0.0041}}', '{{c4:$0.25}}']
     assert t.undeclared == []
@@ -255,7 +255,7 @@ def test_the_breakdown_is_written_by_code_with_the_catalogs_labels_and_dates():
 
 
 def test_one_home_of_model_labels():
-    """R0 addition d: the catalog's `label` is the one name of a model; the Models window's name (display_name) and a
+    """The catalog's `label` is the one name of a model; the Models window's name (display_name) and a
     breakdown read it there."""
     from services.ai import catalog
     from services.ai.router import display_name
@@ -266,7 +266,7 @@ def test_one_home_of_model_labels():
 
 
 def test_one_fact_one_origin_through_the_registrys_links():
-    """R0 addition c: the cap's month spend and the charges' month total are one fact (stores.json links), so the two
+    """The cap's month spend and the charges' month total are one fact (stores.json links), so the two
     figures have the same origin, whichever slip showed them."""
     rows = [charge('r-1', 0.2783), charge('r-2', 0.0779, model='claude-haiku-5-5', n=1)]
     client = FakeClient(rows, readable={'r-1', 'r-2'})
@@ -281,9 +281,6 @@ def test_one_fact_one_origin_through_the_registrys_links():
     assert a.origin['via'] == {'item': 'costs.cap', 'field': 'spent_usd'}
 
 
-# ------------------------------------------------------------------ attack 12: nothing else writes a reference
-
-
 # ------------------------------------------------------------------ the release: streaming and the cutter
 
 
@@ -292,7 +289,7 @@ def run(coro):
 
 
 def test_an_amount_typed_inside_figure_braces_is_refused_never_shown():
-    # remark 93 (21 Dec): the model wrote "{{8377.15}}" in a figure's place and the screen showed the braces
+    # The model wrote "{{8377.15}}" in a figure's place and the screen showed the braces
     t = table_with((0.25, 'USD'))
     for typed in ('{{8377.15}}', '{{123}}', '{{ 1,200 }}', '{{-12}}', '{{\u20aa40}}', '{{$5.10}}', '{{\u22125}}'):
         got = rendered(f'The Amount column totals {typed} ILS.', t)

@@ -57,7 +57,7 @@ test('one path: the old controls are gone from the client (chat mode, job types,
 test("the quick select reads the one view and saves through one chat endpoint", () => {
   const quick = readFileSync(new URL('../../hud/chat2/QuickSelect.jsx', import.meta.url), 'utf8')
   const calls = [...quick.matchAll(/client\.(\w+)\(/g)].map((m) => m[1])
-  // S10 - MODEL-SELECTOR-M5: it also closes the mover's notices it shows (closeMoved), never another level's setting
+  // It also closes the mover's notices it shows (closeMoved), never another level's setting
   assert.deepEqual([...new Set(calls)].sort(), ['closeMoved', 'pick', 'unpick', 'view'])
   const writes = [...quick.matchAll(/client\.(?:pick|unpick)\('(\w+)'/g)].map((m) => m[1])
   assert.deepEqual(writes, ['chat', 'chat', 'person', 'chat'], 'the one other level: a model kept for jobs goes when the own model does them')
@@ -80,13 +80,13 @@ test('a refused pick throws with the code and the models that can be chosen', as
     (e) => e.code === 'not_allowed' && e.status === 409 && e.details.models[0] === SONNET)
 })
 
-// ------------------------------------------------------------------ the words of the view (design 6.3 and 7)
+// ------------------------------------------------------------------ the words of the view
 
 test('line 6: the quick select offers the models of the kind the person may choose, measured or not', () => {
   const [replies, ...rest] = quickSections(FIX.owner)
   assert.equal(replies.kind, 'conversation')
   assert.deepEqual(replies.models, [SONNET, HAIKU, 'claude-sonnet-5-6'], 'a light model nobody measured stands there too, with its warning')
-  // jobs (heavy, Kalmex's rated pick ready since M3); search has no quick class: full menu only
+  // jobs (heavy, Kalmex's rated pick); search has no quick class: full menu only
   assert.deepEqual(rest.map((x) => [x.kind, x.models[0]]), [['jobs', OPUS]])
   assert.deepEqual(quickSections(FIX.measured)[0].models, [SONNET, HAIKU, 'claude-sonnet-5-6'], 'once measured, Haiku joins; heavy Opus never')
   assert.deepEqual(quickSections(FIX.member), [], 'a member without a chat of their own: no chat pick')
@@ -108,7 +108,7 @@ test('line 7: Opus on replies says it is made for long work and twice the cost, 
   assert.equal(row.ratio, 2)
   assert.match(lines[1], /^About 2 times the cost: about \$0\.\d+ a reply instead of \$0\.\d+\.$/)
   assert.match(lines.join(' '), /About 1\.6 times slower to start a reply than Claude Sonnet 5\.5\./)
-  // before R-M1 (the real catalogue): no cost figure is made up, and an unknown speed stays blank
+  // the real catalogue: no cost figure is made up, and an unknown speed stays blank
   const real = warningLines(t, FIX.owner, 'conversation', OPUS, 'person').map((w) => w.text)
   assert.deepEqual(real.slice(0, 2), ['Made for long work, not quick replies.',
     'Kalmex has not tested this model for replies yet. Replies may fail more often.'])
@@ -168,7 +168,7 @@ test('every word the model screens use is in the language pack, with no long das
   assert.deepEqual(Object.entries(EN).filter(([k, v]) => k.startsWith('models.') && long.test(v)), [])
 })
 
-// S118 LOCAL-MODEL-BASIC: the Local model block goes through the same backend client; the model on this computer is
+// The Local model block goes through the same backend client; the model on this computer is
 // offered for chat and writing only, never for research or vision, and never in the providers' own lists.
 test('the local model block: detect, save, test through the backend client', async () => {
   const backend = fakeBackend({
@@ -186,28 +186,28 @@ test('the local model block: detect, save, test through the backend client', asy
   assert.deepEqual(backend.calls.map((x) => `${x.method} ${x.path}`), [
     'GET /ai/local', 'POST /ai/local/detect', 'PUT /ai/local', 'POST /ai/local/test'])
   assert.deepEqual(backend.calls[2].body, { address: 'http://127.0.0.1:11434/v1', model: 'local:qwen3:8b' })
-  assert.deepEqual(backend.calls[3].body, {})          // Test runs only the caller's own saved model (owner rule 4)
+  assert.deepEqual(backend.calls[3].body, {})          // Test runs only the caller's own saved model
 })
 
 test('the model on this computer is never a choice of the one setting before Kalmex checked it there', () => {
-  // local models design step 2 (the format check on the person's computer) is not built: no local model is offered
+  // the format check on the person's computer is not built: no local model is offered
   for (const v of [FIX.owner, FIX.member, FIX.measured]) {
     assert.ok(v.models.every((m) => !String(m.id).startsWith('local:')))
     assert.ok(v.kinds.every((k) => Object.keys(k.rows).every((m) => !m.startsWith('local:'))))
   }
 })
 
-// S118 round 3: the block only for owners and admins (the first layer; the backend refuses a member too), and a
+// The block only for owners and admins (the first layer; the backend refuses a member too), and a
 // failed Test says its real cause in one plain line from the catalog.
 test('the Local model block is shown to owners and admins only', async () => {
   const { showsLocalBlock } = await import('./modelsClient.js')
   assert.equal(showsLocalBlock({ can_change: true }), true)
   for (const view of [{ can_change: false }, {}, null, { can_change: 'yes' }, { local_saved: 'yes' }]) assert.equal(showsLocalBlock(view), false)
-  // round 4: a demoted person who still has their own row sees the block (to read that it serves nothing, and remove it)
+  // A demoted person who still has their own row sees the block (to read that it serves nothing, and remove it)
   assert.equal(showsLocalBlock({ can_change: false, local_saved: true }), true)
 })
 
-// CHECK-S1 High 2: Test turned an uncoded rejection into local_failed and chose its line with a selector of its own,
+// Test turned an uncoded rejection into local_failed and chose its line with a selector of its own,
 // whose fallback had no next step. A failed Test is now chosen by the shared selection only, for every transport.
 test('a failed Test names its cause through the shared selection, for every way a request can fail', async () => {
   const { testRefusal } = await import('./modelsClient.js')
@@ -248,9 +248,9 @@ test('the local key and Remove go through the backend client; the key is sent on
   assert.deepEqual(backend.calls[0].body, { key: 'secret-value' })
 })
 
-// ------------------------------------------------------------------ S10 - MODEL-SELECTOR-M4-FIX
+// ------------------------------------------------------------------ the model setting on the two screens
 
-test('M-1: "Your default" with none set names what would run: the business default when set', () => {
+test('"Your default" with none set names what would run: the business default when set', () => {
   assert.equal(fallbackLabel(t, FIX.business, 'conversation', 'person'), 'The business default (Claude Haiku 5.5)')
   assert.equal(fallbackLabel(t, FIX.business, 'conversation', 'business'), "Kalmex's recommendation (Claude Sonnet 5.5)")
   assert.equal(fallbackLabel(t, FIX.owner, 'conversation', 'person'), "Kalmex's recommendation (Claude Sonnet 5.5)",
@@ -276,19 +276,19 @@ test('model comparisons and per-million prices keep the precision of each rate',
   assert.equal(costText(t, view, 'conversation', OPUS), '$0.125 in, $15.00 out per million tokens')
 })
 
-test('L-5: Use my default in a warm chat asks first, like a pick', () => {
+test('Use my default in a warm chat asks first, like a pick', () => {
   const quick = readFileSync(new URL('../../hud/chat2/QuickSelect.jsx', import.meta.url), 'utf8')
   assert.match(quick, /function useDefault\(\)[\s\S]*switch_cache[\s\S]*reset: true/)
   assert.match(quick, /data-testid="chat-model-default">|onClick=\{busy \? undefined : useDefault\}/)
 })
 
-test('L-2: the phone chat gives its quick select "AI models"', () => {
+test('the phone chat gives its quick select "AI models"', () => {
   const phone = readFileSync(new URL('./PhoneChat.jsx', import.meta.url), 'utf8')
   const screen = phone.slice(phone.indexOf('<ChatScreen phone'), phone.indexOf('/>', phone.indexOf('<ChatScreen phone')))
   assert.ok(screen.includes("onModels={() => open('models')}"), screen)
 })
 
-// S118 LOCAL-MODEL-CHECK: the check and the two switches of the Local model block.
+// The check and the two switches of the Local model block.
 test('the check and the switches go through the backend client with the right method and body', async () => {
   const backend = fakeBackend({ 'POST /ai/local/check': [200, { check: { state: 'running', n: 3, total: 30 } }],
     'DELETE /ai/local/check': [200, { check: { state: 'stopped' } }], 'PUT /ai/local/switch': [200, { chat_on: true }] })
@@ -321,7 +321,7 @@ test('the check result is said in plain words, counts included, with no dash and
   assert.match(EN['hud.ai.line.localOnly'], /Web search and pictures still need an AI key/)
 })
 
-test('E6: the switch has no lock, the first press below the minimum warns once (below the measured bar), and the cloud fallback box is off by default', async () => {
+test('the switch has no lock, the first press below the minimum warns once (below the measured bar), and the cloud fallback box is off by default', async () => {
   const { readFileSync } = await import('node:fs')
   const block = readFileSync(new URL('./LocalModelBlock.jsx', import.meta.url), 'utf8')
   assert.doesNotMatch(block, /passedNow|check\.lock|lockedWhy|chatOnLocked/)
@@ -331,9 +331,9 @@ test('E6: the switch has no lock, the first press below the minimum warns once (
   assert.match(block, /L\.setSwitch\(\{ cloud_fallback: on \}\)/)
 })
 
-// ------------------------------------------------------------------ E7: the window says one thing at a time
+// ------------------------------------------------------------------ The window says one thing at a time
 
-test('E7: the state of each row and the line "Answering you now" come from the one state and the one setting', async () => {
+test('the state of each row and the line "Answering you now" come from the one state and the one setting', async () => {
   const { answeringNow, providerWord } = await import('./modelChoice.js')
   const setting = { kinds: [{ kind: 'conversation', resolved: { model: 'claude-sonnet-5' } }], models: [{ id: 'claude-sonnet-5', label: 'Claude Sonnet 5' }] }
   const local = { state: { saved: true, name: 'qwen3.5:9b', model: 'qwen3.5:9b' } }
@@ -346,9 +346,9 @@ test('E7: the state of each row and the line "Answering you now" come from the o
   assert.equal(providerWord({ providers: [] }, 'openai', { connected: false }), 'noKey')
 })
 
-test('E7: the state words of the rows and of the local row exist, and the local row is one of five states', async () => {
+test('the state words of the local row exist, and the local row is one of five states', async () => {
   const { localRow } = await import('./modelChoice.js')
-  for (const w of ['ready', 'noKey', 'notRunning', 'empty', 'rejected', 'noCredit', 'notInUse']) assert.ok(EN[`ws.ai.row.${w}`], w)
+  for (const w of ['ready', 'notRunning', 'empty', 'notInUse']) assert.ok(EN[`ws.ai.row.${w}`], w)
   assert.equal(localRow({ state: null }), null)
   assert.equal(localRow({ state: { self_hosted: false } }), null)
   assert.deepEqual(localRow({ state: { self_hosted: true }, found: { state: 'nothing' } }), { word: 'notRunning', button: 'look' })
@@ -358,7 +358,7 @@ test('E7: the state words of the rows and of the local row exist, and the local 
   assert.deepEqual(localRow({ state: { self_hosted: true, saved: true, allowed: false }, found: null }), { word: 'notInUse', button: 'open' })
 })
 
-test('E7: nothing of the old window is lost: every old control has its place (list in the hand-back), and Recent requests moved to Usage', () => {
+test('nothing of the old window is lost: every old control has its place, and Recent requests moved to Usage', () => {
   const win = readFileSync(new URL('./ModelsWindow.jsx', import.meta.url), 'utf8')
   const block = readFileSync(new URL('./LocalModelBlock.jsx', import.meta.url), 'utf8')
   const usage = readFileSync(new URL('./UsageWindow.jsx', import.meta.url), 'utf8')
@@ -369,7 +369,7 @@ test('E7: nothing of the old window is lost: every old control has its place (li
   assert.match(usage, /<RequestLog /)
 })
 
-test('E8: the time left, the bar and when a finished check is news', async () => {
+test('the time left, the bar and when a finished check is news', async () => {
   const { leftWords, filled, unseen, noticeWords } = await import('./checkLine.js')
   assert.equal(leftWords(null), null)
   assert.deepEqual(leftWords(20), { key: 'ws.ai.local.check.leftLess', params: {} })
@@ -392,7 +392,7 @@ test('E8: the time left, the bar and when a finished check is news', async () =>
   assert.equal(en['ws.ai.local.check.runFailed.stuck'], 'The model server is stuck. Restart Ollama, then check again.')
 })
 
-test('a provider\'s models stand newest first, a dated copy of a listed model is left out, the one in use never (owner, 16 Dec)', async () => {
+test('a provider\'s models stand newest first, a dated copy of a listed model is left out, the one in use never', async () => {
   const { newestFirst } = await import('./modelChoice.js')
   const ids = (list, using) => newestFirst(list, using).map((m) => m.id)
   const openai = [['gpt-4.1', '2025-04-14'], ['gpt-4.1-2025-04-14', '2025-04-14'], ['gpt-4o-2024-08-06', '2024-08-06'], ['gpt-4o', '2024-05-13'], ['gpt-6.3-astra', '2026-11-20']]

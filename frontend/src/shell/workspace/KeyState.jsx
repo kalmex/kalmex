@@ -1,4 +1,4 @@
-// The one state of a provider's key, drawn the same everywhere (S10.33 point 8g): grey Not set, moving Testing..., green
+// The one state of a provider's key, drawn the same everywhere: grey Not set, moving Testing..., green
 // Works (checked when), red with the reason in words, amber Saved but could not be tested. Green only when a real call worked:
 // a key that is saved and never tested is amber, never green. The server's word is `keys[provider]` of GET /ai/state.
 import { useTranslation } from 'react-i18next'

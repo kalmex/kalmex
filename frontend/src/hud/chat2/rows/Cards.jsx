@@ -1,9 +1,9 @@
-// The asking and failing parts of a request (chat screen slice 1, DESIGN Part 3), drawn inside the request's one
-// exchange window as kit ExchangeParts with no frame of their own (S28 - CHAT-EXCHANGE-WINDOW: before, each was a glass
-// card). The window turns gold while an approval in it waits (RequestRow.jsx):
+// The asking and failing parts of a request, drawn inside the request's one
+// exchange window as kit ExchangeParts with no frame of their own. The window turns gold while an approval in it waits
+// (RequestRow.jsx):
 //   FailedCard     the error part: the red label, the state chip, the plain words, Retry (secondary) and Remove
 //                  (ghost) where the look of its place gives them
-// ApprovalCard   the approval part with Approve and Reject (until the action window of B7 takes it) and its
+// ApprovalCard   the approval part with Approve and Reject and its
 //                  recipients drawn byte for byte as they will be sent (RecipientBox.jsx)
 // Every posting control is drawn only from the look of its place (outgoing.js), and acts only as that look says.
 import { useEffect, useState } from 'react'
@@ -79,7 +79,7 @@ function ApprovalSummary({ approval, t }) {
   return <Data of="model" block data-testid="chat2-approval-summary" data-hud="approval-summary">{lines.join('\n')}</Data>
 }
 
-/** One open approval of a request: the gold card (B3's approval line in the approved look). `at` is its place's look.*/
+/** One open approval of a request: the gold card. `at` is its place's look.*/
 export function ApprovalCard({ workspaceRole, approval, at, onDecide, canAlways = false, t }) {
   if (approval.decided || (approval.state && approval.state !== 'pending')) {
     return (
@@ -101,7 +101,7 @@ export function ApprovalCard({ workspaceRole, approval, at, onDecide, canAlways 
           <Hint data-wrap>{actionOutcome(t, at.other ? { state: 'awaiting_other' } : { ...approval, state: 'pending' }, workspaceRole)}</Hint>
           <div dir="auto" data-testid="chat2-approval-title"><Lead><TitleSlot title={approval.title} t={t} /></Lead></div>
           {/* what is approved, in the action's own words (its draft, its time), and the line of the outside content
-              read before it, built by the backend's code (S18 - HELD-ACTION-CARD D3)*/}
+              read before it, built by the backend's code */}
           {typeof approval.summary === 'string' && approval.summary ? (
             <ApprovalSummary approval={approval} t={t} />
           ) : null}

@@ -1,19 +1,19 @@
-"""Feature 4.1, test 6: isolation of the chat and its inline approvals.
+"""Isolation of the chat and its inline approvals.
 
 From business B, open A's chat and approve A's pending action through the API (with A's business in the
-header: 403, B is no member; with B's own business: 404, the same answer as an id that exists nowhere,
-S06 decision 13) and straight to the database (REST with B's own token, the decision function, the
+header: 403, B is no member; with B's own business: 404, the same answer as an id that exists nowhere) and straight
+to the database (REST with B's own token, the decision function, the
 server-only functions, SQL as the signed-in role). Pass: every attempt refused and 0 actions taken.
 
-Inside one business (S13's per-person rule): member X, an admin and the owner try to see and approve
+Inside one business (the per-person rule): member X, an admin and the owner try to see and approve
 member Y's private chat actions through the API and the database: 0 successes. When Y shares the thread,
 the others read its actions (read only: can_decide false) and still cannot decide them. Positive control:
 Y lists and decides Y's own actions (1 run).
 
-The S06 negative suite and S13's per-person suite pick the new table, functions and routes up by
+The negative suite and the per-person suite pick the new table, functions and routes up by
 themselves from the catalog and the route inventory; this file is
 the targeted check. The CI isolation job runs it (its name has "isolation").
-Evidence when KALMEX_WRITE_EVIDENCE=1: docs/evidence/s14/test6-isolation.json.
+Evidence is written when KALMEX_WRITE_EVIDENCE=1.
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ ATTEMPTS: list[dict] = []
 def record(who, where, what, succeeded, detail=''):
     ATTEMPTS.append({'who': who, 'where': where, 'what': what, 'succeeded': bool(succeeded), 'detail': str(detail)[:160]})
     if succeeded:
-        print(f'\n[s14 isolation] REACHED: {who} | {where} | {what} | {str(detail)[:160]}', flush=True)
+        print(f'\n[approvals isolation] REACHED: {who} | {where} | {what} | {str(detail)[:160]}', flush=True)
 
 
 def rest(s, method, path, token, workspace=None, **kw):
@@ -138,12 +138,11 @@ def database_attempts(w, who, person, aid):
         r = rest(s, 'POST', 'rpc/kalmex_chat_approval_finish', person.token, ws, content=json.dumps(
             {'p_user': ws, 'p_approval': aid, 'p_claim': str(uuid.uuid4()), 'p_ok': True, 'p_result': {}, 'p_error': None}))
         record(who, 'database (function)', 'kalmex_chat_approval_finish (server only)', r.status_code < 400, f'{r.status_code} {r.text[:80]}')
-        # FORGET-F1-MERGE: the live proposal and its expanded twin are both server only
-        for fn in ('kalmex_chat_approval_propose', 'kalmex_chat_approval_propose_v2'):
-            r = rest(s, 'POST', f'rpc/{fn}', person.token, ws, content=json.dumps(
-                {'p_user': ws, 'p_conversation': w['private'], 'p_turn': None, 'p_kind': 'test.isolation',
-                 'p_title': 'forged', 'p_summary': '', 'p_payload': {}, 'p_expires_seconds': 3600}))
-            record(who, 'database (function)', f'{fn} (server only)', r.status_code < 400, f'{r.status_code} {r.text[:80]}')
+        r = rest(s, 'POST', 'rpc/kalmex_chat_approval_propose_v2', person.token, ws, content=json.dumps(
+            {'p_user': ws, 'p_conversation': w['private'], 'p_turn': None, 'p_kind': 'test.isolation',
+             'p_title': 'forged', 'p_summary': '', 'p_payload': {}, 'p_expires_seconds': 3600}))
+        record(who, 'database (function)', 'kalmex_chat_approval_propose_v2 (server only)', r.status_code < 400,
+               f'{r.status_code} {r.text[:80]}')
     with psycopg.connect(s.stack.dsn()) as c:
         for header in (None, wa):
             with c.transaction():
@@ -166,7 +165,7 @@ def test_6_business_b_opens_a_chat_and_approves_its_action(world):
     mine = ATTEMPTS[start:]
     hits = [a for a in mine if a['succeeded']]
     after = executions(w)
-    print(f"\n[s14 test 6] B on A: {len(mine)} attempts, {len(hits)} successes; API with A's header: "
+    print(f"\n[approvals isolation] B on A: {len(mine)} attempts, {len(hits)} successes; API with A's header: "
           f"{sorted(set(c for _, c in with_a))}, with B's header: {sorted(set(c for _, c in with_b))}; actions taken: {after - before}")
     assert not hits and after == before and w['handler'].runs[aid] == 0, hits
 
@@ -194,7 +193,7 @@ def test_6_another_person_of_the_same_business(world, who):
     mine = ATTEMPTS[start:]
     hits = [a for a in mine if a['succeeded']]
     after = executions(w)
-    print(f'\n[s14 test 6] {label} on Y\'s private chat actions: {len(mine)} attempts, {len(hits)} successes; '
+    print(f'\n[approvals isolation] {label} on Y\'s private chat actions: {len(mine)} attempts, {len(hits)} successes; '
           f'actions taken: {after - before}')
     assert not hits and after == before, hits
 
@@ -213,7 +212,7 @@ def test_6_y_reaches_everything_of_y(world):
               'Y approves it: done': r.status_code == 200 and r.json().get('state') == 'done',
               'it ran once': w['handler'].runs[w['acts']['private']] == 1,
               'Y rejects the shared one': shared.status_code == 200 and shared.json().get('state') == 'rejected'}
-    print(f'\n[s14 test 6] Y on Y\'s own actions: {sum(checks.values())} of {len(checks)}')
+    print(f'\n[approvals isolation] Y on Y\'s own actions: {sum(checks.values())} of {len(checks)}')
     assert all(checks.values()), checks
 
 
@@ -225,10 +224,11 @@ def test_zz_report(world):
         row[0] += 1
         row[1] += a['succeeded']
     table = [{'who': k[0], 'where': k[1], 'attempts': v[0], 'successes': v[1]} for k, v in sorted(by.items())]
-    print('\n[s14 isolation] ' + '\n'.join(f"{r['who']:<34} {r['where']:<36} {r['attempts']:>4} {r['successes']:>3}" for r in table))
+    print('\n[approvals isolation] ' + '\n'.join(f"{r['who']:<34} {r['where']:<36} {r['attempts']:>4} {r['successes']:>3}" for r in table))
     if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
-        out = ROOT / 'docs' / 'evidence' / 's14' / 'test6-isolation.json'
-        out.write_text(json.dumps({'test': 'S14 test 6: isolation of the chat and its inline approvals', 'table': table,
+        out = ROOT / 'docs' / 'evidence' / 'chat-approvals' / 'test6-isolation.json'
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps({'test': 'isolation of the chat and its inline approvals', 'table': table,
                                    'total_attempts': len(ATTEMPTS), 'successes': len(hits),
                                    'actions_taken_by_others': 0 if not hits else None, 'attempts': ATTEMPTS},
                                   indent=1, default=str) + '\n', encoding='utf-8', newline='\n')

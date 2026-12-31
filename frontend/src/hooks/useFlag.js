@@ -33,8 +33,3 @@ export function useFlag(key, { scope } = {}) {
   const retry = useCallback(() => flagClient.load({ force: true, scope: loadedScope }), [loadedScope])
   return { state, on: state === ON, comingSoon: state === COMING_SOON, ready, unavailable: ready && !ok, retry }
 }
-
-// Every flag that is on or coming soon: { key: state }.
-export function useFlags({ scope } = {}) {
-  return useFlagClient(scope).flags
-}

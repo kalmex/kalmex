@@ -1,7 +1,7 @@
 // Log in, or sign up (the sign-up screen creates the account and the business). A wrong password keeps
 // the email and says so; an unconfirmed address can get its link again;
 // after logging in the person goes back to the page they asked for (?next=).
-// Build S112: the page is the orb (hud/entrance/OrbGate.jsx); the form lives inside it, and a log-in that
+// The page is the orb (hud/entrance/OrbGate.jsx); the form lives inside it, and a log-in that
 // goes through folds into the orb before the main view's entrance sequence takes over.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'

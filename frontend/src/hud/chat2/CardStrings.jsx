@@ -1,5 +1,5 @@
-// The string from a waiting card to the message it came from, as a node editor draws its connections (owner, 27 Dec: "like N8N
-// flexible strings"). It hangs between the card and the line "1 request" in the answer, bends as either of them moves, and light runs
+// The string from a waiting card to the message it came from, as a node editor draws its connections (like the flexible strings
+// of N8N). It hangs between the card and the line "1 request" in the answer, bends as either of them moves, and light runs
 // along it from the message to the card. While the message is out of view the string leads to the edge behind which it stands.
 // Only a picture: it takes no press and a screen reader does not hear it (the card names its message already).
 import { useLayoutEffect, useRef } from 'react'

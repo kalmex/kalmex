@@ -1,4 +1,4 @@
-"""The backend's logs kept in the EU (feature 1.10, services/log_store.py): redacted, batched, never the
+"""The backend's logs kept in the EU (services/log_store.py): redacted, batched, never the
 request lines, never in the way of the code that logs, bounded when the database is down."""
 import logging
 import os

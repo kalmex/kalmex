@@ -1,4 +1,4 @@
-"""S18.360. Exercise the request actually sent to the HTTP fake."""
+"""Exercise the request actually sent to the HTTP fake."""
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -7,7 +7,7 @@ import pytest
 
 from services.answer_reads import Kind, read
 from services.brain.record import DbRecord, RecordRefused
-from tests.b5_support import run
+from tests.chat_record_fixtures import run
 
 
 def test_record_rechecks_rights_and_stops_on_refusal():

@@ -1,4 +1,4 @@
-// A document laid out for print (S28 - CHAT-EXCHANGE-WINDOW: Share as PDF and JPG). ONE layout of a document's text,
+// A document laid out for print (Share as PDF and JPG). ONE layout of a document's text,
 // read by the kit's one markdown parser (markdown.js markdownBlocks, the same blocks the Markdown part draws), and one
 // painter that draws it on a canvas, in A4 pages: a JPG is one page, a PDF all of them (the app embeds each painted page
 // in the PDF, with the words and the links of its ops over it). Pure: the caller gives how a text measures (a canvas's
@@ -142,7 +142,7 @@ function items({ title, meta, text, sentenceEnds, frame }, inner, x0, room, meas
   };
   const gap = (h = GAP) => list.push({ h, ops: [], gap: true });
   if (frame && title) {
-    // the framed paper (owner, 27 Dec: "make it professional"): the title in the deep colour, a short golden line under it
+    // the framed paper: the title in the deep colour, a short golden line under it
     lines(title, "title", { weight: 700, color: "deep", keep: true });
     gap(16);
     list.push({ h: 5, ops: [{ type: "box", x: rtl ? x0 + inner - 96 : x0, y: 0, w: 96, h: 5, color: "gold" }], keep: true });

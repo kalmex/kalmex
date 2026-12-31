@@ -1,7 +1,7 @@
-"""One answer for a chat item that cannot be opened (S14 - CHAT-TRASH-LAND-FIX, check M3; rules 6 and 17).
+"""One answer for a chat item that cannot be opened.
 
 A chat item is a row of a table whose rows belong to a chat: the tables the chat trash's restrictive read policies
-cover (supabase/migrations/20261213090700_chat_trash_row_policies.sql, `chat_trash_select`), as far
+cover (`chat_trash_select`), as far
 as a route names one by id (services/auth.py OBJECT_RULES). Every route that names one answers a missing item with the
 one outcome below and never with words of its own: the workspace gate when the person may not read the row (another
 business, no such row, or its chat in the trash), and the route itself through `unavailable()` for anything it finds

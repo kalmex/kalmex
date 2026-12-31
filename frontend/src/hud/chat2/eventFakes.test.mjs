@@ -1,5 +1,5 @@
 // The one contract-valid fake (eventFakes.mjs) must refuse what the screen would ignore: every builder throws on a near
-// miss, so no test can pass on events the screen drops (B5-P4A fix round 2, check 2 N3). And the contract's JS reader
+// miss, so no test can pass on events the screen drops. And the contract's JS reader
 // refuses a schema that misuses its own language (a receiver_enum with no enum).
 import test from 'node:test'
 import assert from 'node:assert/strict'

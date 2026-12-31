@@ -11,8 +11,8 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-from db.tests.test_b4_fix1_db import starts_on_its_own
-from db.tests.test_b4_planner_db import proposed_item
+from db.tests.test_work_rules_db import starts_on_its_own
+from db.tests.test_planner_db import proposed_item
 from db.tests.test_registry_costs_rights import client_of, put
 from db.tests.test_request_record import (as_person, call, db, delegate, engine, new_chat, team,  # noqa: F401
                                           work_answer)
@@ -121,8 +121,6 @@ def test_case7_another_business_sees_none_of_it(work):
     got = jobs(t['s'], t['other'], t['other_ws'])
     assert t['mine'] not in json.dumps(got) and t['theirs'] not in json.dumps(got) and not got['items']
 
-
-# ------------------------------------------------------------------ case 5: the deck
 
 # ------------------------------------------------------------------ the cap's note
 

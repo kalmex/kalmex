@@ -1,13 +1,10 @@
-"""S18.317 - CHAT-LIST-SPEED: what the chat's reads ask the database for (a counting client, no database, no network).
+"""What the chat's reads ask the database for (a counting client, no database, no network).
 
 The database's side of the same reads, against the old answers: db/tests/test_chat_page_reads_db.py."""
-import pytest
 
 from services import chat_history
-from services.agent import tool_context
 
 WS, ME, CHAT = 'ws-1', '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'
-OTHER = '33333333-3333-4333-8333-333333333333'
 ROW = {'id': CHAT, 'kind': 'shared', 'title': 'Cake', 'author_id': ME, 'shared_at': None,
        'last_message_at': '2026-12-12T08:00:00+00:00'}
 
@@ -58,20 +55,6 @@ def test_a_long_chat_is_counted_in_the_database_once():
     got = chat_history.resume(client, WS, ME)
     assert client.reads.count('kalmex_chat_turns count') == 2 and client.reads.count('kalmex_chat_page') == 1
     assert got['thread']['message_count'] == got['page']['message_count'] == 140 and got['page']['next_before']
-
-
-@pytest.mark.parametrize('worker, row, allowed', [
-    (False, ROW, True), (False, None, False), (True, ROW, True), (True, None, False),
-    (True, {**ROW, 'author_id': OTHER}, False), (True, {**ROW, 'author_id': OTHER, 'shared_at': '2026-12-12T08:00:00+00:00'}, True),
-])
-def test_who_may_go_on_with_the_work_of_a_chat(monkeypatch, worker, row, allowed):
-    """The database answers for a signed-in person; the worker reads with the server's rights, so the author-or-shared
-    rule is applied to the one row it got."""
-    monkeypatch.setattr(tool_context, 'member_role', lambda *_: 'member')
-    monkeypatch.setattr(tool_context, 'worker_scope', lambda _client: worker)
-    client = Client(chats=[row] if row else [])
-    assert tool_context.can_read_work(client, WS, ME.upper(), CHAT) is allowed
-    assert client.calls == [('kalmex_chat_read', {'p_user': WS, 'p_chat': CHAT})]
 
 
 def test_the_connection_list_asks_for_the_keys_it_shows(monkeypatch):

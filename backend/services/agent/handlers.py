@@ -1,7 +1,7 @@
-"""The approved actions of the agent: one handler per outward tool, under S14's approval contract (docs/CHAT.md).
+"""The approved actions of the agent: one handler per outward tool, under the approval contract.
 
 The approval card holds exactly the content the agent proposed (`payload.content`) and its hash. When the thread's
-author presses Approve, S14 hands the approval's own stored payload to the handler here, once:
+author presses Approve, the approvals service hands the approval's own stored payload to the handler here, once:
 
   - the content must still match its hash (the approval is bound to exactly what was shown; any change voids it);
   - nothing runs while the business is paused (the card then says it failed and why; nothing was done);
@@ -87,8 +87,8 @@ async def run(ctx, payload) -> dict:
             raise RuntimeError('This action no longer matches what was shown. Nothing was done.')
         if await autonomy.is_paused(ctx.workspace_id, ctx.client):
             raise RuntimeError('Kalmex is paused, so nothing was done. Ask again after resuming.')
-        # the card's run is a step of its own: one fresh snapshot of the business for its tools (S18 -
-        # BUSINESS-READ-S1-FIX), never the defaults (UTC, English, no business)
+        # the card's run is a step of its own: one fresh snapshot of the business for its tools,
+        # never the defaults (UTC, English, no business)
         from services import business_context
         known = await asyncio.to_thread(business_context.read, ctx.client, ctx.workspace_id)
         from services.agent import tool_context

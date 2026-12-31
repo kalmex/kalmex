@@ -91,7 +91,7 @@ def test_only_current_duration_is_read(monkeypatch):
 
 
 def test_a_service_keeps_its_own_currency():
-    """Owner, 16 Dec: the currency beside a price belongs to that service alone; none: the business's."""
+    """Seen in use, 16 Dec: the currency beside a price belongs to that service alone; none: the business's."""
     from services.registry.reads import service_details
     profile.validate({'services': [{'name': 'Consulting', 'price': 120, 'currency': 'EUR'}, {'name': 'Visit', 'currency': None}]})
     with pytest.raises(ValueError):
@@ -104,7 +104,7 @@ def test_a_service_keeps_its_own_currency():
 
 def test_the_database_holds_the_same_schema():
     """The check constant in the newest database file that writes it is this schema (the database test reads it live),
-    beside the two parked groups whose columns keep what was saved (docs/PARKED.md). The start file (supabase/baseline)
+    beside the two parked groups whose columns keep what was saved. The start file (supabase/baseline)
     holds what the migrations before it wrote; a published copy has only the newer ones beside it."""
     import json
     from pathlib import Path

@@ -1,10 +1,10 @@
-"""S18.335: team.members on a database built with every migration, through PostgREST and the database's own members
+"""team.members on a database built with every migration, through PostgREST and the database's own members
 and invitations functions. Fakes only: no model, no outside service.
 
-    T1  an owner, an admin and a member each ask who is on the team: the same people, in the same order
-    T2  the invited who have not joined are an owner's or admin's to see (status invited, never counted as members);
+    1  an owner, an admin and a member each ask who is on the team: the same people, in the same order
+    2  the invited who have not joined are an owner's or admin's to see (status invited, never counted as members);
         a member is shown the members and no invitation
-    T3  a member who was removed does not come back; a person of another business reads nothing of this one
+    3  a member who was removed does not come back; a person of another business reads nothing of this one
 """
 from __future__ import annotations
 

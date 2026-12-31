@@ -43,7 +43,7 @@ def test_not_public_and_owner_only():
 
 def test_hosted_disabled(monkeypatch):
     monkeypatch.delenv('KALMEX_SELF_HOST', raising=False)
-    # the router refuses with the shared refusal (a code, never words of its own: lines and rules slice 1)
+    # the router refuses with the shared refusal (a code, never words of its own)
     with pytest.raises(self_host.Refused) as error:
         asyncio.run(self_host.check(self_host.CheckKey(provider='openai', key='fake-key'), 'fake-workspace'))
     assert (error.value.status_code, error.value.code) == (404, 'not_found')

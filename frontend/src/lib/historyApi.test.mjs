@@ -1,5 +1,5 @@
 // The chat history API talks only through the shell's backend client: the client adds the
-// person's token and the open business; the API never reaches the older lib/api.js or the old /chats routes.
+// person's token and the open business; the API never reaches the old /chats routes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -44,7 +44,7 @@ test('every call goes to /history through the shell backend client', async () =>
   for (const c of backend.calls) assert.ok(!JSON.stringify(c.init || {}).match(/Authorization|X-Kalmex-Workspace/i))
 })
 
-test('History reaches no old conversation route: no retry (B1, it is retried in the chat on the runtime)', () => {
+test('History reaches no old conversation route: no retry (it is retried in the chat on the runtime)', () => {
   const api = createHistoryApi(fakeBackend())
   assert.equal(api.retryMessage, undefined)
   for (const file of ['historyApi.js', join('..', 'components', 'history', 'HistoryScreen.jsx')]) {
@@ -56,10 +56,9 @@ test('without the shell backend client there is no history API', () => {
   assert.throws(() => createHistoryApi(null), /shell backend client/)
 })
 
-test('the history screen and its API depend on neither the older lib/api.js nor the old /chats routes', () => {
+test('the history screen and its API do not call the old /chats routes', () => {
   for (const file of ['historyApi.js', join('..', 'components', 'history', 'HistoryScreen.jsx'), join('..', 'shell', 'screens', 'History.jsx')]) {
     const text = readFileSync(join(HERE, file), 'utf8')
-    assert.ok(!/from ['"][./]*(lib\/)?api['"]|lib\/api['"]/.test(text), `${file} imports lib/api.js`)
     assert.ok(!/['"`]\/chats\b/.test(text), `${file} calls the old /chats routes`)
   }
 })

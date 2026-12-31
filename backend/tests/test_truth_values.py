@@ -24,7 +24,7 @@ def test_names_of_currencies_and_zones_come_from_data_not_code():
     from pathlib import Path
     from services.agent.evidence import ladder, lexicon, sentences, zones
     keys = set(values.words('en')) | {'noon_re', 'midnight_re', 'percent_re'}         # the data file's own keys
-    for module in (values, ladder, lexicon, sentences, zones):          # fix round 2: every module of the check
+    for module in (values, ladder, lexicon, sentences, zones):          # every module of the check
         tree = ast.parse(Path(module.__file__).read_text(encoding='utf-8'))
         docs = {id(n.body[0].value) for n in ast.walk(tree)
                 if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.body
@@ -56,7 +56,7 @@ def test_iso_forms_with_seconds_and_offsets_are_read():
 def test_links_emails_phones_and_list_numbers_are_no_figures():
     found = values.values_in('1. See https://example.com/2024/report-17 or mail a7@example.com, call +972 3 555 1234.',
                              'en', BIZ, NOW)
-    # fix round 3: a phone number is a value of its own kind, compared as its digits; never a quantity
+    # A phone number is a value of its own kind, compared as its digits; never a quantity
     assert [(v.kind, v.token) for v in found] == [('phone', '97235551234')]
 
 

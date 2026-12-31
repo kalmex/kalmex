@@ -98,7 +98,7 @@ onFrameDrawn(() => startLights());
 
 /**
  * Click: a brief pressed look (--k-press-ms, about 120 ms) and the action at once. The part never hides,
- * fades or moves: it stays fully visible at its size and place (the owner's round 4; parts used to vanish
+ * fades or moves: it stays fully visible at its size and place (parts used to vanish
  * into their action and come back 1.4 s later). Returns false if the part is still showing its press.
  */
 export function fire(el, action) {

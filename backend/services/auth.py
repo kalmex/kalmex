@@ -28,7 +28,7 @@ Routes read the result through the dependencies below:
     @router.put('/business/profile', dependencies=[Depends(require_role('admin'))])
 
 `current_user` keeps its historical name (36 routers use it) but returns the active workspace id, the
-value every business table's user_id column holds since feature 1.2. The person is
+value every business table's user_id column holds. The person is
 `current_principal().person_id`.
 """
 from __future__ import annotations
@@ -75,7 +75,7 @@ UUID_SHAPE = re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA
 #             only where `query_token` says why (it is never a sign-in token: those are refused).
 #             `finds_workspace`: the route finds the workspace it belongs to from what the verified
 #             caller presents (a token or webhook secret looked up in the vault, an account id, a
-# signed link) and runs in it (services/connections.py, feature 1.3)
+# signed link) and runs in it (services/connections.py)
 ROUTE_RULES: dict[str, dict] = {
     'POST /self-host/check-key': {'kind': 'workspace', 'why': 'owner explicitly checks an AI key with a free model-list request'},
     'POST /system-check/run': {'kind': 'workspace'},
@@ -97,13 +97,12 @@ ROUTE_RULES: dict[str, dict] = {
     'GET /customers/{customer_id}': {'kind': 'workspace'},
     'PUT /customers/{customer_id}': {'kind': 'workspace'},
     'DELETE /customers/{customer_id}': {'kind': 'workspace'},
-    'POST /auth/password': {'kind': 'public', 'why': 'password sign-in before any session (S87): reads the account count, asks the auth service, whose hook counts the try'},
+    'POST /auth/password': {'kind': 'public', 'why': 'password sign-in before any session: reads the account count, asks the auth service, whose hook counts the try'},
     'GET /metrics': {'kind': 'workspace'},
     'GET /metrics/{metric_id}': {'kind': 'workspace'},
     'GET /recovery/items': {'kind': 'workspace'},
     'DELETE /recovery/documents/{document_id}': {'kind': 'workspace'},
     'POST /recovery/documents/{document_id}/restore': {'kind': 'workspace'},
-    'POST /recovery/loops/{loop_id}/restore': {'kind': 'workspace'},
     'POST /decks/main': {'kind': 'workspace'},
     'GET /decks/{deck_id}/versions': {'kind': 'workspace'},
     'POST /decks/{deck_id}/changes': {'kind': 'workspace'},
@@ -113,7 +112,7 @@ ROUTE_RULES: dict[str, dict] = {
     'DELETE /chats/{cid}': {'kind': 'workspace'},
     'POST /chats/{cid}/restore': {'kind': 'workspace'},
     'DELETE /chats/{cid}/erase': {'kind': 'workspace'},
-    # the brain redesign's new flow: the person's own token; signed in, no switch (chat screen slice 1)
+    # the chat: the person's own token; signed in, no switch
     'POST /brain/v2/chats': {'kind': 'workspace'},
     'POST /brain/v2/approvals/{aid}/decide': {'kind': 'workspace'},
     'POST /brain/v2/chats/{cid}/drafts/{did}/ask': {'kind': 'workspace'},
@@ -122,13 +121,13 @@ ROUTE_RULES: dict[str, dict] = {
     'POST /brain/v2/actions/{aid}/undo': {'kind': 'workspace'},
     'POST /brain/v2/chats/{cid}/requests': {'kind': 'workspace'},
     'POST /brain/v2/chats/{cid}/requests/{rid}/open-items': {'kind': 'workspace'},
-    'POST /brain/v2/chats/{cid}/requests/{rid}/resume': {'kind': 'workspace'},   # S10.33 E3: the waiting message, once
-    'POST /brain/v2/chats/{cid}/requests/{rid}/cloud': {'kind': 'workspace'},    # S10.33 E5 point 6: the guide's message to a cloud model, once, on the press
-    'POST /brain/v2/chats/{cid}/requests/{rid}/stop': {'kind': 'workspace'},   # S18 - WORK-HANDOFF-S3-FIX
-    'GET /brain/v2/chats/{cid}/requests/{rid}/facts': {'kind': 'workspace'},   # S18.387: what the saved lines of an answer read now
-    'POST /brain/v2/chats/{cid}/requests/{rid}/facts/{fid}/undo': {'kind': 'workspace'},   # S18.387: Undo of a saved line
+    'POST /brain/v2/chats/{cid}/requests/{rid}/resume': {'kind': 'workspace'},   # the waiting message, once
+    'POST /brain/v2/chats/{cid}/requests/{rid}/cloud': {'kind': 'workspace'},    # the guide's message to a cloud model, once, on the press
+    'POST /brain/v2/chats/{cid}/requests/{rid}/stop': {'kind': 'workspace'},   # the Stop of an answer
+    'GET /brain/v2/chats/{cid}/requests/{rid}/facts': {'kind': 'workspace'},   # what the saved lines of an answer read now
+    'POST /brain/v2/chats/{cid}/requests/{rid}/facts/{fid}/undo': {'kind': 'workspace'},   # Undo of a saved line
     'POST /brain/v2/chats/{cid}/warm': {'kind': 'workspace'},
-    'POST /brain/v2/chats/{cid}/pictures': {'kind': 'workspace'},          # S18.376: one picture for the composer
+    'POST /brain/v2/chats/{cid}/pictures': {'kind': 'workspace'},          # one picture for the composer
     'GET /brain/v2/chats/{cid}/pictures': {'kind': 'workspace'},
     'GET /brain/v2/chats/{cid}/pictures/{pid}': {'kind': 'workspace'},
     'DELETE /brain/v2/chats/{cid}/pictures/{pid}': {'kind': 'workspace'},
@@ -139,10 +138,10 @@ ROUTE_RULES: dict[str, dict] = {
     'GET /brain/v2/sites': {'kind': 'workspace'},         # the addresses "open youtube" opens in the press that sends it
     'GET /brain/v2/stats': {'kind': 'workspace'},
     'GET /brain/v2/chats/{cid}/stream': {'kind': 'workspace'},
-    'GET /brain/v2/live': {'kind': 'workspace'},          # S123 - LIVE-L2: the live line of the person in the business
+    'GET /brain/v2/live': {'kind': 'workspace'},          # the live line of the person in the business
     'GET /brain/v2/chats/{cid}/state': {'kind': 'workspace'},
     'GET /brain/v2/requests/{rid}/charge': {'kind': 'workspace'},
-    # S10 - MODEL-SELECTOR-M2: the one model setting (design 5.5); the person's own token, the row rules decide again
+    # The one model setting; the person's own token, the row rules decide again
     'PUT /models/chats/{cid}/{kind}': {'kind': 'workspace'},
     'DELETE /models/chats/{cid}/{kind}': {'kind': 'workspace'},
     'PUT /models/mine/{kind}': {'kind': 'workspace'},
@@ -150,15 +149,15 @@ ROUTE_RULES: dict[str, dict] = {
     'PUT /models/business/{kind}': {'kind': 'workspace'},
     'DELETE /models/business/{kind}': {'kind': 'workspace'},
     'GET /models': {'kind': 'workspace'},
-    # S10 - MODEL-SELECTOR-M5: the reader of one of the mover's notices closes it (the row rules decide whose)
+    # The reader of one of the mover's notices closes it (the row rules decide whose)
     'POST /models/moves/{mid}/seen': {'kind': 'workspace'},
     # public
-    'GET /health': {'kind': 'public', 'why': 'liveness: status and version only; details only with X-Admin-Token (feature 12.1)'},
+    'GET /health': {'kind': 'public', 'why': 'liveness: status and version only; details only with X-Admin-Token'},
     'GET /brain/health': {'kind': 'public', 'why': 'liveness of the chat service: status and version only'},
-    'GET /app/version-check': {'kind': 'public', 'why': "is this app version still supported (feature 1.10); reads only the deploy's version settings, asked before sign-in"},
+    'GET /app/version-check': {'kind': 'public', 'why': "is this app version still supported; reads only the deploy's version settings, asked before sign-in"},
     'POST /auth/verify': {'kind': 'public', 'why': 'checks a token sent in the body; returns only valid and the account id'},
     'GET /connections/oauth/return': {'kind': 'public', 'why': "where a provider sends the browser back after a "
-        "sign-in (feature 5.1); reads and writes nothing, only hands the provider's answer on to the web app in the "
+        "sign-in; reads and writes nothing, only hands the provider's answer on to the web app in the "
         "URL fragment, where the signed-in person's own request completes it"},
     # account
     'GET /account/me': {'kind': 'account', 'why': 'who am I and which businesses I belong to'},
@@ -168,12 +167,12 @@ ROUTE_RULES: dict[str, dict] = {
     'POST /workspaces': {'kind': 'account', 'why': 'create a business (the first one after sign-up)'},
     'POST /workspaces/switch': {'kind': 'account', 'why': 'switch business; membership checked by the database'},
     'POST /workspaces/command': {'kind': 'account', 'why': 'typed switch command; membership checked by the database'},
-    'GET /workspaces/deleted': {'kind': 'account', 'why': 'my deleted businesses that an owner can still restore (feedback item 23)'},
+    'GET /workspaces/deleted': {'kind': 'account', 'why': 'my deleted businesses that an owner can still restore'},
     'POST /workspaces/{workspace_id}/restore': {'kind': 'account', 'why': 'restore a deleted business; the database checks the owner role (a deleted business is no active workspace)'},
-    'DELETE /workspaces/{workspace_id}': {'kind': 'account', 'why': 'delete one of my businesses, the open one or another (feedback item 44); the database checks that the signed-in person owns it and that the typed name matches'},
-    'GET /me/preferences': {'kind': 'account', 'why': "the signed-in person's own language, sounds and layouts (feature 1.3)"},
-    'PUT /me/preferences': {'kind': 'account', 'why': "the signed-in person changes only their own preferences (feature 1.3)"},
-    # account security (feature 1.11, routers/account_security.py): the signed-in person's own account; a
+    'DELETE /workspaces/{workspace_id}': {'kind': 'account', 'why': 'delete one of my businesses, the open one or another; the database checks that the signed-in person owns it and that the typed name matches'},
+    'GET /me/preferences': {'kind': 'account', 'why': "the signed-in person's own language, sounds and layouts"},
+    'PUT /me/preferences': {'kind': 'account', 'why': "the signed-in person changes only their own preferences"},
+    # account security (routers/account_security.py): the signed-in person's own account; a
     # business is optional, so a person can set up or confirm two-step sign-in before entering one
     'GET /account/security': {'kind': 'account', 'why': 'my two-step sign-in state and recovery codes left'},
     'GET /account/sign-ins': {'kind': 'account', 'why': 'my live sign-in sessions (device, country, last seen)'},
@@ -184,7 +183,7 @@ ROUTE_RULES: dict[str, dict] = {
     'POST /account/not-me': {'kind': 'public', 'why': '"this was not me" from a sign-in alert e-mail: its one-time code (body) ends every session of that account; anonymous key only'},
     'GET /account/entry': {'kind': 'public', 'why': 'before sign-in: is sign-up open here, and can a reset link be mailed; nothing about any account'},
     # admin (X-Admin-Token)
-    'POST /admin/connections/import': {'kind': 'admin'}, 'POST /admin/vault/rotate': {'kind': 'admin'},
+    'POST /admin/vault/rotate': {'kind': 'admin'},
     'POST /admin/vault/check': {'kind': 'admin'},
     # feature flags: only Kalmex service admins list or change them (routers/flags.py);
     # a workspace reads its own evaluated flags through GET /flags, a workspace route
@@ -198,14 +197,13 @@ ROUTE_RULES: dict[str, dict] = {
 
 
 # Workspace routes that change WORKSPACE SETTINGS, keys or spending allowances need the admin or owner
-# role (feature 1.3, S06 verification item W4). The gate refuses a member (403 needs_role) before the
+# role. The gate refuses a member (403 needs_role) before the
 # route runs; the database refuses the same change on its own (row rules and guards). Members keep
 # every other workspace route: the business's daily work. A person's own preferences
 # (/me/preferences) are account routes, changed by that person only.
 ROLE_RULES: dict[str, str] = {
     'POST /self-host/check-key': 'owner',
     'GET /workspace/settings/cities': 'admin',
-    'POST /recovery/loops/{loop_id}/restore': 'admin',
     # workspace settings and connections
     'PUT /workspace/settings': 'admin',
     'PUT /business/profile': 'admin',
@@ -223,12 +221,12 @@ ROLE_RULES: dict[str, str] = {
     'DELETE /connections/{connection_id}': 'admin',
     # the chat's model choice
     'PUT /brain/model-selection': 'admin',
-    # the provider model lists; which model runs each kind of work is the one setting's (S10 -
-    # MODEL-SELECTOR-M2, routers/models.py), the old job types' routes went with the job types (M3)
+    # the provider model lists; which model runs each kind of work is the one setting's
+    # (routers/models.py)
     'POST /ai/models/refresh': 'admin',
     'POST /ai/keys/{provider}/test': 'admin',
     # a model on a person's own computer: set up, detected, tested and given a key by owners
-    # and admins only, and always the person's OWN (owner rule 4). Reading and removing one's own (GET and DELETE
+    # and admins only, and always the person's OWN. Reading and removing one's own (GET and DELETE
     # /ai/local, DELETE /ai/local/key) stay every member's, so a demoted person can still see and remove theirs
     'PUT /ai/local': 'admin',
     'PUT /ai/local/key': 'admin',
@@ -268,42 +266,41 @@ def route_rule(method: str, path: str) -> dict:
 # the route does with it afterwards. Only parameters verified to be that table's id are listed.
 OBJECT_RULES: list[tuple[str, str, str]] = [   # (route template or slash-ended prefix, parameter, table)
     ('/recovery/documents/', 'document_id', 'kalmex_conversation_sources'),
-    ('/recovery/loops/', 'loop_id', 'loops'),
     ('/decks/', 'deck_id', 'kalmex_decks'),
-    # feature 4.1: a turn followed after a reload, and an approval decided inside the chat
+    # a turn followed after a reload, and an approval decided inside the chat
     ('/chats/{cid}', 'cid', 'kalmex_chat_directory'),
     ('/chats/{cid}/title', 'cid', 'kalmex_chat_directory'),
     # Restore and permanent erase check the trash owner in their guarded RPCs.
     # The caller cannot read the directory row while the chat is in Trash.
     ('/usage/receipts/', 'ledger_id', 'kalmex_usage_ledger'),
-    # feature 3.1: chat history (the row rules answer per person: own threads and shared ones)
+    # chat history (the row rules answer per person: own threads and shared ones)
     ('/history/threads/', 'cid', 'kalmex_chat_directory'),
     ('/history/threads/', 'tid', 'kalmex_chat_turns'),
     ('/history/results/', 'rid', 'kalmex_chat_results'),
     ('/connections/', 'connection_id', 'kalmex_connections'),
-    # feature 3.2: the fact store (the row rules answer per person: business facts, one's own personal facts)
+    # the fact store (the row rules answer per person: business facts, one's own personal facts)
     ('/facts/', 'fact_id', 'kalmex_stated_facts'),
     ('/business/profile/suggestions/', 'id', 'kalmex_profile_suggestions'),
-    # S18.375: a customer of this business (the row rules answer)
+    # a customer of this business (the row rules answer)
     ('/tasks/', 'task_id', 'tasks'),
     ('/tasks/', 'cid', 'kalmex_chat_directory'),
     ('/customers/', 'customer_id', 'kalmex_customers'),
-    # the brain redesign's new flow: a chat the person may read; work of a chat the person may read
+    # a chat the person may read; work of a chat the person may read
     ('/brain/v2/chats/', 'cid', 'kalmex_chat_directory'),
-    # S18 - WORK-HANDOFF-S3-FIX: the Stop of an answer names a request of a chat the person may read
+    # the Stop of an answer names a request of a chat the person may read
     ('/brain/v2/chats/', 'rid', 'kalmex_requests'),
-    # S18.387: Undo of a saved line names a fact of this business (a fact already forgotten is not found: the screen reads its state)
+    # Undo of a saved line names a fact of this business (a fact already forgotten is not found: the screen reads its state)
     ('/brain/v2/chats/', 'fid', 'kalmex_stated_facts'),
-    # chat screen slice 1: an approval decided in a chat the person may read (the row rules answer per person)
+    # an approval decided in a chat the person may read (the row rules answer per person)
     ('/brain/v2/approvals/', 'aid', 'kalmex_chat_approvals'),
     ('/brain/v2/actions/', 'aid', 'kalmex_chat_approvals'),
     ('/brain/v2/chats/', 'did', 'kalmex_mail_drafts'),
-    # S18 - REGISTRY-SLICE-1: the price mark of a request of a chat the person may read (the row rules answer)
+    # the price mark of a request of a chat the person may read (the row rules answer)
     ('/brain/v2/requests/', 'rid', 'kalmex_requests'),
-    # S10 - MODEL-SELECTOR-M2: a chat's quick pick names a chat the person may read (the author check is the route's
+    # a chat's quick pick names a chat the person may read (the author check is the route's
     # and the row rules')
     ('/models/chats/', 'cid', 'kalmex_chat_directory'),
-    # S10 - MODEL-SELECTOR-M5: a notice of the mover names a row of this business (whose it is: the row rules)
+    # a notice of the mover names a row of this business (whose it is: the row rules)
     ('/models/moves/', 'mid', 'kalmex_model_moves'),
 ]
 
@@ -354,7 +351,7 @@ class Principal:
     session_id: Optional[str] = None
     email: Optional[str] = None
     workspace_name: Optional[str] = None
-    # feature 1.11: the session's assurance level (aal2 once the second step was done in this session),
+    # the session's assurance level (aal2 once the second step was done in this session),
     # the kinds of the person's verified two-step factors and their unused recovery codes
     aal: str = 'aal1'
     factors: tuple = ()
@@ -460,7 +457,7 @@ def verify_access_token(raw: str) -> dict:
 
 
 _SIGN_IN_STATE = {'missing': False}
-# S87 login lock: an authenticated request is the session's activity (kalmex_session_touch); the socket's own
+# An authenticated request is the session's activity (kalmex_session_touch); the socket's own
 # rechecks are not (authenticate_passive). Only the database's own "this session is not active" (false) ends the
 # session; a missing answer leaves the decision to the mandatory live sign-in check. A database
 # without the function yet (the backend deployed before the migration) is asked again after a pause that grows
@@ -565,7 +562,6 @@ def authenticate_sync(raw: Optional[str], workspace: Optional[str]) -> Principal
 
 # ------------------------------------------------------------------ two-step sign-in
 
-TWO_STEP_FLAG = 'two_step_required'
 TWO_STEP_ROLES = ('owner', 'admin')
 
 
@@ -823,7 +819,7 @@ class AuthGate:
         if kind == 'workspace' and not who.workspace_id:
             return await self._deny(scope, receive, send, 403, 'no_workspace', 'Create or join a business first')
         if kind == 'workspace':
-            # feature 12.1: per business and per person, counted in the database (services/rate_limits.py),
+            # per business and per person, counted in the database (services/rate_limits.py),
             # before the role and object checks, so a business over its limit costs no lookup of a path id
             from services import rate_limits
             count_started = time.monotonic()
@@ -916,7 +912,7 @@ def ws_recheck_seconds() -> float:
 
 # Open WebSockets of this process, so a change of membership or role closes them at once. The live lines of
 # services/live/watch.py are held here too (watch_line): removing a member, a role change and a sign-in that ended close
-# them the same way, on every process (S123 - LIVE-L2, design 2.6 `closed`).
+# them the same way, on every process.
 _OPEN_SOCKETS: dict[int, 'SocketWatch'] = {}
 _ACCESS_WATCH: dict = {'task': None, 'last': None}
 
@@ -997,7 +993,7 @@ async def _watch_access_events():
 
 
 def watch_line(line) -> None:
-    """S123 - LIVE-L2: a live line (services/live/watch.Line: who, opened, loop, revoked, revoke) is closed like a socket
+    """A live line (services/live/watch.Line: who, opened, loop, revoked, revoke) is closed like a socket
     by every path that closes sockets (close_sockets, close_session_sockets, the access announcements and the ended
     sign-ins read by _watch_access_events on every process)."""
     _OPEN_SOCKETS[id(line)] = line
@@ -1010,7 +1006,7 @@ def unwatch_line(line) -> None:
 def _ensure_access_watch():
     task = _ACCESS_WATCH['task']
     # a watcher whose event loop has closed (a test client's loop that served an earlier socket) never runs again:
-    # it is replaced in this loop (S123 - LIVE-L2; in a deployed process one loop serves every connection)
+    # it is replaced in this loop (in a deployed process one loop serves every connection)
     if task is not None and not task.done() and not task.get_loop().is_closed():
         return
     import contextvars
@@ -1162,7 +1158,7 @@ async def revoke_all(watches: list, code: int, reason: str) -> None:
 
 async def close_session_sockets(person_id: str, *, sessions=None, keep_session=None, code: int = 4401,
                                 reason: str = 'This sign-in ended') -> int:
-    """Feature 1.11: close this process's sockets of one person's sign-in sessions (`sessions`), or of
+    """Close this process's sockets of one person's sign-in sessions (`sessions`), or of
     every session but `keep_session`."""
     wanted = {str(x) for x in sessions} if sessions is not None else None
     hits = [w for w in list(_OPEN_SOCKETS.values())

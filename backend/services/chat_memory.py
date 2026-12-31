@@ -19,7 +19,7 @@ def clean_id(value: str) -> str:
 
 
 class ChatNotYours(ValueError):
-    """Feature 3.1: a shared chat is read only for everyone but its author (routes answer 403)."""
+    """A shared chat is read only for everyone but its author (routes answer 403)."""
 
 
 def require_author(entry: dict) -> None:
@@ -106,7 +106,7 @@ async def workspaces_with_due_chats(ids: list[str]) -> set:
     return await asyncio.to_thread(read)
 
 
-# Feature 1.2: the cleanup removes a stored file only when its path lies in the queue row's own
+# The cleanup removes a stored file only when its path lies in the queue row's own
 # business folder: sources/<workspace>/... or email-images/<workspace>/... (the folders the storage
 # rules give a business). Anything else (a path of another business, an artifact image under images/,
 # which has no business folder yet) is never deleted: the queue row is dropped and the file kept.
@@ -173,24 +173,6 @@ def _day(text: str) -> tuple[date | None, str]:
             except ValueError:
                 pass
     return None, text
-
-
-def search_summaries(user_id: str, query: str = "", *, day: str = "", limit: int = 20,
-                     offset: int = 0, client=None) -> dict:
-    client = client or get_supabase()
-    found_day, cleaned = _day(query)
-    selected = day or (found_day.isoformat() if found_day else "")
-    terms = " ".join(w for w in re.findall(r"[\w]+", cleaned.casefold())
-                     if w not in {"what", "when", "how", "did", "have", "has", "were", "was", "we", "i", "you", "do", "done", "doing", "happened", "worked", "work", "say", "said", "discuss", "discussed", "on", "in", "the", "a", "all", "every", "chat", "chats", "conversation", "conversations", "review", "analyze", "analyse", "analysis", "our", "my", "past", "previous", "older", "tell", "me", "about", "summary", "summaries", "history", "find", "search"})
-    if not selected and not terms and query.strip() and not re.search(r"\b(all|every|past|previous|history)\b", query, re.I):
-        return {"items": [], "has_more": False, "reason": "Name a date, subject, or all chats."}
-    result = client.rpc("kalmex_chat_summaries_search", {"p_user": user_id, "p_query": terms,
-                    "p_day": selected or None, "p_limit": max(1, min(50, int(limit))),
-                    "p_offset": max(0, int(offset))}).execute().data or {}
-    return {**result, "date_israel": selected or None, "subject": terms,
-            "offset": max(0, int(offset)), "coverage": "partial" if result.get("has_more") else "complete",
-            "note": "Summaries are finding aids. Read original messages for exact words or proof of completed work."}
-
 
 
 # the trash functions by their whole names: the registry's writer search reads the functions a backend file spells,

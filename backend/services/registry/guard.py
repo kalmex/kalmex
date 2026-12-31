@@ -1,16 +1,12 @@
 """The registry's guards: what keeps the registry true, run in every
-build by tools/guards/registry_check.py (tools/check.py, step `registry`). Slice 1 enforces G2, G4, G5, G6, G11 and
-G12; slice 3 adds G7 (settings have a live reader); slice 2 adds G3 (for the work department), G2's routes, G4's
-`not_read` and G10's literal counts; slice 4 enforces G1 (every table classified, each `retire` line checked by the
-writer search), G8, G9 and G10 over the whole repository, with the known open findings listed and owned in `open`. The
-live notes add G13, G14, G16 (its table part) and G17; the web reader
- adds G15.
+build of the maintainers (tools/check.py, step `registry`). The known open findings are listed and
+owned in `open`.
 
     G1  every table of supabase/migrations has one place: an item's `tables`, an `open` item or G1 line with its step,
         `internal` (with why) or `retire`; a `retire` line names why, its drop step and the writer search's result
         (`table_writers`: the live backend files and reached database functions that write it), which must equal what
         the search finds, and a retired table may still be written only by the old path the line names
-    G2  every item has a live writer, and no live writer is old code          (tools/guards/old-code.json); a route an
+    G2  every item has a live writer, and no live writer is old code; a route an
         item's screens read never reads a retired store (`retire`). An item held by a release (`held: release`, data
         only a release changes) has no live writer and no tables, and names its release files, each existing under
         backend/, in `writer.release`
@@ -30,7 +26,7 @@ live notes add G13, G14, G16 (its table part) and G17; the web reader
     G9  flags hide, never choose: every flag the code reads has a `flags` line (`use`: hide); a read whose two branches
         both do something fails unless an `open` line (guard G9) names the flag and the place
     G10 no literal state on screens (its count part): no screen part writes a count (`count: 0`, `count={3}`) itself,
-        read with tools/guards/lines/jsx_scan.py
+        read by the maintainers' reader of JavaScript and JSX
     G11 the truth check's `look:<item>` writer tables (agent/evidence/data/sources.json) are the registry's, generated
     G12 the `look` tool's description stays under 12,000 characters
     G13 the live kinds are the registry's: every item has a `live` field (null only while an `open` entry names it, or
@@ -40,25 +36,25 @@ live notes add G13, G14, G16 (its table part) and G17; the web reader
     G14 every durable event type (services/brain/events.py DURABLE) is a note source or `transcript_only`
     G15 every screen that shows a registry item listens: each screen part (a `.jsx` file; a `.js` client draws nothing)
         an item or an `open` entry with live notes names in `screens` calls useLive with that item's key, unless the
-        `live.not_listening` list names that screen and kind with why and the step that wires it (design 2.9); a
+        `live.not_listening` list names that screen and kind with why and the step that wires it; a
         `not_listening` line for a screen that listens now, or names no screen of that kind, fails too, so the list only
         shrinks; and every useLive call in frontend/src names only live kinds. Per component: in a
         named screen part, every top-level component that loads when it opens (it calls useEffect) calls useLive with
         the kind itself; a component that only draws what it is handed needs none. Comments are not code: a call in a
         comment counts for nothing
     G16 notes hold no data: kalmex_live_notes has exactly its seven columns (the table part, L1); the live line's note
-        frame has exactly type, seq, kind, ref and chat, in its contract (docs/evidence/live/frames.schema.json, extra
-        forbidden, its kinds the registry's) and as services/live/channel.py builds it (the frame part, S123 - LIVE-L2)
+        frame has exactly type, seq, kind, ref and chat, in its contract (frames.schema.json, extra
+        forbidden, its kinds the registry's) and as services/live/channel.py builds it (the frame part)
     G17 one note writer: nothing but kalmex_private.live_note_write inserts or updates notes or marks (and nothing but
         the purge deletes them: old notes, and the notes and marks of a deleted account), no API role is granted a
         write on them, and every note trigger is a constraint trigger, deferrable initially deferred, on every source
         table
-    G18 every field a result gives the model has a declared kind (S18 - FIGURES-F1: `envelope_kinds`, each item's
+    G18 every field a result gives the model has a declared kind (`envelope_kinds`, each item's
         `kinds`): a kind the figure table knows, every money field money:<currency> (an approval approval:<currency>),
         and a link names its home item's field (one fact, one origin)
 
 Every check is a pure function of the registry's data and the repository's files, so a test plants a mistake in a
-copy and sees the guard fail (backend/tests/test_registry_guard.py).
+copy and sees the guard fail.
 
     python -m services.registry.guard --write-truth     # regenerate the look:<item> tables of sources.json
 """
@@ -80,14 +76,15 @@ SOURCES = BACKEND / 'services' / 'agent' / 'evidence' / 'data' / 'sources.json'
 READS = BACKEND / 'services' / 'registry' / 'reads.py'
 FORBIDDEN_IMPORTS = ('service_client', 'service_scope', 'bound_job')
 _CREATE = re.compile(r'create\s+(?:unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?(?:(\w+)\.)?"?(\w+)"?', re.I)
+_DROP = re.compile(r'drop\s+table\s+(?:if\s+exists\s+)?(?P<gone>[^;]*)', re.I)
 # the live notes
 LIVE_COLUMNS = ('user_id', 'person_id', 'seq', 'kind', 'ref', 'chat', 'created_at')
 LIVE_AUDIENCES = ('chat', 'business', 'owners')
 NOTE_WRITER = 'kalmex_private.live_note_write'
 NOTE_PURGE = 'public.kalmex_live_notes_purge'
 EVENTS_TABLE = 'kalmex_request_events'
-NOTE_FRAME = ('type', 'seq', 'kind', 'ref', 'chat')      # the live line's note frame (S123 - LIVE-L2, G16 frame part)
-_USE_LIVE = re.compile(r'\buseLive\(\s*\[([^\]]*)\]')      # useLive(['kind', ...], reread) (S123 - LIVE-L3, G15)
+NOTE_FRAME = ('type', 'seq', 'kind', 'ref', 'chat')      # the live line's note frame (G16, frame part)
+_USE_LIVE = re.compile(r'\buseLive\(\s*\[([^\]]*)\]')      # useLive(['kind', ...], reread) (G15)
 # a top-level component of a screen part: `function Name(`, `export function Name(`, `const Name = (...) =>` (G15)
 _COMPONENT = re.compile(r'^(?:export\s+(?:default\s+)?)?(?:function\s+([A-Z][a-z0-9]\w*)\s*\(|'
                         r'const\s+([A-Z][a-z0-9]\w*)\s*=\s*(?:async\s*)?(?:\(|function\b|\w+\s*=>|memo\(|forwardRef\())', re.M)
@@ -100,10 +97,15 @@ def load() -> dict:
 # ------------------------------------------------------------------ G1
 
 def migration_tables(root: Path = ROOT) -> set[str]:
+    """The tables that stand when every migration has run: made by one, and dropped by none after it."""
+    named = lambda schema, name: name if (schema or 'public') == 'public' else f'{schema}.{name}'
     out = set()
     for _, raw in _migrations(root):
-        for schema, name in _CREATE.findall(raw):
-            out.add(name if (schema or 'public') == 'public' else f'{schema}.{name}')
+        for m in re.finditer(f'(?P<made>{_CREATE.pattern})|{_DROP.pattern}', _no_comments(raw), re.I):
+            if m['made']:
+                out.add(named(m[2], m[3]))
+            else:
+                out -= {named(*x) for x in re.findall(r'(?:(\w+)\.)?"?(\w+)"?\s*(?:,|$)', re.sub(r'\s+(cascade|restrict)\s*$', '', m['gone'], flags=re.I))}
     return out
 
 
@@ -131,7 +133,7 @@ def g1_unplaced(reg: dict, root: Path = ROOT) -> list[str]:
 
 
 def g1(reg: dict, root: Path = ROOT, writers: dict[str, set[str]] | None = None) -> list[str]:
-    """G1 enforced (slice 4): every table of supabase/migrations has a place, and one place only; every `internal`
+    """G1: every table of supabase/migrations has a place, and one place only; every `internal`
     line says why and every `retire` line is checked by the writer search (`g1_retire`)."""
     problems = [f'G1 {t}: a table of supabase/migrations with no place in the registry (an item\'s `tables`, an '
                 '`open` item or G1 line with its step, `internal` or `retire`)' for t in g1_unplaced(reg, root)]
@@ -225,7 +227,7 @@ def _table_name(schema: str | None, name: str) -> str:
 
 
 def live_python(root: Path = ROOT) -> set[str]:
-    """The backend files the running app reaches (tools/guards/import_graph.py from backend/main.py, backend/worker.py
+    """The backend files the running app reaches (from backend/main.py, backend/worker.py
     and the voice worker): a writer in one of them is a live writer; tests, scripts and files nothing imports are not."""
     root = root.resolve()
     if str(ROOT / 'tools' / 'guards') not in sys.path:
@@ -301,7 +303,7 @@ class _Writes:
         return False
 
     def could_be(self, node) -> set[str]:
-        """Every table a name may be (S18 - REGISTRY-SLICE-4-FIX2, the rule of function names): a name it can resolve
+        """Every table a name may be (the rule of function names): a name it can resolve
         is followed; a name built at run time is every table its fixed parts could spell; with no fixed part, every
         table (fails closed)."""
         names = self.name_of(node)
@@ -645,13 +647,13 @@ _WORK_METER = re.compile(r'\b(?:spent_usd|planning_usd|spent_before_usd)\b')
 _SQL_METER_PROTOCOL = frozenset({
     'work_state_data', 'work_plan_keep_rules', 'work_plan_data', 'kalmex_work_plan_propose',
     'work_settle_leaked', 'work_ledger_repair', 'kalmex_work_update', 'kalmex_work_settle',
+    'work_stopped_answer',      # only the first kalmex_work_sweep calls it, and nothing starts that one: v2 answers from the ledger
 })
 # Writers of a new release that snapshot spending into a plan (spent_before_usd) from the ledger itself
-# (kalmex_private.work_ledger_state), never from the engine's meter. Added by the orchestrator (rule 33, 4 Dec 2026,
-# MONEY-GATE-ESTIMATE Decision 4): the name alone is not enough, the body must read work_ledger_state.
+# (kalmex_private.work_ledger_state), never from the engine's meter.
+# The name alone is not enough, the body must read work_ledger_state.
 _SQL_LEDGER_SNAPSHOT = frozenset({'kalmex_work_plan_propose_v2'})
 _PYTHON_METER_PROTOCOL = {
-    'services.brain.events': {'work_state'},
     'services.agent.turn_budget': {'TurnBudget'},
     'services.usage.ledger': {'summary', 'work_usage'},
     'services.registry.reads': {'_total', 'costs_cap'},
@@ -716,16 +718,16 @@ def work_money(root: Path = ROOT) -> list[str]:
             if _WORK_METER.search(line):
                 problems.append(f'G4 {path.relative_to(root).as_posix()}:{number}: work amount reads the meter')
 
-    contract_dir = root / 'docs' / 'evidence' / 'registry' / 'next-release'
-    retired = {fn for p in contract_dir.glob('*.sql') for fn in
-               re.findall(r'^drop function ((?:public|kalmex_private)\.\w+)\(', p.read_text(encoding='utf-8'), re.M)}
+    start = sorted((ROOT / 'supabase' / 'baseline').glob('*.json'))[-1]
+    covered = set(json.loads(start.read_text(encoding='utf-8'))['files'])
+    alive = {fn for fn, _, _ in _bodies(start.with_suffix('.sql').read_text(encoding='utf-8'))}
     for name, raw in _migrations(root):
         sql = _no_comments(raw)
         old_release = name < '20261125120000'
         for fn, start, end in _bodies(sql):
             body = sql[start:end]
             bare = fn.rpartition('.')[2]
-            if fn in retired and name < '20261127140000':
+            if name in covered and fn not in alive:          # a later file took it out of the database
                 continue
             if old_release and bare in _SQL_METER_PROTOCOL:
                 continue
@@ -740,7 +742,7 @@ def work_money(root: Path = ROOT) -> list[str]:
             # function refuses a change that names the meter (20261208130000). Any other mention is still a finding.
             if bare == 'kalmex_work_update':
                 body = re.sub(r"'spent_usd',\s*v_new\.spent_usd|p_change\s*\?\|\s*array\[[^\]]*\]", '', body)
-            # S18.362, the owner's yes of 16 Dec 2026: the estimate of a new plan adds the plan row's own
+            # the estimate of a new plan adds the plan row's own
             # spent_before_usd, copied from the ledger when the row is proposed. Only this one line, in this one function.
             if fn == 'kalmex_private.work_plan_usage':
                 body = re.sub(r'prior\s+numeric\s*:=\s*new\.spent_before_usd\s*;', '', body)
@@ -1110,7 +1112,7 @@ def g16(root: Path = ROOT, reg: dict | None = None) -> list[str]:
 def g16_frames(root: Path = ROOT, reg: dict | None = None) -> list[str]:
     """The frame part of G16: the note frame of the live line's contract and of the line's own code
     holds exactly NOTE_FRAME, the contract forbids extra fields, and its kinds are the registry's live kinds."""
-    path = root / 'docs' / 'evidence' / 'live' / 'frames.schema.json'
+    path = root / 'docs' / 'contracts' / 'live' / 'frames.schema.json'
     try:
         schema = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError) as exc:
@@ -1382,7 +1384,7 @@ def screen_paths(source: str) -> set[str]:
 
 
 def g3(reg: dict, root: Path = ROOT, departments=('work',)) -> list[str]:
-    """G3 screens read through the registry (enforced for the work department from slice 2): every backend path a
+    """G3 screens read through the registry (for the work department): every backend path a
     screen part of the item names is one of the item's `routes` or `actions`; every route in `routes` exists and its
     handler calls the item's one read function."""
     handlers = route_handlers(root)
@@ -1429,7 +1431,7 @@ def _defined(file: Path, name: str) -> bool:
 
 def setting_keys_wanted() -> set[str]:
     """The settings What Kalmex may do can change (the pause and one mode per kind of action) and the one model setting
-    of every configurable kind of work in the catalogue (S10 - MODEL-SELECTOR-M2, design 9.4: `models.<kind>` for each kind of
+    of every configurable kind of work in the catalogue (`models.<kind>` for each kind of
     services/ai/catalogue/kinds.json, read through the catalogue's one reader)."""
     from services.agent.kinds import KINDS
     from services.ai import catalog
@@ -1478,8 +1480,8 @@ def g7(reg: dict, root: Path = ROOT, wanted: set[str] | None = None) -> list[str
 # ------------------------------------------------------------------ the web app's files, read by the line guard's reader
 
 def _jsx_scan():
-    """The reader of JavaScript and JSX (tools/guards/lines/jsx_scan.py): one reader of the screens for
-    the line guard and the registry's G8, G9 and G10 (S18 - REGISTRY-SLICE-4: one guard's reader, not two)."""
+    """The maintainers' reader of JavaScript and JSX: one reader of the screens for
+    the line guard and the registry's G8, G9 and G10 (one reader, not two)."""
     folder = str(ROOT / 'tools' / 'guards' / 'lines')
     if folder not in sys.path:
         sys.path.insert(0, folder)
@@ -1540,7 +1542,7 @@ def app_routes(root: Path = ROOT) -> list[tuple[str, str, str]]:
     prefix and routes (`@router.get(...)`, `.websocket(...)` as WS), followed from the app's include_router calls
     (backend/main.py) through every router a router includes, with every prefix on the way; the
     kind from services/auth.py's rules (default: a workspace route). FastAPI's own pages (/docs, /openapi.json) are
-    not the app's routes. backend/tests/test_registry_slice4.py holds this list equal to the running app's own."""
+    not the app's routes. A test holds this list equal to the running app's own."""
     routers: dict[tuple[str, str], dict] = {}
     app_includes: list = []
     app_direct: list = []
@@ -1808,7 +1810,7 @@ def _resolve_key(mod: _PyModule, node, consts: dict) -> str | None:
     return None
 
 
-# A refusal or an empty answer is built, not done. Only the known refusals count (S18 - REGISTRY-SLICE-4-FIX2, L5),
+# A refusal or an empty answer is built, not done. Only the known refusals count,
 # never any class by its capital: the refusal of a route (services/refusals.py Refused, a JSONResponse with its code),
 # the rate limit's verdict (services/rate_limits.py Verdict), the work engine's refusal envelope and the auth gate's
 # refusal. An early return of one of these, of a constant or of a container of them, is the off side of a hide.
@@ -2240,8 +2242,8 @@ def _js_trivial(text: str) -> bool:
 
 
 def _js_use(code: str, start: int, end: int, source: str = '') -> str:
-    """What depends on the flag read at code[start:end] (with its `.on`), whatever the shape (S18 -
-    REGISTRY-SLICE-4-FIX): 'two' for a conditional, an if with an else, an early return (`if (flag) return <New />`
+    """What depends on the flag read at code[start:end] (with its `.on`), whatever the shape:
+    'two' for a conditional, an if with an else, an early return (`if (flag) return <New />`
     and the rest of the block), or a handler picked by it (`HANDLERS[flag]`), when both paths do something;
     'guard+' or 'guard-' when it only guards one step by its value or its negation (`flag && <New />`, `if (!flag)
     old()`); else 'one'."""
@@ -2279,7 +2281,7 @@ def _js_use(code: str, start: int, end: int, source: str = '') -> str:
 
 
 def _js_or_after(code: str, end: int) -> str | None:
-    """The `|| other` that follows `flag && x` (in its brackets or past them, S18 - REGISTRY-SLICE-4-FIX2, L4), or None."""
+    """The `|| other` that follows `flag && x` (in its brackets or past them), or None."""
     depth, i, n = 0, end, len(code)
     while i < n:
         c = code[i]
@@ -2375,7 +2377,7 @@ def flag_reads_other(root: Path = ROOT) -> list[tuple[str, str, str]]:
 
 
 def g9(reg: dict, root: Path = ROOT, reads: list | None = None) -> list[str]:
-    """G9 flags hide, never choose (S18 - REGISTRY-SLICE-4, rule 5; -FIX: judged by what depends on the flag): every
+    """G9 flags hide, never choose (judged by what depends on the flag): every
     flag the code reads is listed in the registry's `flags` with what it hides, `use` hide; a read on which two paths
     that both do something depend (an if with an else, an early return, a conditional, a handler picked by it, a
     <Flagged> with a fallback, a guard of each side: the switch between an old and a new way) fails unless an `open`
@@ -2424,11 +2426,12 @@ def g9(reg: dict, root: Path = ROOT, reads: list | None = None) -> list[str]:
 # ------------------------------------------------------------------ G10: no literal state on screens
 
 def g10(reg: dict, root: Path = ROOT) -> list[str]:
-    """G10 no literal state on screens, its count part (S18 - REGISTRY-SLICE-2, enforced over the whole web app in
-    slice 4): no screen part (.jsx) hands a kit part a count it wrote itself (`count={3}`, `{ count: 0 }`): a count on
-    a screen is a read, never a literal. Read with tools/guards/lines/jsx_scan.py, so a `count: 0` in a comment, a
+    """G10 no literal state on screens, its count part (enforced over the whole web app): no screen part (.jsx)
+    hands a kit part a count it wrote itself (`count={3}`, `{ count: 0 }`): a count on
+    a screen is a read, never a literal. Read as code, so a `count: 0` in a comment, a
     string or the text of a screen is not code; a work's state word is drawn only from its record
-    (tools/guards/state_words.py), so G10 does not read it a second time. `live.literal_counts` names an allowed count with why and its step (empty)."""
+    (a check of the maintainers), so G10 does not read it a second time. `live.literal_counts` names an allowed count
+    with why and its step (empty)."""
     jsx = _jsx_scan()
     allowed = {e.get('screen') for e in (reg.get('live') or {}).get('literal_counts') or []}
     problems = []

@@ -206,15 +206,19 @@ export function createAuthServer(options = {}) {
       return send(res, 200, session(u))
     }
 
+    // the backend's own route for a password (backend/routers/security_login.py). It counts no wrong tries, so it never pauses an account
+    if (path === '/auth/password' && req.method === 'POST') {
+      const body = await readBody(req) || {}
+      if (body.status_only) return send(res, 200, { retry_after_seconds: 0 })
+      const u = byEmail(body.email)
+      if (!u || hashPassword(String(body.password || ''), u.salt) !== u.hash) return send(res, 401, { error: 'invalid_credentials' })
+      if (!u.confirmedAt) return send(res, 401, { error: 'email_not_confirmed' })
+      return send(res, 200, session(u))
+    }
+
     if (path === '/auth/v1/token' && req.method === 'POST') {
       const grant = url.searchParams.get('grant_type')
       const body = await readBody(req) || {}
-      if (grant === 'password') {
-        const u = byEmail(body.email)
-        if (!u || hashPassword(String(body.password || ''), u.salt) !== u.hash) return fail(res, 400, 'invalid_credentials', 'Invalid login credentials')
-        if (!u.confirmedAt) return fail(res, 400, 'email_not_confirmed', 'Email not confirmed')
-        return send(res, 200, session(u))
-      }
       if (grant === 'refresh_token') {
         const held = state.refresh.get(String(body.refresh_token || ''))
         const u = held && !state.ended.has(held.sid) && state.users.get(held.userId)
@@ -285,6 +289,7 @@ export function createAuthServer(options = {}) {
   const server = http.createServer((req, res) => {
     handle(req, res).catch((e) => { try { fail(res, 500, 'unexpected_failure', String(e && e.message || e)) } catch { /* closed */ } })
   })
+  server.keepAliveTimeout = 0      // never closes a quiet connection just as the next request is sent on it (ECONNRESET)
   return {
     server, state, secret, account,
     listen(port = 54321, host = '127.0.0.1') { return new Promise((r) => server.listen(port, host, () => r(server.address().port))) },

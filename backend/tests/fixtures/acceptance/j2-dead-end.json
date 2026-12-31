@@ -1,5 +1,5 @@
 {
- "about": "A recorded run of journey J2 on today's chat (B1 fix round 3, D1), with the dead end: J2.3 (\"What is the capital of Japan?\", sent while the research request was still written) was held behind it and ended \"This reply did not finish\" with no model call (the second full run of fix round 3). Only J2 is kept.",
+ "about": "A recorded run of journey J2 on today's chat with the dead end: J2.3 (\"What is the capital of Japan?\", sent while the research request was still written) was held behind it and ended \"This reply did not finish\" with no model call (the second full run). Only J2 is kept.",
  "flow": "old",
  "delays": "on",
  "started": "2026-11-14T04:10:41.769Z",

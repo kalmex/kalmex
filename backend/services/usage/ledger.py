@@ -32,10 +32,6 @@ class CapReached(RuntimeError):
     """The reservation would cross a spending limit."""
 
 
-class BusinessCapReached(CapReached):
-    """The workspace ledger refused the reservation."""
-
-
 class SpendingCapReached(RuntimeError):
     """Optional work refused: it would take the business past its monthly spending cap."""
 
@@ -58,7 +54,7 @@ def caller_sees_figures() -> bool:
 
 def default_cap() -> float:
     """The server's default month cap (KALMEX_MONTHLY_AI_BUDGET_USD): unset is 150; otherwise a finite number with
-    0 < value <= 100000, else ValueError (CONTRACT 18.48 L2: never a silent fallback or floor)."""
+    0 < value <= 100000, else ValueError (never a silent fallback or floor)."""
     from services.usage import prices
     cap = prices.defaults()['month_cap_usd']       # the default and the trip's own bound (kalmex_front_begin)
     text = os.getenv('KALMEX_MONTHLY_AI_BUDGET_USD')
@@ -279,7 +275,7 @@ def cost_by_tag(client, workspace_id: str, tag: str) -> dict:
     under the tag for this reader: nothing is known, which is not a cost of zero. `open` counts charges reserved
     and not settled yet (their cost is not in the total). `models`: the distinct part, provider and model of the
     rows in call order; `parts`: per part (`specialist`: the conversation's calls and the calls of the work it
-    started share one tag, S18 - SYSTEM-DATA-LOOKUPS-DESIGN 2.3). Each model and part keeps its settled and open
+    started share one tag). Each model and part keeps its settled and open
     charges apart: `cost_usd` is the sum of its settled charges and is there only when
     it has one; `open` counts the rest. One with only open charges has no cost: never a 0."""
     tag = str(tag)[:200]

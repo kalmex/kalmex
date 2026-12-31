@@ -1,4 +1,4 @@
-"""RESULTS-LIST-SPEED: request metadata follows chat visibility on both read paths."""
+"""Request metadata follows chat visibility on both read paths."""
 import json
 import time
 import uuid
@@ -153,7 +153,7 @@ def run_fill(conn):
 
 
 def link_output(w, result_id, request_id):
-    linked = rest(w['s'], 'POST', 'rpc/kalmex_request_output_add', w['people']['y'].token, w['wa'], json={
+    linked = rest(w['s'], 'POST', 'rpc/kalmex_request_output_put', w['people']['y'].token, w['wa'], json={
         'p_user': w['wa'], 'p_request': str(request_id),
         'p_output': {'kind': 'document', 'title': 'Result link', 'result_id': result_id},
     })

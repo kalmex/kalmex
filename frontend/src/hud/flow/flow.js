@@ -70,7 +70,8 @@ function noteOf(t, step, { actions, message }) {
   if (step.kind === 'goal') return step.out?.[0] || ''
   if (step.kind === 'again') return t(`hud.flow.again.${step.code}`)
   if (step.kind === 'given' && step.given) {
-    return [t('hud.flow.note.messages', { count: step.given.messages }), t('hud.flow.note.facts', { count: step.given.facts.length })].join(', ')
+    return [t('hud.flow.note.messages', { count: step.given.messages }), t('hud.flow.note.facts', { count: step.given.facts.length }),
+      ...(step.given.customers?.length ? [t('hud.flow.note.customers', { count: step.given.customers.length })] : [])].join(', ')
   }
   if (failed && step.code) return t(`hud.flow.code.${step.code}`, { defaultValue: t('hud.flow.code.other') })
   if (step.kind === 'card') {
@@ -134,6 +135,7 @@ export function partsOf(t, step, steps, { actions, record, message }) {
     add('chat', { lines: [t('hud.flow.given.messages', { count: g.messages }), ...(g.summary ? [t('hud.flow.given.summary')] : []),
       ...(g.files.length ? [t('hud.flow.given.files', { names: g.files.join(', ') })] : [])] })
     add('facts', { lines: g.facts.length ? g.facts : [t('hud.flow.given.noFacts')] })
+    if (g.customers) add('customers', { lines: g.customers.length ? g.customers : [t('hud.flow.given.noCustomers')] })       // an answer from before did not write them down
     add('business', { pairs: g.business.map(x => [keyName(t, x.key), x.value]) })
     add('now', { lines: [g.now] })
     add('tools', { lines: [g.tools.map(x => toolName(t, x)).join(', ')] })

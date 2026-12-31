@@ -1,5 +1,4 @@
-"""What may support a statement: one projection of every source (S18 - TRUTH-SCOPE, DESIGN 2.1 rules 1 to 3, design
-item 1).
+"""What may support a statement: one projection of every source.
 
     text = projection.project_text(source_text, 'en', source='context')     # the conversation's context block
     text = projection.project_text(envelope_text, 'en')                      # a tool result (agent path, work)
@@ -20,7 +19,7 @@ construction. values._walk keeps its own writer filter as a second line.
 Tool results of the work: every field is `system` (a tool computed it), but a tool that makes or
 sends something echoes the model's own arguments back (a created task's title, a draft's text): the argument names of
 such a tool (every kind but `read`) are `model` fields of its result, and the calculator's expression is `model` (its
-own table `calculate`). B6 replaces this rule with each tool's contract.
+own table `calculate`).
 
 Language-neutral: the writer table and the currency signs and codes are data; no word of a language is named here.
 """
@@ -40,7 +39,7 @@ _PUNCT = '.,;:!?()[]{}"\'`'
 
 
 def table(source: str | None, lang: str = 'en') -> dict | None:
-    """The writer table of a named source (truth/data/sources.json `source_writers`: not a language's words, B6), or
+    """The writer table of a named source (truth/data/sources.json `source_writers`: not a language's words), or
     None when it has none. `lang` is kept for the callers; the table is the same in every language."""
     if not source:
         return None
@@ -106,8 +105,8 @@ def project_data(data, lang: str = 'en', *, allowed: frozenset | None = None, mo
     fields that support (a table's own; a field it does not place is `model`), None when every field not named in
     `model` supports. A value supports only when every field on its path does (a board entry's title is model under a
     system board). `args`: the arguments the model wrote in the call; a value that repeats one of them is the model's
-    own words back (an echo, F3), so it supports nothing: a text equal to a text of the arguments, wherever it
-    stands, or a number equal to the argument of the same name. Never a field by its name alone (S18.316, design 4.7:
+    own words back (an echo), so it supports nothing: a text equal to a text of the arguments, wherever it
+    stands, or a number equal to the argument of the same name. Never a field by its name alone (else
     the argument `registered: true` made the object `registered` the model's own). The projection keeps the shape."""
     echoes = _echo_values(args)
 
@@ -214,7 +213,7 @@ def project_text(text: str, lang: str = 'en', source: str | None = None, args=No
     plain text, which is returned as it is (the person's words, the business block, a page's text: no field of a
     model in it). A named source with no JSON is label words whole (a model-written text with no fields). `args`: the
     arguments the model passed in the call whose result this is (a dict), when the caller has them: a value that
-    repeats one of them is `model` (F3, project_data)."""
+    repeats one of them is `model` (project_data)."""
     if isinstance(args, dict):
         args = json.dumps(args, ensure_ascii=False, sort_keys=True, default=str)
     return _project(str(text or ''), lang, source, args or '')

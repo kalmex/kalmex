@@ -1,6 +1,5 @@
-// The one chat screen (chat screen slice 1, DESIGN Part 5 acceptance 4, 5, 6, 8, 9, 11 and 12) on the real screen
-// (ChatScreen.jsx with its own runtime, react-test-renderer, fake kit and translations) over a fake stream. The browser
-// journey (tools/journeys/one_chat_screen.mjs) runs the same cases against the real backend.
+// The one chat screen, drawn for real
+// (ChatScreen.jsx with its own runtime, react-test-renderer, fake kit and translations) over a fake stream.
 import test, { afterEach } from 'node:test'
 import { act } from 'react-test-renderer'
 import assert from 'node:assert/strict'
@@ -25,7 +24,7 @@ const testid = (id) => (n) => n.props['data-testid'] === id
 const REPORT = '## Weekly report\n\nThree things stand out:\n\n- one\n- two\n- three\n\n| Region | Orders |\n|---|---|\n| North | 128 |\n\n' +
   'The command:\n\n```\nkalmex export\n```\n\nThe **full** figures are on [the sales page](https://example.org/sales).'
 
-test('4: ordinary talk is the person\'s line and one Kalmex block with the name dot and the committed words', async () => {
+test('ordinary talk is the person\'s line and one Kalmex block with the name dot and the committed words', async () => {
   const s = await screen()
   await s.push([received(1, 'q1', 'hello'), ev(2, 'request.outcome', 'q1', { outcome: 'answer', routing: routing() }),
     answer(3, 'q1', 'answer', 'Hello there.'), ev(4, 'request.state', 'q1', { state: 'answered' })])
@@ -34,7 +33,7 @@ test('4: ordinary talk is the person\'s line and one Kalmex block with the name 
   assert.equal(within(user[0], testid('chat2-message')).length, 1)
   const kalmex = hud(s, 'msg-kalmex')
   assert.equal(kalmex.length, 1)
-  // S28 - CHAT-EXCHANGE-WINDOW: one window: the person's line is its title, Kalmex's words its body (no name dot)
+  // One window: the person's line is its title, Kalmex's words its body (no name dot)
   const [win] = s.ui.root.findAll(n => n.type === 'article' && n.props['data-testid'] === 'chat2-request')
   const titles = within(win, n => n.type === 'h2' && n.props.className === 'k-exchange__q')
   assert.equal(titles.length, 1)
@@ -68,7 +67,7 @@ test('the chat, its row parts and the chat list use the styles loaded with the k
   assert.deepEqual(classes.filter(c => /^(?:-?[mp][xytrbl]?-\d|gap-\d|grid$|flex$|sticky$|fixed$|top-0$|z-\d|w-full$|h-full$|text-(?:start|end|center)$|overflow-|bg-\[)/.test(c)), [])
 })
 
-test('C1: a Send pressed before the chat is ready is held, then goes out exactly once; the words never vanish unsent', async () => {
+test('a Send pressed before the chat is ready is held, then goes out exactly once; the words never vanish unsent', async () => {
   const s = await screen({ ready: false })                  // the stream's first frame is not in yet
   const { act } = await import('react-test-renderer')
   const [box] = byTestId(s.ui, 'chat2-input')
@@ -197,11 +196,11 @@ test('New chat pressed twice while the first is made asks the server once', asyn
   assert.equal(s.runtime().cid, 'c9')
 })
 
-test('5: a reply with a heading, a list, a table, a code block and a link: kit table and list cards, pre, a; no raw marks', async () => {
+test('a reply with a heading, a list, a table, a code block and a link: kit table and list cards, pre, a; no raw marks', async () => {
   const s = await screen()
   await s.push([received(1, 'q1', 'Show me a report'), ev(2, 'request.outcome', 'q1', { outcome: 'answer', routing: routing() }),
     answer(3, 'q1', 'answer', REPORT), ev(4, 'request.state', 'q1', { state: 'answered' })])
-  // S28 - CHAT-EXCHANGE-WINDOW: the kit's table and list, frameless parts of the answer's document
+  // The kit's table and list, frameless parts of the answer's document
   const cards = (type) => hud(s, `msg-${type}`)
   assert.equal(cards('table').length, 1)
   assert.equal(cards('list').length, 1)
@@ -214,7 +213,7 @@ test('5: a reply with a heading, a list, a table, a code block and a link: kit t
   assert.ok(!text.includes('|') && !text.includes('**') && !text.includes('```'), text)
 })
 
-test('D1: a table in a reply always shows what each value is: its column names are kept (never the stacked rows that drop them)', async () => {
+test('a table in a reply always shows what each value is: its column names are kept (never the stacked rows that drop them)', async () => {
   const s = await screen()
   await s.push([received(1, 'q1', 'Show me a report'), ev(2, 'request.outcome', 'q1', { outcome: 'answer', routing: routing() }),
     answer(3, 'q1', 'answer', REPORT), ev(4, 'request.state', 'q1', { state: 'answered' })])
@@ -229,13 +228,13 @@ test('D1: a table in a reply always shows what each value is: its column names a
   assert.match(src, /<KeyValue key=\{k\} label=\{head\[k\] \|\| ''\}>/)
 })
 
-test('5: the reply text passes through the kit Markdown and the reply blocks, never as plain words', () => {
+test('the reply text passes through the kit Markdown and the reply blocks, never as plain words', () => {
   const src = screenSource('rows/KalmexWords.jsx')
   assert.match(src, /<Markdown text=\{block\.text\} of="model" dir=\{dir\} \/>/)
   assert.match(src, /replyBlocks\(text\)/)
 })
 
-test('6 and 9: exactly one reply dot per reply; a late answer is drawn once, at the bottom, with its jump line', async () => {
+test('exactly one reply dot per reply; a late answer is drawn once, at the bottom, with its jump line', async () => {
   const s = await screen()
   await s.push([received(1, 'q1', 'Find tenders'), ev(2, 'request.outcome', 'q1', { outcome: 'delegate', routing: routing() }),
     ev(3, 'ack.committed', 'q1', { text: 'On it, I am looking that up.', reply_to_seq: 1 }),
@@ -262,7 +261,7 @@ test('6 and 9: exactly one reply dot per reply; a late answer is drawn once, at 
   assert.equal(byTestId(s.ui, 'chat2-why').length, 2, 'one dot per reply: the quick answer and the late result')
 })
 
-test('11: a failed request is one line with Retry; Retry posts one new request of origin retry', async () => {
+test('a failed request is one line with Retry; Retry posts one new request of origin retry', async () => {
   const s = await screen()
   await s.push([received(1, 'q0', 'Find the offers'), ev(2, 'request.state', 'q0', { state: 'failed', failure: { plain_key: 'failed' } })])
   assert.equal(s.ui.root.findAll(n => typeof n.type === 'string' && n.props['data-k-part'] === 'failed').length, 0)
@@ -275,7 +274,7 @@ test('11: a failed request is one line with Retry; Retry posts one new request o
   assert.equal(retries.length, 1)
 })
 
-// MONEY-GATE-AFTER-LANDING fix round 1, rule 2: every event field that carries an approval (the backend's one list,
+// Every event field that carries an approval (the backend's one list,
 // figures.json approvals.events) set to an approval the money format would show below itself; wherever the screen
 // shows one, it is rounded up ($0.83), never $0.82. A new place that shows a listed field another way fails here.
 const APPROVALS = JSON.parse(readFileSync(new URL('../../../../backend/services/agent/evidence/data/figures.json', import.meta.url),
@@ -291,7 +290,7 @@ const withApproval = (type, data, value) => {
   return out
 }
 
-test('12d: every approval the chat shows, from every event that carries one, is rounded up and never below', async () => {
+test('every approval the chat shows, from every event that carries one, is rounded up and never below', async () => {
   assert.deepEqual(Object.keys(APPROVALS).sort(), ['plan.decided', 'plan.proposed', 'work.created', 'work.state'])
   const steps = [{ n: 1, title: 'Compare' }]
   const sent = [
@@ -408,7 +407,7 @@ test('an approval explains its recorded failure after the decision buttons close
   assert.equal(byTestId(s.ui, 'chat2-approve').length, 0)
 })
 
-test('12: an approval is the gold card; Approve posts the runtime\'s decide route once', async () => {
+test('an approval is the gold card; Approve posts the runtime\'s decide route once', async () => {
   const s = await screen()
   await s.push([received(1, 'q1', 'Send it'), ev(2, 'request.outcome', 'q1', { outcome: 'answer', routing: routing() }),
     answer(3, 'q1', 'answer', 'Ready.'), ev(4, 'approval.opened', 'q1', { approval_id: 'a1', title: 'Send the offer' })])
@@ -424,7 +423,7 @@ test('12: an approval is the gold card; Approve posts the runtime\'s decide rout
   assert.equal(s.calls.filter(c => c.path.includes('/brain/conversation/')).length, 0)
 })
 
-test('12b: a plan an earlier version left waiting shows one line and nothing to press, and is never called running', async () => {
+test('a plan an earlier version left waiting shows one line and nothing to press, and is never called running', async () => {
   for (const state of ['queued', 'planning', 'running', 'waiting_approval', 'waiting_info', 'paused']) {
     const s = await screen()
     await s.push([received(1, 'q1', 'Research the market'), ev(2, 'request.outcome', 'q1', { outcome: 'delegate', routing: routing() }),
@@ -458,21 +457,21 @@ test('passing the estimate quietly shows the approved limit and settled work onl
   assert.equal(byTestId(s.ui, 'chat2-plan-card').length, 0)
 })
 
-test('23: every control the screen draws posts or changes something; no camera or folder; the model button is the quick select', () => {
+test('every control the screen draws posts or changes something; no camera or folder; the model button is the quick select', () => {
   const src = screenSource('ChatScreen.jsx')
   for (const gone of ['chat-camera', 'chat-folder', 'ChatModeButton', 'onCamera', 'onFolder', 'voiceControl']) assert.ok(!src.includes(gone), gone)
-  // S10 - MODEL-SELECTOR-M4: the quick select reads only the one view and writes only this chat's pick
+  // The quick select reads only the one view and writes only this chat's pick
   assert.match(src, /<QuickSelect backend=\{backend\} chat=\{rt\.cid\}/)
   const quick = screenSource('QuickSelect.jsx')
   const calls = [...quick.matchAll(/client\.(\w+)\(/g)].map((m) => m[1])
-  // S10 - MODEL-SELECTOR-M5: it also closes the mover's notices it shows (closeMoved), never another level's setting
+  // It also closes the mover's notices it shows (closeMoved), never another level's setting
   assert.deepEqual([...new Set(calls)].sort(), ['closeMoved', 'pick', 'unpick', 'view'])
   assert.ok([...quick.matchAll(/client\.pick\('(\w+)'/g)].every((m) => m[1] === 'chat'), 'only this chat changes')
-  // back to the model on this computer for jobs: another model kept for all chats goes with it (one choice, owner, 27 Dec)
+  // back to the model on this computer for jobs: another model kept for all chats goes with it (one choice)
   assert.deepEqual([...quick.matchAll(/client\.unpick\('(\w+)'/g)].map((m) => m[1]), ['chat', 'person', 'chat'])
 })
 
-test('2: static guards: no read of the old switch anywhere in the web app; HudScreen and PhoneChat mount only the one screen', async () => {
+test('static guards: no read of the old switch anywhere in the web app; HudScreen and PhoneChat mount only the one screen', async () => {
   const { readFileSync, readdirSync, statSync, existsSync } = await import('node:fs')
   const { join } = await import('node:path')
   const src = new URL('../../', import.meta.url)

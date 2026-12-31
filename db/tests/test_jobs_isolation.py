@@ -1,16 +1,14 @@
-"""Feature 1.4, test 5 and the negative authorization tests of the new background tables, functions and
+"""Negative authorization tests of the new background tables, functions and
 routes: jobs stay in their workspace.
 
-  5a  a job of business A, run by the real job worker process, tries to read and change business B's
+  -   a job of business A, run by the real job worker process, tries to read and change business B's
       rows, files and functions (B's ids in hand). Pass: 0 rows of B read, 0 rows of B changed.
-  5b  the code holds 0 references to the owner user id setting.
+  -   the code holds 0 references to the owner user id setting.
   -   a row never moves to another business (kalmex_private.keep_tenant_key on every business table).
   -   a member of B tries to read, list, use or change A's background rows (job actions, outbox, quiet
       hours) straight against the database (REST with B's token, SQL as the signed-in role) and through
       the backend's /background routes: 0 successes.
-  -   the generated S11 function-guard part is current.
-
-Report: docs/evidence/s11/test-1.4-5-jobs-stay-in-their-workspace.json (with KALMEX_EVIDENCE_DIR).
+  -   the generated function-guard part is current.
 """
 from __future__ import annotations
 
@@ -24,8 +22,8 @@ import httpx
 import psycopg
 import pytest
 
-from db.tests.s11_evidence import write
-from db.tests.s11_fakes import ROOT, WorkerProcess
+from db.tests.job_reports import write
+from db.tests.job_worker_fakes import ROOT, WorkerProcess
 from db.tests.seed import Plan
 
 pytestmark = pytest.mark.isolation
@@ -97,7 +95,7 @@ def test_5b_no_reference_to_the_owner_user_id_setting():
         if path.resolve() == Path(__file__).resolve():
             continue
         if path.relative_to(ROOT).as_posix() == 'tools/env_inventory.py':
-            continue          # S08's inventory of environment settings names the dropped ones, by name
+            continue          # the inventory of environment settings names the dropped ones, by name
         for n, line in enumerate(path.read_text(encoding='utf-8', errors='replace').splitlines(), 1):
             if path.suffix == '.sql' and line.lstrip().startswith('--'):
                 continue          # a historical comment of an old migration is not a reference
@@ -230,11 +228,11 @@ def test_member_of_b_reaches_no_background_row_of_a(world):
 
 
 @pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_s11_function_guard_part_is_current(new_db):
+def test_function_guard_part_is_current(new_db):
     from db import migrate
     from db.tools import function_guards
     _, dsn = new_db
-    part = function_guards.S11_PART
+    part = function_guards.JOBS_PART
     migrate.apply_release(dsn, shim=True, log=lambda *_: None, until=part.until)
     assert function_guards.build(dsn, part) == part.out.read_text(encoding='utf-8'), \
         (f'rerun: python -m db.tools.function_guards --part {part.number} '

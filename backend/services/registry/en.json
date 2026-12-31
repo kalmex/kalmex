@@ -1,5 +1,5 @@
 {
-  "about": "The words the model reads about the registry (stores.json holds the keys): the `look` tool's description, one line per department and per item. English only until the language system (owner, 13 Nov). The screen's words for a slip (\"Looked up: Costs > charges, your last reply\") live in frontend/src/hud/chat2/locales/en.json.",
+  "about": "The words the model reads about the registry (stores.json holds the keys): the `look` tool's description, one line per department and per item. English only until the language system. The screen's words for a slip (\"Looked up: Costs > charges, your last reply\") live in frontend/src/hud/chat2/locales/en.json.",
   "tool": "Read what Kalmex itself holds, with the person's own rights. Fill one slip per item: item (department.item), op, and only the details that item allows. one reads one row (of: last for the reply before this one, previous for the one before that, or a request's number in this chat); list reads rows, newest first; total sums the money of the rows; group sums them per key (by), largest first, at most top (1 to 10). period is one of the listed periods.",
   "rules": [
     "Read only what the question needs; up to 3 slips in one round.",

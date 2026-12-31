@@ -381,7 +381,7 @@ def test_a_refused_account_hands_a_job_over_inside_its_limit_or_ends_it_with_the
 def test_worker_can_claim_only_current_job_kinds(world):
     import subprocess
     import sys
-    from db.tests.s11_fakes import BACKEND, worker_env
+    from db.tests.job_worker_fakes import BACKEND, worker_env
     from services.background import worker
 
     previous = worker.HANDLERS.copy()

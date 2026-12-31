@@ -1,5 +1,4 @@
-"""Which work pauses at the spending cap and which never does (feature 2.3; a proposal pending the
-owner's approval, docs/evidence/s11/OPTIONAL-WORK.md).
+"""Which work pauses at the spending cap and which never does (a proposal, not yet final).
 
 The rule: work nobody is waiting for right now is OPTIONAL and pauses when the business reaches its cap
 (the job waits as 'paused' with a notice to the owner, and starts again when the cap is raised or the
@@ -21,12 +20,6 @@ NEVER_PAUSE = frozenset({
 })
 
 # Shown on the proposal: the background work that pauses at the cap.
-OPTIONAL_EXAMPLES = (
-    'saved analysis reports (analysis)', 'agent work cycles', 'the morning round (brief, mission review)',
-    'the weekly review (analyst, all-hands)', 'social learning and metrics', 'drafting approved tasks',
-    'chat summaries and reviews', 'event-triggered agent work', 'memory search rebuilds', 'research and news',
-    'the daily and learning stories', 'flows fired by their schedule',
-)
 
 
 def never_pauses(feature: str) -> bool:

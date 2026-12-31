@@ -1,5 +1,5 @@
 /*
-  The entrance sequence (build S112, EntranceSequence.jsx). The main view's own parts arrive by these
+  The entrance sequence (EntranceSequence.jsx). The main view's own parts arrive by these
   animations, keyed on data-entrance="run" on the HUD (.hud-root) and on its windows column; the times
   are entrance.js's TIMELINE. Colors are kit settings (--k-hud-*); only opacity and transform move.
 */

@@ -23,7 +23,7 @@ _active = contextvars.ContextVar('answer_read', default=False)
 def _transient(exc):
     if getattr(exc, 'code', None) == 'retry' and exc.__cause__ is not None:
         exc = exc.__cause__
-    # S18.351 keeps a lost read's line occupied after the socket timed out.
+    # This keeps a lost read's line occupied after the socket timed out.
     # Never issue a fresh logical read on a different line in that interval.
     if isinstance(exc, httpx.ReadTimeout):
         return False

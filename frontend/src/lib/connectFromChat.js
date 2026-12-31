@@ -1,5 +1,5 @@
-// A Connect pressed inside a chat comes back to that chat, and the request that waited for it is sent again by itself
-// (owner, 16 Dec: "after I connect it I land on a new chat instead of going back here"). Two small notes in this tab:
+// A Connect pressed inside a chat comes back to that chat, and the request that waited for it is sent again by itself,
+// so the person lands where they were and not on a new chat. Two small notes in this tab:
 // FROM, where the press was made, until the provider's page answers; AGAIN, the request to repeat once the chat is back.
 const FROM = 'kalmex.connections.from'
 const CALENDAR = 'kalmex.connections.calendar'

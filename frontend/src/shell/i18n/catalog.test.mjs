@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SRC = join(HERE, '..', '..')
-// the chat column keeps its own words in its own file (B5 P4a, P4A-SPEC.md 2); registry.js merges it into English
+// the chat column keeps its own words in its own file; registry.js merges it into English
 const CHAT2_WORDS = join(HERE, '..', '..', 'hud', 'chat2', 'locales', 'en.json')
 const en = { ...JSON.parse(readFileSync(join(HERE, 'locales', 'en.json'), 'utf8')),
   ...(existsSync(CHAT2_WORDS) ? JSON.parse(readFileSync(CHAT2_WORDS, 'utf8')) : {}) }
@@ -54,6 +54,15 @@ for (const [, key] of truth.matchAll(/['"](chat\.note\.[\w.]+)['"]/g)) {
   else literal.add(key)
 }
 
+test('no language file has a key twice: the second sentence would stand in the place of the first', () => {
+  const twice = [...readdirSync(join(HERE, 'locales')).map((n) => join(HERE, 'locales', n)), CHAT2_WORDS].filter((f) => f.endsWith('.json') && existsSync(f)).flatMap((f) => {
+    // every string of the file in its order; one with a colon after it is a key
+    const keys = [...readFileSync(f, 'utf8').matchAll(/"((?:[^"\\]|\\.)*)"(\s*:)?/g)].filter((m) => m[2]).map((m) => m[1])
+    return keys.filter((k, i) => keys.indexOf(k) !== i).map((k) => `${f}: ${k}`)
+  })
+  assert.deepEqual(twice, [])
+})
+
 const base = (k) => k.replace(/_(one|other|zero|two|few|many)$/, '')
 test('every key the screens ask for is in the translation file', () => {
   const missing = [...literal].filter((k) => !(k in en) && !(`${k}_other` in en))
@@ -73,17 +82,13 @@ test('built keys have their whole family: every sign-in error and every orb stat
   for (const g of ['night', 'morning', 'afternoon', 'evening']) assert.ok(`hud.greeting.${g}` in en, g)
 })
 
-test('Settings connection names, groups and providers have words for every live key', () => {
+test('Settings connection names and groups: a word for every key of the server, and none for a key it does not have', () => {
   const connections = readFileSync(join(SRC, '..', '..', 'backend', 'services', 'connections.py'), 'utf8')
-  const retired = new Set(connections.match(/^RETIRED = frozenset\(\{([^}]+)\}\)/m)[1].match(/[A-Z][A-Z0-9_]+/g))
   const entries = [...connections.matchAll(/^\s+'([A-Z][A-Z0-9_]+)': Field\('([^']+)'/gm)]
-  assert.ok(entries.length > retired.size, 'the connection catalogue must be read')
-  for (const [, name, group] of entries) {
-    if (retired.has(name)) continue
-    for (const key of [`ws.settings.conn.${name}`, `ws.settings.connGroup.${group}`]) {
-      assert.ok(en[key]?.trim(), key)
-    }
-  }
+  assert.ok(entries.length >= 5, 'the connection catalogue must be read')
+  const worded = (prefix) => Object.keys(en).filter((k) => k.startsWith(prefix) && en[k].trim()).map((k) => k.slice(prefix.length)).sort()
+  assert.deepEqual(worded('ws.settings.conn.'), entries.map(([, name]) => name).sort())
+  assert.deepEqual(worded('ws.settings.connGroup.'), [...new Set(entries.map(([, , group]) => group))].sort())
   const settings = readFileSync(join(SRC, 'shell', 'workspace', 'SettingsWindows.jsx'), 'utf8')
   assert.equal(/\bitem\.label\b/.test(settings), false, 'Settings must translate names by key')
 })

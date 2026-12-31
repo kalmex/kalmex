@@ -110,6 +110,24 @@ test('the command deck: states, presses, lists, keyboard, no jump, computer and 
     await show({ today: 'service_failing' })
     await page.locator('[data-word]').nth(4).waitFor()
     assert.equal(await page.locator('[data-word]').count(), 5, 'nothing answered: no number is drawn as 0')
+    // a day that was read and could not be read again says from when it is, in the one place of the time; a phone without any
+    // reading does not say "Nothing planned"
+    for (const [draw, name] of [[show, 'computer'], [onPhone, 'phone']]) {
+      await draw({ today: ZERO })
+      const before = await page.evaluate(places)
+      await page.evaluate(() => { window.answers.today = 'service_failing'; document.dispatchEvent(new Event('visibilitychange')) })
+      await page.locator('[data-as-of]').waitFor()
+      assert.match(await words('[data-as-of]'), /^As of \d\d:\d\d$/)
+      assert.equal(await page.locator('[data-deck-now]').count(), 1)
+      assert.equal(await words('[data-number="tasks"]'), 'Tasks today 0 Nothing planned')
+      assert.deepEqual(await page.evaluate(places), before, `${name}: only the time changed`)
+      await clean(`${name}: the numbers of before`)
+      await page.evaluate(today => { window.answers.today = today; document.dispatchEvent(new Event('visibilitychange')) }, FULL)
+      await page.locator('[data-as-of]').waitFor({ state: 'detached' })
+    }
+    await onPhone({ today: 'service_failing' })
+    await page.locator('[data-word]').nth(4).waitFor()
+    assert.equal(await words('[data-day-none]'), 'Could not read')
     await show({ today: { ...FULL, numbers: FULL.numbers.map(n => (n.key === 'ai_cost' ? { ...n, state: 'not_yours' } : n)) } })
     assert.equal(await page.locator('[data-number]').count(), 4, 'a number this person may not see is left out')
 
@@ -202,6 +220,7 @@ test('the command deck: states, presses, lists, keyboard, no jump, computer and 
     await press('mails'); await went('deck:mails'); await moment(); await press('mails'); await went('/deck'); await moment()
     await page.keyboard.press('Enter'); await went('deck:mails')
     await page.keyboard.press('Escape'); await went('/deck')
+    await page.waitForFunction(() => document.activeElement?.dataset.number === 'mails')          // the list gives the keyboard back after it closed
     await page.keyboard.press('ArrowRight')
     assert.equal(await page.evaluate(() => document.activeElement.dataset.number), 'calendar')
     await page.keyboard.press('Enter'); await went('deck:day')

@@ -1,5 +1,5 @@
-// Test 2: one kit setting recolors the whole app. Every screen is drawn twice: with the shipped
-// settings, and with only --k-cyan changed (then only --k-gold). Every painted color of the cyan light
+// The kit's settings recolor the whole app. Every screen is drawn twice: with the shipped settings, and with
+// the settings of the cyan light changed (then those of the gold light). Every painted color of the cyan light
 // (text, edges, glows, gradients, SVG strokes, the frames the kit draws) must change, and so must the
 // canvases (the waves, the orb's particles): measured element by element and pixel by pixel, with
 // side-by-side screenshots. (The 0 hard-coded colors lint is src/hud/tokens.test.mjs.)
@@ -8,7 +8,11 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newPerson, SHOTS } from './helpers.mjs'
 
-const CHANGE = { cyan: ['--k-cyan', '#ff3df0'], gold: ['--k-gold', '#7dff3d'] }
+// each light and its shades (packages/kalmex-ui/src/tokens.css): the light as numbers for a glow, the working orb's ring
+const CHANGE = {
+  cyan: { '--k-cyan': '#ff3df0', '--k-light-cyan': '255,61,240' },
+  gold: { '--k-gold': '#7dff3d', '--k-light-gold': '125,255,61', '--k-orb-ring-a': '#7dff3d', '--k-orb-ring-c': '#7dff3d', '--k-orb-halo': '#7dff3d' },
+}
 // what counts as "the cyan light" and "the gold light" when it is painted (hue in degrees)
 const FAMILY = { cyan: [178, 202], gold: [28, 50] }
 
@@ -25,6 +29,12 @@ function paints() {
     }
     return found
   }
+  // "not connected" is said in amber: a signal, not the brand's gold
+  const probe = document.body.appendChild(document.createElement('i'))
+  probe.style.color = 'var(--k-hud-amber)'
+  const [signal] = parse(getComputedStyle(probe).color)
+  probe.remove()
+  const isSignal = (r, g, b) => r === signal[0] && g === signal[1] && b === signal[2]
   const all = [...document.querySelectorAll('body *')]
   all.forEach((el, i) => {
     // status lights (connected green, not-connected amber, session red) are signals, not the brand's lights
@@ -38,7 +48,7 @@ function paints() {
         if (prop === 'outline-color' && cs.outlineStyle === 'none') continue
         if (prop === 'color' && !el.textContent.trim() && !el.closest('svg')) continue
         if (prop === 'caret-color' && !['INPUT', 'TEXTAREA'].includes(el.tagName)) continue
-        for (const [r, g, b, a] of parse(cs.getPropertyValue(prop))) if (a > 0.04) out.push([`${i}${pseudo}`, prop, r, g, b, a])
+        for (const [r, g, b, a] of parse(cs.getPropertyValue(prop))) if (a > 0.04 && !isSignal(r, g, b)) out.push([`${i}${pseudo}`, prop, r, g, b, a])
       }
     }
   })
@@ -75,16 +85,15 @@ async function pixelShare(page, png) {
   }, { src: `data:image/png;base64,${png.toString('base64')}`, FAMILY })
 }
 
-/** Draw a screen with the shipped settings and with one setting changed; compare. */
+/** Draw a screen with the shipped settings and with one light changed; compare. */
 async function compare(browser, storage, path, fam, setup, name) {
   const run = async (override) => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: storage, reducedMotion: 'reduce' })
-    if (override) {
-      await ctx.addInitScript(([prop, value]) => {
-        const put = () => { const s = document.createElement('style'); s.textContent = `:root:root { ${prop}: ${value}; }`; document.head.appendChild(s) }
-        if (document.head) put(); else document.addEventListener('DOMContentLoaded', put)
-      }, CHANGE[fam])
-    }
+    // a signal's amber is not the gold light: it is drawn grey both times, so that it is not counted
+    await ctx.addInitScript((settings) => {
+      const put = () => { const s = document.createElement('style'); s.textContent = `:root:root { ${Object.entries(settings).map((x) => x.join(': ')).join('; ')} }`; document.head.appendChild(s) }
+      if (document.head) put(); else document.addEventListener('DOMContentLoaded', put)
+    }, { '--k-hud-amber': '#888888', ...(override ? CHANGE[fam] : {}) })
     const page = await ctx.newPage()
     await page.goto(path)
     if (setup) await setup(page)
@@ -107,7 +116,7 @@ async function compare(browser, storage, path, fam, setup, name) {
   return { main: main.length, unchanged: unchanged.map((p) => `${p[0]} ${p[1]} rgb(${p.slice(2, 5).map(Math.round)})`), pixels: { before: before.share, after: after.share } }
 }
 
-test('one setting recolors the app: every painted cyan and gold changes, on every screen and canvas', async ({ page, browser }, info) => {
+test('the kit\'s settings recolor the app: every painted cyan and gold changes, on every screen and canvas', async ({ page, browser }, info) => {
   test.skip(info.project.name !== 'chrome', 'measured in Chrome')
   test.setTimeout(240_000)
   await newPerson(page)
@@ -115,11 +124,11 @@ test('one setting recolors the app: every painted cyan and gold changes, on ever
   const screens = [
     ['login', '/login', null],
     ['signup', '/signup', null],
-    ['workspace', '/', async (p) => { await p.getByTestId('overview-lamp').click(); await p.waitForFunction(() => window.__kalmexHud) }],
-    ['workspace-thinking', '/', async (p) => { await p.waitForFunction(() => window.__kalmexHud); await p.evaluate(() => window.__kalmexHud.setActivity({ state: 'thinking' })) }],
-    ['chat', '/chat', async (p) => { await p.getByTestId('chat-input').fill('hi'); await p.getByTestId('chat-send').click(); await p.getByTestId('chat-menu-btn').click() }],
+    ['main', '/', async (p) => { await p.waitForFunction(() => window.__kalmexHud) }],
+    ['main-thinking', '/', async (p) => { await p.waitForFunction(() => window.__kalmexHud); await p.evaluate(() => window.__kalmexHud.setActivity({ state: 'thinking' })) }],
+    ['chat', '/chat', async (p) => { await p.getByTestId('chat2-input').fill('hi'); await p.getByTestId('chat2-send').click(); await p.getByTestId('chat2-failed').first().waitFor(); await p.getByTestId('chat-menu-btn').click() }],
     ['work', '/', async (p) => { await p.getByTestId('work-launcher').click(); await p.getByTestId('orb-mode-toggle').click() }],
-    ['model', '/chat', async (p) => { await p.getByTestId('chat-model').click(); await p.getByTestId('chat-model-popover').waitFor() }],
+    ['models', '/', async (p) => { await p.getByTestId('orb-mode-toggle').click(); await p.getByTestId('mode-brain').click(); await p.getByTestId('models-window').waitFor() }],
   ]
   const report = {}
   for (const [name, path, setup] of screens) {

@@ -1,8 +1,8 @@
-"""The one business context (S18 - BUSINESS-READ-DESIGN 3.1, slice S1, and its fix round): what Kalmex knows about
+"""The one business context: what Kalmex knows about
 the business it works for, read ONCE per step through ONE function, and given to everything that thinks or acts in
 that step. A step is a chat turn, a planning call, a work run (a resumed item is a new run), an approved card, an old
 turn (voice included) or an old job. The step's ONE snapshot, with its ONE instant, goes to the model block, the
-calculator's "today", every tool context and the truth check (tools/guards/business_read.py, BR1 to BR4).
+calculator's "today", every tool context and the truth check.
 
     from services import business_context
     ctx = business_context.read(client, workspace_id)       # the step's snapshot; never raises
@@ -14,10 +14,10 @@ calculator's "today", every tool context and the truth check (tools/guards/busin
 The facts come from the registry's `settings.region` item (services/registry/reads.py `settings_region`, the row of
 workspace_settings read with the client it is given: the person's own token in a request, the job's bound client in
 work; never the server's key inside a person's request) and the business's name (`business_name`, its rules as they
-were in services/agent/connectors.py). The field is the basics' industry, else the first line of its about. The
-everyday block (owner's rulings of 26 Nov) holds name, field, country, city, currency, language, zone, week start,
-date order, a short about and the website; never the phone or the legal name. Who the business is (S18 -
-BUSINESS-IDENTITY-IN-EVERY-PROMPT) goes in the same block: its team size (the basics) and, from the business profile
+are in services/agent/connectors.py). The field is the basics' industry, else the first line of its about. The
+everyday block holds name, field, country, city, currency, language, zone, week start,
+date order, a short about and the website; never the phone or the legal name. Who the business is goes
+in the same block: its team size (the basics) and, from the business profile
 (services/business_profile `identity`, read with the same client), what it sells, who it sells to and how it writes to them. An
 empty identity field is left out, never said as "none".
 
@@ -57,11 +57,11 @@ FIELD_MAX = 120
 ABOUT_MAX = 300           # the everyday block's short about
 WEBSITE_MAX = 300
                           # (a Region save in this process ends it at once: `forget`)
-# what the everyday context carries (owner's rulings, 26 Nov: what answers need, a short about and the website; never
+# what the everyday context carries (what answers need, a short about and the website; never
 # the phone or the legal name)
 FACTS = ('name', 'field', 'country', 'city', 'currency', 'language', 'time_zone', 'week_start', 'date_order')
 BASICS = ('about', 'website')
-# facts code uses and the model is never given (owner, 9 Dec: Kalmex never names a time zone; the clock line carries
+# facts code uses and the model is never given (Kalmex never names a time zone: the clock line carries
 # the local time, and every time the model writes is placed on this zone by code)
 CODE_ONLY = ('time_zone',)
 IDENTITY = ('team', 'sells', 'customers', 'writing_style')     # who the business is: left out when empty (never in not_set)
@@ -72,7 +72,7 @@ UTC_ZONE = 'UTC'
 BLOCK_OPEN, BLOCK_CLOSE = '<business>', '</business>'
 
 def _utcnow() -> datetime:
-    """The clock of every snapshot (tests freeze it here). Read only where a snapshot is taken (guard BR4)."""
+    """The clock of every snapshot (tests freeze it here). Read only where a snapshot is taken."""
     return datetime.now(timezone.utc)
 
 
@@ -119,7 +119,7 @@ class BusinessContext:
     saved: bool = False                  # a Region row exists
     name: str | None = None
     field: str | None = None
-    country: str | None = None           # the code of the owner's list
+    country: str | None = None           # the code of the list
     country_name: str | None = None
     city: str | None = None              # the Region's operating city
     region_city: dict | None = dc_field(default=None, repr=False)

@@ -1,4 +1,4 @@
-"""One keep path, owned by code (S18.387 FACTS-SAVE).
+"""One keep path, owned by code.
 
 Why it failed: whether a stated fact was kept depended on the model choosing to call remember. A miss was only
 detected and the same model asked again; a refused remember was recorded nowhere; the line under the answer was the
@@ -26,7 +26,6 @@ from services.stated_facts import provider, store
 logger = logging.getLogger(__name__)
 
 NOTE_SAVED = 'fact.saved'
-NOTE_REFUSED = 'tool.refused'
 # the rules a person can be told about, each with its line `chat.keep.<rule>` in the words file
 RULES = ('quote', 'stated', 'not_asked', 'restated', 'incomplete', 'partial', 'store', 'not_in_chat', 'invalid')
 ALL = (*store.REVIEW, 'undone')
@@ -157,8 +156,3 @@ async def undo(client, workspace_id: str, person_id: str, fact: dict) -> dict:
             return {'state': 'undone', 'undone': True}
         return {'state': again['state'], 'undone': False, 'reason': 'failed'}
     return {'state': 'undone', 'undone': True}
-
-
-# ------------------------------------------------------------------ the save made by code
-
-MAX_FACTS = 5

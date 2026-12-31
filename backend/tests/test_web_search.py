@@ -1,4 +1,4 @@
-"""S22 acceptance: real adapters and runtime, scripted providers/model, no paid calls."""
+"""Web search acceptance: real adapters and runtime, scripted providers/model, no paid calls."""
 import asyncio
 import json
 import time
@@ -19,7 +19,7 @@ PLAIN = next(c for c in CASES if c['id'] == 'local-02')     # a sourced answer w
 
 
 def research_payload(data):
-    assert data['p_request'], 'a record keeps the request it was made for (FORGET-F3 repair H1)'
+    assert data['p_request'], 'a record keeps the request it was made for'
     return {'p_query': data['p_query'], 'p_sources': data['p_sources'], 'p_answer': data['p_answer']}
 
 
@@ -67,7 +67,7 @@ def rig(monkeypatch):
         return httpx.Response(status, json={'results': rows}, request=req)
 
     logged = []
-    # the model of a search is the one setting's (S10 - MODEL-SELECTOR-M3: services/ai/selection.py current); here
+    # the model of a search is the one setting's (services/ai/selection.py current); here
     # Kalmex's recommendation, or what a test sets on rig.choice
     from services.ai import selection
     choice = SimpleNamespace(value=selection.Choice('search', 'claude-sonnet-5-5', 'anthropic', 'low', 'kalmex'))
@@ -385,7 +385,7 @@ WEATHER_PARIS = {'name': 'Paris', 'country': 'FR', 'timezone': 'Europe/Paris', '
 
 
 def _weather_turn(monkeypatch, args, region_city):
-    """One weather turn through the live connector with fake settings, city search and forecast (the owner's rule:
+    """One weather turn through the live connector with fake settings, city search and forecast (the rule:
     a named city is answered; no city named, the Region city answers and is named; a question only when no city is
     known). Answers the trace and the forecasts fetched."""
     from services.agent.connectors import LiveConnectors
@@ -444,8 +444,6 @@ def test_source_filter_uses_local_domain_classification():
             ['https://m.youtube.com/watch', 'https://example.org/report']]
     assert [r['url'] for r in web_search.sources(rows)] == ['https://example.org/report']
 
-
-# ------------------------------------------------------------------ text written before a search (F3)
 
 # ------------------------------------------------------------------ Anthropic's own web search (the default)
 
@@ -548,7 +546,7 @@ def test_anthropic_alone_is_capped_by_its_own_budget(rig, monkeypatch):
     assert time.monotonic() - start < 2.5 and len(calls) == 1
 
 
-# ------------------------------------------------------------------ the 40-request staging check (fault 2)
+# ------------------------------------------------------------------ the 40-request staging check
 # #12, 13, 14 and 17 failed with service_error in one minute while #15 and 16 worked: Anthropic's own search took
 # about 5.5 s when it worked and the failing ones ended at the old 6.8 s cap of the whole search.
 
@@ -651,7 +649,7 @@ def test_anthropic_cache_is_per_business_and_follows_the_key(rig):
 
 
 def test_anthropic_search_runs_on_the_one_settings_model_and_never_on_another_providers(rig):
-    """S10 - MODEL-SELECTOR-M3: the search model is the one setting's (kind search); one that is not Anthropic's (its
+    """The search model is the one setting's (kind search); one that is not Anthropic's (its
     search tool is Anthropic's) is no search, never another model."""
     from services.ai import selection
     anthropic_only(rig)
@@ -847,7 +845,7 @@ def test_private_page_stops_before_network(rig, monkeypatch):
 def test_private_redirect_is_checked_at_each_hop(monkeypatch):
     from services import page_reader
     from services.agent import search_privacy, work_read
-    from tests.test_work_handoff_s2_fix import _web
+    from tests.test_work_refused_tools_and_redirects import _web
 
     hits = _web(monkeypatch, {('example.org', '/start'): (302, '/Marinda')})
     ctx = privacy_context()
@@ -858,7 +856,7 @@ def test_private_redirect_is_checked_at_each_hop(monkeypatch):
 
 
 def test_a_quick_work_keeps_its_research_with_the_servers_own_call():
-    """S18.354: a quick work runs inside the person's request, whose token may not write research; the write goes as the
+    """A quick work runs inside the person's request, whose token may not write research; the write goes as the
     work's own server call, for the request's business only."""
     from services.supabase_client import ScopedClient, ServerFunctionRequest, ServiceKeyInRequest
     client = ScopedClient('https://db.example.test', 'anon', access_token='person', workspace_id='a')
@@ -869,7 +867,7 @@ def test_a_quick_work_keeps_its_research_with_the_servers_own_call():
 
 
 def test_a_failed_search_is_logged_by_its_code_never_with_the_query_or_a_body(rig, monkeypatch, caplog):
-    """S10.33 fourth run: the log of a failed search names our own code (or the kind of error), so a failure can be found,
+    """The log of a failed search names our own code (or the kind of error), so a failure can be found,
     and never the query, a provider's body or a key."""
     import logging
 
@@ -887,7 +885,7 @@ def test_a_failed_search_is_logged_by_its_code_never_with_the_query_or_a_body(ri
 
 
 def test_pages_found_without_text_are_never_called_nothing(rig, monkeypatch):
-    """Owner, 16 Dec: a search found pages, the search model quoted none of them, and the answer said "no results"."""
+    """Seen in use, 16 Dec: a search found pages, the search model quoted none of them, and the answer said "no results"."""
     native = [{'type': 'web_search_tool_result', 'content': [
         {'type': 'web_search_result', 'title': 'Dana Moreno, engineer', 'url': 'https://example.com/dana', 'page_age': None},
         {'type': 'web_search_result', 'title': 'A team page', 'url': 'https://example.org/team', 'page_age': None}]},
@@ -930,7 +928,7 @@ def test_chat_can_open_an_unread_hit_without_counting_it_as_evidence(rig, monkey
 
 @pytest.mark.parametrize('query', ['Dana Moreno company', 'where to buy steel sheet Haifa', 'who owns 03-1234567'])
 def test_a_search_carries_what_was_read_before(rig, query):
-    """Owner, 16 Dec: looking a name up on the web is an everyday request; only an address opened can carry data out."""
+    """Seen in use, 16 Dec: looking a name up on the web is an everyday request; only an address opened can carry data out."""
     with tenancy.workspace_context('a'):
         result = asyncio.run(privacy_read_and_search(privacy_context(), query, work=True))
     assert result['query'] == json.loads(rig.requests[-1].content)['query'] == query

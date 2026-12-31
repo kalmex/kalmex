@@ -1,4 +1,4 @@
-// The Facts window's client (feature 3.2, S15 rebuilt on the agent runtime): every request goes through the shell's
+// The Facts window's client: every request goes through the shell's
 // backend client; a failed forget is said as failed (nothing was removed), never as not found; the window explains
 // when the business keeps facts; members never get the "shared" view.
 import { refusalOf } from '../backend/refusal.js'

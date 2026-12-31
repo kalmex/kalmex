@@ -38,9 +38,13 @@ export function fakeBackend() {
   const encoder = new TextEncoder()
   return {
     lines,
+    gone: false,                 // no server at the other end: every request fails before it arrives
+    tries: 0,
     refuse(status) { refusals.push(status) },
     open: () => lines.filter((l) => !l.aborted && !l.ended),
     async request(path, init = {}) {
+      this.tries += 1
+      if (this.gone) throw new TypeError('Failed to fetch')
       const line = { path, init, aborted: false, ended: false }
       lines.push(line)
       if (refusals.length) {

@@ -12,7 +12,6 @@ import React, { useRef, useMemo, useEffect } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import { EffectComposer, Bloom } from '@react-three/postprocessing'
 import * as THREE from 'three'
-import { isRenderCalm } from '../../lib/renderCalm.js'
 import { hideWhileLost } from '../../lib/glLoss.js'
 import { getFrontDesign } from './frontDesign.js'
 import { boilAt } from '../entrance/entrance.js'
@@ -116,28 +115,11 @@ function Core({ state, docked = false, boil = false, still = false, share = 1, g
 
   const positions = useMemo(() => new Float32Array(N * 3), [])
   const colCyan = useParticleColor()
-  const calmFrameRef = useRef(0)
-  const calmStartRef = useRef(0)
-  const calmCarryRef = useRef(0)
 
   useFrame((frame, dt) => {
     // The glow composer disables automatic clearing. Direct draws need a clean frame too.
     if (!glow) frame.gl.autoClear = true
-    // [perf] while a reply streams / Kalmex speaks, halve the per-frame particle work (skip every other
-    // frame) for the first 10 s of a calm window; the skipped frame's dt is carried so speed stays true.
-    if (!(still && newPhase(st)) && isRenderCalm()) {
-      const nowT = frame.clock.elapsedTime
-      if (!calmStartRef.current) calmStartRef.current = nowT
-      if (nowT - calmStartRef.current < 10) {
-        calmFrameRef.current++
-        if (calmFrameRef.current & 1) { calmCarryRef.current += dt; return }
-      }
-    } else {
-      calmStartRef.current = 0
-    }
-    const stepDt = dt + calmCarryRef.current
-    const d = Math.min(stepDt, 0.1)
-    calmCarryRef.current = 0
+    const d = Math.min(dt, 0.1)
     const t = frame.clock.elapsedTime
     if (boil && boilStartRef.current === null) boilStartRef.current = -1
     if (boilStartRef.current === -1) boilStartRef.current = t
@@ -161,7 +143,7 @@ function Core({ state, docked = false, boil = false, still = false, share = 1, g
                      : writing ? (docked ? 1.05 : 1.2)
                      : (docked ? 1.18 : 1.5)
     const cloudTarget = baseTarget * design.particleSpread
-    rtRef.current = addedPhase && still ? cloudTarget : THREE.MathUtils.lerp(rtRef.current, cloudTarget, addedPhase ? 1 - 0.95 ** (stepDt * 60) : 0.05)
+    rtRef.current = addedPhase && still ? cloudTarget : THREE.MathUtils.lerp(rtRef.current, cloudTarget, addedPhase ? 1 - 0.95 ** (dt * 60) : 0.05)
     const Rt = rtRef.current
     // Awake boil scales WITH the expanded radius.
     const bubbleAmp = (sleeping ? 0.17 : 0.10 + 0.08 * Rt) + 0.26 * b

@@ -1,5 +1,4 @@
-"""A model on the owner's own computer, Core 0 (S118 LOCAL-MODEL-BASIC; design <home>\\Kalmex\\checks\\
-local-models-design\\DESIGN.md sections 1.2, 5.1 and step 1 of section 8).
+"""A model on the owner's own computer, Core 0.
 
     from services.ai import local_models
     found = await local_models.detect('http://127.0.0.1:11434/v1')     # the Models window's Detect
@@ -20,23 +19,24 @@ compatible endpoint on the business's own machine, services/ai/compat.py):
 4. the call (services/ai/client.py with services/ai/local_adapter.py, streamed or not, tools included);
 5. the row is settled at 0 USD, basis measured, with the units the server reported.
 
-The conversation (S118 LOCAL-MODEL-CHECK, owner decision 13 Dec 2026, Core 0 only): a person's own model answers
+The conversation (Core 0 only): a person's own model answers
 their chats when it passed the check of services/ai/local_check.py (the pass is sealed with the vault's master key,
 bound to the model, its digest, the address and the version of the case set), they switched it on and their role still
 allows it. services/ai/selection.resolve asks `chat_choice` first; `stream` is the one streamed call of the chat, over
 the same address check and cloud refusal; the usage ledger row of the chat's calls is the writer's own
 (services/mind/money.py, provider 'local', 0 USD).
 
-Settings (owner rule 4, fix round 3: a computer serves only the person who set it up, for their own requests;
-this replaces design 5.1 "Stored"): the address, the chosen model and the job types that person runs on it are
+Settings (a computer serves only the person who set it up, for their own requests):
+the address, the chosen model and the job types that person runs on it are
 one row of public.kalmex_local_models per person and business, read and written with that person's own token;
 the row rules let nobody else see or change it (no other member, admin or owner). The row serves its person only
-while they still hold a role that may set one up (owner or admin), checked on every request (round 4): demoted,
+while they still hold a role that may set one up (owner or admin), checked on every request: demoted,
 their requests take the normal route and the block says so; promoted back, it works again. An optional key (a
 llama.cpp server started with --api-key) is that person's too: sealed by the backend with the vault's master key in
 public.kalmex_local_model_keys (only that person's row is visible to them, and only the server's master key opens
 it), write-only through the API (shown as set or not set, never read back), opened on the server only for that
-person's own call. Logs carry no prompt, no answer, no address and no key.
+person's own call. It was given for one server: with another address it goes, and is asked for again only when the new
+server refuses to answer without one. Logs carry no prompt, no answer, no address and no key.
 """
 from __future__ import annotations
 
@@ -66,11 +66,11 @@ TABLE = 'kalmex_local_models'
 KEY_TABLE = 'kalmex_local_model_keys'
 MAX_KEY = 4000
 # the longest model id ('local:' and the name) every step takes: the job type choice, the request log and the usage
-# ledger hold 120 characters; a longer name is listed without a Use button (round 5, L-c)
+# ledger hold 120 characters; a longer name is listed without a Use button
 MODEL_ID_MAX = 120
 DETECT_SECONDS = 4.0
 TEST_FEATURE = 'local_model_test'
-# a local model reads its prompt slowly on an ordinary computer (design section 3: up to minutes when cold)
+# a local model reads its prompt slowly on an ordinary computer (up to minutes when cold)
 FIRST_WORD_SECONDS = 300.0
 
 
@@ -165,7 +165,7 @@ def sort_models(names) -> dict:
             'count': len(views), 'cloud_left_out': len(cloud)}
 
 
-# ------------------------------------------------------------------ one person's setting (owner rule 4)
+# ------------------------------------------------------------------ one person's setting
 
 def requesting_person() -> str | None:
     """The signed-in person of this request; None in a job or a script (no person: no local model)."""
@@ -224,7 +224,8 @@ def save(workspace_id: str, address: str, model: str, person_id: str | None = No
     """Store the person's own address and chosen model (their token; the row rules let only them, and only as an
     owner or admin). The caller checked both first (routers/ai_models.py). Another address or model is another
     thing to check: the switch for the chats goes off with it and its pass is dropped (a pass is also bound to the
-    address and the model it was given for, so a row changed by any other road is locked the same way)."""
+    address and the model it was given for, so a row changed by any other road is locked the same way). The stored key
+    was given for the server at the old address: it goes before the new address stands, so no other server ever gets it."""
     person = person_id or requesting_person()
     if not person:
         raise Refused('no_person', 'a local model belongs to a signed-in person')
@@ -234,6 +235,8 @@ def save(workspace_id: str, address: str, model: str, person_id: str | None = No
     values = {'address': address, 'model': plain}
     if before is None or before.address != address or before.model != (kalmex_id(plain) if plain else ''):
         values.update(chat_on=False, check_pass=None)
+    if before is not None and before.address != address:
+        remove_key(workspace_id, person)
     _write(workspace_id, person, values)
     return setup_of(workspace_id, person) or Setup(address, kalmex_id(plain) if plain else '')
 
@@ -241,14 +244,14 @@ def save(workspace_id: str, address: str, model: str, person_id: str | None = No
 def set_switch(workspace_id: str, *, chat_on: bool | None = None, cloud_fallback: bool | None = None,
                person_id: str | None = None) -> Setup:
     """The two switches of the Local model block (their own token). "Use it for everything" is the person's own choice
-    (S10.33 E6: advise, do not lock; the 30 cases are advice only); the cloud fallback is free to set."""
+    (advise, do not lock; the 30 cases are advice only); the cloud fallback is free to set."""
     person = person_id or requesting_person()
     setup = setup_of(workspace_id, person) if person else None
     if setup is None or not setup.model:
         raise Refused('not_set_up', 'set up a model on your computer first')
     values: dict = {}
     if chat_on is not None:
-        if chat_on and not facts(setup.address).reachable:
+        if chat_on and not facts_of(setup, workspace_id, person).reachable:
             raise Refused('local_failed', 'the model server does not answer, so it cannot be used for everything')
         values['chat_on'] = bool(chat_on)
     if cloud_fallback is not None:
@@ -292,6 +295,16 @@ class KeyRefused(ValueError):
         self.code = code
 
 
+def readable_key(value) -> str:
+    """The key as it is stored, or KeyRefused."""
+    if not isinstance(value, str) or not value.strip():
+        raise KeyRefused('empty')
+    value = value.strip()
+    if len(value) > MAX_KEY:
+        raise KeyRefused('too_long')
+    return value
+
+
 def set_key(workspace_id: str, value, person_id: str | None = None) -> None:
     """Store (or replace) the person's own key, sealed on the server. The value is never logged or returned."""
     from services import vault
@@ -299,11 +312,7 @@ def set_key(workspace_id: str, value, person_id: str | None = None) -> None:
     person = person_id or requesting_person()
     if not person:
         raise KeyRefused('no_person')
-    if not isinstance(value, str) or not value.strip():
-        raise KeyRefused('empty')
-    value = value.strip()
-    if len(value) > MAX_KEY:
-        raise KeyRefused('too_long')
+    value = readable_key(value)
     if setup_of(workspace_id, person) is None:
         raise KeyRefused('not_set_up')
     sealed = vault.encrypt(str(workspace_id), _key_name(person), value)
@@ -431,6 +440,7 @@ class Facts:
     contexts: dict = field(default_factory=dict)       # plain model name -> its own largest context in tokens
     thinking: tuple = ()                               # plain model names the server lists with the capability thinking
     seeing: tuple = ()                                 # and those with the capability vision
+    locked: bool = False                               # it answers nothing without its key
 
     def digest(self, model: str) -> str:
         name = wire_name(model)
@@ -453,18 +463,23 @@ class Facts:
 
 
 FACTS_TIMEOUT = 3.0
-_FACTS: dict[str, tuple[float, Facts]] = {}
+_FACTS: dict[tuple, tuple[float, Facts]] = {}
+LOCKED = (401, 403)          # what a server that wants a key answers without the right one
 _FACTS_LOCK = threading.Lock()
 
 
-def _read_facts(address: str, *, resolver=None, http=None) -> Facts:
+def _bearer(key: str) -> dict:
+    return {'authorization': 'Bearer ' + key} if key else {}
+
+
+def _read_facts(address: str, *, resolver=None, http=None, key: str = '') -> Facts:
     try:
         target = check_address(address, resolver=resolver)
     except Refused:
         return Facts(False)
     base = target.connect_url()
     root = base[:-3] if base.endswith('/v1') else base
-    client = http or httpx.Client(follow_redirects=False, trust_env=False, timeout=FACTS_TIMEOUT)
+    client = http or httpx.Client(follow_redirects=False, trust_env=False, timeout=FACTS_TIMEOUT, headers=_bearer(key))
     try:
         try:
             r = client.get(root + '/api/tags')
@@ -497,6 +512,8 @@ def _read_facts(address: str, *, resolver=None, http=None) -> Facts:
             return Facts(True, OLLAMA, digests, contexts, tuple(thinking), tuple(seeing))
         try:
             r = client.get(base + '/models')
+            if r.status_code in LOCKED:
+                return Facts(False, locked=True)
             listed = r.json().get('data') if r.status_code == 200 else None
         except (httpx.HTTPError, ValueError, AttributeError):
             listed = None
@@ -513,22 +530,31 @@ def _read_facts(address: str, *, resolver=None, http=None) -> Facts:
             client.close()
 
 
-def facts(address: str, *, resolver=None, http=None, refresh: bool = False) -> Facts:
+def facts(address: str, *, resolver=None, http=None, refresh: bool = False, key: str = '') -> Facts:
     """What the server at the address says about its models, read at most once in `facts_seconds` (a server that did
-    not answer is asked again after 5 s). Synchronous: the choice of a reply runs in a thread."""
-    key = address.strip().rstrip('/')
+    not answer is asked again after 5 s). Synchronous: the choice of a reply runs in a thread. `key`: see `facts_of`."""
+    address = address.strip().rstrip('/')
+    held = (address, hashlib.sha256(key.encode()).hexdigest() if key else '')          # what one key opens is told to nobody without it
     ttl = float(chat_data()['facts_seconds'])
     now = time.monotonic()
     with _FACTS_LOCK:
-        hit = _FACTS.get(key)
+        hit = _FACTS.get(held)
         if hit and not refresh and now - hit[0] < (ttl if hit[1].reachable else min(ttl, 5.0)):
             return hit[1]
-    got = _read_facts(key, resolver=resolver, http=http)
+    got = _read_facts(address, resolver=resolver, http=http, key=key)
     with _FACTS_LOCK:
-        _FACTS[key] = (time.monotonic(), got)
+        _FACTS[held] = (time.monotonic(), got)
         if len(_FACTS) > 64:
             _FACTS.pop(next(iter(_FACTS)))
     return got
+
+
+def facts_of(setup: Setup, workspace_id: str, person: str | None, *, resolver=None, refresh: bool = False) -> Facts:
+    """The same of the person's own saved server. One that does not even list its models without a key is asked with theirs."""
+    seen = facts(setup.address, resolver=resolver, refresh=refresh)
+    if seen.locked and (key := _key(workspace_id, person)):
+        return facts(setup.address, resolver=resolver, refresh=refresh, key=key)
+    return seen
 
 
 def forget_facts() -> None:
@@ -544,7 +570,7 @@ def _pass_name(person: str) -> str:
 
 def seal_pass(workspace_id: str, person: str, record: dict) -> dict:
     """The check's result as it is stored: sealed with the vault's master key, so a person with their own token can
-    write the column but never a pass (engineering rule 9: the system marks it, never a request)."""
+    write the column but never a pass (the system marks it, never a request)."""
     from services import vault
     return vault.encrypt(str(workspace_id), _pass_name(person), json.dumps(record, ensure_ascii=False, sort_keys=True))
 
@@ -574,7 +600,7 @@ def save_pass(workspace_id: str, record: dict, person_id: str | None = None) -> 
 
 
 def mark_check_run(workspace_id: str, person_id: str, run: dict | None) -> None:
-    """The check that is running now (E8), written on the person's own row so a restart of Kalmex can say "interrupted";
+    """The check that is running now, written on the person's own row so a restart of Kalmex can say "interrupted";
     None when it ended. A failed write is never a reason to stop the check."""
     try:
         _write(workspace_id, person_id, {'check_run': run})
@@ -685,7 +711,7 @@ def ready_of(workspace_id: str, person: str | None, role_ok: bool, *, picked: bo
     setup = setup_of(workspace_id, person)
     if setup is None or not setup.model or not (setup.chat_on or picked) or not setup.allowed or is_cloud(setup.model):
         return None
-    seen = facts(setup.address, resolver=resolver)
+    seen = facts_of(setup, workspace_id, person, resolver=resolver)
     return Ready(setup, seen, str(workspace_id), str(person))
 
 
@@ -744,7 +770,7 @@ def for_round(request, ctx, *, after_tools=False):
     from services.ai.types import Text
     from services.mind.actions import state_of
 
-    # asked why it is slow, a small model makes a reason up (owner's test, 27 Dec 2026)
+    # asked why it is slow, a small model makes a reason up (seen in use, 27 Dec 2026)
     facts = ['You run on this person\'s own computer. Answers take as long as its graphics card needs, often 5 to 20 seconds; a cloud model is faster.',
              'Told to write, tell or send somebody something: call write_draft at once with what you know. No address and no connected mailbox is needed, the person sees to both on the draft: never ask for them first.',
              'You have a clock: the date and time in brackets before the newest message is the time now. Asked for the time, say it.']
@@ -931,7 +957,7 @@ class ServerStuck(RuntimeError):
 
 
 async def unstick(ready: Ready, *, http: httpx.AsyncClient | None = None, resolver=None) -> bool:
-    """A call got no word at all (E8): ask the server, through its own interface, to unload the model (Ollama: a request
+    """A call got no word at all: ask the server, through its own interface, to unload the model (Ollama: a request
     with no messages and keep_alive 0) and to load it again with the context the chat asks for. The caller then repeats
     the call once; if it is silent again the server is stuck and the caller stops. False when the server is not Ollama
     or did not take the requests. One usage ledger row at 0 USD per request, like every local call."""
@@ -1030,7 +1056,7 @@ async def complete(request, *, setup: Setup, workspace_id: str, feature: str | N
     return dataclasses.replace(response, cost_usd=0.0)
 
 
-# ------------------------------------------------------------------ work on the person's own model (S10.33 E6 point 6)
+# ------------------------------------------------------------------ work on the person's own model
 
 def job_choice(workspace_id: str, person: str | None, inputs, *, resolver=None):
     """The local answer of selection.resolve for the kind `jobs` (its `local` hook): planning, doing, closing and the
@@ -1045,8 +1071,9 @@ def job_choice(workspace_id: str, person: str | None, inputs, *, resolver=None):
     return selection.Choice('jobs', got.model, 'local', None, 'local', (), inputs, local=got)
 
 
-async def detect(address: str, *, http: httpx.AsyncClient | None = None, resolver=None) -> dict:
-    """The Models window's Detect: GET {address}/models; Ollama is recognised by GET /api/version."""
+async def detect(address: str, *, http: httpx.AsyncClient | None = None, resolver=None, key: str = '') -> dict:
+    """The Models window's Detect: GET {address}/models; Ollama is recognised by GET /api/version. `key`: the one given for this
+    very address. A server that wants one, or another one, answers with the state `key`."""
     empty = {'runtime': '', 'models': [], 'other': [], 'count': 0, 'cloud_left_out': 0}
     try:
         target = await asyncio.to_thread(check_address, address, resolver=resolver)
@@ -1055,7 +1082,9 @@ async def detect(address: str, *, http: httpx.AsyncClient | None = None, resolve
     client = http or _client()
     base = target.connect_url()
     try:
-        r = await client.get(base + '/models', timeout=DETECT_SECONDS)
+        r = await client.get(base + '/models', timeout=DETECT_SECONDS, headers=_bearer(key))
+        if r.status_code in LOCKED:
+            return {'state': 'key', 'code': 'key_wrong' if key else 'key_wanted', **empty}
         listed = r.json().get('data') if r.status_code == 200 else None
     except (httpx.HTTPError, ValueError, AttributeError):
         listed = None
@@ -1073,13 +1102,13 @@ async def detect(address: str, *, http: httpx.AsyncClient | None = None, resolve
     return {'state': 'found', 'code': 'found', **sort_models(names), 'runtime': runtime}
 
 
-async def detect_defaults(address: str, *, http: httpx.AsyncClient | None = None, resolver=None) -> dict:
+async def detect_defaults(address: str, *, http: httpx.AsyncClient | None = None, resolver=None, key: str = '') -> dict:
     """Detect at the address; when it is the default and nothing answers there, Docker's address for the host is
-    tried second (design 5.1). The answer names the address that was found."""
-    found = await detect(address, http=http, resolver=resolver)
+    tried second, without the key, which was given for the first. The answer names the address that was found."""
+    found = await detect(address, http=http, resolver=resolver, key=key)
     if address.rstrip('/') == DEFAULT_ADDRESS and found['state'] == 'nothing':
         second = await detect(DOCKER_ADDRESS, http=http, resolver=resolver)
-        if second['state'] == 'found':
+        if second['state'] in ('found', 'key'):
             return {**second, 'address': DOCKER_ADDRESS}
     return {**found, 'address': address}
 
@@ -1116,5 +1145,5 @@ async def test(address: str, model: str, *, workspace_id: str, http: httpx.Async
 
 
 __all__ = ['DEFAULT_ADDRESS', 'PREFIX', 'Facts', 'Ready', 'Refused', 'LedgerUnavailable', 'Setup', 'chat_choice',
-           'check_address', 'complete', 'detect', 'facts', 'is_cloud', 'license_of', 'pass_state', 'save', 'save_pass',
+           'check_address', 'complete', 'detect', 'facts', 'facts_of', 'is_cloud', 'license_of', 'pass_state', 'save', 'save_pass',
            'self_hosted', 'set_switch', 'setup_of', 'sort_models', 'stream', 'test', 'warm']

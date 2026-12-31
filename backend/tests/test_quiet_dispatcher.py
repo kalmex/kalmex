@@ -46,6 +46,12 @@ def db(monkeypatch):
     ws.forget()
 
 
+def test_the_dispatcher_runs_every_schedule_of_the_registry():
+    assert {s.key: s.every or s.window for s in Dispatcher().schedules} == {
+        'recovery_expiry': 3600, 'chat_memory': 60, 'chat_erase': 3600, 'ai_model_lists': (3, 24),
+        'connection_health': 900, 'outbox_release': 60}
+
+
 def test_many_settings_are_one_read_for_a_hundred_and_the_same_answer_as_one_by_one(db):
     assert ws.load_many(IDS + [IDS[0], None]) == 120
     assert [len(r) for r in db.reads] == [100, 20]

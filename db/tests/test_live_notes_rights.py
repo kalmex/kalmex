@@ -1,4 +1,4 @@
-"""S123 - LIVE-L1 (S18 - LIVE-CHANNEL-DESIGN, slice L1), cases 5 and 6: who reads and who writes a note, on a database
+"""Cases 5 and 6: who reads and who writes a note, on a database
 built with every migration in the real order, through PostgREST with each person's own token.
 
     case 5   rights: member B, with his own token through the data API, sees only his own notes (none of the owner's,

@@ -142,9 +142,9 @@ def _address(scope):
 
 
 def password_count_mode() -> str:
-    """Which door counts wrong passwords in this deployment (DECISIONS.md, the table per plan): "hook" when the auth
+    """Which door counts wrong passwords in this deployment (the table per plan): "hook" when the auth
     service runs Kalmex's password verification hook, "route" when it has none and runs Kalmex's custom access token
-    hook instead. The release preflight checks this setting against the auth service (tools/release/auth_settings.py).
+    hook instead. The release preflight checks this setting against the auth service.
     """
     mode = (os.getenv('KALMEX_PASSWORD_COUNT') or 'hook').strip()
     if mode not in ('hook', 'route'):

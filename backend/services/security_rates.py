@@ -1,4 +1,4 @@
-"""Independent edge limits and bounded business fallback for S87."""
+"""Independent edge limits and bounded business fallback."""
 import asyncio
 from collections import OrderedDict
 from ipaddress import ip_address, ip_network
@@ -86,7 +86,7 @@ class AddressRate:
             if identity not in self.addresses and len(self.addresses) >= self.capacity:
                 # a full table still serves a new visitor: the oldest key below its limit makes room; a limited
                 # key is never dropped (dropping it would hand it a fresh count), so a table of limited keys only
-                # waits for the window (the open item of security B round 4, for the token flood task)
+                # waits for the window
                 room = next((key for key, hits in self.addresses.items() if hits < self.per_address), None)
                 if room is None:
                     return _seconds_until_reset(now)

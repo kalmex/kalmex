@@ -1,4 +1,4 @@
-"""The one acceptor of tool arguments the model wrote (design review 4, "Tool arguments by declared kind, through one
+"""The one acceptor of tool arguments the model wrote ("Tool arguments by declared kind, through one
 acceptor").
 
 Every string and number leaf of every Kalmex tool schema has a kind, kept as data beside the schemas
@@ -14,13 +14,13 @@ Every string and number leaf of every Kalmex tool schema has a kind, kept as dat
                      (dropped to empty, not refused, when it is not), a tool name, a code word, a link, a currency
                      code, an expression for the calculator, a page range, a look slip's record (`of`)
   money              an amount: only a reference that resolves in the turn's figure table, never a typed number (the
-                     owner's Option B: an amount with a currency attached is always code-written)
+                     rule: an amount with a currency attached is always code-written)
   count, measure, setting
                      numbers, as numbers
   given              a text of a tool a developer added: as `shown`, but a value that stands whole in the person's words or
                      in what the turn read (an order number an earlier read gave) passes as it stands there
 
-Outside connector tools (services/agent/tool_cycle.py) have schemas Kalmex does not own: every string is shown and their
+Outside connector tools have schemas Kalmex does not own: every string is shown and their
 numbers pass (`outside=True`; residual risk). A leaf no schema declares is dropped (none of its words pass). A refused argument returns None,
 and each dispatcher keeps its own failure path.
 """
@@ -94,11 +94,11 @@ class Checked(NamedTuple):
 
 
 def _candidate(kind: str, value, tool: str, path: str, context: dict, name: str = ''):
-    """The one opening of a closed or money leaf (design review 4, line 650: closed kinds are opened only when the value
-    passes its checker; line 651: money only as a reference). It returns only what its checker proved, never the
+    """The one opening of a closed or money leaf (closed kinds are opened only when the value
+    passes its checker, money only as a reference). It returns only what its checker proved, never the
     sealed text itself: a closed value as checked (None when refused), a money leaf as the value of the reference it
     names in the turn's figure table (None when it names none). A value with a proof passes as it is, whatever it
-    looks like; only a value whose shape alone was checked meets the money reader (CHECK-OPTB-FIX3D High 1)."""
+    looks like; only a value whose shape alone was checked meets the money reader."""
     from services.agent import figures
     table = context.get('table')
     if kind == 'money' and (not isinstance(value, ModelText) or table is None):
@@ -131,7 +131,7 @@ def _proven_in(text: str, context: dict) -> str | None:
 # a code word: lower-case words of letters (a short number inside a word, as in "mp4" or "last_7_days"), joined by "_",
 # "." or "-"; never a decimal, never a long number
 # a part may start with a digit (3d_model.delivery_time) and the case is the model's: the code holds a letter, and the
-# number rule below still keeps amounts and ids out (S18.387 real run 20 Dec: every remember of a '3D model' fact was refused)
+# number rule below still keeps amounts and ids out (else every remember of a '3D model' fact is refused)
 _CODE = re.compile(r'^(?=[^a-z]*[a-z])[a-z0-9]+(?:[_.\-][a-z0-9]+)*$', re.IGNORECASE)
 # a record's id as the connections write them (a uuid, "em-101", a provider's token): letters, digits and the joiners of
 # ids, no dot (so never a decimal), no space
@@ -172,11 +172,11 @@ def _tool(text, **_):
 
 
 def _quote(text, *, context, **_):
-    """A need's quote counts only when the person wrote it: exactly (the conversation, CONTRACT 3.1), or with case and
+    """A need's quote counts only when the person wrote it: exactly (the conversation), or with case and
     spaces folded (`quote_match` normalized: the planner's rule); found, its proof is the person's words. Not found:
     dropped to empty (`quote` drop, the conversation's need is then missing) or refused (`quote` refuse, the planner
     plans again). An empty quote quotes nothing and claims nothing: it stays empty, refused by neither rule (a need the
-    person let Kalmex pick has no words to quote; S14 - PLAN-WAITING-STATES)."""
+    person let Kalmex pick has no words to quote)."""
     if not str(text).strip():
         return Checked('')
     own = list(context.get('person_words') or ())
@@ -206,7 +206,7 @@ def _quote(text, *, context, **_):
 
 def _recipient(text, *, context, **_):
     if '<' in text and text.rstrip().endswith('>'):
-        # a mail header's "Name <address>": only the bare address goes on (the shown name is dropped, S18.305). One
+        # a mail header's "Name <address>": only the bare address goes on (the shown name is dropped). One
         # address only: a field that holds two (a second "<", a second "@", a comma, a semicolon, a line break), a
         # comment, a space or a letter that is not ASCII in the address is refused whole, never read as its last part
         inner = text.rstrip()[:-1].rsplit('<', 1)[1]
@@ -250,8 +250,8 @@ def _code(text, **_):
     return Checked(text) if len(text) <= 64 and _CODE.match(text) and not _LONG_NUMBER.search(text) else None
 
 
-# which record a `look` slip names (`of`): last, previous, or a number shown in this chat (S18 - REGISTRY-SLICE-2:
-# work.items one, of the item's number)
+# which record a `look` slip names (`of`): last, previous, or a number shown in this chat
+# (work.items one, of the item's number)
 _OF = re.compile(r'^(?:last|previous|[1-9][0-9]{0,5})$')
 
 
@@ -271,7 +271,7 @@ def _expression(text, **_):
     return None if calculator._has_money_sign(text) else Checked(text)
 
 
-# search words of a lookup (look's filter words, 2.20 part 2): one to six words, single spaces; a word is letters and
+# search words of a lookup (look's filter words): one to six words, single spaces; a word is letters and
 # their marks in any script (category L or M, so Hindi, Thai and a decomposed "cafe" with its accent pass), with an
 # apostrophe or a hyphen only between them ("owner's", "e-mail"); no digits, no other sign. Its form only: the words
 # choose which of the asker's own rows a list keeps, are matched in Python on rows already read, and state nothing.
@@ -303,7 +303,7 @@ def _words(text, **_):
 # a name of Kalmex's own price table (prices.outside filter words): one to six words, single spaces; a word is letters
 # and digits with ".", "-" or "_" between them ("GPT 6.1 Sol", "Claude Sonnet 4.6", "gpt-6-sol", "eleven_v3"). The form
 # proves nothing; the value is proven ('catalog') only when it is a name of the price tables in a form people write it
-# (reads.is_price_name: case, hyphens and spaces folded, so "GPT-6.1 Sol" and "GPT6.1 Sol" are GPT 6.1 Sol, fix 4 M1).
+# (reads.is_price_name: case, hyphens and spaces folded, so "GPT-6.1 Sol" and "GPT6.1 Sol" are GPT 6.1 Sol).
 # Anything else meets the money reader in `_candidate` like any other unproven value: "5 dollars", "free of charge" or
 # "GPT 6.1 Sol 5 dollars" is refused.
 _NAME_WORD = re.compile(r'^[^\W_](?:[._\-]?[^\W_])*$')
@@ -361,7 +361,7 @@ def _open_person(text: str, context: dict) -> str | None:
         return bool(shown) and bool(re.search(r'(?<![\w.,])' + re.escape(shown) + r'(?![\w\-]|[.,]\d)', saved))
 
     def opened(m):
-        # a quote id of the person (letter u, keyed on the chat: S18 - FIGURE-IDS-KEYED)
+        # a quote id of the person (letter u, keyed on the chat)
         own = table is not None and m.group(1).startswith('u_') and figures.ID.fullmatch(m.group(1))
         fig = table.get(m.group(1)) if own else None
         if fig is None and saved and table is not None and figures.ID.fullmatch(m.group(1)):
@@ -376,12 +376,12 @@ def _open_person(text: str, context: dict) -> str | None:
 
 
 def _stated(text, context=None, **_):
-    """What a person stated, as the model keeps it (remember's fact, label and value; S18 - CHAT-REMEMBER-FIX RM1):
+    """What a person stated, as the model keeps it (remember's fact, label and value):
     the person's own amounts opened back into their own characters (_open_person), and every amount then in it one
     the person said in this message (an amount the person said is the person's, never a figure the model made); any
     other reference or amount is refused. Its form only otherwise (at most 2,000 characters): the store keeps the
     person's quote beside it as its origin. An amount is the person's only in the unit they said it in: the same
-    number in another currency or unit is refused (CHECK-REMEMBER-FIX RM4, `calculator.same_amounts`)."""
+    number in another currency or unit is refused (`calculator.same_amounts`)."""
     from services.agent import calculator
     context = context or {}
     value = _open_person(text, context)
@@ -408,8 +408,8 @@ async def accept(tool: str, args: dict, *, question: str = '', outside: bool = F
                  context: dict | None = None, refusals: list | None = None, scope=None,
                  missing: list | None = None, complete: bool = True) -> dict | None:
     """The tool's arguments with every leaf accepted by its kind, or None when one is refused. `refusals`, when given,
-    receives the refused leaf as {field: its declared path, rule: its kind}: names only, never the value (S14 -
-    PLAN-WAITING-STATES: a refused plan says which rule refused which field). `scope`: what the writer of a shown
+    receives the refused leaf as {field: its declared path, rule: its kind}: names only, never the value
+    (a refused plan says which rule refused which field). `scope`: what the writer of a shown
     field was given and read; a tool that writes has one, or its caller's own
     `release`. `missing` receives the figures of those fields that nothing gave; `complete` False: such a figure
     shows as missing instead of refusing the field."""
@@ -553,6 +553,6 @@ def schema_leaves(schema: dict, path: str = ''):
 
 
 def quote_found(quote: str, own_messages: Sequence[str]) -> bool:
-    """CONTRACT 3.1: a need's value counts only when its quote is found character for character in the person's own
+    """A need's value counts only when its quote is found character for character in the person's own
     messages of this chat (never in outside content). An exact match of the model's quote, not a cue word."""
     return bool(quote) and any(quote in said for said in own_messages if isinstance(said, str))

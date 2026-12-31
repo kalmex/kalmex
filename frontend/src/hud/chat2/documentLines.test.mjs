@@ -1,4 +1,4 @@
-// S10.33 point 4: the first lines of a document card hold no markdown signs, in every block, for the text of every provider.
+// The first lines of a document card hold no markdown signs, in every block, for the text of every provider.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { firstLines, shownLater } from './documents.js'

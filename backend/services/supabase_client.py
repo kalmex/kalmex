@@ -13,7 +13,7 @@
   - inside a trusted scope (`service_scope(name)`): the service key, which
     passes the row rules. The reviewed uses are listed in services/service_key_allowlist.py: the
     background job worker and loops, admin routes (X-Admin-Token) and verified external callbacks.
-  - inside one background job (`bound_job(workspace_id)`, set by the job worker, feature 1.4): the
+  - inside one background job (`bound_job(workspace_id)`, set by the job worker, the job worker): the
     service key bound to the job's own business (services/background/job_client.py): every table call
     is narrowed to that business, every row written is stamped with it, every function call carries it,
     so a job for one business reads and changes nothing of another. `service_client()` gives the same
@@ -173,11 +173,11 @@ class ScopedClient:
             return ServerFunctionRequest(fn, params or {}, self.workspace_id, category='approvals')
         from services.service_key_allowlist import FORGET_FUNCTIONS, WORK_FUNCTIONS
         if fn in FORGET_FUNCTIONS and self.access_token:
-            # the scan of a forget (FORGET-F2): reads the business's request texts and proposes rows to hide, which the
+            # the scan of a forget: reads the business's request texts and proposes rows to hide, which the
             # database checks again; server-only too
             return ServerFunctionRequest(fn, params or {}, self.workspace_id, category='forget')
         if fn in WORK_FUNCTIONS and self.access_token:
-            # the work engine of the request (B4: leases, plan versions, the engine's update, reservations, actions,
+            # the work engine of the request (leases, plan versions, the engine's update, reservations, actions,
             # the work's answer): server-only too, each with the engine's lease
             return ServerFunctionRequest(fn, params or {}, self.workspace_id, category='work')
         return self.postgrest.rpc(fn, params or {}, count, head, get)
@@ -211,13 +211,6 @@ class LedgerRequest:
         named = params.get('p_user', params.get('p_user_id'))
         if named is not None and str(named) != str(workspace_id):
             raise ServiceKeyInRequest("a ledger call can only name the request's own workspace")
-        from services.service_key_allowlist import ALLOWANCE_FUNCTIONS
-        if fn in ALLOWANCE_FUNCTIONS:
-            # feature 1.3 (W4): spending allowances are workspace settings, set by owners and admins only
-            from services.auth import principal
-            who = principal()
-            if who is None or not who.has_role('admin'):
-                raise ServiceKeyInRequest('setting a spending allowance needs the owner or admin role')
         self.fn, self.params, self.workspace_id = fn, params, workspace_id
 
     def execute(self):
@@ -234,7 +227,7 @@ class LedgerRequest:
 class GateCountRequest:
     """The test site's access password count: one try of one visitor address key, counted and
     decided in the database (GATE_FUNCTIONS, kalmex_gate_try), so every backend process shares it and a restart keeps
-    it. Names no business. Counted as 'gate:<function>'. Built only in services/site_gate.py."""
+    it. Names no business. Counted as 'gate:<function>'. Built only in the test site's own gate."""
 
     def __init__(self, address_key: str):
         if not isinstance(address_key, str) or not re.fullmatch(r'[0-9a-f:./]{1,64}', address_key):
@@ -298,9 +291,9 @@ class SignInStateRequest:
 
 class ServerFunctionRequest:
     """One call of a server-only function made while serving a person's request: a connection framework
-    function (CONNECTION_FUNCTIONS: the refresh lease, a refreshed access token, the state a use learned,
-    feature 5.1) or an inline approval function (APPROVAL_FUNCTIONS: an action proposed in a thread, its one
-    result, feature 4.1). With the service role, but only for one of those functions and only for the
+    function (CONNECTION_FUNCTIONS: the refresh lease, a refreshed access token, the state a use learned)
+    or an inline approval function (APPROVAL_FUNCTIONS: an action proposed in a thread, its one
+    result). With the service role, but only for one of those functions and only for the
     request's own workspace, which the database binds the call to (X-Kalmex-Workspace). Counted as
     '<category>:<function>'."""
 
@@ -331,7 +324,7 @@ class ServerFunctionRequest:
 
 class VaultRequest:
     """The encrypted keys of the request's OWN workspace, read with the service role while serving a
-    person's request (the reviewed scope 'vault:kalmex_vault_values', feature 1.3): the backend
+    person's request (the reviewed scope 'vault:kalmex_vault_values'): the backend
     decrypts them on the server to USE a key and never returns them. The database binds the call to
     the workspace in X-Kalmex-Workspace (kalmex_private.require_workspace_access)."""
 
@@ -419,7 +412,7 @@ def current_scope() -> str | None:
 
 @contextmanager
 def bound_job(workspace_id: str, name: str = 'job:bound'):
-    """Run one background job for one business (the job worker, feature 1.4): inside, every database
+    """Run one background job for one business (the job worker): inside, every database
     call goes through a service-key client bound to that business (services/background/job_client.py)."""
     global _jobs_running
     if not workspace_id:
@@ -447,7 +440,7 @@ def bound_workspace() -> str | None:
 #
 # The worker's own functions (WORKER_FUNCTIONS: claim, retry, release, requeue, its heartbeat) take no
 # business, so they run with the plain service key in the scope job:worker. That scope opens only for the
-# worker itself (VERIFY-2.md, item 1: a helper any code could call let a job's code read B's task and
+# worker itself (a helper any code could call let a job's code read B's task and
 # claim B's job): the Worker gets a private key when it is made, outside every job and before any job
 # runs in the process, and holds it; worker_calls(key) is the only way into the scope. Inside a job every
 # client is the job's bound one anyway; a thread or a fresh context that a job's code starts has no key,
@@ -545,29 +538,13 @@ def service_client(reason: str | None = None) -> Client:
         _count(scope or 'job:bound')
         return _bound_client()
     if not scope:
-        # Feature 1.2: fail closed. Every reviewed use runs inside a named scope.
+        # Fail closed. Every reviewed use runs inside a named scope.
         if os.getenv('KALMEX_STRICT_SERVICE_SCOPE', '1') != '0':
             raise ServiceKeyInRequest('service key used outside any named scope')
         scope = 'unscoped'
         logger.warning('service key used outside a named scope (KALMEX_STRICT_SERVICE_SCOPE=0)')
     _count(scope)
     return _service_client()
-
-
-LOOKUPS = {
-    'vault': 'the workspace whose stored secret has this keyed hash (workspace_secrets.user_id, lookup_hash)',
-    'connections': 'the workspace whose non-secret connection setting has this value (an account id, an address)',
-    'call': 'the workspace of one phone call row (kalmex_calls.user_id by id)',
-}
-
-
-def lookup_client(purpose: str) -> Client:
-    """The service key for a callback's ROUTING LOOKUP only (feature 1.3, scope 'lookup:<purpose>'):
-    finding the one workspace a caller belongs to before verifying it with that workspace's secret.
-    Never inside a person's request; the purposes are reviewed in LOOKUPS and in the allowlist."""
-    if purpose not in LOOKUPS:
-        raise ServiceKeyInRequest(f'{purpose!r} is not a reviewed lookup')
-    return service_client(f'lookup:{purpose}')
 
 
 def _service_client() -> Client:

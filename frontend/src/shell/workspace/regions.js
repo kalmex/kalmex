@@ -6,10 +6,7 @@
 //   REGIONS[code]            { locale, currency, timeZone }   the country's main zone (kept for formats)
 //   ZONES[code]              every zone of the country, the main one first
 //   regionFor(code)          the region settings of a country code (unknown codes: the default country)
-//   zoneRows()               [{ key, country, zone, currency }] one row per country and zone, for the list
-//   placeOf(country, zone)   the row that matches a saved country and zone (zone first, then the country)
 //   guessCountry(hints)      the person's country from the browser: time zone first, then language
-//   guessZone(hints)         the browser's own time zone when it is one of the zones here, else the country's
 //   countryZones(code)       the zones to choose from in a country (one per different clock, east to west)
 //   mainZone(code)           the one a country starts with: where most of it lives, never just the easternmost
 //   resolvePlace(country, zone)  a saved country and zone as { country, zone }: old spellings and folded zones mapped
@@ -683,17 +680,6 @@ export function zoneLabel(zone, { lang = 'en', city = '', describe = true } = {}
   return `${city} (${generic})`
 }
 
-/** True when two zones show the same time all year (now and in the other season): a device in Berlin and a business in Paris. */
-export function sameClock(a, b) {
-  if (!a || !b) return false
-  if (a === b) return true
-  try {
-    const at = (zone, d) => new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' }).formatToParts(d).find((p) => p.type === 'timeZoneName').value
-    const now = Date.now()
-    return [0, 91, 182, 273].every((days) => { const d = new Date(now + days * 86400000); return at(a, d) === at(b, d) })
-  } catch { return false }
-}
-
 /** Suggest a place only when the browser resolves an actual zone. */
 export function detectPlace({ timeZone } = browserHints()) {
   if (!usableZone(timeZone)) return { country: '', zone: '' }
@@ -718,14 +704,7 @@ export function guessCountry({ timeZone, languages = [] } = {}) {
   return DEFAULT_COUNTRY
 }
 
-/** The browser's own zone when the table knows it, else the main zone of the guessed country. */
-export function guessZone(hints = {}) {
-  const country = guessCountry(hints)
-  const { zone } = resolvePlace(country, detectPlace(hints).zone)
-  return countryZones(country).includes(zone) ? zone : (mainZone(country) || (REGIONS[country] ? REGIONS[country].timeZone : zone))
-}
-
-/** The browser's own hints, for guessCountry and guessZone. */
+/** The browser's own hints, for guessCountry. */
 export function browserHints(win = globalThis) {
   const timeZone = browserZone()      // '' when the browser cannot tell its zone ("Etc/Unknown")
   const nav = win.navigator || {}

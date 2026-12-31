@@ -4,6 +4,7 @@
 // local sign-in stand-in (which also stands in for the backend's account and business API), so nothing
 // outside this computer is needed.
 import { defineConfig, devices } from '@playwright/test'
+import { SELF_HOST } from './playwright.selfhost.config.mjs'
 
 const APP_PORT = Number(process.env.E2E_APP_PORT || 5180)
 const AUTH_PORT = Number(process.env.E2E_AUTH_PORT || 54400)
@@ -15,6 +16,7 @@ const desktop = { viewport: { width: 1440, height: 900 } }
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.e2e.mjs',
+  testIgnore: SELF_HOST,
   outputDir: './test-results/e2e',
   timeout: 90_000,
   expect: { timeout: 15_000 },

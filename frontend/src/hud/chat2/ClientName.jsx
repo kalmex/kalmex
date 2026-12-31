@@ -1,6 +1,6 @@
 // Who a text or a mail is for, and whatever else it leaves open ("Hi [Client name],", "[due date]", a draft that goes to nobody yet).
 // On a draft each is a row with one text box: a click shows what Kalmex knows under it, typing narrows the list or is the value itself
-// (owner, 28 Dec 2026: "one window, one text box, initial suggested email and i can click on it to scroll other emails"). In the lines of an
+// (one window, one text box, a first suggestion, and a click scrolls the others). In the lines of an
 // answer the same choice opens from the word. What is chosen stands in the text, in what is copied and in the name of the PDF or JPG, and is
 // kept with the answer or the draft (`id`), so the same text can be saved for one customer after another.
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'

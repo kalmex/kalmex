@@ -1,4 +1,4 @@
-"""S18.332 ALWAYS-ALLOW, the unit layer (the run path is db/tests/test_always_allow_db.py).
+"""Always allow, without a database.
 
   the rule is one field of a kind and nothing else decides it; its words are in the translation file
   the route refuses what cannot be always allowed before it decides anything

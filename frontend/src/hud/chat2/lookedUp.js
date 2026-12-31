@@ -1,4 +1,4 @@
-// What a reply looked up, in the person's words (S18 - REGISTRY-SLICE-1, the slip record `lookup.done`): the
+// What a reply looked up, in the person's words (the slip record `lookup.done`): the
 // department and the item it read, and the detail its slip asked, every word from the locale file
 // (hud.chat2.look.*), e.g. "Looked up: Costs > charges, your last reply". Pure: `t` is i18next's.
 
@@ -10,7 +10,7 @@ export function lookedUpLine(t, look) {
     return t(look.op === 'reading' ? 'hud.chat2.readingSource'
       : look.recorded ? 'hud.chat2.readSource' : 'hud.chat2.failedSource', { source })
   }
-  if (look.item === 'chat.reply') return t('hud.chat2.look.waitedReply')     // S18 - FOLLOW-UP-WAITS
+  if (look.item === 'chat.reply') return t('hud.chat2.look.waitedReply')
   const [dept, item] = String(look.item || '').split('.')
   const path = t('hud.chat2.look.path', { department: t(`hud.chat2.look.dept.${dept}`, { defaultValue: dept }),
     item: t(`hud.chat2.look.item.${look.item}`, { defaultValue: item || '' }) })

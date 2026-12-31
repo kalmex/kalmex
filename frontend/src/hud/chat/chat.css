@@ -56,7 +56,7 @@
   align-items: center;
 }
 /* a control on the transcript's status line (Stop) is no taller than the line: the kit's compact button takes its
-   height from --k-ibtn-size, so the line sets that token to its own line height; the line does not grow (S18 lows, 2)*/
+   height from --k-ibtn-size, so the line sets that token to its own line height; the line does not grow*/
 [data-hud="status-line"] { --k-ibtn-size: 1lh; --k-btn-height-compact: 1lh; }
 [data-hud="status-line"] .k-btn, [data-hud="status-line"] .k-btn > .k-in { font-size: inherit; }
 [data-hud="status-line"] .k-btn--compact > .k-in { padding-block: 0; }

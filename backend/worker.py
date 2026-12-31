@@ -2,7 +2,7 @@
 
     python worker.py                        # what the deploy runs (Procfile "worker", the "worker" service of .railway/railway.ts)
     python worker.py --once                 # one dispatcher tick and one pass over the queue, then exit
-    python worker.py --plugin db.tests.s11_worker_kinds --no-dispatch --no-platform   (tests)
+    python worker.py --plugin db.tests.job_worker_kinds --no-dispatch --no-platform   (tests)
 
 Settings (environment): the same database settings as the web server, plus KALMEX_WORKER_CONCURRENCY (4), KALMEX_WORKER_PER_WORKSPACE (2),
 KALMEX_WORKER_POLL_SECONDS (2), KALMEX_WORKER_LEASE_SECONDS (60), KALMEX_JOB_RETRY_SECONDS (30).
@@ -39,13 +39,13 @@ async def main(argv=None) -> int:
     require(BACKGROUND)
     os.environ.setdefault('KALMEX_DB_LINES', '2')     # the web server's calls come first on a small database computer
     from services.usage.ledger import check_settings
-    check_settings()             # CONTRACT 18.48 L2: a bad default month cap stops the worker before any job
+    check_settings()             # A bad default month cap stops the worker before any job
     from services.logs import configure
     configure(process='worker')
     from services.logs import keep_eu_copy
-    keep_eu_copy()             # S05's EU copy of the logs, when KALMEX_LOG_STORE is on
+    keep_eu_copy()             # The EU copy of the logs, when KALMEX_LOG_STORE is on
     from services.usage.meter import install as install_usage_meter
-    install_usage_meter()        # feature 2.3: every paid call of every job is in the usage ledger
+    install_usage_meter()        # every paid call of every job is in the usage ledger
     log = logging.getLogger('kalmex.worker')
     from services.background import worker as w
     if not a.only_plugins:

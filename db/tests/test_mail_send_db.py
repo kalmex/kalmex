@@ -1,12 +1,12 @@
-"""S18.333 MAIL-SEND at the Gmail door: an approved e-mail is really sent, once, through the real connection store and
+"""Mail send at the Gmail door: an approved e-mail is really sent, once, through the real connection store and
 the local Google stand-in (never Google). The engine's card, claim and receipt are tested in test_mail_send_work_db.py.
 
-  S1  one send in the thread of the mail it answers, every header, the mark X-Kalmex-Action, the exact text
-  S2  a new mail: several recipients, a copy, letters outside ASCII, an own address; header injection is refused
-  S3  the draft of this very mail is sent as the draft (no copy stays); an edited draft is never sent
-  S4  what Google answers: 4xx not sent, 429 not sent and may be asked again, 5xx or no answer not known, found in Sent
-  S5  not connected, no send right, not the owner, a name instead of an address, another mailbox: not sent, the reason
-  S6  no test can reach the real Google
+  -  one send in the thread of the mail it answers, every header, the mark X-Kalmex-Action, the exact text
+  -  a new mail: several recipients, a copy, letters outside ASCII, an own address; header injection is refused
+  -  the draft of this very mail is sent as the draft (no copy stays); an edited draft is never sent
+  -  what Google answers: 4xx not sent, 429 not sent and may be asked again, 5xx or no answer not known, found in Sent
+  -  not connected, no send right, not the owner, a name instead of an address, another mailbox: not sent, the reason
+  -  no test can reach the real Google
 """
 import asyncio
 import base64

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createAgentClient, modeChip } from './agentClient.js'
+import { createAgentClient } from './agentClient.js'
 import { checkScreens } from '../../../../packages/kalmex-ui/scripts/check-screens.mjs'
 import { WAITING_FOR_THE_LANGUAGE_SYSTEM } from '../i18n/englishOnly.js'
 
@@ -19,7 +19,6 @@ test('the settings client calls the settings, mode, pause and resume routes', as
   assert.deepEqual(calls.map(([p, m]) => `${m || 'GET'} ${p}`), ['GET /agent/settings', 'PUT /agent/settings/modes/record',
     'POST /agent/pause', 'POST /agent/resume'])
   assert.equal(JSON.parse(calls[1][2]).mode, 'auto')
-  assert.equal(modeChip('auto'), 'done')
   const refused = createAgentClient({ backend: { request: async () => new Response(JSON.stringify({ detail: 'Owners and admins only' }), { status: 403 }) } })
   await assert.rejects(refused.setMode('delete', 'auto'), /Owners and admins only/)
 })
@@ -50,8 +49,8 @@ test('agent settings, approval cards, table and list bodies, and the chat list u
 })
 
 test('Pause all and Resume all are one change: the window shows what was saved, never a half-done pause', () => {
-  // S18 - REGISTRY-SLICE-3: both switches and the work held for the pause change in one database transaction
-  // (kalmex_business_pause), so the window has no "may not have reached" line any more
+  // Both switches and the work held for the pause change in one database transaction
+  // (kalmex_business_pause), so the window needs no "may not have reached" line
   const source = readFileSync(join(HERE, './AgentWindow.jsx'), 'utf8')
   assert.doesNotMatch(source, /background_unconfirmed|pausedPartly|resumedPartly/)
   assert.match(source, /setDone\(v && v\.paused \? t\('ws\.agent\.pausedNow'\) : t\('ws\.agent\.resumedNow'\)\)/)

@@ -1,6 +1,5 @@
-"""S10.33: OpenAI's and Google's streams preserve typed blocks on the adapter wire (found by the first real run of
-15 Dec 2026: every answer was paid for and refused, because only the Anthropic and local adapters marked the blocks).
-The streams have the shapes the real models sent that day, with made-up words."""
+"""OpenAI's and Google's streams preserve typed blocks on the adapter wire (without the marks every answer is paid
+for and refused). The streams have the shapes the real models send, with made-up words."""
 from __future__ import annotations
 
 import json

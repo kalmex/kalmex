@@ -260,7 +260,7 @@ def test_two_sentences_that_begin_alike_are_two_facts(w):
 # ------------------------------------------------------------------ 3 a task
 
 def a_task(w, title):
-    sql(w, "insert into public.tasks (user_id, title, status, created_by, agent) values (%s, %s, 'proposed', %s, 'kalmex')", w['ws'], title, w['owner'].user_id)
+    sql(w, "insert into public.tasks (user_id, title, status, created_by) values (%s, %s, 'proposed', %s)", w['ws'], title, w['owner'].user_id)
     # of this business: other files leave tasks of the same name in the same database
     return sql(w, 'select id::text from public.tasks where user_id = %s and title = %s', w['ws'], title)[0][0]
 

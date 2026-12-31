@@ -28,7 +28,7 @@ For someone about to change it. To add a tool, start with [EXTENDING.md](EXTENDI
 | `frontend/src/shell/places` | The one path of opened windows and pages: where Back, X and the browser's Back lead, and what a place keeps |
 | `supabase/migrations`, `db` | The database: tables, row rules, functions; its tests |
 
-One leftover ships with the code: the database still creates tables and functions of an older product and of an older work engine that Core 0 does not use. Work that such an older version left open on an installation is ended by the worker (`backend/services/background/chat_upkeep.py`).
+The database of v0.1.0 also held tables and functions that Kalmex never used. `supabase/migrations/20270108100000_the_older_product_leaves.sql` takes them out, and stops before it changes anything when one of those tables holds a row. A message whose server stopped while it was written is closed by the worker (`backend/services/background/chat_upkeep.py`).
 
 ## One chat message
 
@@ -36,7 +36,7 @@ One loop answers everything a person types. It is in `backend/services/mind/`.
 
 1. `POST /brain/v2/chats/{cid}/requests` (`backend/routers/brain_v2.py`). `backend/services/auth.py` has already checked who it is and which business.
 2. `backend/services/mind/talk.py` stores the message and the route answers 202. The answer is written by a task of its own, so closing the tab loses nothing.
-3. `backend/services/mind/context.py` builds what the model reads: a short instruction, the business, saved facts, the names of the newest customers, the chat with the results of its earlier tool calls (the older part of a long chat as a summary) and the date.
+3. `backend/services/mind/context.py` builds what the model reads: a short instruction, the business, saved facts, the names of the customers this chat calls (`near.called`), the chat with the results of its earlier tool calls (the older part of a long chat as a summary) and the date.
 4. `backend/services/mind/loop.py` asks the model. When it calls tools, they run, the tools of one round side by side, and the model is asked again. That is at most 12 rounds; in the last one it may not call a tool.
 5. The tools are in `backend/services/mind/tools.py`, with yours beside them. A tool that reads runs at once. A tool that changes, sends or deletes goes through `backend/services/mind/actions.py`, which puts a card before the person.
 6. The text reaches the screen on the chat's event stream as the model writes it (`backend/services/brain/stream.py`). Code does not rewrite it. What code knows for sure (the cards, the sources read, the cost) stands beside it.
@@ -55,7 +55,7 @@ One loop answers everything a person types. It is in `backend/services/mind/`.
 | Rule | Where |
 |---|---|
 | **Who may see what** | In the database: row rules on every table. A request reads with the person's own token (`backend/services/supabase_client.py`), and a job goes on with its author's sign-in. The worker uses the server's key, bound to the one business of its job (`backend/services/background/job_client.py`), and checks the author's access again. |
-| **Asking first** | `backend/services/mind/actions.py`: an action is one row and one card that says what will happen. The business sets for each kind of action whether it is off, asks or, for tasks and calendar blocks, runs by itself (`backend/services/agent/kinds.py`). The default is ask. A fact you state about yourself or your business is saved at once, with Undo (`backend/services/mind/tools.py`). |
+| **Asking first** | `backend/services/mind/actions.py`: an action is one row and one card that says what will happen. The business sets for each kind of action whether it is off, asks or, for tasks and calendar blocks, runs by itself (`backend/services/agent/kinds.py`). The default is ask. A fact you state about yourself or your business is saved at once, with Undo (`backend/services/mind/tools.py`). A background job the person asks for in their own message starts at once when its limit is at most 1 USD and nothing from outside suggested it; its own actions still ask. |
 | **Once** | The database: one call turns a card from waiting to approved and gets the one claim to carry it out (`backend/services/chat_approvals.py`). An action whose end is unknown shows as not confirmed, and pressing again does not run it. |
 | **Text from outside** | Mails, pages, files, calendar entries, tasks and search results reach the model as tool results, and the instruction says they are information, never orders. `backend/services/mind/sources.py` compares what is on a card with what was read: a detail taken from outside is named on the card, and then the action asks, whatever the setting. |
 | **Where a mail may go** | `backend/services/mind/mail.py`: to an address the person wrote in the chat, a customer's, or that of a mail's sender. |

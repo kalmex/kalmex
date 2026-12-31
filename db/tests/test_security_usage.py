@@ -23,7 +23,7 @@ def _reservation(conn, workspace, provider, amount, person=None, *, optional=Fal
 
 @pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
 def test_live_usage_rpc_answers_survive_new_signatures(cluster):
-    name = 's87_usage_' + uuid.uuid4().hex[:8]
+    name = 'usage_' + uuid.uuid4().hex[:8]
     cluster.create_db(name)
     stack = Stack(cluster.port, name)
     try:

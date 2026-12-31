@@ -1,9 +1,9 @@
-"""S18 - FIGURE-IDS-KEYED (checks/registry-2-20-left/DESIGN-N1.md option A): a figure's id is keyed on its chat (or
+"""A figure's id is keyed on its chat (or
 work run) with the server secret, so a reference only resolves in the chat that issued it.
 
     K1  the same figure in two chats has two ids; chat A's reference in chat B is an unknown reference (held)
     K2  the same figure in the same chat keeps its id across requests (the business block's bytes and cache hold)
-    K3  an id stored in another chat (a fact "the same as {{m_...}}") names nothing in this chat, in every N1 form
+    K3  an id stored in another chat (a fact "the same as {{m_...}}") names nothing in this chat, in every form
     K4  an id leaked in the same chat, written outside its braces, is held (raw_reference)
     K5  a clash adds a character; the same figure again keeps its id
     K6  the key is the server secret's: another secret, other ids; no setting: still keyed (process key), said once
@@ -97,7 +97,7 @@ def test_k6_the_ids_are_keyed_on_the_server_secret(monkeypatch, caplog):
     with caplog.at_level('WARNING', logger=figures.__name__):
         three, _ = chat('chat-a')
         chat('chat-b')
-    # the fallback is never silent: one plain line per process, naming the setting, never a value (CHECK-N1 L2)
+    # the fallback is never silent: one plain line per process, naming the setting, never a value
     said = [r.getMessage() for r in caplog.records if r.name == figures.__name__]
     assert len(said) == 1 and said[0].startswith(figures.SECRET_SETTING + ' is not set') and '\n' not in said[0]
     assert set(three.figures).isdisjoint(one.figures) and all(figures.ID.fullmatch(f) for f in three.figures)

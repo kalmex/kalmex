@@ -200,9 +200,9 @@ def test_kpi_far_back_recalled_corrected_value_wins_forget_clears_the_fact_store
                             'left_after_forget': left, 'forgotten_from_fact_store': True}
 
 
-# ------------------------------------------------------------------ fix 1: a forget after a background report
+# ------------------------------------------------------------------ A forget after a background report
 
-def test_fix1_a_forget_after_a_background_report_about_it_succeeds_and_a_failed_forget_says_so(fw, monkeypatch):
+def test_a_forget_after_a_background_report_about_it_succeeds_and_a_failed_forget_says_so(fw, monkeypatch):
     w = fw
     say(w, 'Remember: Dana is on leave from December 1 to December 20.', [remember('Dana leave', 'Dana on leave December 1 to December 20',
                        'Dana is on leave from December 1 to December 20', subject='dana.leave', category='staff',
@@ -233,11 +233,11 @@ def test_fix1_a_forget_after_a_background_report_about_it_succeeds_and_a_failed_
     assert r.status_code == 500 and r.json()['code'] == 'forget_failed', r.text
     monkeypatch.undo()
     assert facts(w, "and subject = 'dana.role'"), 'nothing was removed'
-    REPORT['fix1'] = {'forget_after_background_report': out['forgotten'], 'saved_result_preserved': True,
+    REPORT['forget_after_report'] = {'forget_after_background_report': out['forgotten'], 'saved_result_preserved': True,
                       'failed_forget_answer': r.status_code}
 
 
-def test_fix1_the_facts_window_keeps_the_saved_result_when_it_forgets(fw):
+def test_the_facts_window_keeps_the_saved_result_when_it_forgets(fw):
     w = fw
     say(w, 'Remember: the parking code is 7731.', [remember('Parking code', '7731', 'the parking code is 7731', subject='parking.code')])
     (code_fact,) = facts(w, "and subject = 'parking.code'")
@@ -248,9 +248,9 @@ def test_fix1_the_facts_window_keeps_the_saved_result_when_it_forgets(fw):
     assert anywhere(w, '7731'), 'the saved result still holds the code'
 
 
-# ------------------------------------------------------------------ fix 3 and 4: complete and precise
+# ------------------------------------------------------------------ Complete and precise
 
-def test_fix3_earlier_values_under_another_subject_go_with_the_fact(fw):
+def test_earlier_values_under_another_subject_go_with_the_fact(fw):
     w = fw
     first_turn, _ = say(w, 'Remember: the van service costs 900 ILS.', [remember('Van service', '900 ILS', 'the van service costs 900 ILS', subject='van.service_price')])
     (old,) = facts(w, "and subject = 'van.service_price'")
@@ -266,7 +266,7 @@ def test_fix3_earlier_values_under_another_subject_go_with_the_fact(fw):
                          ([first_turn, second_turn],)).fetchone()[0] == 2
 
 
-def test_fix4_whole_words_only_and_no_business_wide_cleaning_for_a_forget_of_nothing_of_the_business(fw):
+def test_whole_words_only_and_no_business_wide_cleaning_for_a_forget_of_nothing_of_the_business(fw):
     w = fw
     say(w, 'Remember: the deposit is 45 ILS.', [remember('Deposit', '45 ILS', 'the deposit is 45 ILS', subject='deposit.amount')])
     say(w, 'Remember: a full service is 450 ILS.', [remember('Full service', '450 ILS', 'a full service is 450 ILS', subject='full_service.price')])
@@ -278,9 +278,9 @@ def test_fix4_whole_words_only_and_no_business_wide_cleaning_for_a_forget_of_not
     assert full['value'] == '450 ILS'
     assert anywhere(w, '450 ILS'), '"45" never touches "450"'
 
-# ------------------------------------------------------------------ fix 6: what waits for the owner
+# ------------------------------------------------------------------ What waits for the owner
 
-def test_fix6_pasted_text_waits_for_the_owner_who_confirms_it(fw):
+def test_pasted_text_waits_for_the_owner_who_confirms_it(fw):
     w = fw
     msg = 'Keep this from the supplier mail:\n> Delivery is on Tuesdays from now on.'
     say(w, msg, [remember('Delivery day', 'Tuesday', 'Delivery is on Tuesdays from now on.',
@@ -294,7 +294,7 @@ def test_fix6_pasted_text_waits_for_the_owner_who_confirms_it(fw):
     assert r.status_code == 200 and r.json()['status'] == 'active', r.text
 
 
-def test_fix6_a_members_statement_about_another_person_stays_private(fw):
+def test_a_members_statement_about_another_person_stays_private(fw):
     w = fw
     teller, other = member(w), member(w)
     ht, ho = headers(teller, w['ws']), headers(other, w['ws'])
@@ -311,7 +311,7 @@ def test_fix6_a_members_statement_about_another_person_stays_private(fw):
     assert rest == [], 'the database refuses it too'
 
 
-def test_fix6_a_members_price_waits_for_the_owner(fw):
+def test_a_members_price_waits_for_the_owner(fw):
     w = fw
     x = member(w)
     hx = headers(x, w['ws'])
@@ -349,7 +349,7 @@ def test_a_fact_is_kept_only_from_the_persons_own_message_with_its_own_words(fw)
     assert said == (True, w['owner'].user_id), 'the time and the speaker come from the turn, never the caller'
 
 
-def test_a_forget_runs_only_from_the_persons_own_approved_forget_card(fw):
+def test_a_rejected_forget_card_leaves_the_fact(fw):
     w = fw
     tid, _ = say(w, 'Remember: the alarm code is 2468.', [
         remember('Alarm code', '2468', 'the alarm code is 2468', subject='alarm.code')])
@@ -361,16 +361,13 @@ def test_a_forget_runs_only_from_the_persons_own_approved_forget_card(fw):
                      "'Forget the alarm code', %s, 'pending', now() + interval '1 day')",
                      (aid, w['ws'], w['cid'], tid, w['owner'].user_id,
                       json.dumps({'content': {'ids': [row['id']]}})))
-    params = {'p_user': w['ws'], 'p_approval': aid}
-    assert rpc(w, 'kalmex_fact_forget_card', params, w['h']).status_code >= 400
-    assert rpc(w, 'kalmex_fact_forget_card', params, headers(member(w), w['ws'])).status_code >= 400
     response = w['api'].post(f'/brain/v2/approvals/{aid}/decide', headers=w['h'], json={'approve': False})
     assert response.status_code == 200 and response.json()['state'] == 'rejected', response.text
     assert facts(w, "and subject = 'alarm.code'")
 
 
-# ------------------------------------------------------------------ S15-FIX: the faults of the first run with a real model
-# (docs/evidence/s15-fix/HANDBACK.md; the offline half of each is in backend/tests/test_stated_facts.py)
+# ------------------------------------------------------------------ faults seen with a real model
+# (the offline half of each is in backend/tests/test_stated_facts.py)
 
 def _today() -> str:
     from datetime import datetime, timezone
@@ -387,7 +384,7 @@ def in_force(w, subject):
 
 
 def test_fault1_a_dated_fact_stays_as_history_and_what_repeats_starts_on_its_date(fw):
-    """F32-05: "every two weeks, the next one is on the 10th". Once the date has passed it is still in the memory, as
+    """Said: "every two weeks, the next one is on the 10th". Once the date has passed it is still in the memory, as
     history; and something that repeats is one fact with its start date, never one that ends on it."""
     w = fw
     day = _days(-1)
@@ -407,7 +404,7 @@ def test_fault1_a_dated_fact_stays_as_history_and_what_repeats_starts_on_its_dat
 
 
 def test_fault2_the_same_thing_said_anew_replaces_the_value_in_force_whatever_its_dates(fw):
-    """F32-09: "as of today he is a mechanic" came with a start date and stood beside the undated "apprentice"."""
+    """Said: "as of today he is a mechanic" came with a start date and stood beside the undated "apprentice"."""
     w = fw
     subject = 'staff.tomer.role'
     say(w, 'Tomer is our apprentice.', [remember('Tomer role', 'Apprentice', 'Tomer is our apprentice',
@@ -440,7 +437,7 @@ def test_fault2_the_same_thing_said_anew_replaces_the_value_in_force_whatever_it
 
 
 def test_fault2_a_new_value_that_repeats_the_old_one_is_refused_and_kept_clean_on_the_next_call(fw):
-    """F32-10: "Net 45 (changed from net 30)" put net 30 back into every answer."""
+    """Said: "Net 45 (changed from net 30)" put net 30 back into every answer."""
     w = fw
     subject = 'orvit.payment_terms'
     say(w, 'Orvit payment terms: net 30, bank transfer only.',
@@ -498,7 +495,7 @@ OLD_SITE_HE = ("מדביקה לך את הטקסט מהאתר הישן שלנו, 
 
 
 def test_fault4_a_pasted_text_is_kept_as_pasted_and_stays_readable_for_a_comparison(fw):
-    """F32-15: the pasted old website text was never kept, so a later report could not compare it with the owner's
+    """The pasted old website text was never kept, so a later report could not compare it with the owner's
     word. The text is seen as pasted whatever source the model gives, waits, and its value stays readable."""
     w = fw
     subject = 'session.price'
@@ -517,7 +514,7 @@ def test_fault4_a_pasted_text_is_kept_as_pasted_and_stays_readable_for_a_compari
 
 
 def test_quality_a_style_is_replaced_only_after_the_person_confirms_in_a_later_turn(fw):
-    """BRAIN-QUALITY (12 Nov): two styles kept apart and no silent override, on the real database. A contradicting
+    """Two styles kept apart and no silent override, on the real database. A contradicting
     remark is held and the saved style stays; the turn keeps the question; after the person confirms in a later
     turn the style is replaced, and the fact keeps the words and the turn that stated it."""
     w = fw
@@ -558,12 +555,13 @@ def test_quality_a_style_is_replaced_only_after_the_person_confirms_in_a_later_t
 
 def _write_report():
     if os.getenv('KALMEX_WRITE_EVIDENCE') == '1' and REPORT:
-        out = ROOT / 'docs' / 'evidence' / 's15' / 'rebuild-db-tests.json'
+        out = ROOT / 'docs' / 'evidence' / 'facts-check' / 'rebuild-db-tests.json'
+        out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(REPORT, indent=1, default=str), encoding='utf-8')
 
 
 def test_undo_of_a_saved_fact_is_a_plain_retraction_and_not_a_forget(fw):
-    """S18.387: kalmex_fact_undo sets status undone (the row stays as history), touches no chat message, is not a
+    """kalmex_fact_undo sets status undone (the row stays as history), touches no chat message, is not a
     forget, is the same answer twice, follows the rights of a change, and a new chat does not know the fact."""
     from db.tests.test_chat_remember_db import client_of
     w = fw
@@ -605,10 +603,10 @@ def test_function_guards_part_15_is_current(new_db):
         f'rerun: python -m db.tools.function_guards --part {part.number} --dsn <a database built up to {part.until}>'
 
 
-# ------------------------------------------------------------------ S18 - BUSINESS-READ-S1-FIX3: the facts window on its own step snapshot
+# ------------------------------------------------------------------ the facts window on its own step snapshot
 
-def test_fix3_the_facts_window_lists_opens_and_confirms_on_one_snapshot_each(fw, monkeypatch):
-    """The facts window is a step of its own (S18 - BUSINESS-READ-S1-FIX3, CHECK-S1-FIX2 High): its list, one fact and a
+def test_the_facts_window_lists_opens_and_confirms_on_one_snapshot_each(fw, monkeypatch):
+    """The facts window is a step of its own: its list, one fact and a
     confirm each answer 200 through the real routes, each on one business snapshot read with the person's client, with no
     clock and no Region read of their own (the step counter, backend/tests/step_counter.py)."""
     from tests.step_counter import counting

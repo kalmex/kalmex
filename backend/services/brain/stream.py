@@ -1,4 +1,4 @@
-"""The one stream of a chat in the new flow (CONTRACT 2.3 to 2.5): GET /brain/v2/chats/{cid}/stream?after=<seq>.
+"""The one stream of a chat: GET /brain/v2/chats/{cid}/stream?after=<seq>.
 
 A connection gets, in order:
   1. `ready` with the newest seq the server replays up to;
@@ -12,11 +12,10 @@ A connection gets, in order:
      record: the committed text is the only copy after it. Words in memory are sent only while the record says their
      writer still writes (the conversation's while the request is received, the work's while it is working), as read
      before the events at this connection's latest poll, so a connection that starts after the commit never gets them
-     either; no word is added once the writer begins its commit (LiveText.committing, set before the outcome is
-     written), so late words never reach anyone; the writer stops saving before it commits and ends its words right after, and the database keeps no
+     either; the writer stops saving before it commits and ends its words right after, and the database keeps no
      live words of a committed part. A connection that has read every stored event sends this process's new words at
-     once when it is woken, before its next reads, so a slow database never holds them until after the commit (fix
-     round 3). Text written
+     once when it is woken, before its next reads, so a slow database never holds them until after the commit.
+Text written
      by this process is sent from memory (LiveText); text written by another process or the worker is read from the
      record (kalmex_requests.live_text). A read every POLL_ACTIVE seconds while a request of the chat is open, every
      POLL_IDLE seconds otherwise, and at once when this process wrote something (wake). After WINDOW seconds with
@@ -41,7 +40,6 @@ POLL_IDLE = 2.0
 WINDOW = 60.0
 KEEPALIVE = 15.0
 SAVE_EVERY = 0.3
-HEARTBEAT = 5.0
 OPEN_EVERY = 0.1            # while a read of the database runs: how often what opens now is looked for
 
 
@@ -55,18 +53,15 @@ class LiveText:
         self.by = by                     # the conversation (before the outcome) or the work (while it runs)
         self.part = 'answer'
         self.text = ''
-        self.key: tuple[int, int] | None = None     # (generation, attempt) of the B5 role's words; None: B3's writer
+        self.key: tuple[int, int] | None = None     # (generation, attempt) of the conversation role's words; None: no key
         self.ended = False
         self.doing: tuple = ()           # the tools that run now, for a screen that waits for the first word
         self.open: str | None = None     # what the person asked to open: a browser allows it only soon after their press
         self.picture: dict | None = None        # the picture this answer makes: its size, then its id
-        # set by the writer before it writes its outcome (the saver stops at the same point): from then on these words
-        # are never sent by a connection that has not sent them yet, so the committed text is the only copy after it
-        self.committing = False
         self.changed = time.monotonic()
 
     def add(self, piece: str, part: str = 'answer', key: tuple[int, int] | None = None) -> None:
-        if not piece or self.ended or self.committing:
+        if not piece or self.ended:
             return
         with _lock:
             if part != self.part or key != self.key:
@@ -95,13 +90,8 @@ class LiveText:
             self.changed = time.monotonic()
         wake(self.conversation_id)
 
-    def commit_begins(self) -> None:
-        with _lock:
-            self.committing = True
-
     def snapshot(self) -> tuple[str, str, tuple[int, int] | None] | None:
-        """(part, text, key) while these words are being written, else None (they ended). No word is added once the
-        commit began, so a snapshot never holds a word written after it."""
+        """(part, text, key) while these words are being written, else None (they ended)."""
         with _lock:
             return None if self.ended else (self.part, self.text, self.key)
 
@@ -218,60 +208,6 @@ class _Waiter:
         self.event.clear()
 
 
-class Saver:
-    """Saves the words being written to the record at most every SAVE_EVERY seconds, and a heartbeat every HEARTBEAT
-    seconds while nothing new came, so another process can follow them and a dead writer is seen."""
-
-    def __init__(self, record, live: LiveText):
-        self.record, self.live = record, live
-        self.saved = (None, None)
-        self.at = 0.0
-        self.closed = False
-        self._writing = threading.Lock()     # held while one save is on its way to the record
-
-    def close(self) -> None:
-        """No save after this returns: it waits for a save on its way (cancelling the task would not stop a save
-        already running in its thread), and every later save does nothing. Thread-safe; called before the outcome."""
-        with self._writing:
-            self.closed = True
-
-    def _write(self, part: str, text: str) -> bool:
-        with self._writing:
-            if self.closed:
-                return False
-            self.record.live(self.live.request_id, part, text, self.live.by)
-            return True
-
-    def write_now(self, write) -> bool:
-        """One save by the caller's own function (the B5 role names its lease and attempt), never after close."""
-        with self._writing:
-            if self.closed:
-                return False
-            write()
-            return True
-
-    async def run(self) -> None:
-        try:
-            while not self.live.ended and not self.closed:
-                await asyncio.sleep(SAVE_EVERY)
-                await self.save()
-        except asyncio.CancelledError:
-            pass
-
-    async def save(self, force: bool = False) -> None:
-        now = (self.live.part, self.live.text)
-        # the words when they changed, else a heartbeat every HEARTBEAT seconds (also while the model still thinks
-        # or the request waits its turn): a writer that stops saving is gone after 45 s (kalmex_request_begin)
-        if self.closed:
-            return
-        if now != self.saved or force or time.monotonic() - self.at >= HEARTBEAT:
-            try:
-                if await asyncio.to_thread(self._write, now[0], now[1]):
-                    self.saved, self.at = now, time.monotonic()
-            except Exception:  # noqa: BLE001 - the next save tries again; the committed answer is the one that stands
-                pass
-
-
 # ------------------------------------------------------------------ following a chat
 
 def _receipt_outcome(event: dict) -> dict:
@@ -319,11 +255,12 @@ async def follow(record, conversation_id: str, after: int = 0, *, window: float 
         cursor = newest - REPLAY_LIMIT
     cursor = min(cursor, newest)
     yield ev.ready(newest)
-    # (request, writer) -> [key, part, characters this connection has]: key (generation, attempt) of the B5 role's words
-    # (P3A-FRAMES-NOTE 5), None for B3's writer and the work. A newer key than the one sent: the new key's words
+    # (request, writer) -> [key, part, characters this connection has]: key (generation, attempt) of the
+    # conversation role's words,
+    # None for a writer without a key and for the work. A newer key than the one sent: the new key's words
     # from offset 0, which take the place of the old ones; an older key is never sent (an old writer's words never come back). The same
     # key with fewer characters than sent is that key's drop (the role's LiveText.drop here, its leased drop save in
-    # the record for another process: P3A-DESIGN 8, K4): a drop of the key once, and its words never come back
+    # the record for another process): a drop of the key once, and its words never come back
     sent: dict[tuple[str, str], list] = {}
     dropped: set[tuple[str, tuple]] = set()      # (request, key) this connection sent a drop of
     closed: set[tuple[str, str]] = set()        # (request, writer) whose words this connection has seen committed
@@ -369,7 +306,7 @@ async def follow(record, conversation_id: str, after: int = 0, *, window: float 
         """Before the event that commits or ends the conversation's words of a request: a drop of the key this
         connection still shows words of, unless the commit keeps them (outcome answer for part answer, delegate for
         part ack: the committed text replaces them). So a drop the role sent just before its commit reaches this
-        screen even when this connection read the commit first (K4)."""
+        screen even when this connection read the commit first."""
         rid, t, d = str(event.get('request_id') or ''), event['type'], event.get('data') or {}
         have = sent.get((rid, 'conversation'))
         if not rid or have is None or have[0] is None or have[2] <= 0 or (rid, 'conversation') in closed:
@@ -426,7 +363,7 @@ async def follow(record, conversation_id: str, after: int = 0, *, window: float 
         quiet_since = time.monotonic()
         last_byte = time.monotonic()
         while True:
-            # fix round 3: words this process writes go out as soon as they come, before the reads below, so a slow
+            # words this process writes go out as soon as they come, before the reads below, so a slow
             # database never holds them back until after their commit. Only on a connection that has read every stored
             # event (what it has not read yet comes first), of a writer the record still showed writing at this
             # connection's last read and whose commit this connection has not sent (memory(), text_frames).

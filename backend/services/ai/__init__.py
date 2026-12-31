@@ -7,7 +7,7 @@
 
 Shapes: services/ai/types.py. Errors: services/ai/errors.py (each failure has its own class; only
 ServerError, ProviderTimeoutError and RateLimitError are retried). Model ids, limits and prices:
-services/ai/models.json. Design notes and open points: docs/AI-PROVIDERS.md.
+services/ai/models.json.
 """
 from services.ai import errors
 from services.ai.catalog import cost, launch_proposal, model_info

@@ -1,4 +1,4 @@
-"""S123 - LIVE-L2 (S18 - LIVE-CHANNEL-DESIGN, slice L2, Part 3): what the live line can never tell a person, on a database
+"""What the live line can never tell a person, on a database
 built with every migration in the real order, behind real PostgREST, through the real backend.
 
     case 4   silence: while owner A works in a private chat for 60 s (100 events), member B's line sends only keepalives
@@ -165,5 +165,5 @@ def test_the_line_reads_with_the_persons_own_client_only():
 def test_zz_report():
     import os
     if os.getenv('KALMEX_WRITE_EVIDENCE') == '1' and REPORT:
-        out = ROOT / 'docs' / 'evidence' / 'live' / 'l2-rights.json'
+        out = ROOT / 'docs' / 'evidence' / 'live' / 'rights.json'
         out.write_text(json.dumps(REPORT, indent=2) + '\n', encoding='utf-8', newline='\n')

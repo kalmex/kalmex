@@ -7,12 +7,12 @@ kind of work, read by one reader (services/ai/selection.py resolve) on every req
     DELETE /models/mine/{kind}
     PUT    /models/business/{kind}                 owners and admins: the business default ({"model"})
     DELETE /models/business/{kind}
-    GET    /models?chat={cid}                      every member: the view both model screens read (S10 - MODEL-SELECTOR-M4,
-                                                   services/ai/model_view.py): the kinds shown, each level's value, the
+    GET    /models?chat={cid}                      every member: the view both model screens read
+                                                   (services/ai/model_view.py): the kinds shown, each level's value, the
                                                    model a request runs on, the models this person may see and choose,
-                                                   their warnings, and the mover's notices (M5)
-    POST   /models/moves/{mid}/seen                the reader of one of the mover's notices closes it (S10 -
-                                                   MODEL-SELECTOR-M5): their own, or the business default's for the
+                                                   their warnings, and the mover's notices
+    POST   /models/moves/{mid}/seen                the reader of one of the mover's notices closes it:
+                                                   their own, or the business default's for the
                                                    managers (the row rules decide; anyone else's answers 404)
 
 Every write is checked by the functions the reader uses (selection.refusal over the same one read): the kind is one of
@@ -54,7 +54,7 @@ def _person() -> str:
 
 
 async def _kind(user: str, person: str, kind: str) -> None:
-    """The kind is a kind of work of the catalogue and this deployment shows it (design Part 4: the rule of 'what can
+    """The kind is a kind of work of the catalogue and this deployment shows it (the rule of 'what can
     you do', from the ability rows read fresh)."""
     from services.ai import catalog
     from services.brain import abilities
@@ -176,7 +176,7 @@ def others_kept(user: str, person: str) -> bool:
 
 def _own_model_steps_back(user: str, person: str) -> None:
     """One choice, the last one made: a model of a company picked for the answers takes the place of the person's own model, which is a
-    guide again. The two switches stood side by side, and the own one won however often the other was pressed (owner's test, 27 Dec 2026)."""
+    guide again. The two switches stood side by side, and the own one won however often the other was pressed (seen in use, 27 Dec 2026)."""
     from services.ai import local_models
     if local_models.self_hosted() and (setup := local_models.setup_of(user, person)) and setup.chat_on:
         local_models.set_switch(user, chat_on=False, person_id=person)
@@ -197,7 +197,7 @@ async def _delete(user: str, level: str, kind: str, chat: str | None = None) -> 
 
 
 def _chat_author(cid: UUID, user=Depends(current_user)) -> None:
-    """A chat's pick is its author's (the S13 rule for a write into a chat): anyone else, a reader of the shared chat or
+    """A chat's pick is its author's (the rule for a write into a chat): anyone else, a reader of the shared chat or
     a person the chat is hidden from, gets the same refusal before the kind or the body is read, whatever they send.
     A dependency, so it runs before FastAPI reads the body. Read with the person's own token (the row rules decide
     which chats the person sees)."""
@@ -241,7 +241,7 @@ async def delete_business(kind: str, user=Depends(current_user)):
 def _view(user: str, person: str, chat: str | None, rows: list) -> dict:
     """The one view of both screens: per kind shown, the same one read every request makes (selection.read_inputs
     with the person's own token), then services/ai/model_view.build. The chat's last reply and the retiring dates
-    are read only for what they add (the switching cost, W7)."""
+    are read only for what they add (the switching cost)."""
     from services.ai import catalog, health, model_view, selection
     from services.registry import reads
     cat = catalog.default()
@@ -260,7 +260,7 @@ def _view(user: str, person: str, chat: str | None, rows: list) -> dict:
 
 @router.get('')
 async def view(chat: UUID | None = Query(default=None), user=Depends(current_user)):
-    """What the quick select and the full menu show (design Part 7): both read only this, and write only through the
+    """What the quick select and the full menu show: both read only this, and write only through the
     routes above. A chat of another person or business reads as no chat pick (the read function's own rules)."""
     from services.brain import abilities
     person = _person()

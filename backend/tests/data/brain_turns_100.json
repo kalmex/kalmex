@@ -1,5 +1,5 @@
 {
-  "about": "BRAIN-SPEED labelled set (10 Nov): 100 chat turns of a small business owner, written before the first run, not tuned after it. expect: easy (a greeting, thanks, a yes/no, one fact, a go-ahead), strong (several parts, an analysis, money or someone else at stake), medium (one piece of work with a little thinking). Used offline for the router's judgement and its speed, and by backend/scripts/brain_side_by_side.py for the blind side by side (real calls, owner's OK first).",
+  "about": "A labelled set of 100 chat turns of a small business owner, written before the first run, not tuned after it. expect: easy (a greeting, thanks, a yes/no, one fact, a go-ahead), strong (several parts, an analysis, money or someone else at stake), medium (one piece of work with a little thinking). Used offline for the router's judgement and its speed.",
   "turns": [
     {"text": "Hi", "expect": "easy"},
     {"text": "?", "expect": "easy"},

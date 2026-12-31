@@ -1,4 +1,4 @@
-"""S10.33 ANY-PROVIDER (search and money): the OpenAI work-search reservation worked by hand, the Google search adapter on
+"""Search and money with any provider: the OpenAI work-search reservation worked by hand, the Google search adapter on
 the documented shape (switched off), and a check that no reserve call writes 'anthropic' for a GPT or Gemini model.
 No provider is called, no key is read."""
 from __future__ import annotations

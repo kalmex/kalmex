@@ -1,4 +1,4 @@
-"""Feature 2.3: the meter reads every provider's usage numbers, its reservation is an upper bound, and
+"""The meter reads every provider's usage numbers, its reservation is an upper bound, and
 nothing it cannot read is charged as measured. No database here (db/tests/test_usage_ledger.py runs the
 ledger itself); these check the pure parts: what a request may cost and what an answer did cost."""
 import json

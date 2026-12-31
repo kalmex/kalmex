@@ -13,7 +13,6 @@ Keys are (business, chat, person): an entry never serves another person or anoth
 """
 from __future__ import annotations
 
-import asyncio
 import threading
 import time
 from collections import OrderedDict
@@ -72,7 +71,7 @@ class Snapshots:
         return rows
 
     def get(self, record, person) -> Snap:
-        """The fresh access check and the seq read, every time (M4: no skip), then the entry as it stands."""
+        """The fresh access check and the seq read, every time (no skip), then the entry as it stands."""
         key = self.key(record, person)
         access = record.access(person)
         if access is None or not access.readable:
@@ -121,7 +120,3 @@ def business_ended(workspace_id) -> None:
     """A business was deleted: every entry of it goes."""
     STORE.drop_business(workspace_id)
 
-
-async def warm_route(record, person) -> None:
-    """The warm route's snapshot (DESIGN 3.11): built with the person's own token, no model call, nothing saved."""
-    await asyncio.to_thread(STORE.warm, record, person)

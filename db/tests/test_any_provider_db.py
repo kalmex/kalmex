@@ -1,4 +1,4 @@
-"""S10.33 ANY-PROVIDER, part B: the begin trip's paid-call reserve names the provider of the MODEL (migration
+"""The begin trip's paid-call reserve names the provider of the MODEL (migration
 20261215210000). The real database functions; no provider, no model, no network."""
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from db.tests.test_b5_p5_rules_db import db, team  # noqa: F401
+from db.tests.test_paid_call_rules_db import db, team  # noqa: F401
 
 
 def _reserve(c, ws, model, named):
@@ -35,7 +35,7 @@ def test_the_begin_trips_list_holds_the_new_models_and_the_prefixes_match_the_ca
         assert prefixes == {'claude-': 'anthropic', 'gpt-': 'openai', 'gemini-': 'google'}
 
 
-# ---- S10.33 E3 (migration 20261215220000): the last bad word of a provider about a business's key ------------------------
+# ---- Migration 20261215220000: the last bad word of a provider about a business's key ------------------------
 
 import json as _json
 
@@ -77,7 +77,7 @@ def test_health_is_written_by_the_server_function_only_and_read_by_members_of_th
         with c.transaction():
             c.execute('set local role service_role')
             c.execute("select public.kalmex_ai_health_set(%s::uuid, 'openai', 'ok')", (team['ws'],))
-        # a call that worked is written as the good word with its time (point 8g); only 'clear' deletes the row
+        # a call that worked is written as the good word with its time; only 'clear' deletes the row
         assert c.execute('select state from public.ai_provider_health where user_id = %s', (team['ws'],)).fetchone() == ('ok',)
         for word in ('not_allowed', 'unreachable'):
             with c.transaction():

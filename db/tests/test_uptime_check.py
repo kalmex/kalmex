@@ -1,9 +1,6 @@
-"""Feature 12.1, test 4 (the part that runs without staging): the uptime check passes on a healthy
+"""The uptime check (the part that runs without staging): it passes on a healthy
 /health, fails after every try fails, never pages on one lost answer, and alerts a webhook without
-printing it. The scheduled run against staging (.github/workflows/uptime.yml) is pending: there is no
-staging server yet.
-
-Report: docs/evidence/s11/test-12.1-4-uptime-check.json (with KALMEX_EVIDENCE_DIR).
+printing it.
 """
 from __future__ import annotations
 
@@ -16,8 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from db.tests.s11_evidence import write
-from db.tests.s11_fakes import ROOT
+from db.tests.job_reports import write
+from db.tests.job_worker_fakes import ROOT
 
 
 class Health:

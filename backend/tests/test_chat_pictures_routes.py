@@ -1,4 +1,4 @@
-"""S18.376 part A at the routes: the person-visible result of each hard case of the upload road."""
+"""Pictures at the routes: the person-visible result of each hard case of the upload road."""
 from __future__ import annotations
 
 import uuid

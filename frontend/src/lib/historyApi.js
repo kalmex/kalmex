@@ -1,9 +1,8 @@
-// The chat history API (feature 3.1, backend/routers/history.py), for the history screen and the HUD
-// chat mode. It talks through the shell's backend client (shell/backend/backendClient.js, build
-// S03): every call carries the person's token from the shell's sign-in client and the open business,
+// The chat history API (backend/routers/history.py), for the history screen and the HUD
+// chat mode. It talks through the shell's backend client (shell/backend/backendClient.js): every
+// call carries the person's token from the shell's sign-in client and the open business,
 // and the backend answers with what the database row rules allow: the person's own chats and results,
 // and the ones shared with the business.
-//
 //   const api = createHistoryApi(backend)       // backend: { json(path, init), request(path, init) }
 function query(params) {
   const q = new URLSearchParams()
@@ -46,6 +45,5 @@ export function createHistoryApi(backend) {
     openResult: (result, signal) => itemOutcome(read(`/results/${id(result)}`, signal)),
     shareResult: (result, shared) => json(`/results/${id(result)}/share`, post({ shared: !!shared })),
     // no retry here: History is read only; a reply that did not finish is retried in the chat itself, on the runtime
-    // (chat screen slice 1 fix, B1: the old retry route is on slice 3's deletion list)
   }
 }

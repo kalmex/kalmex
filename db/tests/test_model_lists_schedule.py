@@ -1,16 +1,14 @@
-"""Feature 1.4 with S10's model router: the daily model lists are a schedule of the job worker.
+"""With the model router, the daily model lists are a schedule of the job worker.
 
-S10 (docs/MODEL-ROUTER.md, "S11"): the job kind `ai_model_lists` reads each AI provider's current models with the
+The job kind `ai_model_lists` reads each AI provider's current models with the
 business's own key (free list calls) and moves job types off retired models with a notice. Here three businesses:
 one holds an Anthropic key, one an OpenAI key, one no AI key. The dispatcher queues the schedule for the two with
 a key only (any one of the AI keys: `needs_any`), as essential work (never paused at the spending cap); the first
 business is at its cap. The real job worker's code runs each job in its business's bound context (claimed as the
-fair claim does, then `Worker.execute`), the providers are S10's fake (each provider's own list answer). Pass:
+fair claim does, then `Worker.execute`), the providers are a fake (each provider's own list answer). Pass:
 queued for exactly the two key holders, essential; both completed; each business read only its own provider's
 list and stored it under its own business; nothing in the usage ledger (list calls are free); the business without
 a key got no job and no list.
-
-Report: docs/evidence/s11/test-1.4-ai-model-lists-schedule.json (with KALMEX_EVIDENCE_DIR).
 """
 from __future__ import annotations
 
@@ -21,7 +19,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from db.tests.ai_router_fakes import FakeProviders
-from db.tests.s11_evidence import write
+from db.tests.job_reports import write
 
 
 def test_the_daily_model_lists_run_for_every_business_with_an_ai_key(app_stack):

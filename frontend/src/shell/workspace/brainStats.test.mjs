@@ -1,5 +1,5 @@
-// Settings > Speed and cost (B5 P4b): what each figure's cell says, the target colours and the ranges, as pure
-// functions (CONTRACT 18.45 M3: a missing or held-back figure is never drawn as 0).
+// Settings > Speed and cost: what each figure's cell says, the target colours and the ranges, as pure
+// functions (a missing or held-back figure is never drawn as 0).
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

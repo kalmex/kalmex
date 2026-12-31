@@ -1,7 +1,6 @@
 // "Name this chat" (the chat menu): a kit Dialog with the chat's name, saved through the chats client
 // (hud/chat2/chatsClient.js)
-// (PATCH /chats/{cid}/title, S13's rename: the person's own chat only; the name is kept and the lists show it).
-// S14 round 8: it was a stub that answered "not connected"; a missing feature is never an outage.
+// (PATCH /chats/{cid}/title, rename: the person's own chat only; the name is kept and the lists show it).
 import { refusal, refusalOf } from '../../shell/backend/refusal.js'
 import { Refusal } from '../../shell/ui/refusal.jsx'
 import { useRef, useState } from 'react'

@@ -1,4 +1,4 @@
-"""The agent's memory provider (services/agent/memory.py), built on the fact store (feature 3.2, S15 rebuilt).
+"""The agent's memory provider (services/agent/memory.py), built on the fact store.
 
     remember   the agent's tool, inside the turn of the person's own message: the quote is found in that message (word
                for word), pasted or forwarded text is marked as such, and kalmex_fact_remember_v2 writes it with the
@@ -52,9 +52,8 @@ CONFIRM_FIELDS = ('replaces', 'style', 'rule_kind', 'subject', 'label', 'value',
 
 def asked_metrics(asked) -> dict:
     """What a turn keeps of the styles it asked the person to confirm (each remember result's `confirm`, one per style
-    it would replace): {style_confirm: [...]}, the one writer of what `_held_style` reads. The chat keeps it as a note of its request's answer
-    (services/brain/conversation.py), the record the person's own token reads (S18 - CAUSE-G-SHORT-ANSWERS check 1
-    H2). Only CONFIRM_FIELDS are kept. {} when it asked nothing."""
+    it would replace): {style_confirm: [...]}, the one writer of what `_held_style` reads. The chat keeps it as a note of its request's answer,
+    the record the person's own token reads. Only CONFIRM_FIELDS are kept. {} when it asked nothing."""
     out, seen = [], set()
     for a in asked or ():
         if isinstance(a, dict) and a.get('replaces') and str(a['replaces']) not in seen:
@@ -66,7 +65,7 @@ def asked_metrics(asked) -> dict:
 def _asking(ctx) -> list[dict]:
     """The newest earlier turns of this chat, each {id, message, author_id, asked}: in the chat, its requests and the
     `style_confirm` note of their answers (kalmex_requests, kalmex_request_answers: what the person's own token reads,
-    as the chat's history does); in the old runtime, its turns' metrics (kalmex_chat_turns, the server's client)."""
+    as the chat's history does); in an earlier version's runtime, its turns' metrics (kalmex_chat_turns, the server's client)."""
     client, ws, chat = ctx.client, ctx.workspace_id, ctx.conversation_id
     if getattr(ctx, 'records', '') != 'requests':
         from services.brain.model_feed import visible_ids
@@ -110,9 +109,9 @@ def _held_style(ctx, replaces_id: str) -> dict | None:
 def _a_yes_to(held: dict, value: str, quote: str, message: str) -> bool:
     """A held change is confirmed only by a yes that carries the person's own words of that held change: a quote, and
     that quote stands in the message that held it. Nothing else is a yes: no quote, a paraphrase, a quote of this
-    message's own new wish, or the same value without the words (S18.298 M1; before: a quote not found in this
-    message counted as the yes). Another style message is its own statement: the held change ends, this one is held
-    with its own question, and the held quote never carries over (S18 - FIX-ANSWER-RULE-CONFIRM, check 2 M2)."""
+    message's own new wish, or the same value without the words (a quote not found in this
+    message is no yes). Another style message is its own statement: the held change ends, this one is held
+    with its own question, and the held quote never carries over."""
     if not quote or not str(quote).strip():
         return False
     return bool(terms.find_quote(quote, held.get('message') or ''))
@@ -165,7 +164,7 @@ def _member_role(client, workspace_id: str, person_id: str) -> str | None:
 
 
 def _known(known, workspace_id: str):
-    """The step's one business snapshot (services/business_context.py, S18 - BUSINESS-READ-S1-FIX2): the memory reads
+    """The step's one business snapshot (services/business_context.py): the memory reads
     its zone and its today from it, never a clock or a zone of its own. A caller with none gives an unavailable one
     (UTC, said as such by the step's own block)."""
     if known is not None:
@@ -336,7 +335,7 @@ def _conflict():
 
 
 def _not_kept(why: str, exc: Exception | None, *, road: str, turn, payload: dict, said: str) -> None:
-    """One log line when a fact was not kept (remark 88, 21 Dec: a staging failure could not be traced from the log).
+    """One log line when a fact was not kept (without it a failure could not be traced from the log).
     The database's own message and code, the function, the road, and the SHAPE of what was sent: its keys, the turn
     id, the quote's length and whether the quote stands in that turn's message. Never the quote or a value."""
     message = ' '.join(str(getattr(exc, 'message', '') or '').split())[:200] if exc is not None else ''
@@ -474,8 +473,8 @@ class StatedFactsMemory:
                         'would_replace': {'id': store.short_id(earlier), 'what': earlier.get('label'),
                                           'value': earlier.get('value'), 'style_for': store.STYLE_FOR[style],
                                           'said_on': store.when(earlier.get('stated_at'), _zone(known))},
-                        # `old`: the person's own saved words, for the question the chat asks in its own line (check 3
-                        # M2); never stored with what was asked (CONFIRM_FIELDS), never the model's value
+                        # `old`: the person's own saved words, for the question the chat asks in its own line;
+                        # never stored with what was asked (CONFIRM_FIELDS), never the model's value
                         'confirm': {'replaces': str(earlier['id']), 'style': style, 'rule_kind': kind,
                                     'subject': subject, 'label': label, 'value': value,
                                     'quote': quote[:500], 'old': (store.person_words(earlier) or '')[:200]},

@@ -1,4 +1,4 @@
-"""2.20 part 1b (level A, money): service prices readable by the chat, on a database built with every migration,
+"""Service prices readable by the chat, on a database built with every migration,
 through the real backend and PostgREST. Fakes only: no model.
 
     S1  the owner's price, saved on the Business profile window (its own route), reaches the owner's and a member's

@@ -87,6 +87,7 @@
   "key_not_set_up": "refusal.code.key_not_set_up",
   "key_not_stored": "refusal.code.key_not_stored",
   "key_too_long": "refusal.code.key_too_long",
+  "key_wanted": "ws.ai.local.keyWanted",
   "kind_not_shown": "refusal.code.kind_not_shown",
   "kind_unknown": "refusal.code.kind_unknown",
   "label": "ws.conn.reason.label",

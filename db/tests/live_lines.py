@@ -245,12 +245,12 @@ def as_person(c, person, ws):
 
 
 def event(c, person, ws: str, cid: str, approval: str | None = None, work: str | None = None) -> None:
-    """One approval.opened event in the chat, written by its author with their own rights (kalmex_request_event): an
+    """One approval.opened event in the chat, written by its author with their own rights (kalmex_request_event_v2): an
     actions.waiting note and a work.items note for each reader of the chat (blind work.items to admins who are not)."""
     data = {'approval_id': approval or str(uuid.uuid4()), 'work_item_id': work or str(uuid.uuid4())}
     with as_person(c, person, ws):
-        c.execute('select public.kalmex_request_event(%s, %s, null, %s, %s)',
-                  (ws, cid, 'approval.opened', json.dumps(data)))
+        c.execute('select public.kalmex_request_event_v2(%s, %s, null, %s, %s, %s)',
+                  (ws, cid, 'approval.opened', json.dumps(data), str(uuid.uuid4())))
 
 
 def mark(c, ws: str, person) -> int:

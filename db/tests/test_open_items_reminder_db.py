@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from statistics import median
 from time import perf_counter
+from uuid import uuid4
 
 import psycopg
 import pytest
@@ -158,7 +159,7 @@ def test_expired_and_refused_approval_are_excluded_and_outside_title_is_hidden(s
 
 
 def test_an_approval_asked_by_work_goes_by_the_name_of_the_work(scene):
-    """14 Dec, dry run: "What waits for me?" said an approval had no title, because background work had asked for it. The card is
+    """Seen on 14 Dec: "What waits for me?" said an approval had no title, because background work had asked for it. The card is
     a historical approval: no turn, the work in its data."""
     c, t = scene
     cid = chat(t)
@@ -360,7 +361,7 @@ def test_dismissal_keeps_time_and_work_completion(scene):
 
 
 def test_lookup_links_are_the_read_even_when_decided_before_answer(scene):
-    from db.tests.test_b5_p5_merge_db import role_request
+    from db.tests.test_two_releases_together_db import role_request
 
     c, t = scene
     first, second, current = chat(t), chat(t), chat(t)
@@ -371,8 +372,8 @@ def test_lookup_links_are_the_read_even_when_decided_before_answer(scene):
     with as_person(c, t['member'], t['ws']):
         rows = call(c, 'kalmex_open_item_lookup', t['ws'], rid)
         assert [i['id'] for i in rows] == ids
-        call(c, 'kalmex_request_note', t['ws'], rid, lease, 'lookup.done',
-             {'item': 'work.open_items', 'op': 'list', 'recorded': True})
+        call(c, 'kalmex_request_note_v2', t['ws'], rid, lease, 'lookup.done',
+             {'item': 'work.open_items', 'op': 'list', 'recorded': True}, str(uuid4()))
     assert records(c, t, current) == {}
     c.execute("update public.kalmex_chat_approvals set status='approved' where id=%s", (ids[0],))
     with as_person(c, t['member'], t['ws']):

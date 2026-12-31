@@ -1,4 +1,4 @@
-"""Offline backups and restores. See docs/RECOVERY.md before operating on real data.
+"""Offline backups and restores. Read what a command does (`--help`) before operating on real data.
 
 Connection strings are read from environment variables, never command arguments or logs.
 Backups contain private data and encrypted vault values. Use encrypted, access-controlled disks.
@@ -59,7 +59,8 @@ def pg(tool, dsn, *args):
 
 # A running job's sealed sign-in serves this server for an hour at most and never leaves it: a restored job waits for its
 # person, who comes back with a sign-in of their own.
-NOT_KEPT = ('--exclude-table-data=kalmex_private.mind_job_keys',)
+LEFT_OUT = {('kalmex_private', 'mind_job_keys')}
+NOT_KEPT = tuple(f'--exclude-table-data={schema}.{table}' for schema, table in sorted(LEFT_OUT))
 
 
 def catalog(c):

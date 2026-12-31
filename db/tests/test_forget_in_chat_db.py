@@ -1,4 +1,4 @@
-"""S15.30 (level A, private data): forget in the chat, Ask first, on a database built with every migration and the real
+"""Private data: forget in the chat, Ask first, on a database built with every migration and the real
 forget (begin, scan, finish): Kalmex's own question line under the answer, the person's yes in their next request, and
 afterwards the fact's words in no answer, note or feed a model can read. Fakes only for the model: the tools are called as
 the earlier chat called them (services/stated_facts/chat.py), the answer committed in the historical format.
@@ -337,7 +337,7 @@ def test_short_chat_lock_and_stale_erase_preview(w, ask_first):
 
 
 @pytest.mark.parametrize('who', ['member', 'owner'])
-def test_s18_404_a_person_forgets_a_fact_they_stated_through_the_chat_confirm_road(w, ask_first, who):
+def test_a_person_forgets_a_fact_they_stated_through_the_chat_confirm_road(w, ask_first, who):
     """The product's own road for the soft forget (kalmex_fact_forget_soft, p_person = the signed-in person): an
     ordinary member (role 'member') and the owner each state a fact and forget it after the question line and a yes."""
     from db.tests.test_chat_remember_db import remember

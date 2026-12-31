@@ -1,4 +1,4 @@
-"""S18 - REGISTRY-SLICE-1, the registry's lookup on fakes (checks/design-registry DESIGN.md Part 4, Slice 1).
+"""The registry's lookup on fakes.
 
     case 1  a slip that names nothing real is refused before any read (a client that fails on any call)
     case 2  `costs.charges one of=last` is the sum of the request's ledger rows, lists its models, and splits the
@@ -11,7 +11,7 @@
             request's events; the price mark (`request.charged`) of both replies; the reload shows the same
             (services.brain.stream.state_of; the screen's half is frontend/src/hud/chat2/registry.test.mjs)
 
-No database, no network, no model: the fake provider (tests/b5_fakes.py) and the data stand-in
+No database, no network, no model: the fake provider (tests/chat_provider_fakes.py) and the data stand-in
 (tests/registry_fakes.py)."""
 from __future__ import annotations
 
@@ -170,8 +170,8 @@ def test_case3_a_reserved_charge_is_open_and_left_out():
     assert (total['open'], total['value_usd'], total['count']) == (1, 0.004, 1)
 
 
-# ------------------------------------------------------------------ case 3, settled and open (S18 - REGISTRY-SLICE-1-FIX, M1)
-# The checker's finding M1: an open (reserved, not settled) charge was summed as 0 beside `recorded: true`. One rule in
+# ------------------------------------------------------------------ case 3, settled and open
+# An open (reserved, not settled) charge must never be summed as 0 beside `recorded: true`. One rule in
 # the read itself: a figure from settled charges only, `open: n` beside it, a selection of open charges only is
 # `recorded: false, why: open` (no value_usd, no cost_usd, never 0), for every op and for the price mark.
 
@@ -244,7 +244,7 @@ def test_m1_settled_beside_open_the_figure_is_the_settled_sum_and_open_is_counte
     ({'item': 'costs.charges', 'op': 'total', 'period': 'this_month'}, 'You spent $0.00 this month.'),
 ])
 def test_m1_the_truth_check_refuses_a_figure_for_a_read_that_answered_recorded_false(slip, said):
-    """The checker's zero ladder (its evidence/zero_ladder.txt) with only open charges: every read answers recorded
+    """Each way to say zero, with only open charges: every read answers recorded
     false, so no figure stands, $0.00 included."""
     table = figure_ids.table()
     content = look.run(slip, ctx(FakeClient([OPEN], readable={'r-2'}), table=table)).content
@@ -254,7 +254,7 @@ def test_m1_the_truth_check_refuses_a_figure_for_a_read_that_answered_recorded_f
 
 
 def test_case3_a_member_reading_another_persons_private_reply_gets_the_same_none():
-    """The rights answer is the nothing-recorded answer (DESIGN 3.6): a member does not learn the charge exists. The
+    """The rights answer is the nothing-recorded answer: a member does not learn the charge exists. The
     database half is db/tests/test_registry_costs_rights.py."""
     rows = [charge('r-2', 0.004)]
     member = body({'item': 'costs.charges', 'op': 'one', 'of': 'last'}, FakeClient(rows, readable=set()))
@@ -289,7 +289,7 @@ def test_case5_last_reply_and_all_work_are_distinct_references():
 # ------------------------------------------------------------------ case 6: the slip record, on the role's path
 
 class WorldClient(FakeClient):
-    """The caller's client over the World's own usage ledger (tests/b5_support.py Ledger): every paid call the
+    """The caller's client over the World's own usage ledger (tests/chat_record_fixtures.py Ledger): every paid call the
     role reserved and settled, under its turn tag, readable to the chat's author."""
 
     def __init__(self, w):
@@ -321,7 +321,7 @@ def ledger_sum(w, rid) -> Decimal:
 def test_case6_only_the_writer_holding_the_lease_writes_a_note():
     from services.brain.record import RecordRefused
     from tests.memory_record import MemoryRecord
-    from tests.b5_support import Ledger
+    from tests.chat_record_fixtures import Ledger
     rec = MemoryRecord()
     got = rec.front_begin('q1', 'hi', call={'call_id': 'c1', 'usd': 0.01, 'model': 'claude-sonnet-5-5'}, holder='h',
                           ledger=Ledger())
@@ -355,7 +355,7 @@ def test_case5_money_fields_render_by_reference_and_another_amount_never(slip, t
     assert '[not in your records]' in figure_ids.after_read(false, table, content).text
 
 
-# ------------------------------------------------------------------ S18.326: the count beside a figure is the settled count
+# ------------------------------------------------------------------ the count beside a figure is the settled count
 
 def _own_ctx(client, own):
     return look.Context(client=client, workspace_id='ws-1', earlier=EARLIER, request=own)
@@ -375,7 +375,7 @@ ASKED = charge('r-now', None, status='reserved', n=9)       # the charge reserve
 
 
 @pytest.mark.parametrize('business', [True, False], ids=['owner', 'member'])
-def test_s18_326_the_answered_question_is_not_a_count_and_not_an_open_call(business):
+def test_the_answered_question_is_not_a_count_and_not_an_open_call(business):
     c = FakeClient(FIVE + [ASKED], readable={'r-now', *(f'r-{i}' for i in range(5))}, business=business)
     for slip in (TOTAL_THIS, {**TOTAL_THIS, 'filter': {'part': 'conversation'}}):
         got = _own_body(slip, c, 'r-now')
@@ -389,7 +389,7 @@ def test_s18_326_the_answered_question_is_not_a_count_and_not_an_open_call(busin
 
 
 @pytest.mark.parametrize('business', [True, False], ids=['owner', 'member'])
-def test_s18_326_another_open_charge_is_still_named(business):
+def test_another_open_charge_is_still_named(business):
     other = charge('r-w', None, status='reserved', part='work', feature='work.do', model='claude-opus-5-5', n=3)
     c = FakeClient(FIVE + [ASKED, other], readable={'r-now', 'r-w', *(f'r-{i}' for i in range(5))}, business=business)
     got = _own_body(TOTAL_THIS, c, 'r-now')
@@ -407,7 +407,7 @@ def test_s18_326_another_open_charge_is_still_named(business):
     assert (got['count'], got['open']) == (5, 1), got
 
 
-def test_s18_326_all_open_is_no_cost_yet_never_0():
+def test_all_open_is_no_cost_yet_never_0():
     c = FakeClient([ASKED], readable={'r-now'})
     got = _own_body(TOTAL_THIS, c, 'r-now')
     assert got['recorded'] is False and got['why'] == 'open' and 'value_usd' not in got and 'count' not in got
@@ -416,14 +416,14 @@ def test_s18_326_all_open_is_no_cost_yet_never_0():
     assert (got['recorded'], got['why'], got['open']) == (False, 'open', 1), got
 
 
-def test_s18_326_without_the_request_every_open_charge_is_named():
+def test_without_the_request_every_open_charge_is_named():
     c = FakeClient(FIVE + [ASKED], readable={'r-now', *(f'r-{i}' for i in range(5))})
     got = body(TOTAL_THIS, c)
     assert (got['count'], got['open']) == (5, 1)
 
 
 @pytest.mark.parametrize('business', [True, False], ids=['owner', 'member'])
-def test_s18_326_a_total_of_one_feature_still_names_its_own_open_charge(business):
+def test_a_total_of_one_feature_still_names_its_own_open_charge(business):
     """The question's charge is under another feature: it never hides an open charge of the feature asked about."""
     paid = charge('r-p', 0.02, part='work', feature='work.do', n=2)
     other = charge('r-w', None, status='reserved', part='work', feature='work.do', n=3)
@@ -433,7 +433,7 @@ def test_s18_326_a_total_of_one_feature_still_names_its_own_open_charge(business
 
 
 def test_every_time_of_a_lookup_is_on_the_business_clock():
-    """14 Dec: "waits since 16:05" at 18:05. Plant: give the record's own hour to the model."""
+    """Seen on 14 Dec: "waits since 16:05" at 18:05. Plant: give the record's own hour to the model."""
     from services.registry import look
     row = {'title': 'Order 2026-12-14T16:05 gloves', 'created_at': '2026-12-14T16:05:02.117+00:00', 'day': '2026-12-14',
            'parts': [{'at': '2026-12-14T23:30:00Z'}]}

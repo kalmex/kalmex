@@ -1,4 +1,4 @@
-// Go / no-go 5. Right to left: the layout mirrors correctly, cut corners included.
+// Right to left: the layout mirrors correctly, cut corners included.
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { launch, openDemo, layoutOf, noOverlap, shot } from "./helpers.mjs";

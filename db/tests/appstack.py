@@ -64,7 +64,7 @@ class AppStack:
         return Person(email, body['access_token'], body['user']['id'], body.get('refresh_token', ''))
 
     def log_in(self, email: str, password: str = PASSWORD) -> Person:
-        # S87 login lock: through the backend's sign-in route, as the web app signs in
+        # Through the backend's sign-in route, as the web app signs in
         r = self.call('POST', '/auth/password', json={'email': email, 'password': password})
         assert r.status_code == 200, r.text
         b = r.json()

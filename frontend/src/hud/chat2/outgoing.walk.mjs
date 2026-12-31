@@ -1,19 +1,21 @@
-// B5-OUT1, the generated walk of one outgoing item (outbox design review 4.2).
+// The generated walk of one outgoing item.
 // For each kind, from its applicable starts (new;
 // stored waiting; stored failed; adopted from the stream), the real outbox (createOutbox, a clock the test moves, a
 // budget of 4 posts, this browser's storage) and the real reducer are driven through every sequence, to depth 7, of the
-// alphabet: every row of the HTTP answers table of the kind's route (read from the spec) and a post that never answers;
+// alphabet: every row of the HTTP answers table of the kind's route (read from the contract) and a post that never
+// answers;
 // the stream's facts (receipt, receipt and form.answered together, form.answered by its own id alone, by another id,
 // words, an outcome, request.state failed, approval.decided, a keepalive, a replay from
 // 0); the person (tap, Retry, Remove) and a reload. Worlds that reach the same state are walked once (the state holds
-// everything a later step reads), so every sequence is covered. After every step the eight checks of 4.2 run:
+// everything a later step reads), so every sequence is covered. After every step these checks run:
 //   1 each item has one anchor and its place is drawn; at most one live tap item per form
 //   2 "Sent" only after a 2xx of the route's shape or once witnessed
 //   3 a way forward: a drawn item has a control, or is held (its budget ends it), or waits on a request the server has
 //   4 no post after an item ended; an ended item is not in storage
 //   5 idempotence: the same stream state again, or a replay from 0, changes nothing
-//   6 order independence: an answer and a stream fact, in either order, end the same (checked at every state to depth 2)
-//   7 reload equality: a reload draws the same lines and buttons (memory-only ends excepted, REVIEW 2.2)
+//   6 order independence: an answer and a stream fact, in either order, end the same (checked at every state to depth
+//   2)
+//   7 reload equality: a reload draws the same lines and buttons (memory-only ends excepted)
 //   8 one tap id per form until Remove, a new id after it, the old id never posted again
 // 9 the choices are offered only while the form is open (formOpen), and the line "That choice did not go
 //     through. Choose again." only under choices a failed tap gave back; the stream's form.answered of a new tap is
@@ -29,7 +31,7 @@ import { ev, received, routing, words } from './eventFakes.mjs'
 
 const WALK = Object.freeze({ ...BUDGET, posts: 4 })
 // every check runs depth 5 (`npm run test:walk`); the nightly run is depth 7 (`npm run test:walk:nightly`, which sets
-// KALMEX_WALK_DEPTH=7; scripts/walk.mjs). The named test D1 in outgoing.places.test.mjs holds the plant only depth 7 caught.
+// KALMEX_WALK_DEPTH=7; scripts/walk.mjs). A named test in outgoing.places.test.mjs holds the mistake only depth 7 caught.
 const DEPTH = Number(process.env.KALMEX_WALK_DEPTH || 5)
 const DIAMOND_DEPTH = 2
 const KEY = `${OUTBOX_PREFIX}c1`
@@ -146,7 +148,7 @@ const mine = w => live(w).find(i => i.kind === w.kind) || null
 
 function tappableChoice(w) {
   const choice = choicesOf(w.state, 'q1', { me: ME })
-  // the person taps only what the ask's look offers (B5-OUT2: no record of pressed forms outside the look)
+  // the person taps only what the ask's look offers (no record of pressed forms outside the look)
   return pressOf(askLook('q1', w.state, { live: live(w), ended: ended(w) }, !!choice?.tappable), 'choices') ? choice : null
 }
 function personTap(w, choice = tappableChoice(w)) {
@@ -334,8 +336,8 @@ async function idempotent(w, path) {
   assert.equal(w.changes, changes, `5: a change was drawn: ${path.join(' ')}`)
 }
 
-// ends kept in memory only (REVIEW 2.2): already, gone; Remove of a request the stream still holds (B3 adopts it again
-// after a reload); a Stop's, a decision's or (B5-OUT2 F2) a tap's 2xx (the disabled Stop, the disabled buttons or "Sent" until
+// Ends kept in memory only: already, gone; Remove of a request the stream still holds (it is adopted again
+// after a reload); a Stop's, a decision's or a tap's 2xx (the disabled Stop, the disabled buttons or "Sent" until
 // the stream shows it)
 const memoryOnly = i => ['already', 'gone', 'person'].includes(i.end) || (i.end === 'ended' && ['stop', 'decide', 'tap'].includes(i.kind))
 
@@ -352,7 +354,7 @@ async function reloadEqual(w, path) {
   const drawn = l => (l?.line === 'waitingReply' && !l.buttons.length ? 'none' : lookSig(l))
   const looks = list => list.filter(i => !memoryOnly(i)).map(i => [i.id, drawn(lookOf(i, w.state))])
     .filter(([, s]) => s !== 'none').sort()
-  // memory-only ends (REVIEW 2.2): already, gone, and Remove of a request the stream still holds (B3 adopts it again)
+  // Memory-only ends: already, gone, and Remove of a request the stream still holds (it is adopted again)
   const memory = ended(w).some(memoryOnly)
   const here = looks([...live(w), ...ended(w)])
   const there = looks([...other.items(), ...other.ended()])

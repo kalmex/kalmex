@@ -34,6 +34,7 @@
   "open.way": "{name} is open. There you can {what}.",
   "mail.last": "Your last email:",
   "mail.now": "[The newest mail of this chat as it stands now, with what the person changed in it themself: {mail}. To change it, or to write the same once more to or from somebody else, call write_draft with this draft_id and give only what is to be different.]",
+  "customers.called": "[Customers of this business whose name stands in this chat: {names}. find_customers has the rest about them, and every other customer.]",
   "asked": "[Your last answer asked the person back about this wish of theirs: {what}. When their message now answers that, it belongs to that wish: do it now. When it is about something else, answer that.]",
   "place.today": "Today",
   "place.tomorrow": "Tomorrow",

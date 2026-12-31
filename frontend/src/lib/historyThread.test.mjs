@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import en from '../shell/i18n/locales/en.json' with { type: 'json' }
 import he from '../shell/i18n/locales/he.json' with { type: 'json' }
 import { WAITING_FOR_THE_LANGUAGE_SYSTEM } from '../shell/i18n/englishOnly.js'
-import { neverUsed, dirOf, lines, mergeNewest, mergeOlder, streamedReply, t, view } from './historyThread.js'
+import { neverUsed, dirOf, lines, mergeOlder, t, view } from './historyThread.js'
 
 const turn = (n, extra = {}) => [
   { id: `t${n}:message`, turn_id: `t${n}`, role: 'user', mine: true, content: `message ${n}`, state: 'done', pending: false },
@@ -27,17 +27,6 @@ test('paging back through 5,000 messages loses none and doubles none', () => {
   assert.deepEqual(shown.map(m => m.id), all.map(m => m.id))
 })
 
-test('a refreshed newest page updates messages in place and adds a reply after its message', () => {
-  const before = [...turn(1), { id: 't2:message', turn_id: 't2', role: 'user', content: 'still writing', pending: true, state: 'working' }]
-  const after = mergeNewest(before, [
-    { id: 't2:message', turn_id: 't2', role: 'user', content: 'still writing', pending: false, state: 'done' },
-    { id: 't2:reply', turn_id: 't2', role: 'assistant', complete: true, content: 'finished' },
-    ...turn(3),
-  ])
-  assert.deepEqual(after.map(m => m.id), ['t1:message', 't1:reply', 't2:message', 't2:reply', 't3:message', 't3:reply'])
-  assert.equal(after[2].pending, false)
-})
-
 test('a reply that did not finish is never an answer, and offers Retry to its author only once', () => {
   const failed = { id: 't1:reply', turn_id: 't1', role: 'error', complete: false, content: 'Half of the answer that was being', can_retry: true }
   assert.deepEqual(view(failed), { kind: 'not-finished', words: '', retry: true, retried: false })
@@ -51,16 +40,6 @@ test('a reply that did not finish is never an answer, and offers Retry to its au
   assert.equal(shown[1].retry, true)
   const answers = lines([...turn(1), stopped, failed]).filter(l => l.kind === 'answer')
   assert.deepEqual(answers.map(l => l.words), ['reply 1'], 'only the finished reply is an answer')
-})
-
-test('streamed text is dropped when the stream ends with an error', () => {
-  let s = streamedReply(null, { type: 'text', text: 'The week went well in the first' })
-  s = streamedReply(s, { type: 'text', text: ' half' })
-  assert.equal(s.text, 'The week went well in the first half')
-  const failed = streamedReply(s, { type: 'error', message: 'did not finish' })
-  assert.deepEqual([failed.text, failed.done, failed.failed], ['', false, true])
-  const done = streamedReply(s, { type: 'done', result: { reply: 'The week went well.' } })
-  assert.deepEqual([done.text, done.done], ['The week went well.', true])
 })
 
 test('the words of the screen come from the words files, and Hebrew is right to left', () => {
@@ -79,7 +58,7 @@ test('the words of the screen come from the words files, and Hebrew is right to 
   }
 })
 
-test('a reply the AI provider paused shows its plain sentence, not "did not finish" (owner feedback item 48)', () => {
+test('a reply the AI provider paused shows its plain sentence, not "did not finish"', () => {
   const v = view({ role: 'error', complete: false, failure_code: 'provider_paused', can_retry: true,
     content: 'The AI provider has paused requests for a while; Kalmex can answer again in about 2 minutes.' })
   assert.equal(v.kind, 'not-finished')

@@ -1,4 +1,4 @@
-"""Feature 4.1, test 2: inline approvals in the chat, exactly one execution per approval.
+"""Inline approvals in the chat, exactly one execution per approval.
 
 Against the real backend (uvicorn in this process), PostgREST and a migration-built database. The actions
 run through the real registry (services/chat_approvals.py) with a counting fake handler ("test.count"):
@@ -14,7 +14,7 @@ it counts its runs per approval and takes a moment, so overlapping clicks really
 2c  with the flag `chat_approvals` off for the business (an operator switch since the one brain: on without a row,
     switched off per business) the routes answer 404 and nothing runs.
 
-Evidence when KALMEX_WRITE_EVIDENCE=1: docs/evidence/s14/test2-approvals.json.
+Evidence is written when KALMEX_WRITE_EVIDENCE=1.
 """
 from __future__ import annotations
 
@@ -160,7 +160,7 @@ def test_2_ten_actions_approved_and_rejected_with_double_clicks(world):
     REPORT['test_2'] = {'actions': rows, 'approved_exactly_once': approved_ok, 'rejected_never_ran': rejected_ok,
                         'double_runs': doubles, 'later_decisions_refused': late_ok,
                         'runs_after_late_clicks': {str(i + 1): handler.runs[a] for i, a in enumerate(actions)}}
-    print(f"\n[s14 test 2] approved: {[r['runs'] for r in rows if r['decision'] == 'approve']} runs; rejected: "
+    print(f"\n[approvals] approved: {[r['runs'] for r in rows if r['decision'] == 'approve']} runs; rejected: "
           f"{[r['runs'] for r in rows if r['decision'] == 'reject']} runs; doubles: {doubles}; later decisions refused: {late_ok}")
     assert approved_ok and rejected_ok and doubles == 0 and late_ok, rows
     assert sum(handler.runs[a] for a in actions) == 5
@@ -242,6 +242,7 @@ def test_2c_without_the_flag(app_stack):
 
 def test_zz_report(world):
     if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
-        out = ROOT / 'docs' / 'evidence' / 's14' / 'test2-approvals.json'
-        out.write_text(json.dumps({'test': 'S14 test 2 (inline approvals), API level', **REPORT}, indent=1, default=str)
+        out = ROOT / 'docs' / 'evidence' / 'chat-approvals' / 'test2-approvals.json'
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps({'test': 'inline approvals, API level', **REPORT}, indent=1, default=str)
                        + '\n', encoding='utf-8', newline='\n')

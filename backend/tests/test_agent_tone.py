@@ -77,7 +77,7 @@ def test_planted_a_query_in_another_case_is_another_link():
 
 
 def _no_row(at):
-    """A business with no Region row at the instant `at` (S18 - BUSINESS-READ-S1-FIX: the old context block reads the
+    """A business with no Region row at the instant `at` (the context block reads the
     step's one business snapshot)."""
     from services import business_context, workspace_settings
     return business_context.build('ws', workspace_settings.DEFAULT, saved=False, raw={}, name=None, at=at)

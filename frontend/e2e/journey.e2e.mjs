@@ -1,9 +1,9 @@
-// Test 1: a new person signs up, confirms the email and lands in an empty workspace, with 0 console
-// errors, in Chrome, Firefox, WebKit (Safari's engine) and WebKit at phone width.
+// Test 1: a new person signs up, confirms the email, puts the AI key off until later, is welcomed on the main
+// screen and opens the chat, with 0 console errors, in Chrome, Firefox, WebKit (Safari's engine) and WebKit at phone width.
 import { test, expect } from '@playwright/test'
-import { watchConsole, uniqueEmail, fillSignUp, outboxLink, shot, APP } from './helpers.mjs'
+import { watchConsole, uniqueEmail, fillSignUp, outboxLink, home, inside, welcome, shot, APP } from './helpers.mjs'
 
-test('new person: sign up, confirm the email, land in an empty workspace, 0 console errors', async ({ page, isMobile }, info) => {
+test('new person: sign up, confirm the email, the main screen with its welcome, the first chat, 0 console errors', async ({ page, isMobile }, info) => {
   const errors = watchConsole(page)
   const email = uniqueEmail(info.project.name)
 
@@ -24,30 +24,40 @@ test('new person: sign up, confirm the email, land in an empty workspace, 0 cons
   const link = await outboxLink(email, 'signup')
   await page.goto(link)
   await expect(page).toHaveURL(`${APP}/`)                         // the link is used up and out of the address
-  const ws = page.getByTestId('empty-workspace')
-  // the HUD loads its orb and waves after sign-in; Playwright's WebKit on Windows draws WebGL in software, so allow it time
-  await expect(ws).toBeVisible({ timeout: 40_000 })
-  // the workspace's name: on the window's label on a computer, the page title on a phone
-  await expect(isMobile ? page.getByRole('heading', { name: 'Test Studio' }) : ws.getByText('Test Studio')).toBeVisible()
-  // kept light: one short line and one clear action; the details wait behind More
-  await expect(ws.getByText('Your workspace is ready. Talk to Kalmex to begin.')).toBeVisible()
-  if (!isMobile) await expect(ws.getByRole('button', { name: 'Start a conversation' })).toBeVisible()
-  await expect(ws.getByText(/Nothing here yet/)).toBeHidden()
-  await ws.getByRole('button', { name: 'More about Test Studio' }).click()
-  await expect(ws.getByText(/Nothing here yet/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Choose your AI' })).toBeVisible()
+  await shot(page, `${info.project.name}-3-first-setup`)
+  await inside(page)
   await expect(page.getByRole('status').filter({ hasText: 'Email confirmed' })).toBeAttached()
 
+  // the welcome: what the business is set up with, one clear action, the rest behind More
+  const card = await welcome(page)
+  await expect(card.locator('[data-region-notice]')).toContainText('Germany, EUR, week starts on Monday.')
   if (isMobile) {
-    await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible()
     const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
     expect(wide, 'no sideways scrolling on the phone').toBe(false)
   } else {
+    await expect(card.getByText(/Nothing here yet/)).toBeHidden()
+    await card.getByRole('button', { name: 'More about Test Studio' }).click()
+    await expect(card.getByText(/Nothing here yet/)).toBeVisible()
     await expect(page.locator('[data-hud="root"][data-mode="main"]')).toBeVisible()
     await expect(page.locator('[data-orb-ring]')).toBeVisible()
     await expect(page.locator('[data-hud="state-label"]')).toHaveText('STANDBY')
     await expect(page.locator('[data-hud="greeting"]')).toContainText('Dana')
   }
   await page.waitForTimeout(3000)                                  // the orb, fonts and waves finish loading
-  await shot(page, `${info.project.name}-3-workspace`)
+  await shot(page, `${info.project.name}-4-main`)
+
+  // the welcome's action opens an empty chat; it never comes back
+  if (isMobile) {
+    await card.getByRole('button', { name: 'Got it' }).click()
+    await page.getByTestId('deck-chat').click()
+  } else await card.getByRole('button', { name: 'Start a conversation' }).click()
+  await expect(page).toHaveURL(`${APP}/chat`)
+  await expect(page.getByTestId('chat2-input')).toHaveValue('')
+  await expect(page.getByTestId('chat2-request')).toHaveCount(0)
+  await page.goto('/')
+  await expect(home(page)).toBeVisible()
+  await page.waitForTimeout(1500)
+  await expect(page.locator('[data-k-id="workspace"]')).toHaveCount(0)
   expect(errors, 'console errors').toEqual([])
 })

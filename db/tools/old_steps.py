@@ -18,16 +18,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = ROOT / 'supabase' / 'migrations'
 LIST = Path(__file__).with_suffix('.json')
-PUBLIC = re.compile(r'\b(drop|create(?:\s+or\s+replace)?)\s+function\s+(?:if\s+exists\s+)?public\.(\w+)\s*\(', re.I)
+MADE = re.compile(r'\bcreate\s+(?:or\s+replace\s+)?function\s+public\.(\w+)\s*\(', re.I)
+DROPPED = re.compile(r'\bdrop\s+function\s+(?:if\s+exists\s+)?([^;]*);', re.I)          # one statement can name many
+NAME = re.compile(r'\bpublic\.(\w+)\s*\(', re.I)
 PRIVATE = re.compile(r'create\s+(?:or\s+replace\s+)?function\s+kalmex_private\.(\w+)\s*\([^)]*\)\s*returns\s+(\w+)', re.I)
 
 
 def read(text: str) -> dict:
     """{'made': public functions, 'dropped': public functions it drops and does not make again, 'private': functions in
     kalmex_private that are no trigger}"""
-    found = [(m[1].lower() != 'drop', m[2]) for m in PUBLIC.finditer(text)]
-    made = {name for created, name in found if created}
-    return {'made': sorted(made), 'dropped': sorted({name for _, name in found} - made),
+    made = set(MADE.findall(text))
+    dropped = {name for names in DROPPED.findall(text) for name in NAME.findall(names)}
+    return {'made': sorted(made), 'dropped': sorted(dropped - made),
             'private': sorted({name for name, result in PRIVATE.findall(text) if result.lower() != 'trigger'})}
 
 

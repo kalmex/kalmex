@@ -9,6 +9,11 @@ mkdirSync(folder, { recursive: true })
 const computer = [1366, 768], wide = [1920, 1080], phone = [390, 844]
 const mailsOpen = page => page.locator('button[data-number="mails"]').click()
 const dayOpen = page => page.locator('button[data-number="calendar"]').click()
+const readingFails = async page => {
+  await page.locator('[data-number]:not([aria-busy]), [data-mail]').first().waitFor()
+  await page.evaluate(() => { window.answers.today = 'service_failing'; document.dispatchEvent(new Event('visibilitychange')) })
+  await page.locator('[data-as-of]').waitFor()
+}
 const SHOTS = {
   '1-board-1366x768': [computer, { today: FULL }],
   '1-board-1920x1080': [wide, { today: FULL }],
@@ -24,6 +29,12 @@ const SHOTS = {
   '5-zero-1366x768': [computer, { today: ZERO }],
   '5-reading-1366x768': [computer, { today: READING }],
   '5-could-not-read-1366x768': [computer, { today: UNKNOWN }],
+  '5-as-of-1366x768': [computer, { today: ZERO }, readingFails],
+  '5-as-of-1024x700': [[1024, 700], { today: FULL }, readingFails],
+  '5-as-of-phone-390x844': [phone, { today: ZERO, phone: true, landing: true }, readingFails],
+  '5-as-of-phone-360x740': [[360, 740], { today: FULL, phone: true, landing: true }, readingFails],
+  '5-as-of-phone-mails-390x844': [phone, { today: FULL, mails: MAILS, phone: true, landing: true }, async page => { await mailsOpen(page); await readingFails(page) }],
+  '5-nothing-read-phone-390x844': [phone, { today: 'service_failing', phone: true, landing: true }],
   '6-heavy-1366x768': [computer, { today: HEAVY }],
   '6-heavy-mails-1366x768': [computer, { today: HEAVY, mails: HEAVY_MAILS }, mailsOpen],
   '7-phone-390x844': [phone, { today: FULL, phone: true, landing: true }],

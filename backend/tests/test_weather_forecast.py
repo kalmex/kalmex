@@ -69,7 +69,7 @@ def test_weather_does_not_infer_the_city_from_an_address_or_zone(monkeypatch):
 
 
 def test_the_clearly_largest_city_of_a_name_is_meant_and_two_alike_are_asked():
-    """14 Dec: Berlin and New York had no forecast, because more than one place has the name. Plant: only a single match."""
+    """Seen on 14 Dec: Berlin and New York had no forecast, because more than one place has the name. Plant: only a single match."""
     from services.agent.weather import _the_city
     town = lambda name, size, code='PPL', key=None: {'name': name, 'population': size, 'feature_code': code, 'id': key}
     berlin = town('Berlin', 3426354, 'PPLC', 1)
@@ -99,7 +99,7 @@ def test_a_weather_service_that_did_not_answer_once_is_asked_again():
 
 
 def test_a_place_is_one_place_however_it_is_written():
-    """14 Dec: "Haifa, Israel" was "no data". Plant: send the text to the service as it is."""
+    """Seen on 14 Dec: "Haifa, Israel" was "no data". Plant: send the text to the service as it is."""
     from services.agent.weather import _written
     assert _written('Haifa', 'IL') == _written('Haifa, IL', None) == ('Haifa', 'IL', '')
     assert _written('Haifa, Israel', None) == _written('Haifa', 'Israel') == ('Haifa', None, 'Israel')

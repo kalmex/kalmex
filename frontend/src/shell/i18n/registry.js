@@ -1,4 +1,4 @@
-// The language registry (feedback item 47): every language Kalmex knows, in one place. Each one has a
+// The language registry: every language Kalmex knows, in one place. Each one has a
 // code, its native name, a direction, a translation file and an enabled flag. Every language choice in the
 // app (the shell's switch, the business's "language for customers and reports", the sign-in screens) lists
 // only the enabled languages; with one enabled language it still shows, disabled, with the note "More

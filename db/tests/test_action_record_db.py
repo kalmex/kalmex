@@ -102,8 +102,8 @@ def test_local_receipt_exists_before_publish_and_rolls_back_with_write(team, too
             with c.transaction():
                 c.execute('set local role service_role')
                 if tool == 'create_task':
-                    c.execute("insert into public.tasks(user_id,title,created_by,agent,write_claim)"
-                              " values (%s,'Steel',%s,'kalmex',%s)", (ws, owner.user_id, key))
+                    c.execute("insert into public.tasks(user_id,title,created_by,write_claim)"
+                              " values (%s,'Steel',%s,%s)", (ws, owner.user_id, key))
                 else:
                     c.execute("insert into public.kalmex_customers(user_id,name,created_by,write_claim)"
                               " values (%s,'Steel',%s,%s)", (ws, owner.user_id, key))

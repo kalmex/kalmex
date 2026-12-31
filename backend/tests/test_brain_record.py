@@ -1,4 +1,4 @@
-"""B3, the request record and its stream without a database (backend/tests/memory_record.MemoryRecord, stream.follow).
+"""The request record and its stream without a database (backend/tests/memory_record.MemoryRecord, stream.follow).
 
 MemoryRecord keeps the database's rules (db/tests/test_request_record.py proves them on the real database): one answer
 per request, the legal states, the title rule, gapless events and at most one streamed answer per request. The stream
@@ -12,9 +12,9 @@ import uuid
 
 import pytest
 
-from services.brain import events as ev
+from tests import record_events as ev
 from services.brain import stream
-from services.brain.record import RecordRefused, title_of, valid_title
+from services.brain.record import RecordRefused
 from tests.memory_record import MemoryRecord
 
 
@@ -111,11 +111,6 @@ def test_a_four_request_chat_is_busy():
 
 
 def test_the_title_rule():
-    long = 'Please research every solar and storage tender published in Israel during the last quarter of 2026 and more'
-    title = title_of(long)
-    assert valid_title(title) and len(title) <= 80 and long.startswith(title) and long[len(title)] == ' '
-    assert title_of('hi') == 'Background work'
-    assert title_of('line one\nline two') == 'line one line two'
     record = MemoryRecord()
     rid = _rid()
     record.begin(rid, 'x')
@@ -289,7 +284,7 @@ def test_a_long_answer_left_to_its_row_is_filled_in_on_the_stream():
     assert sent['data']['text'] == long
 
 
-# ------------------------------------------------------------------ fix round 2, X1: the ack (or answer) is shown once
+# ------------------------------------------------------------------ the ack (or answer) is shown once
 
 ACK = 'I will search the tenders now.'
 
@@ -369,35 +364,6 @@ def test_the_works_words_after_the_ack_are_streamed_from_their_start_and_the_con
     assert record.live(rid, 'answer', 'more', 'work')['saved'] is False
 
 
-def test_the_saver_saves_nothing_once_closed_even_with_a_save_on_its_way():
-    class Slow(MemoryRecord):
-        def __init__(self):
-            super().__init__(conversation_id='c-slow')
-            self.calls, self.entered = [], threading.Event()
-
-        def live(self, *a, **k):
-            self.entered.set()
-            threading.Event().wait(0.3)          # a slow database
-            self.calls.append(a)
-            return super().live(*a, **k)
-    record = Slow()
-    rid = _rid()
-    record.begin(rid, 'Write it')
-    live = stream.LiveText(rid, 'c-slow')
-    live.add('Some words')
-    saver = stream.Saver(record, live)
-
-    async def run():
-        save = asyncio.create_task(saver.save())
-        await asyncio.to_thread(record.entered.wait, 2)
-        await asyncio.to_thread(saver.close)        # waits for the save on its way
-        done_at_close = len(record.calls)
-        await save
-        await saver.save(force=True)                # after close: nothing
-        return done_at_close
-    assert asyncio.run(run()) == 1 and len(record.calls) == 1
-
-
 def test_a_database_error_that_may_pass_on_a_second_try_is_retry_and_a_wrong_request_is_invalid():
     from services.brain.record import refusal
 
@@ -410,7 +376,7 @@ def test_a_database_error_that_may_pass_on_a_second_try_is_retry_and_a_wrong_req
     assert refusal(Err('57014', 'canceling statement due to statement timeout')).code == 'retry'
     assert refusal(ConnectionError('the server closed the connection')).code == 'retry'
     assert refusal(Err('22023', 'A request needs its id and its chat')).code == 'invalid'
-    # not on the known-final list (fix round 4, DELIVERY-DESIGN.md): its outcome is unknown and it is sent again
+    # not on the known-final list: its outcome is unknown and it is sent again
     assert refusal(Err('PGRST202', 'Could not find the function')).code == 'retry'
     assert refusal(Err('53400', 'busy')).code == 'busy'
     from routers.brain_v2 import _refused

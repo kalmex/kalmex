@@ -35,7 +35,7 @@ def passed(where, **over):
 
 def test_a_job_has_no_person_and_never_gets_the_local_model(monkeypatch):
     """A job with no person (a sweep, a script) reads no local setup and never gets the local model; a search never asks
-    the local hook at all, whoever asks (S10.33 E6 point 6: work of a person on Everything has its own test)."""
+    the local hook at all, whoever asks (work of a person on Everything has its own test)."""
     local_models.forget_facts()
     monkeypatch.setenv('KALMEX_SELF_HOSTED_LOCAL_MODELS', '1')
     monkeypatch.setattr(local_models, 'setup_of', lambda *a, **k: pytest.fail('a job read a local setup'))
@@ -58,7 +58,7 @@ def test_the_pass_is_sealed_and_a_value_the_server_did_not_seal_opens_as_no_pass
     assert local_models.opened_pass(WS, PERSON, {'ciphertext': 'AAAA', 'nonce': 'AAAA', 'key_id': 'k'}) is None
 
 
-# ---- S10.33 E5 and E6: with no cloud model, a model on the person's own computer is a guide that can only talk -----------
+# ---- With no cloud model, a model on the person's own computer is a guide that can only talk -----------
 
 
 def _notes(w, rid):

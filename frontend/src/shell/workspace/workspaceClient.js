@@ -1,13 +1,12 @@
 // The business ("workspace") a person works in, from the backend. One person may
 // belong to several businesses with one sign-in, each with one role: owner, admin or member. This file is
 // the shell's one door to that: which business is open, opening another, making one and renaming it. The
-// rules for remembering the choice (per person, per browser) are S06's: lib/workspace.js.
-//
+// rules for remembering the choice (per person, per browser) are in lib/workspace.js.
 // Contract:
 //   createWorkspaceClient({ backend })   backend: shell/backend/backendClient.js
 //   client.load(user) -> { status: 'ready', workspace }
 //                      | { status: 'onboarding' }   no business to open: the screen that asks for one
-// | { status: 'two-step-setup' | 'two-step-confirm', twoStep }   feature 1.11: an owner or
+// | { status: 'two-step-setup' | 'two-step-confirm', twoStep }   an owner or
 //                        admin must set up two-step sign-in first, or this session must do its second step
 //                      | { status: 'retrying' }                   the service returned 503, or could not check the sign-in
 //                      | { status: 'error', loadError }              the backend could not be reached
@@ -21,7 +20,6 @@
 //   client.deleted()                -> [{ id, name, deleted_at, erase_at }] this owner's deleted businesses, restorable
 //   client.restore(id)              the owner brings one back (within 30 days)
 //   client.security() / signIns() / endSignIn(id) / recoveryCodes() / recover(code)   the person's own account
-//
 // Workspace: { id, name, role, ownerName, email, country, currency, locale, timeZone, language, createdAt, empty }
 // (the business from the backend; the person's country and language from what they gave at sign-up)
 import { regionFor } from './regions.js'

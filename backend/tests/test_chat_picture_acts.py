@@ -1,4 +1,4 @@
-"""S18.376 point 6 (owner, 17 Dec: "Yes, with a card"): saving in a message that carries a picture.
+"""Saving in a message that carries a picture (yes, with a card).
 
 Two marks, never a weaker `tainted`: the pictures the person attached (`picture_input`) and any other outside content
 (`tainted`). A record act is proposed (and then waits for its card, whatever "Always allow" says); `remember` keeps only
@@ -11,7 +11,7 @@ import json
 
 from services import chat_pictures
 from services.stated_facts import chat as facts_chat
-from tests.b5_support import run
+from tests.chat_record_fixtures import run
 from tests.test_chat_pictures import picture_message
 
 CARD = {'name': 'Dana Levi', 'company': 'Levi Bakery', 'phone': '050-111-2222', 'email': 'dana@levi.example'}
@@ -44,7 +44,3 @@ def kept_calls(monkeypatch):
     return calls
 
 
-def test_typed_value_reads_only_the_persons_words():
-    assert chat_pictures.typed_value('Remember that I am 32 years old', {'value': '32 years old'})
-    assert not chat_pictures.typed_value('Remember this', {'value': '4471-22'})
-    assert not chat_pictures.typed_value('Remember this', {'value': ''})

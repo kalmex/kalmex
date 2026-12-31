@@ -1,12 +1,12 @@
 """The key vault: a workspace's API keys and connection tokens, encrypted by the backend.
 
     from services import vault
-    vault.put('TELEGRAM_BOT_TOKEN', value)        # owners and admins (the route checks the role,
+    vault.put('ANTHROPIC_API_KEY', value)         # owners and admins (the route checks the role,
                                                   #   the database row rules refuse anyone else)
-    vault.read('TELEGRAM_BOT_TOKEN')              # the plain value, for the SERVER to use; never
+    vault.read('ANTHROPIC_API_KEY')              # the plain value, for the SERVER to use; never
                                                   #   put it in a response, a log or an error
     vault.listing()                               # names, hints and status only (what screens show)
-    vault.remove('TELEGRAM_BOT_TOKEN')
+    vault.remove('ANTHROPIC_API_KEY')
 
 Encryption: AES-256-GCM with a fresh 96-bit nonce per value; the associated data binds each value to
 its workspace, its name and the master key id, so a value copied to another row or business does not
@@ -23,14 +23,12 @@ when the right master key is back; else an owner or admin enters it again.
 
 Every decrypted value is registered with the log redaction (voice_worker/log_security.py) and the
 response guard (`SecretScrubber`), so a key that slips into a log line, an error report or an answer to its
-own business is masked before it leaves the process. Connection tokens (feature 5.1, conn:<id>:...) are
+own business is masked before it leaves the process. Connection tokens (conn:<id>:...) are
 registered in a bounded set of the newest (RECENT_TOKENS) and masked by their provider's token shape.
 """
 from __future__ import annotations
 
 import base64
-import hashlib
-import hmac
 import logging
 import os
 import re
@@ -132,11 +130,6 @@ def active_key() -> MasterKey:
     return ring[0]
 
 
-def new_master_key() -> str:
-    """A fresh master key in the KALMEX_VAULT_KEYS format (for operators; printed by scripts only)."""
-    return base64.b64encode(secrets.token_bytes(32)).decode()
-
-
 # ------------------------------------------------------------------ the cipher
 
 def _aad(workspace_id: str, name: str, key_id: str) -> bytes:
@@ -182,23 +175,13 @@ def seal_resume(workspace_id: str, kind: str, row_id: str, field: str, value: di
     from services.ai.sealed import open_tree
 
     name = _resume_name(kind, row_id, field)
-    # the resume codec (design review 4): resume state is encrypted, never shown; the model's words in it (a round's
+    # the resume codec: resume state is encrypted, never shown; the model's words in it (a round's
     # text) are read here only to be encrypted, and come back sealed when the work goes on
     return {'resume_version': 1, **encrypt(workspace_id, name, json.dumps(open_tree(value), allow_nan=False))}
 
 
-def seal_job_checkpoint(workspace_id: str, kind: str, job_id: str, context: dict | None) -> dict:
-    """A saved job's context with its resume checkpoint sealed (the agent's task and run jobs, the only kinds that
-    resume from one): a copy, the caller's dict untouched. Kalmex code beside the resume codec, so the old job store
-    (services/durable_jobs.py) only calls it."""
-    context = dict(context or {})
-    if kind in ('agent_task', 'agent_run') and 'checkpoint' in context:
-        context['checkpoint'] = seal_resume(workspace_id, 'job', job_id, 'context', context['checkpoint'])
-    return context
-
-
 def open_resume(workspace_id: str, kind: str, row_id: str, field: str, envelope: dict) -> dict:
-    """Refuse legacy plaintext, misplaced envelopes, and corrupt or unreadable state."""
+    """Refuse plain text, misplaced envelopes, and corrupt or unreadable state."""
     import json
 
     if not isinstance(envelope, dict) or envelope.get('resume_version') != 1:
@@ -210,16 +193,6 @@ def open_resume(workspace_id: str, kind: str, row_id: str, field: str, envelope:
     if not isinstance(payload, dict):
         raise ResumeError('Saved work could not be resumed.')
     return payload
-
-
-def lookup_hashes(name: str, value: str) -> list[str]:
-    """The keyed hashes of a presented value under every master key of this server (a callback looks
-    its workspace up by them; the active key's hash is the one stored for new values)."""
-    out = []
-    for key in key_ring():
-        lk = hmac.new(key.key, b'kalmex-vault-lookup-v1', hashlib.sha256).digest()
-        out.append(hmac.new(lk, f'{name}\0{value}'.encode(), hashlib.sha256).hexdigest())
-    return out
 
 
 def hint(value: str) -> str:
@@ -239,7 +212,7 @@ _patterns: dict = {}                            # workspace -> its compiled patt
 # A shorter value is not masked in answers: it can be an ordinary word (a field name, "true", a placeholder), and
 # masking that would break the answer. Real keys and tokens are longer.
 MASKED_FROM = 16
-# Connection tokens (feature 5.1, names conn:<id>:access and conn:<id>:refresh) change every hour per
+# Connection tokens (names conn:<id>:access and conn:<id>:refresh) change every hour per
 # connection: they are not kept for good (a list that grew with every refresh rebuilt its pattern for every
 # new token, about 3 s per response at 20,000). The RECENT_TOKENS newest are masked exactly; every token of
 # a known provider is masked by its shape (voice_worker/log_security.TOKEN_SHAPE) however old it is.
@@ -415,8 +388,7 @@ def check_name(name: str):
         raise VaultError('a key name is a letter, then up to 79 letters, digits, _ . : or -')
 
 
-def put(name: str, value: str, workspace_id: Optional[str] = None, person_id: Optional[str] = None,
-        lookup: bool = False) -> dict:
+def put(name: str, value: str, workspace_id: Optional[str] = None, person_id: Optional[str] = None) -> dict:
     """Store (or replace) one key, encrypted with the active master key. Returns its listing row."""
     from datetime import datetime, timezone
     from services.supabase_client import get_supabase
@@ -431,8 +403,8 @@ def put(name: str, value: str, workspace_id: Optional[str] = None, person_id: Op
     shown = hint(value)
     # the database checks the role (owners and admins) and stores it with who stored it
     get_supabase().rpc(PUT_FUNCTION, {'p_user': ws, 'p_name': name, 'p_ciphertext': sealed['ciphertext'],
-                                      'p_nonce': sealed['nonce'], 'p_master': sealed['key_id'], 'p_hint': shown,
-                                      'p_lookup': lookup_hashes(name, value)[0] if lookup else None}).execute()
+                                      'p_nonce': sealed['nonce'], 'p_master': sealed['key_id'],
+                                      'p_hint': shown}).execute()
     _remember(ws, value, name)
     forget(ws)
     return {'name': name, 'hint': shown, 'status': 'ok', 'key_id': sealed['key_id'],
@@ -451,7 +423,7 @@ def remove(name: str, workspace_id: Optional[str] = None) -> bool:
 
 def listing(workspace_id: Optional[str] = None, names: Optional[list[str]] = None, *, client=None) -> list[dict]:
     """Names, hints, master key ids and status of the workspace's keys; never a value. `names`: only these keys, for
-    a caller that shows a fixed set (S18.317: the database is asked for the rows that are used)."""
+    a caller that shows a fixed set (the database is asked for the rows that are used)."""
     from services.supabase_client import get_supabase
     ws = _workspace(workspace_id)
     db = client if client is not None else get_supabase()
@@ -460,20 +432,6 @@ def listing(workspace_id: Optional[str] = None, names: Optional[list[str]] = Non
         query = query.in_('name', names)
     rows = query.order('name').execute().data or []
     return [{k: r.get(k) for k in ('name', 'hint', 'status', 'key_id', 'updated_at', 'updated_by')} for r in rows]
-
-
-# ------------------------------------------------------------------ callbacks find their workspace
-
-def workspace_for(name: str, presented: str) -> Optional[str]:
-    """The workspace whose stored key `name` equals the value a callback presented, found by its keyed
-    hash (nothing is decrypted). None when no workspace or more than one holds it (fail closed)."""
-    from services.supabase_client import lookup_client
-    if not presented or not configured():
-        return None
-    rows = (lookup_client('vault').table(TABLE).select('user_id,status').eq('name', name)
-            .in_('lookup_hash', lookup_hashes(name, presented)).limit(2).execute().data or [])
-    rows = [r for r in rows if r.get('status') == 'ok']
-    return str(rows[0]['user_id']) if len(rows) == 1 else None
 
 
 # ------------------------------------------------------------------ start-up check and rotation
@@ -514,7 +472,7 @@ ROTATION_PASSES = 5
 
 def rotate(workspace_id: Optional[str] = None, passes: int = ROTATION_PASSES) -> dict:
     """Re-encrypt every value (of one workspace, or all) that is not under the active master key, with
-    the active key, and refresh its lookup hash. Values no key opens are left as they are (needs
+    the active key. Values no key opens are left as they are (needs
     re-entry). Trusted scope only (job or admin).
 
     No write is ever lost. Each re-encrypted value replaces the row only while the row still holds the
@@ -530,7 +488,7 @@ def rotate(workspace_id: Optional[str] = None, passes: int = ROTATION_PASSES) ->
     db = get_supabase()              # the start-up or admin scope's trusted client
 
     def rows(older_only: bool) -> list[dict]:
-        query = db.table(TABLE).select('id,user_id,name,ciphertext,nonce,key_id,lookup_hash,status')
+        query = db.table(TABLE).select('id,user_id,name,ciphertext,nonce,key_id,status')
         if workspace_id:
             query = query.eq('user_id', str(workspace_id))
         if older_only:
@@ -555,8 +513,6 @@ def rotate(workspace_id: Optional[str] = None, passes: int = ROTATION_PASSES) ->
                 continue
             sealed = encrypt(str(row['user_id']), row['name'], value, key)
             change = {**sealed, 'status': 'ok', 'updated_at': datetime.now(timezone.utc).isoformat()}
-            if row.get('lookup_hash'):
-                change['lookup_hash'] = lookup_hashes(row['name'], value)[0]
             done = (db.table(TABLE).update(change).eq('id', row['id']).eq('key_id', row['key_id'])
                     .eq('ciphertext', row['ciphertext']).execute().data) or []
             if done:

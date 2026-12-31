@@ -19,10 +19,6 @@ logger = logging.getLogger(__name__)
 
 def _mark(user_id: str, key: str, period: str) -> bool:
     summary = f'{key}:{period}'
-    table = get_supabase().table('activity')
-    # marks written before the id was fixed have an id of their own
-    if table.select('id').eq('user_id', user_id).eq('kind', 'fired').eq('summary', summary).limit(1).execute().data:
-        return False
     try:
         get_supabase().table('activity').insert({
             'id': str(uuid.uuid5(uuid.UUID(user_id), 'fired:' + summary)), 'user_id': user_id, 'kind': 'fired',

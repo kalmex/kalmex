@@ -14,7 +14,7 @@ A recipient is compared WHOLE against the addresses, phone numbers and values pa
 `known(texts)` collects these from tool results and messages; `matches(recipient, known)` is the only test. This
 is the wide reading: it decides whether a recipient is seen at all (a card or a refusal), never an automatic send.
 
-The plain reading (S18 - B6-P2, folded RECIPIENT-WORDS and RECIPIENT-WORDS-FIX; DESIGN 5.3) decides what counts as
+The plain reading decides what counts as
 the person's own words for an automatic send, and later for the source `person` of an envelope. The rule is an
 allowlist over the raw text (no NFKC, no JSON decoding of a person's message), never a list of bad characters:
 
@@ -33,8 +33,8 @@ allowlist over the raw text (no NFKC, no JSON decoding of a person's message), n
 
 `plain_reading(texts)` reads it; `checked(recipient, reading)` returns the exact address, number or name it
 checked (None when it is not plainly there), so the address checked is the address used. `source(recipient, texts)` names the
-source of DESIGN 4.3: `person` (plain), `person_unplain` (written whole but not plainly: marks, quotes, folds,
-direction), or None. `envelope_addresses(value)` is the one reader of an envelope's address field (DESIGN 4.4, O6):
+source: `person` (plain), `person_unplain` (written whole but not plainly: marks, quotes, folds,
+direction), or None. `envelope_addresses(value)` is the one reader of an envelope's address field:
 canonical ASCII addresses, the domain in lower case and the local part kept, a display name with no address in it.
 """
 from __future__ import annotations
@@ -359,7 +359,7 @@ def _domain_lower(address: str) -> str:
 
 
 def source(recipient, texts) -> str | None:
-    """DESIGN 4.3 for the person's own messages: `person` when written plainly, `person_unplain` when written whole
+    """Where the person's own messages name the recipient: `person` when written plainly, `person_unplain` when written whole
     but not plainly (quotes, marks, folds, direction), else None (never a part of a longer word)."""
     texts = [texts] if isinstance(texts, str) else [t for t in texts or [] if isinstance(t, str)]
     if checked(recipient, plain_reading(texts)) is not None:
@@ -389,7 +389,7 @@ def source(recipient, texts) -> str | None:
     return None
 
 
-# ================================================================== the envelope's address field (DESIGN 4.4, O6)
+# ================================================================== the envelope's address field
 
 class AddressRefused(ValueError):
     """An address field that cannot stand on an envelope, with its plain code."""
@@ -478,7 +478,7 @@ def canonical(recipient) -> str | None:
         if MIN_DIGITS <= len(digits) <= MAX_DIGITS:
             if recipient.startswith('+') and digits.startswith('0'):
                 # `+0...` is no country code: it is read as written, never as the local number without the `+`
-                # (delta check L-c), so it is known only when the records hold that exact form
+                # so it is known only when the records hold that exact form
                 return f'tel:+{digits}'
             number = phone_of(recipient)
             return f'tel:{number}' if number else None

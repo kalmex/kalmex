@@ -39,7 +39,7 @@ def _flags_refreshed():
 
 
 def test_a_business_nobody_named_by_hand_trashes_and_restores_a_chat(authored_chat):
-    """S18.335: trash has no rollout switch. A business that was never switched on by hand (this one has no flag row
+    """Trash has no rollout switch. A business that was never switched on by hand (this one has no flag row
     of its own) trashes a chat and gets it back, in the stage with and without the files waiting for review."""
     stack, owner, _, workspace, chat = authored_chat
     with psycopg.connect(stack.stack.dsn(), autocommit=True) as db:
@@ -96,9 +96,8 @@ def test_private_notice_has_no_cross_person_reader(authored_chat):
 
 
 @pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_release_n_is_never_ready_without_final_policies(new_db, monkeypatch):
+def test_release_n_is_never_ready_without_final_policies(new_db):
     _, dsn = new_db
-    monkeypatch.setenv('KALMEX_APPLY_REVIEW', '1')
     migrate.apply_release(dsn, shim=True, until='20261128210800', log=lambda *_: None)
     with psycopg.connect(dsn) as db:
         db.execute("""
@@ -184,8 +183,7 @@ def test_reviewed_trash_policies_cover_authenticated_chat_content(new_db):
                 select distinct table_name
                 from kalmex_private.chat_erase_sources
                 where schema_name = 'public'
-                  and (treatment <> 'K' or table_name in ('kalmex_chat_results', 'kalmex_memory_vectors'))
-                union select 'kalmex_conversation_fact_events'
+                  and (treatment <> 'K' or table_name = 'kalmex_chat_results')
             ), commands as (
                 select t.table_name, c.command
                 from content t cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) c(command)
@@ -303,19 +301,14 @@ def test_erase_audit_counts_refuse_text(authored_chat):
 
 # These tables contain chat data or provenance without a named database foreign key.
 JSON_OR_LEGACY_LINKS = (
-    'agent_questions',
     'ai_request_log',
     'kalmex_chat_directory',
     'kalmex_chat_sessions',
-    'kalmex_chat_reviews',
     'kalmex_chat_blob_cleanup',
     'kalmex_jobs',
     'kalmex_job_actions',
-    'kalmex_memory_vectors',
-    'kalmex_session_receipts',
     'kalmex_usage_ledger',
     'kalmex_service_logs',
-    'kalmex_work_spend',
     'leases',
     # the conversation role's released holders: a request id and a worker name, no foreign key
     'front_released',
@@ -354,8 +347,7 @@ def test_chat_erase_registry_covers_existing_and_new_text_columns(new_db):
     migrate.apply_release(dsn, shim=True, log=lambda *_: None)
     with psycopg.connect(dsn) as db:
         links = list(JSON_OR_LEGACY_LINKS)
-        if db.execute("select to_regprocedure('kalmex_private.chat_trash_access_ready()')").fetchone()[0]:
-            links.append('kalmex_conversation_fact_events')
+        assert {name for name, in db.execute('select relname from pg_class where relname = any(%s)', (links,))} == set(links)
         actual = set(db.execute(CHAT_COLUMNS, (links,)))
         recorded = set(db.execute(
             'select schema_name, table_name, column_name from kalmex_private.chat_erase_sources'
@@ -382,10 +374,6 @@ def test_reviewed_lifecycle_hides_claims_restores_and_scrubs_outbox(authored_cha
                         'Copied chat text: ' || %s, now(), %s) returning id
             """, (workspace, job, status, status)).fetchone()[0]
 
-        memory, = db.execute(
-            "insert into public.memories (user_id, content, chat_id) values (%s, 'Learned value', %s) returning id",
-            (workspace, chat),
-        ).fetchone()
         completed, original_title, original_request = db.execute(
             "select id, title, inputs->>'request' from public.kalmex_chat_results where job_id = %s", (job,),
         ).fetchone()
@@ -418,27 +406,12 @@ def test_reviewed_lifecycle_hides_claims_restores_and_scrubs_outbox(authored_cha
         """, (turn, workspace, chat, owner.user_id))
         db.execute("update public.kalmex_requests set state = 'failed' where id = %s", (turn,))
         db.execute("""
-            insert into public.kalmex_conversation_facts (user_id, conversation_id, turn_id, scope, key, value, evidence)
-            values (%s, %s, %s, 'business', 'local-test', 'Learned value', 'Copied chat text')
-        """, (workspace, chat, turn))
-        db.execute("""
-            insert into public.kalmex_conversation_fact_events (user_id, turn_id, scope, key, value, action, evidence)
-            values (%s, %s, 'business', 'local-test', 'Learned value', 'remembered', 'Copied chat text')
-        """, (workspace, turn))
-        db.execute("""
             insert into public.kalmex_stated_facts
                 (user_id, scope, subject, label, value, authority, source_kind, source_thread_id,
                  source_turn_id, source_quote, stated_at, stated_by, stated_by_role)
             values (%s, 'business', 'local-test', 'Item', 'Learned value', 4, 'chat', %s, %s,
                     'Copied chat text', now(), %s, 'owner')
         """, (workspace, chat, turn, owner.user_id))
-        for kind in ('task', 'loop', 'record'):
-            table = psycopg.sql.Identifier(f'kalmex_owner_{kind}_receipts')
-            db.execute(psycopg.sql.SQL("""
-                insert into public.{} (user_id, conversation_id, work_id, revision, job_id, plan, receipt)
-                values (%s, %s, gen_random_uuid(), 1, %s, %s, %s)
-            """).format(table), (workspace, chat, job, '{"excerpt":"Copied chat text"}',
-                                 '{"excerpt":"Copied chat text"}'))
         receipt, = db.execute("""
             insert into public.kalmex_agent_receipts
                 (user_id, conversation_id, job_id, author_id, outcome_key, action, kind, status,
@@ -494,8 +467,6 @@ def test_reviewed_lifecycle_hides_claims_restores_and_scrubs_outbox(authored_cha
             outbox_rpc = rest(stack, 'POST', 'rpc/kalmex_chat_outbox_list', member.token, workspace,
                               content=json.dumps({'p_user': workspace}))
             assert outbox_rpc.status_code == 404, outbox_rpc.text
-            direct = db.execute('select public.kalmex_chat_summaries_search(%s)', (workspace,)).fetchone()[0]
-            assert all(row['id'] != chat for row in direct['items'])
             assert db.execute('select public.kalmex_outbox_due(%s, now())', (workspace,)).fetchone() == ([],)
             assert db.execute('select public.kalmex_outbox_claim(%s, %s, now())', (workspace, held)).fetchone() == (None,)
             assert stack.call('POST', f'/chats/{chat}/restore', member.token, workspace=workspace).status_code == 404
@@ -523,9 +494,6 @@ def test_reviewed_lifecycle_hides_claims_restores_and_scrubs_outbox(authored_cha
                 'sent', {}, '',
             )
             assert db.execute('select 1 from public.kalmex_outbox where id = %s', (held,)).fetchone() is None
-            assert db.execute('select chat_id, content from public.memories where id = %s', (memory,)).fetchone() == (
-                None, 'Learned value',
-            )
             assert db.execute("select title, inputs->>'request' from public.kalmex_chat_results where id = %s",
                               (completed,)).fetchone() == (original_title, original_request)
             assert db.execute('select action, status, summary, detail, turn_id, request_id '
@@ -561,41 +529,23 @@ def test_reviewed_lifecycle_hides_claims_restores_and_scrubs_outbox(authored_cha
             _flags_refreshed()
 
 
-def test_multi_chat_review_survives_and_late_chat_writes_are_refused(authored_chat):
+def test_late_writes_into_an_erased_chat_are_refused(authored_chat):
     stack, owner, _, workspace, _ = authored_chat
-    opened = [stack.call('POST', '/brain/v2/chats', owner.token, workspace=workspace) for _ in range(2)]
-    assert all(r.status_code == 201 for r in opened)
-    chat, other = (r.json()['conversation_id'] for r in opened)
+    opened = stack.call('POST', '/brain/v2/chats', owner.token, workspace=workspace)
+    assert opened.status_code == 201, opened.text
+    chat = opened.json()['conversation_id']
     with psycopg.connect(stack.stack.dsn(), autocommit=True) as db:
         if not db.execute("select to_regprocedure('kalmex_private.chat_trash_access_ready()')").fetchone()[0]:
             pytest.skip('requires release N+1')
-        review, = db.execute("""
-            insert into public.kalmex_chat_reviews
-                (id, user_id, author_id, question, answer, error, coverage, status)
-            values (gen_random_uuid(), %s, %s, 'Removed text', 'Combined answer includes removed text', '',
-                    jsonb_build_object('chat_ids', jsonb_build_array(%s::text, %s::text)), 'ready')
-            returning id
-        """, (workspace, owner.user_id, chat, other)).fetchone()
-        unrelated, = db.execute("""
-            insert into public.kalmex_chat_reviews (id, user_id, author_id, question, answer, coverage)
-            values (gen_random_uuid(), %s, %s, 'Another question', 'Another answer', '{"chat_ids":"old-format"}')
-            returning id
-        """, (workspace, owner.user_id)).fetchone()
         db.execute("""
             insert into public.kalmex_chat_trash (user_id, chat_id, author_id, trashed_by)
             values (%s, %s, %s, %s)
         """, (workspace, chat, owner.user_id, owner.user_id))
         assert trash_rpc(stack, 'erase', owner, workspace, p_chat=chat)['outcome'] == 'erased'
-        assert db.execute('select coverage, question, answer, error from public.kalmex_chat_reviews where id = %s',
-                          (review,)).fetchone() == ({'chat_ids': [other]}, '', '', '')
-        assert db.execute('select answer from public.kalmex_chat_reviews where id = %s',
-                          (unrelated,)).fetchone() == ('Another answer',)
         db.execute('set role service_role')
         statements = (
             ("insert into public.kalmex_conversation_sources (id, user_id, conversation_id, name, sha256, mime) "
              "values (gen_random_uuid(), %s, %s, 'Late text', repeat('b',64), 'text/plain')", (workspace, chat)),
-            ("insert into public.kalmex_work_context (user_id, conversation_id, work_id, sequence, record) "
-             "values (%s, %s, gen_random_uuid(), 1, '{\"text\":\"Late text\"}')", (workspace, chat)),
             ("insert into public.kalmex_research_records (user_id, conversation_id, author_id, query, result, answer) "
              "values (%s, %s, %s, 'Late text', '{}', 'Late text')", (workspace, chat, owner.user_id)),
         )
@@ -1029,7 +979,7 @@ def test_lifecycle_operation_finishes_while_a_reply_writer_has_a_turn(authored_c
 
 
 @pytest.mark.parametrize('state', ['received', 'working'])
-def test_legacy_delete_refuses_live_requests_during_compatibility(authored_chat, state):
+def test_a_chat_with_a_live_request_does_not_go_to_the_trash(authored_chat, state):
     stack, owner, _, workspace, _ = authored_chat
     with psycopg.connect(stack.stack.dsn(), autocommit=True) as db:
         if db.execute("select to_regprocedure('kalmex_private.reject_erased_chat_insert()')").fetchone()[0] is None:
@@ -1055,10 +1005,8 @@ def test_legacy_delete_refuses_live_requests_during_compatibility(authored_chat,
             """, (workspace, turn, chat, owner.user_id))
             db.execute("update public.kalmex_requests set state = 'working', outcome = 'delegate' where id = %s",
                        (turn,))
-        reply = rest(stack, 'POST', 'rpc/kalmex_chat_delete', owner.token, workspace,
-                     content=json.dumps({'p_user': workspace, 'p_chat': str(chat)}))
-        assert reply.status_code >= 400, f'Legacy delete unexpectedly returned HTTP {reply.status_code}'
-        assert reply.json()['code'] == '55000', reply.text
+        assert trash_rpc(stack, 'trash', owner, workspace, p_chat=str(chat))['outcome'] == 'busy'
+        assert db.execute('select 1 from public.kalmex_chat_trash where chat_id = %s', (chat,)).fetchone() is None
         assert db.execute('select 1 from public.kalmex_chat_sessions where id = %s', (chat,)).fetchone() == (1,)
 
 
@@ -1077,7 +1025,7 @@ def _mark(db, workspace, person):
 
 
 def test_trash_and_restore_tell_every_reader_of_the_chat_live(authored_chat):
-    """S14 - CHAT-TRASH-LAND-FIX (check M1): trash and restore change who may see a chat, so they write a chats.chats note
+    """Trash and restore change who may see a chat, so they write a chats.chats note
     to everyone who could read it a moment before (trash: a note naming nothing, readable although the chat is now
     hidden) and to its readers again (restore: a note naming the chat). Author and a member of a shared chat; a member
     of a private chat gets nothing. The screens read the chat list again on chats.chats (ChatsWindow, useLive), and what
@@ -1120,11 +1068,10 @@ def test_trash_and_restore_tell_every_reader_of_the_chat_live(authored_chat):
 
 
 def test_every_chat_item_of_a_trashed_chat_answers_with_the_one_outcome(authored_chat):
-    """S14 - CHAT-TRASH-LAND-FIX (check M3): a chat item opened by its own id (a saved Result and its share link, a
+    """A chat item opened by its own id (a saved Result and its share link, a
     job's receipt, the chat itself) answers the author and a member alike with the one outcome while its chat is in
     the trash, the same as an item that never existed: 404 `unavailable`, never words of its own (backend
-    services/chat_outcome.py; the routes are found by backend/tests/test_chat_item_outcome.py). A job's receipt by its
-    id (/usage/jobs/{job_id}/receipt) is no longer a door: core-dev removed that route with registry slice 2."""
+    services/chat_outcome.py; the routes are found by backend/tests/test_chat_item_outcome.py). """
     import uuid
     stack, owner, _, workspace, _ = authored_chat
     member = stack.sign_up()

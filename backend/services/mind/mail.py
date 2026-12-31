@@ -198,7 +198,7 @@ async def mailboxes(ctx) -> list[str]:
 
 
 async def _choices(ctx, body, drafting=False):
-    """The mailboxes this can leave through, the likely one first. `drafting`: none is needed yet (owner, 27 Dec 2026: "write an email" is a
+    """The mailboxes this can leave through, the likely one first. `drafting`: none is needed yet ("write an email" is a
     draft; a new installation has no mailbox, and its first offer was refused for that)."""
     try:
         rows = await to_thread(google.connections, ctx, google.DRAFTS)
@@ -234,7 +234,7 @@ def _addressed(to) -> list:
 async def _direct(ctx, to) -> tuple[list, list]:
     """The receivers of a new mail, and those of them the person has to look at: not typed or saved by them, no customer, no sender met in
     this chat, never written to. A mail somebody sent can bring such an address, so it stands marked on the card where the person sends;
-    no draft is refused for it (owner's test, 27 Dec 2026: they typed the name without "@gmail.com" and got no draft)."""
+    no draft is refused for it (seen in use, 27 Dec 2026: they typed the name without "@gmail.com" and got no draft)."""
     from services import customers
     values = to if isinstance(to, list) else [to]
     addresses = gmail._addresses([address for value in values
@@ -311,7 +311,7 @@ def _their_words(ctx, quote) -> bool:
 async def whole(args: dict, ctx) -> dict:
     """A mail as a model gives it, made to what it stands for, the same for every model. Who it goes to can be a name. A change of a mail that is there
     keeps every part that was not asked for: files come beside those it has, and its text changes together with something else only when the model
-    names the person's words that ask for it (owner's test, 28 Dec 2026: a picture was asked for, and the letter came back with other words). One
+    names the person's words that ask for it (seen in use, 28 Dec 2026: a picture was asked for, and the letter came back with other words). One
     that was sent already is written once more, as it was. `ctx.told`: what the model has to know of it."""
     args, quote, less, another = dict(args), args.get('text_asked'), args.get('remove_files'), args.get('another') is True
     for key in ('text_asked', 'remove_files', 'another'):

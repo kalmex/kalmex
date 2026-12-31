@@ -1,4 +1,4 @@
-"""The one ledger of the links a page read may open (MERGE-BRAIN-WAVE fix round 3, BRAIN-TRUST).
+"""The one ledger of the links a page read may open.
 
 A link is opened only when the ledger of the turn or the job holds it. Every entry keeps where it came from:
 
@@ -27,18 +27,18 @@ host. The ledger keeps no words and compares no text.
   path     '/' when empty; the escapes of letters that need none are written out, the case is kept
   query    the same escapes written out, the case is kept; the fragment is dropped (it is never sent)
   refused  a user name or a password (@), a backslash, a percent sign in the host, a space or a control character,
-           another scheme, a host that has no IDNA form, and (fix round 5) an invisible character anywhere in it,
+           another scheme, a host that has no IDNA form, and an invisible character anywhere in it,
            written out or as an escape (a direction mark, a zero-width character, any other format character:
            Unicode category Cf; refused, never dropped), a step of the path that is `.` or `..`, and an address
            whose text does not read back as the same five parts
 
-The one text of an address (fix round 5). `Address.text` writes the five parts as one string, and `address_of` gives
+The one text of an address. `Address.text` writes the five parts as one string, and `address_of` gives
 an Address only when that string reads back as the same Address. The gate hands the page reader that string and
 nothing else (never the string the model wrote), so the ledger and the reader cannot read two hosts out of one
 string. The reader refuses any other form and asserts that it requests the same five parts (services/page_reader.py).
 
 A link is cut out of a text (a message, a request) as a whole word, and what a word is and what is taken off it is
-decided in one place (services/agent/words.py, BRAIN-LINKS). An invisible mark (Unicode Cf: a direction mark a Hebrew
+decided in one place (services/agent/words.py). An invisible mark (Unicode Cf: a direction mark a Hebrew
 keyboard puts after a link) at the two ends of that word is not part of the link and is taken off with the closing
 punctuation; one inside the word is never taken off and the word is never split there, so "kalmex<mark>shop.co.il"
 is refused whole and never read as shop.co.il. A direction control (an embedding, an override or an isolate) is
@@ -244,10 +244,6 @@ class TrustedLinks:
             return None
         entry = self._entries.get(want)
         return entry['source'] if entry else self._typed.get(want)
-
-    def refused_in(self, text: str) -> list[str]:
-        """The links written in a text that the ledger does not hold."""
-        return [u for u in _links_in(text) if not self.allows(u)]
 
     # ------------------------------------------------------------------ kept as data
     def dump(self, *, include_typed=False) -> list[dict]:

@@ -62,7 +62,7 @@ def bounds(now, zone, period, week_start=0):
 def membership(client, metric, workspace):
     """The team's size and the business itself, from the person's own list of businesses: the guarded function the
     business switcher calls. The person's own token cannot read workspace_members or workspaces (the hosted database
-    grants the signed-in role no SELECT on them: FACTS-READ-FIX), so the tables are never read here. The list holds
+    grants the signed-in role no SELECT on them), so the tables are never read here. The list holds
     each business the person belongs to with its member count; a business that is not on it is not counted."""
     rows = [r for r in client.rpc(LIST, {}).execute().data or [] if str(r.get('id')) == str(workspace)]
     if len(rows) != 1:
@@ -165,7 +165,7 @@ def external(metric, workspace, result, now):
     from services.connectors.google import endpoints, _client
     from services.private_account_access import require_owner
     service = 'calendar'
-    try:                                # the one door, for the run's author (fix 2: no author, no read)
+    try:                                # the one door, for the run's author (no author, no read)
         require_owner(workspace, 'calendar')
     except PermissionError:
         return dict(result, state='not_available')

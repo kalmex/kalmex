@@ -41,7 +41,7 @@ function Opened({ name, entranceCheck, onConnectionsView, connectionsOn = false,
   const bar = { onBack, onClose }
   const [area, part, id] = partsOf(name)
   if (area === 'businesses') return <BusinessesWindow connectionsOn={connectionsOn} onSignOut={onSignOut} />
-  // one page for the connected accounts (owner, 27 Dec: two pages had the name Connections); an old link to the other one lands here
+  // one page for the connected accounts, so that only one page has the name Connections; an old link to the other one lands here
   if (area === 'connections' || (area === 'settings' && part === 'connections')) return <ConnectionsWindow {...bar} onView={onConnectionsView} />
   if (area === 'settings') return <SettingsWindow name={name} connectionsOn={connectionsOn} />
   if (area === 'models') return <ModelsWindow {...bar} />

@@ -1,8 +1,8 @@
-// The approved status line (chat screen slice 1, DESIGN Part 3 "The status line"; the look of the old panel's stage
-// label): a small pulsing dot and dim italic words, with its controls (Stop) at its end. Used for running work and the
-// step it is on, waiting for an approval, a plan, Stopped (no pulse), the delivery lines kept by the Checking ruling
+// The status line: a small pulsing dot and dim italic words, with its controls (Stop) at its end. Used for running
+// work and the
+// step it is on, waiting for an approval, a plan, Stopped (no pulse), the delivery lines
 // ("Waiting for the reply" of a resumed request) and Reconnecting.
-// S28 - CHAT-EXCHANGE-WINDOW fix 2: the dot is the kit's Dot (a state mark the kit declares, so the window's browser
+// The dot is the kit's Dot (a state mark the kit declares, so the window's browser
 // test knows it is no frame), drawn inline at the start of the words: when the words wrap on a phone, the dot stays
 // beside the first word, never alone on a line of its own; only the end slot (Stop) may move to the next line.
 import { c } from '../../tokens.js'

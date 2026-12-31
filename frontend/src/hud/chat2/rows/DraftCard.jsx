@@ -1,4 +1,4 @@
-// A draft for someone else in an answer (S18 - LINES-RULES-G1; checks/design-lines-and-rules/DESIGN.md 4.3 (e)): the
+// A draft for someone else in an answer: the
 // answer's `draft` note is its typed record, written by code (backend/services/brain/commitments.py `note`): who it is
 // for and where the draft stands in the answer's words, counted in UTF-16 units as the screen counts them. A quote
 // offers copying. A stored mail uses the reader beside the chat. The words around it are drawn as Kalmex's words. Nothing here reads a word

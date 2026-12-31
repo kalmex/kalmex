@@ -80,7 +80,7 @@ def refused_before(kept: dict) -> bool:
 
 async def now_line(ctx) -> str:
     """What works at this moment, for the newest message: a model believes the "I can not" it wrote before the key was added
-    (owner's test, 27 Dec 2026: 19 seconds after the key it refused the picture and called no tool)."""
+    (seen in use, 27 Dec 2026: 19 seconds after the key it refused the picture and called no tool)."""
     from services.brain import abilities
     try:
         draws, searches, rows, google = await asyncio.gather(_draws(ctx), asyncio.to_thread(_searches), abilities.build(ctx.workspace_id, ctx.person_id),

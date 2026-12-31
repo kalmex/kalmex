@@ -1,5 +1,5 @@
-"""S87 security A: plain system errors, the admin audit, the operator identity. The bounded storage tests moved to
-test_security_storage_contract.py (expand then contract, S87 - SECURITY-LAND)."""
+"""Security: plain system errors, the admin audit, the operator identity. The bounded storage tests moved to
+test_security_storage_contract.py (expand then contract)."""
 import json
 import uuid
 import psycopg

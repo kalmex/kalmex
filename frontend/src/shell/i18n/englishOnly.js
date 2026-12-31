@@ -1,4 +1,4 @@
-// English-only keys waiting for the language system. The owner's rule of 13 Nov 2026: no Hebrew (or other language)
+// English-only keys waiting for the language system. No Hebrew (or other language)
 // work until the language system exists, and Hebrew is switched off (registry.js), so these show their English
 // sentence (i18next's fallback). Only keys whose English sentence exists and that have no Hebrew sentence may be
 // listed (hebrew.test.mjs checks it); the language system writes their Hebrew and empties this list.
@@ -30,7 +30,6 @@ export const WAITING_FOR_THE_LANGUAGE_SYSTEM = [
   'hud.chat2.besideFailed',
   'hud.chat2.besideAgain',
   'hud.chat2.requests.away',
-  'hud.chat2.requests.files',
   'selfHost.note.cloud',
   'selfHost.note.local',
   'selfHost.back',
@@ -187,7 +186,6 @@ export const WAITING_FOR_THE_LANGUAGE_SYSTEM = [
   'ws.conn.addAccount',
   'ws.conn.connectService',
   'ws.conn.notRead',
-  'check.state.pending',
   'check.line.ai_keys',
   'check.line.brain',
   'check.line.connections',
@@ -383,11 +381,8 @@ export const WAITING_FOR_THE_LANGUAGE_SYSTEM = [
   'ws.ai.list',
   'ws.ai.more',
   'ws.ai.row.ready',
-  'ws.ai.row.noKey',
   'ws.ai.row.notRunning',
   'ws.ai.row.empty',
-  'ws.ai.row.rejected',
-  'ws.ai.row.noCredit',
   'ws.ai.row.notInUse',
   'ws.ai.row.addKey',
   'ws.ai.keyState.notSet',
@@ -417,11 +412,11 @@ export const WAITING_FOR_THE_LANGUAGE_SYSTEM = [
   'ws.ai.local.useAsGuide',
   'ws.ai.local.useAsEverything',
   'ws.ai.local.others',
+  'ws.ai.local.othersRemain',
   'ws.ai.local.othersToo',
   'hud.ai.guide.cloud',
   'hud.ai.guide.cloudSent',
   'hud.ai.guide.cloudFailed',
-  'hud.chat2.failure.local_stuck',
   'ws.ai.local.check.runFailed.stuck',
   'ws.ai.local.check.barLabel',
   'ws.ai.local.check.count',

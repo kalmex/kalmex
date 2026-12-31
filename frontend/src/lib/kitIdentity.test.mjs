@@ -23,7 +23,7 @@ function aliasFor(aliases, name) {
 test('"@kalmex/ui" always resolves to this checkout\'s kit, never to what node_modules links to', async () => {
   const { KIT, kitAliases: aliases } = await import('../../kit-alias.mjs')
   assert.ok(same(KIT, KIT_DIR), KIT)
-  // the app's build uses them (read as text: vite.config.js is old code, see tools/guards/old-code.json)
+  // the app's build uses them (read as text)
   const vite = readFileSync(join(APP, 'vite.config.js'), 'utf8')
   assert.match(vite, /from '\.\/kit-alias\.mjs'/)
   assert.match(vite, /alias: kitAliases/)

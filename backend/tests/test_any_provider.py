@@ -1,4 +1,4 @@
-"""S10.33 ANY-PROVIDER: OpenAI and Google models in every part of Core 0 (acceptance list of codex/ANY-PROVIDER.md)."""
+"""OpenAI and Google models in every part of Core 0."""
 from __future__ import annotations
 
 import copy
@@ -15,7 +15,7 @@ PAGE_FACTS = {                      # what the providers' pages of 15 Dec 2026 s
 }
 
 
-def test_a1_the_catalogue_holds_what_the_pages_say():
+def test_the_catalogue_holds_what_the_pages_say():
     cat = catalog.default()
     for model, (window, out, price_in, cached, price_out) in PAGE_FACTS.items():
         e = cat.entry(model)
@@ -26,18 +26,26 @@ def test_a1_the_catalogue_holds_what_the_pages_say():
     assert cat.problems() == []
 
 
-def test_a1_long_prompt_over_the_step_costs_twice_input_and_one_and_a_half_output():
+def test_long_prompt_over_the_step_costs_twice_input_and_one_and_a_half_output():
     cat = catalog.default()
     short, long = cat.prices_on('gpt-6.3-astra', input_tokens=272000), cat.prices_on('gpt-6.3-astra', input_tokens=272001)
     assert (short['input'], short['output']) == (8.0, 40.0)
     assert (long['input'], long['output'], long['cache_read']) == (16.0, 60.0, 0.8)
 
 
-def test_a1_table_provider_by_kind_no_model_refused_for_a_fact_a_page_gives():
+def provider_table(cat) -> list[dict]:
+    """Provider x kind of work: the models of the provider that can do it, the recommended ones, and whether it was tried."""
+    paid = [p for p in cat.providers if not cat.providers[p].get('free')]
+    return [{'provider': p, 'kind': kind, 'recommended': list(cat.rated(kind, p)), 'tried': cat.tried(kind, p),
+             'can_do': [m for m, e in cat.models.items() if e.get('provider') == p and e.get('status') != 'retired'
+                        and cat.cannot(m, kind) is None]} for p in paid for kind in cat.setting_kinds()]
+
+
+def test_table_provider_by_kind_no_model_refused_for_a_fact_a_page_gives():
     """Provider x kind -> can do, recommended, tried. Every OpenAI and Google model that is not retired can do replies and
     jobs (the pages give its window and tools); only OpenAI can do search (Google's adapter is switched off)."""
     cat = catalog.default()
-    table = {(r['provider'], r['kind']): r for r in cat.provider_table()}
+    table = {(r['provider'], r['kind']): r for r in provider_table(cat)}
     for provider in ('openai', 'google'):
         for kind in ('conversation', 'jobs'):
             row = table[(provider, kind)]
@@ -61,7 +69,7 @@ def _with_tried(on: bool) -> catalog.Catalogue:
     return c
 
 
-def test_a4_a_provider_not_tried_is_never_recommended_but_may_be_picked():
+def test_a_provider_not_tried_is_never_recommended_but_may_be_picked():
     off, on = _with_tried(False), _with_tried(True)
     assert off.readiness('gpt-6.2-sol', 'conversation').reason == 'not_tried'
     assert off.readiness('gemini-3.8-flash', 'conversation').reason == 'not_tried'
@@ -91,14 +99,12 @@ RECORDED = {'openai': 'gpt-6.2-sol', 'google': 'gemini-4-hydrogen'}
 RATES = {'gpt-6.2-sol': (2.0, 0.1, 10.0), 'gemini-4-hydrogen': (1.5, 0.075, 7.5)}     # per million, read off the pages
 
 
-def test_b1_the_begin_trips_list_the_provider_prefixes_and_the_backend_list_agree_with_the_catalogue():
-    from services.brain import record
+def test_the_begin_trips_list_the_provider_prefixes_and_the_backend_list_agree_with_the_catalogue():
     from db.tools import final_schema
-    # the begin trip's list as the database holds it (S18.367: every model that can answer a chat by rule)
+    # the begin trip's list as the database holds it (every model that can answer a chat by rule)
     in_sql = tuple(re.search(r"\{([^}]+)\}", final_schema.rows('kalmex_private.front_settings')).group(1).split(','))
     cat = catalog.default()
     assert set(in_sql) == set(cat.chat_models())
-    assert set(record.FRONT_MODELS) == set(in_sql)
     for kind in ('conversation', 'jobs'):                    # every recommended model of every provider may be named
         assert set(cat.recommended(kind)) <= set(in_sql) | {'claude-opus-5-5'}
     want = {p: c['id_prefixes'] for p, c in cat.providers.items() if not c.get('free')}
@@ -134,7 +140,7 @@ def _metered(provider: str, request: ai.Request, raw: bytes, streamed: bool):
 
 
 @pytest.mark.parametrize('provider', ['openai', 'google'])
-def test_b2_a_reply_costs_what_the_page_prices_say_one_reservation_one_settled_row(provider):
+def test_a_reply_costs_what_the_page_prices_say_one_reservation_one_settled_row(provider):
     """A plain reply on the recommended model: the meter's reservation is above the settled cost, the settled cost is
     worked by hand from the provider's own token numbers and the page's prices, the row names the provider."""
     model = RECORDED[provider]
@@ -154,7 +160,7 @@ def test_b2_a_reply_costs_what_the_page_prices_say_one_reservation_one_settled_r
 
 
 @pytest.mark.parametrize('provider', ['openai', 'google'])
-def test_b2_the_reply_with_a_tool_and_a_stream_end_in_the_same_state_as_on_anthropic(provider):
+def test_the_reply_with_a_tool_and_a_stream_end_in_the_same_state_as_on_anthropic(provider):
     model = RECORDED[provider]
     tool = ai.Tool('look', 'look at data', {'type': 'object', 'properties': {'what': {'type': 'string'}}, 'required': ['what']})
     request = ai.Request(model=model, messages=(ai.Message.user('Use the look tool for the weather in Paris'),), tools=(tool,),
@@ -181,7 +187,7 @@ def _two_calls(provider: str):
 
 
 @pytest.mark.parametrize('provider', ['openai', 'google'])
-def test_b3_two_tools_at_once_are_answered_together_and_the_next_call_replays_them_in_order(provider):
+def test_two_tools_at_once_are_answered_together_and_the_next_call_replays_them_in_order(provider):
     model = RECORDED[provider]
     tool = ai.Tool('look', 'look at data', {'type': 'object', 'properties': {'what': {'type': 'string'}}, 'required': ['what']})
     first = ai.Request(model=model, messages=(ai.Message.user('weather and time?'),), tools=(tool,), max_output_tokens=2000)
@@ -202,7 +208,7 @@ def test_b3_two_tools_at_once_are_answered_together_and_the_next_call_replays_th
         assert [('thoughtSignature' in p) for p in body['contents'][1]['parts']] == [True, False]
 
 
-def test_b3_a_call_written_by_another_providers_model_goes_with_the_placeholder_on_the_first_call_only():
+def test_a_call_written_by_another_providers_model_goes_with_the_placeholder_on_the_first_call_only():
     """A chat that began on Claude and goes on with Gemini: nothing of the other provider's private parts is sent."""
     tool = ai.Tool('look', 'look', {'type': 'object', 'properties': {}})
     claude = ai.Request(model='claude-sonnet-5-5', messages=(ai.Message.user('x'),), tools=(tool,), max_output_tokens=500)
@@ -222,7 +228,7 @@ def test_b3_a_call_written_by_another_providers_model_goes_with_the_placeholder_
     assert claude.model == 'claude-sonnet-5-5'
 
 
-def test_b4_an_account_with_no_credit_is_a_key_problem_never_a_try_again():
+def test_an_account_with_no_credit_is_a_key_problem_never_a_try_again():
     from services.ai import errors
     openai = ai.client.ADAPTERS['openai']('k')
     for code in ('credit_balance_exhausted', 'organization_spend_limit_exceeded', 'project_spend_limit_exceeded',
@@ -256,7 +262,7 @@ SEARCH_OUTPUT = [
 ]
 
 
-def test_d1_only_pages_the_search_tool_returned_are_sources_and_a_snippet_is_the_cited_text():
+def test_only_pages_the_search_tool_returned_are_sources_and_a_snippet_is_the_cited_text():
     rows = ws.openai_sources(SEARCH_OUTPUT)
     assert [r['url'] for r in rows] == ['https://example.com/copper', 'https://example.org/metals']
     assert rows[1]['read'] is False and not rows[1]['snippet']
@@ -285,7 +291,7 @@ def test_late_citations_come_first_and_never_attach_to_an_unrelated_link():
     assert all(r['read'] is False and not r['snippet'] for r in rows[6:])
 
 
-def test_d1_the_marked_link_and_its_tag_as_openai_sends_them():
+def test_the_marked_link_and_its_tag_as_openai_sends_them():
     """The shape of a real answer (23 Dec 2026): the annotation marks the link behind the statement, the link carries
     utm_source=openai, and one statement may have two links."""
     one, two = 'https://example.com/a.pdf', 'https://example.org/b?id=1'
@@ -321,12 +327,12 @@ def test_an_explicit_search_provider_already_refused_yields_to_a_working_key(mon
     assert [name for name, _ in ws._configuration('w')] == ['openai', 'anthropic']
 
 
-def test_d1_an_answer_without_a_search_call_is_no_search():
+def test_an_answer_without_a_search_call_is_no_search():
     with pytest.raises(ws.SearchFailed, match='no_search_ran'):
         ws.openai_sources([{'type': 'message', 'content': [{'type': 'output_text', 'text': 'from memory', 'annotations': []}]}])
 
 
-def test_d2_the_request_asks_for_the_tool_the_sources_and_a_limit_and_the_meter_sees_a_search():
+def test_the_request_asks_for_the_tool_the_sources_and_a_limit_and_the_meter_sees_a_search():
     request = ai.Request(model='gpt-6.2-sol', messages=(ai.Message.user(ws.anthropic_prompt('copper price')),),
                          max_output_tokens=1024, effort=None,
                          provider_options={'openai': {'tools': [dict(ws.OPENAI_TOOL)], 'max_tool_calls': 2,
@@ -345,7 +351,7 @@ def test_d2_the_request_asks_for_the_tool_the_sources_and_a_limit_and_the_meter_
     assert cost == pytest.approx(0.01 + (5000 * 2.0 + 300 * 10.0) / 1e6)
 
 
-def test_d3_the_search_goes_to_the_provider_of_a_held_key_the_recommended_one_first(monkeypatch):
+def test_the_search_goes_to_the_provider_of_a_held_key_the_recommended_one_first(monkeypatch):
     import services.connections as connections
     held: set = set()
     from services import feature_flags
@@ -365,7 +371,7 @@ def test_d3_the_search_goes_to_the_provider_of_a_held_key_the_recommended_one_fi
     assert order() == []                                                         # no guessed provider
 
 
-def test_d3_a_company_left_out_after_its_refusal_says_that_refusal(monkeypatch):
+def test_a_company_left_out_after_its_refusal_says_that_refusal(monkeypatch):
     import asyncio
     from services import tenancy
     from services.ai import health, selection
@@ -379,15 +385,15 @@ def test_d3_a_company_left_out_after_its_refusal_says_that_refusal(monkeypatch):
         assert ws._cause(name, refused.value) == said
 
 
-def test_d4_the_work_search_reservation_names_an_openai_search_like_an_anthropic_one():
+def test_the_work_search_reservation_names_an_openai_search_like_an_anthropic_one():
     from services.brain import spend
     body = {'model': 'gpt-6.2-sol', 'tools': [{'type': 'web_search'}], 'max_tool_calls': 2}
     assert spend.server_tools(body) == (2, False)
     assert spend.server_tools({'tools': [{'type': 'web_search_20250305', 'max_uses': 3}]}) == (3, False)
 
 
-# ------------------------------------------------------------------ E3. the one state of a business's AI
-def test_e3_the_state_of_a_business_from_its_keys_never_from_a_call():
+# ------------------------------------------------------------------ The one state of a business's AI
+def test_the_state_of_a_business_from_its_keys_never_from_a_call():
     from services.ai import state
     none = state.business_state(frozenset())
     assert none == {'state': 'no_key', 'providers': []}
@@ -412,8 +418,8 @@ def test_e3_the_state_of_a_business_from_its_keys_never_from_a_call():
     assert set(r['state'] for r in claude['providers']) <= set(state.STATES)
 
 
-# ------------------------------------------------------------------ E4. a model on this computer, against a stand-in server
-def test_e4_the_three_detect_states_the_setup_words_against_a_stand_in_server(monkeypatch):
+# ------------------------------------------------------------------ A model on this computer, against a stand-in server
+def test_the_three_detect_states_the_setup_words_against_a_stand_in_server(monkeypatch):
     """Nothing answering, an answering server with no model, a server with models. Only the stand-in (tests/local_model_fake,
     a real HTTP server of its own on a free port) is called: the Ollama of this computer is never started, stopped or asked."""
     import asyncio
@@ -441,8 +447,8 @@ def test_e4_the_three_detect_states_the_setup_words_against_a_stand_in_server(mo
     assert en['selfHost.provider.local'] == 'A model on this computer'
 
 
-# ------------------------------------------------------------------ E5. a local model that did not pass: talk only, with the guide
-def test_e5_the_guide_covers_every_ability_and_screen_and_names_no_screen_that_is_gone():
+# ------------------------------------------------------------------ A local model that did not pass: talk only, with the guide
+def test_the_guide_covers_every_ability_and_screen_and_names_no_screen_that_is_gone():
     import json as _json
     from services.ai import local_guide
     root = Path(__file__).resolve().parents[2]
@@ -457,45 +463,9 @@ def test_e5_the_guide_covers_every_ability_and_screen_and_names_no_screen_that_i
         assert any(f'id="{i}"' in src or f"id='{i}'" in src for i in ids) or f'path="/{screen}"' in src, screen   # a window, a dialog or a page
     for key, e in g['abilities'].items():
         assert e['screen'] in g['screens'], (key, e['screen'])                # an entry never names a screen that is gone
-    assert 3 <= len(g['starting_questions']) <= 5
 
 
-def test_e5_states_the_instruction_the_button_and_the_limit():
-    from types import SimpleNamespace as NS
-    from services.ai import local_guide as lg
-    setup = NS(model='local:qwen3:4b', chat_on=True)
-    assert lg.state(None, True, 'ok') == 'not_answering'
-    assert lg.state(setup, False, 'not_checked') == 'not_answering'
-    assert lg.state(setup, True, 'failed') == 'talk_only'
-    assert lg.state(setup, True, 'ok') == 'full'
-    picked = lg.pick('How do I connect Gmail?')
-    assert picked and picked[0][1]['screen'] == 'connections'
-    live = lg.live_facts({'openai'}, 'owner')
-    assert live == 'The person is an owner. AI keys of this business: openai.'
-    text = lg.instruction(live)
-    assert len(text) / 4 <= lg.MAX_INSTRUCTION_TOKENS and 'cannot: read, send' in text and 'sk-' not in text
-    assert 'Connected services' not in text and 'Gmail and Google Calendar' in text      # nothing stated that was not read
-    record = lg.Capabilities(True, False, False, 5)
-    f = lg.frame(picked, record)
-    assert f['line'] == 'Local model, talk only' and f['button'] == {'screen': 'connections', 'label': 'Connections'}
-    assert 'Add a key' in f['limit']
-    nothing = lg.frame(lg.pick('what is the capital of France'), record)
-    assert 'button' not in nothing and 'no_guide' not in nothing
-    req = lg.talk_request('How do I connect Gmail?', text, 'local:qwen3:4b')
-    assert tuple(req.tools) == () and 'Gmail' in str(req.system) or 'connect' in str(req.system)
-
-
-def test_e5_nothing_a_talk_only_model_writes_runs():
-    from types import SimpleNamespace as NS
-    from services.ai import local_guide as lg
-    ran = []
-    reply = NS(text='I have sent the email.', tool_calls=[NS(name='send_email', arguments={'to': 'x'})])
-    out = lg.only_words(reply.text)          # the stream's tool_call events are never read at all
-    assert out == 'I have sent the email.' and not ran                       # the claim stays words; the limit line stands under it
-    assert 'not act' in lg.frame([], lg.Capabilities(True, True, False, 5))['limit']
-
-
-# ---- S10.33 E3: the bad word of a provider, the state, and the waiting message sent once (server decides) ----------------
+# ---- the bad word of a provider, the state, and the waiting message sent once (server decides) ----------------
 
 def _req(seq, state='answered', plain=None, origin='person', message='hello'):
     return {'seq': seq, 'state': state, 'failure': {'plain_key': plain} if plain else None, 'origin': origin, 'message': message}

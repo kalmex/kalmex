@@ -1,13 +1,13 @@
-// The person's chats inside the chat: S13's history list (GET /history/threads, through the one chat
+// The person's chats inside the chat: the history list (GET /history/threads, through the one chat
 // screen's chats client, hud/chat2/chatsClient.js) as a kit window
 // in the HUD's window column and over the phone chat. My chats and the ones shared with the business, most
-// recent first. Built on the kit's parts by the owner's rules (packages/kalmex-ui/README.md): a Window with its
+// recent first. Built on the kit's parts by its rules (packages/kalmex-ui/README.md): a Window with its
 // X (onClose), a Menu with one row per chat (its time, or "Open now" / "Shared" as the row's note) and a first
 // row that starts a new chat. A shared chat of another person opens read only. The kit's screen guard checks
 // this file. It stays current by itself: a chat started, renamed, shared or written in on another
 // device or tab reads the list again (useLive, `chats.chats`), quietly: the rows shown stay until the new ones come.
-// A chat of my own can be renamed and moved to the trash (feature 3.1, chat trash), and the trash restores a chat or
-// deletes it for good, through the same chats client (S14 - CHAT-TRASH-LAND: on the one chat screen).
+// A chat of my own can be renamed and moved to the trash (chat trash), and the trash restores a chat or
+// deletes it for good, through the same chats client.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { refusal, refusalOf } from '../../shell/backend/refusal.js'

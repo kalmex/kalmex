@@ -1,4 +1,4 @@
-// Every page and window of Kalmex under an answer, in groups, each a link (owner, 27 Dec: "a list with links that open each"). The
+// Every page and window of Kalmex under an answer, in groups, each a link. The
 // server sends the list whole (services/mind/places.json), so no model writes it from memory and leaves half of it out.
 import { Button, Data, Label } from '@kalmex/ui/react'
 import { PLACE, useGo } from './OpenThis.jsx'

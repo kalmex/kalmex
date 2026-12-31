@@ -4,7 +4,6 @@ import uuid
 import pytest
 
 from services import feature_flags as ff
-from services.conversation_errors import ProviderReplyFailure, THINKING_CONTROL, failure_message
 
 WS = str(uuid.uuid4())
 FLAG = 'chat_approvals'
@@ -18,12 +17,6 @@ def test_readable_flag_decides_for_each_workspace():
     snap = ff.parse_snapshot({'flags': [{'key': FLAG, 'workspaces_off': [WS]}], 'groups': []})
     assert ff.operator_state_in(snap, FLAG, WS) == ff.OFF
     assert ff.operator_state_in(snap, FLAG, str(uuid.uuid4())) == ff.ON
-
-
-def test_no_thinking_level_hint_without_that_control():
-    assert THINKING_CONTROL is False
-    for code in ('reply_timeout', 'output_limit'):
-        assert 'thinking level' not in failure_message(ProviderReplyFailure(code))
 
 
 @pytest.mark.parametrize('copy', [{'groups': []}, {'flags': None}, {'flags': [{'percent': 5}, {'key': None}]},

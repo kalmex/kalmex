@@ -5,13 +5,12 @@
 
 The same work as the background job kind `ai_model_lists` (services/ai/model_lists.py): each business's own
 keys from its vault, each provider's list API (free, never billed), the list stored per business and
-provider, retired models marked, and every job type on a retired model moved to a working one with a
-notice to the owner. Needs the server's environment (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
+provider, retired models marked, and the model settings on a retired model moved off it with a
+notice. Needs the server's environment (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
 KALMEX_VAULT_KEYS); runs in the reviewed job scope `job:ai_model_lists`. Prints what changed per business
 and provider, never a key.
 
-Session S11's job worker (services/background) is not in core-dev yet: once it is, the job kind runs daily
-there and this command stays for running it by hand.
+The job worker (services/background) runs the job kind daily; this command is for running it by hand.
 """
 from __future__ import annotations
 

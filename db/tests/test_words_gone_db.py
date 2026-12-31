@@ -209,9 +209,8 @@ def test_a_line_never_tells_the_old_value_of_a_fact_whose_chat_is_in_the_trash(w
 
 # columns of a chat's rows that hold no words of it: codes, names of models, ids, times
 CODES = {
-    'kalmex_private': None,                 # leases, links and counters; chat_reveals ends by itself after five minutes
+    'kalmex_private': None,                 # leases, links and counters
     'kalmex_conversation_sources': None, 'kalmex_picture_transcriptions': None,       # a file the person attached stays their file
-    'kalmex_chat_reviews': None,            # written by nothing any more
     'kalmex_turn_marks': None,              # "a fact was forgotten here": its label is never the value
     'kalmex_mail_drafts': None,             # deleted whole, or sent
     'kalmex_outbox': None, 'kalmex_job_actions': None,        # what went out, and what a provider answered

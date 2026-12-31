@@ -1,7 +1,6 @@
-// B5-OUT1, one outgoing item, in the real column (react-test-renderer over a fake stream and server, a clock the test
-// moves): the acceptance tests O-T3 to O-T19 of the outbox design review (checks b5-outbox-review REVIEW.md 4.1), the
-// scenarios of the three checks of P4a (4.4, A1 to A37), the plants the third check missed (K5, K6, K10) and the three
-// bugs the review found by reading (Retry twice sent two retries; Retry on a tap's failed request resent its label as a
+// One outgoing item, in the real column (react-test-renderer over a fake stream and server, a clock the test
+// moves): the acceptance tests of the outbox and three
+// bugs found by reading (Retry twice sent two retries; Retry on a tap's failed request resent its label as a
 // typed message; a decision answered 409 already_decided said "not saved").
 import test, { afterEach } from 'node:test'
 import assert from 'node:assert/strict'
@@ -69,9 +68,9 @@ const tapIt = (s, i = 0) => s.click('chat2-choice', i)
 const stored = (storage) => JSON.parse(storage.getItem(KEY) || '[]')
 const sentShown = (s) => byTestId(s.ui, 'chat2-choice-sent').length > 0
 
-// ------------------------------------------------------------------ O-T3 one control, one place
+// ------------------------------------------------------------------ One control, one place
 
-test('O-T3 (P5): a failed tap draws Retry and Remove once, under the ask; once witnessed, once, on its own row', async () => {
+test('a failed tap draws Retry and Remove once, under the ask; once witnessed, once, on its own row', async () => {
   const s = await screen({ onPost: (b) => (b.origin === 'form' ? 500 : 202) })
   await s.push(ASK)
   await tapIt(s)
@@ -83,16 +82,16 @@ test('O-T3 (P5): a failed tap draws Retry and Remove once, under the ask; once w
   assert.equal(byTestId(s.ui, 'chat2-choice-failed').length, 0)
 })
 
-// ------------------------------------------------------------------ O-T4 "Sent" only after a 2xx or witnessed
+// ------------------------------------------------------------------ "Sent" only after a 2xx or witnessed
 
-test('O-T4: "Sent" never while waiting, only after the route\'s 2xx; never after Remove before witnessed', async () => {
+test('"Sent" never while waiting, only after the route\'s 2xx; never after Remove before witnessed', async () => {
   let answerWith = 503
   const s = await screen({ onPost: (b) => (b.origin === 'form' ? answerWith : 202) })
   await s.push(ASK)
   await tapIt(s)
   for (let i = 0; i < 5; i += 1) { await s.pass(3000); assert.equal(sentShown(s), false) }
   assert.deepEqual(look(s).line, ['chat2-choice-sending'])
-  assert.deepEqual(look(s).remove, ['ask'], 'Q3: a tap still sending has Remove')
+  assert.deepEqual(look(s).remove, ['ask'], 'a tap still sending has Remove')
   await s.click('chat2-discard')
   assert.equal(sentShown(s), false)
   assert.equal(look(s).choices, 2, 'the choices are back')
@@ -105,9 +104,9 @@ test('O-T4: "Sent" never while waiting, only after the route\'s 2xx; never after
   assert.equal(sentShown(s), true)
 })
 
-// ------------------------------------------------------------------ O-T5, O-T6, O-T7 (the plants check 3 missed)
+// ------------------------------------------------------------------ mistakes no test caught before
 
-test('O-T5 (K5, A25): every post of a tap drops, the stream shows its request.received: never "Not sent"; its row waits', async () => {
+test('every post of a tap drops, the stream shows its request.received: never "Not sent"; its row waits', async () => {
   const s = await screen({ onPost: (b) => (b.origin === 'form' ? 'drop' : 202) })
   await s.push(ASK)
   await tapIt(s)
@@ -122,7 +121,7 @@ test('O-T5 (K5, A25): every post of a tap drops, the stream shows its request.re
   assert.deepEqual([look(s).retry, look(s).remove], [[], []])
 })
 
-test('O-T6 (K6, A11, A26): a tap waiting with the network down while another request answers its form: superseded, gone from storage, no post after, never "Sent"', async () => {
+test('a tap waiting with the network down while another request answers its form: superseded, gone from storage, no post after, never "Sent"', async () => {
   const storage = memoryStorage()
   const s = await screen({ storage, onPost: (b) => (b.origin === 'form' ? 'drop' : 202) })
   await s.push(ASK)
@@ -138,7 +137,7 @@ test('O-T6 (K6, A11, A26): a tap waiting with the network down while another req
   assert.deepEqual([look(s).retry, look(s).remove, look(s).line], [[], [], []])
 })
 
-test('O-T7 (K10, A27): a failed tap not confirmed, then its receipt: "No reply came", the controls move to its own row, once', async () => {
+test('a failed tap not confirmed, then its receipt: "No reply came", the controls move to its own row, once', async () => {
   const s = await screen({ onPost: (b) => (b.origin === 'form' ? 500 : 202) })
   await s.push(ASK)
   await tapIt(s)
@@ -156,9 +155,9 @@ test('O-T7 (K10, A27): a failed tap not confirmed, then its receipt: "No reply c
   assert.deepEqual(look(s).noReply, [`row:${id}`])
 })
 
-// ------------------------------------------------------------------ O-T8 the N6 orders
+// ------------------------------------------------------------------ the orders of a tap's facts
 
-test('O-T8 (N6, A23): received with no form.answered, then frames, then Remove: never "Sent" next to Retry; nothing stuck', async () => {
+test('received with no form.answered, then frames, then Remove: never "Sent" next to Retry; nothing stuck', async () => {
   const s = await screen({ onPost: (b) => (b.origin === 'form' ? 500 : 202) })
   await s.push(ASK)
   await tapIt(s)
@@ -177,15 +176,15 @@ test('O-T8 (N6, A23): received with no form.answered, then frames, then Remove: 
   assert.equal(look(s).choices, 2, 'the form is not answered in the stream: the choices are a way forward')
   await s.push([failedState(12, id)])
   assert.equal(byTestId(s.ui, 'chat2-retry').length, 0, 'no Retry that sends the label as text')
-  // B5-P3B-2: the tap failed on the server: the choices back with their line, not "Reply
-  // in a message." (the Q1 fallback this assertion held before the tap was born whole)
+  // The tap failed on the server: the choices back with their line, not "Reply
+  // in a message." (the fallback from before the tap was born whole)
   assert.equal(byTestId(s.ui, 'chat2-tap-failed').length, 1)
   assert.equal(look(s).choices, 2)
 })
 
-// ------------------------------------------------------------------ O-T9 the order of receipt and form.answered
+// ------------------------------------------------------------------ The order of receipt and form.answered
 
-test('O-T9 (A22): receipt and form.answered in one read, in two reads and reversed: the same final look; no Retry next to "Sent"', async () => {
+test('receipt and form.answered in one read, in two reads and reversed: the same final look; no Retry next to "Sent"', async () => {
   const finals = []
   for (const split of ['one', 'two', 'reversed']) {
     const s = await screen()
@@ -204,7 +203,7 @@ test('O-T9 (A22): receipt and form.answered in one read, in two reads and revers
   assert.equal(finals[0].view, 'answered')
 })
 
-// ------------------------------------------------------------------ O-T10 reload
+// ------------------------------------------------------------------ Reload
 
 const tapStored = (extra) => ({ id: 't1', message: 'Stop Solar tenders', origin: 'form', originRef: 'q1', values: { choice: 0 },
   posts: 1, spentMs: 0, takeovers: 0, ...extra })
@@ -213,14 +212,14 @@ const RELOADS = [
   ['waiting, received', { status: 'waiting' }, [tapRecv(10, 't1')], { waiting: ['row:t1'], view: 'tapped' }, true],
   ['sent, moved on', { status: 'sent', confirmed: true }, [tapRecv(10, 't1'), answered(11, 't1'), ...outcomeOf(12, 't1')], { view: 'answered' }, false],
   ['failed, failed in the stream', { status: 'failed', reason: 'unreachable' }, [tapRecv(10, 't1'), failedState(11, 't1')], { view: 'confirm', retry: [] }, false],
-  ['any, answered by another id (L-a)', { status: 'failed', reason: 'unreachable' }, [tapRecv(10, 'y1', { author_id: 'p2' }), answered(11, 'y1')],
+  ['any, answered by another id', { status: 'failed', reason: 'unreachable' }, [tapRecv(10, 'y1', { author_id: 'p2' }), answered(11, 'y1')],
     { view: 'answered', line: [] }, false],
   ['sent, not shown (older than the replay)', { status: 'sent', confirmed: true }, [], { line: ['chat2-choice-sent'], view: 'tapped' }, true],
   ['failed, not shown', { status: 'failed', reason: 'unreachable' }, [], { line: ['chat2-choice-failed'], retry: ['ask'] }, true],
   ['failed, received not moved', { status: 'failed', reason: 'unreachable' }, [tapRecv(10, 't1')], { noReply: ['row:t1'], retry: ['row:t1'] }, true],
 ]
 for (const [name, kept, frames, want, keeps] of RELOADS) {
-  test(`O-T10 (A13, A21): a reload with a stored tap ${name}`, async () => {
+  test(`a reload with a stored tap ${name}`, async () => {
     const storage = memoryStorage({ [KEY]: JSON.stringify([tapStored(kept)]) })
     const s = await screen({ storage, onPost: () => 'drop' })
     await s.push([...ASK, ...frames])
@@ -230,16 +229,16 @@ for (const [name, kept, frames, want, keeps] of RELOADS) {
   })
 }
 
-test('O-T10: the same reload after a replay from 0 (a second reader) draws the same', async () => {
+test('the same reload after a replay from 0 (a second reader) draws the same', async () => {
   const storage = memoryStorage({ [KEY]: JSON.stringify([tapStored({ status: 'failed', reason: 'unreachable' })]) })
   const s = await screen({ storage, onPost: () => 'drop' })
   await s.push([...ASK, tapRecv(10, 't1')])
   const before = look(s)
   await s.push([...ASK, tapRecv(10, 't1')])
-  assert.deepEqual(look(s), before, 'A35: a replay changes nothing')
+  assert.deepEqual(look(s), before, 'a replay changes nothing')
 })
 
-// ------------------------------------------------------------------ O-T11, O-T12 the answers by reason
+// ------------------------------------------------------------------ The answers by reason
 
 for (const [what, answerWith, want] of [
   ['409 already_answered', reply(409, 'already_answered'), { line: ['chat2-already-answered'], view: 'answered', retry: [] }],
@@ -250,7 +249,7 @@ for (const [what, answerWith, want] of [
   ['404', reply(404, 'unavailable'), { line: ['chat2-tap-gone'], view: 'answered', retry: [] }],
   ['422', reply(422, 'invalid'), { line: ['chat2-choice-failed'], view: 'confirm', retry: ['ask'] }],
 ]) {
-  test(`O-T11, O-T12 (A5, A19, A24): a tap answered ${what}`, async () => {
+  test(`a tap answered ${what}`, async () => {
     const s = await screen({ onPost: (b) => (b.origin === 'form' ? answerWith : 202) })
     await s.push(ASK)
     await tapIt(s)
@@ -263,7 +262,7 @@ for (const [what, answerWith, want] of [
   })
 }
 
-test('O-T12: 410 on a message is "Not sent" at once, never posted again', async () => {
+test('410 on a message is "Not sent" at once, never posted again', async () => {
   const s = await screen({ onPost: () => reply(410) })
   const [input] = byTestId(s.ui, 'chat2-input')
   await s.settle()
@@ -275,9 +274,9 @@ test('O-T12: 410 on a message is "Not sent" at once, never posted again', async 
   assert.equal(s.posts().length, 1)
 })
 
-// ------------------------------------------------------------------ O-T13, O-T14 the stream's failed line
+// ------------------------------------------------------------------ The stream's failed line
 
-test('O-T13 (A17, A28; the review\'s bug 1): Retry on a failed request pressed twice fast sends one retry', async () => {
+test('Retry on a failed request pressed twice fast sends one retry', async () => {
   const s = await screen({ onPost: () => 202 })
   await s.push([received(1, 'q1', 'Find tenders'), failedState(2, 'q1')])
   const retry = byTestId(s.ui, 'chat2-retry')[0]
@@ -288,7 +287,7 @@ test('O-T13 (A17, A28; the review\'s bug 1): Retry on a failed request pressed t
   assert.equal(byTestId(s.ui, 'chat2-retry').length, 0, 'no second Retry while the retry is live')
 })
 
-test('O-T13 (A17): Retry of a failed tap pressed twice fast posts once, the same id', async () => {
+test('Retry of a failed tap pressed twice fast posts once, the same id', async () => {
   let fail = true
   const s = await screen({ onPost: (b) => (b.origin === 'form' && fail ? 500 : 202) })
   await s.push(ASK)
@@ -305,22 +304,22 @@ test('O-T13 (A17): Retry of a failed tap pressed twice fast posts once, the same
   assert.equal(sentShown(s), true)
 })
 
-test('O-T14 (A29; the review\'s bug 2): a tap\'s own request fails in the stream: no Retry that resends its label as text', async () => {
+test('a tap\'s own request fails in the stream: no Retry that resends its label as text', async () => {
   const s = await screen()
   await s.push(ASK)
   await tapIt(s)
   const id = s.posts('form')[0].body.id
   await s.push([tapRecv(10, id), answered(11, id), failedState(12, id)])
   assert.equal(byTestId(s.ui, 'chat2-retry').length, 0)
-  // B5-P3B-2: the choices back with "That choice did not go through. Choose again."
+  // The choices back with "That choice did not go through. Choose again."
   assert.equal(byTestId(s.ui, 'chat2-tap-failed').length, 1)
   assert.match(shown(s.ui), new RegExp(EN['hud.chat2.tapFailed'].replace(/\./g, '\\.')))
   assert.equal(s.posts('retry').length, 0)
 })
 
-// ------------------------------------------------------------------ O-T15, O-T16 Stop in its own lane, stored
+// ------------------------------------------------------------------ Stop in its own lane, stored
 
-test('O-T15 (A30, P10): Stop pressed while a message is held by a 429 with Retry-After 60 posts at once', async () => {
+test('Stop pressed while a message is held by a 429 with Retry-After 60 posts at once', async () => {
   const s = await screen({ onPost: () => reply(429, 'busy', { retryAfter: 60 }) })
   await s.push(WRITING)
   const { act } = await import('react-test-renderer')
@@ -332,7 +331,7 @@ test('O-T15 (A30, P10): Stop pressed while a message is held by a 429 with Retry
   assert.equal(s.stops()[0].at, s.posts()[0].at)
 })
 
-test('O-T16 (A31): Stop with its answer lost, then a reload: the Stop stays disabled and the same Stop is posted again until the record holds the stopped answer', async () => {
+test('Stop with its answer lost, then a reload: the Stop stays disabled and the same Stop is posted again until the record holds the stopped answer', async () => {
   const storage = memoryStorage()
   const clock = testClock()
   const stream = feed()
@@ -361,7 +360,7 @@ test('O-T16 (A31): Stop with its answer lost, then a reload: the Stop stays disa
   assert.equal(b.stops().length, after)
 })
 
-test('row 16 (D19): a Stop that lost the race to the end shows no failure; one that failed while the answer is written says so with Stop', async () => {
+test('a Stop that lost the race to the end shows no failure; one that failed while the answer is written says so with Stop', async () => {
   const s = await screen({ onStop: () => reply(409, 'flow_off') })
   await s.push(WRITING)
   await s.click('chat2-stop')
@@ -373,10 +372,10 @@ test('row 16 (D19): a Stop that lost the race to the end shows no failure; one t
   assert.equal(t.count('chat2-stop-failed'), 0, '409 not_now: the answer ended already (already), no failure')
 })
 
-// ------------------------------------------------------------------ O-T17 a decision in its own lane
+// ------------------------------------------------------------------ A decision in its own lane
 
 const APPROVAL = [...WORK, ev(7, 'approval.opened', 'q1', { approval_id: 'a1', title: 'Send the offer' })]
-test('O-T17 (A32, P13; the review\'s bug 3): a decision answered 409 already_decided: no "not saved"; the line ends on approval.decided', async () => {
+test('a decision answered 409 already_decided: no "not saved"; the line ends on approval.decided', async () => {
   const s = await screen({ onDecide: () => reply(409, 'already_decided', { code: true }) })
   await s.push(APPROVAL)
   await s.click('chat2-approve')
@@ -387,7 +386,7 @@ test('O-T17 (A32, P13; the review\'s bug 3): a decision answered 409 already_dec
   assert.equal(s.count('chat2-approval'), 0)
 })
 
-test('O-T17: a decision that could not be saved says so with Approve and Reject; while it is under way the buttons are disabled', async () => {
+test('a decision that could not be saved says so with Approve and Reject; while it is under way the buttons are disabled', async () => {
   let answerWith = 'hang'
   const s = await screen({ onDecide: () => answerWith })
   await s.push(APPROVAL)
@@ -407,11 +406,11 @@ test('O-T17: a decision that could not be saved says so with Approve and Reject;
   assert.equal(s.count('chat2-decide-failed'), 0)
 })
 
-// ------------------------------------------------------------------ O-T18 items stored by the build before this one
+// ------------------------------------------------------------------ Items stored by the build before this one
 
 for (const [kind, extra] of [['message', {}], ['retry', { origin: 'retry', originRef: 'q0' }], ['tap', { origin: 'form', originRef: 'q1', values: { choice: 0 } }]]) {
   for (const status of ['waiting', 'sent', 'failed']) {
-    test(`O-T18 (P14): a ${kind} stored ${status} by the build before this one loads, draws and ends as a ${kind}`, async () => {
+    test(`a ${kind} stored ${status} by the build before this one loads, draws and ends as a ${kind}`, async () => {
       const id = `${kind}-1`
       const storage = memoryStorage({ [KEY]: JSON.stringify([{ id, message: 'Kept words', status, confirmed: status === 'sent',
         reason: status === 'failed' ? 'unreachable' : undefined, posts: 1, ...extra }]) })
@@ -434,7 +433,7 @@ for (const [kind, extra] of [['message', {}], ['retry', { origin: 'retry', origi
   }
 }
 
-// ------------------------------------------------------------------ O-T19 two tabs of one chat
+// ------------------------------------------------------------------ Two tabs of one chat
 
 async function twoTabs(onPost) {
   const storage = memoryStorage()
@@ -447,7 +446,7 @@ async function twoTabs(onPost) {
   return { a, b, storage, clock, stream, calls }
 }
 
-test('O-T19 (A3, S5): both tabs tap before either is witnessed: the first "Sent", the second "Already answered."; then both answered', async () => {
+test('both tabs tap before either is witnessed: the first "Sent", the second "Already answered."; then both answered', async () => {
   let first = null
   const { a, b } = await twoTabs((body) => {
     if (body.origin !== 'form') return 202
@@ -465,7 +464,7 @@ test('O-T19 (A3, S5): both tabs tap before either is witnessed: the first "Sent"
   assert.doesNotMatch(shown(b.ui), /Not sent|not saved/)
 })
 
-test('O-T19: A taps, B has not: B has no item and its ask goes answered on form.answered', async () => {
+test('A taps, B has not: B has no item and its ask goes answered on form.answered', async () => {
   const { a, b } = await twoTabs(() => 202)
   await a.push(ASK)
   await tapIt(a)
@@ -476,7 +475,7 @@ test('O-T19: A taps, B has not: B has no item and its ask goes answered on form.
   assert.deepEqual(look(b).line, [])
 })
 
-test('O-T19: A\'s item is stored, B opens: B holds it too, both post the same id, the server keeps one request', async () => {
+test('A\'s item is stored, B opens: B holds it too, both post the same id, the server keeps one request', async () => {
   const storage = memoryStorage()
   const clock = testClock()
   const stream = feed()
@@ -491,7 +490,7 @@ test('O-T19: A\'s item is stored, B opens: B holds it too, both post the same id
   assert.equal(new Set(calls.filter(c => c.body?.origin === 'form').map(c => c.body.id)).size, 1)
 })
 
-test('O-T19: A removes a failed tap: storage loses it; B\'s copy is ended by the stream', async () => {
+test('A removes a failed tap: storage loses it; B\'s copy is ended by the stream', async () => {
   const storage = memoryStorage()
   const clock = testClock()
   const stream = feed()
@@ -510,7 +509,7 @@ test('O-T19: A removes a failed tap: storage loses it; B\'s copy is ended by the
   assert.deepEqual(stored(storage), [])
 })
 
-test('O-T19 (A32): A approves, B approves too: B is answered 409 already_decided: "Already decided.", never "not saved"', async () => {
+test('A approves, B approves too: B is answered 409 already_decided: "Already decided.", never "not saved"', async () => {
   const stream = feed()
   stream.push([{ type: 'ready', after: 0 }])
   const clock = testClock()
@@ -527,7 +526,7 @@ test('O-T19 (A32): A approves, B approves too: B is answered 409 already_decided
 
 // ------------------------------------------------------------------ the three checks' scenarios (REVIEW 4.4)
 
-test('A1 (check 1 M2, X12): a form.answered naming a request that is written or failed keeps its view, Stop and Retry', async () => {
+test('a form.answered naming a request that is written or failed keeps its view, Stop and Retry', async () => {
   const s = await screen()
   await s.push([...WRITING, ev(7, 'form.answered', 'zz', { form_request_id: 'q1', by_request_id: 'zz' })])
   assert.equal(s.count('chat2-stop'), 1)
@@ -536,7 +535,7 @@ test('A1 (check 1 M2, X12): a form.answered naming a request that is written or 
   assert.equal(t.count('chat2-retry'), 1)
 })
 
-test('A2 (check 1 L5): a tap behind a message held by a 429: "Sending", 0 tap posts until the message moves; then 1 post, "Sent"', async () => {
+test('a tap behind a message held by a 429: "Sending", 0 tap posts until the message moves; then 1 post, "Sent"', async () => {
   let busy = true
   const s = await screen({ onPost: (b) => (b.origin !== 'form' && busy ? reply(429, 'busy', { retryAfter: 30 }) : 202) })
   await s.push(ASK)
@@ -552,7 +551,7 @@ test('A2 (check 1 L5): a tap behind a message held by a 429: "Sending", 0 tap po
   assert.deepEqual(look(s).line, ['chat2-choice-sent'])
 })
 
-test('A4 (check 1 X18): a tapped form kept in storage over a busy outbox is stored once and posted after a reload', async () => {
+test('a tapped form kept in storage over a busy outbox is stored once and posted after a reload', async () => {
   const storage = memoryStorage()
   const clock = testClock()
   const stream = feed()
@@ -569,7 +568,7 @@ test('A4 (check 1 X18): a tapped form kept in storage over a busy outbox is stor
   assert.deepEqual(look(b).line, ['chat2-choice-sent'])
 })
 
-test('A6 (check 2 N1, S1): every tap post a network error: never "Sent"; "Not sent" with Retry and Remove; Remove: choices back, a new id', async () => {
+test('every tap post a network error: never "Sent"; "Not sent" with Retry and Remove; Remove: choices back, a new id', async () => {
   const s = await screen({ onPost: (b) => (b.origin === 'form' ? 'drop' : 202) })
   await s.push(ASK)
   await tapIt(s)
@@ -582,7 +581,7 @@ test('A6 (check 2 N1, S1): every tap post a network error: never "Sent"; "Not se
   assert.notEqual(s.posts('form').at(-1).body.id, first)
 })
 
-test('A7 (check 2 D22b, S2): 500 sixteen times, Remove, tap: choices back, the 17th post (202) "Sent"', async () => {
+test('500 sixteen times, Remove, tap: choices back, the 17th post (202) "Sent"', async () => {
   const s = await screen({ onPost: (b, n) => (b.origin === 'form' && n <= 16 ? 500 : 202) })
   await s.push(ASK)
   await tapIt(s)
@@ -594,7 +593,7 @@ test('A7 (check 2 D22b, S2): 500 sixteen times, Remove, tap: choices back, the 1
   assert.deepEqual(look(s).line, ['chat2-choice-sent'])
 })
 
-test('A9, A10 (check 3 S3, S3b): a late 2xx after Remove is ignored; the old id received later leaves the new tap sending', async () => {
+test('a late 2xx after Remove is ignored; the old id received later leaves the new tap sending', async () => {
   const s = await screen({ onPost: (b) => (b.origin === 'form' ? 'hang' : 202) })
   await s.push(ASK)
   await tapIt(s)
@@ -606,11 +605,11 @@ test('A9, A10 (check 3 S3, S3b): a late 2xx after Remove is ignored; the old id 
   await tapIt(s, 1)
   await s.pass(BUDGET.postMs + 1000)     // the requests lane posts one at a time: the old post times out first
   assert.notEqual(s.posts('form').at(-1).body.id, old)
-  assert.equal(s.posts('form').at(-1).body.values.choice, 1, 'A18: the other choice, its index')
+  assert.equal(s.posts('form').at(-1).body.values.choice, 1, 'the other choice, its index')
   assert.deepEqual(look(s).line, ['chat2-choice-sending'])
 })
 
-test('A12 (check 3 S6b, L-a): a failed tap, then its form answered elsewhere: removed from storage, never drawn again', async () => {
+test('a failed tap, then its form answered elsewhere: removed from storage, never drawn again', async () => {
   const storage = memoryStorage()
   const s = await screen({ storage, onPost: (b) => (b.origin === 'form' ? 422 : 202) })
   await s.push(ASK)
@@ -621,7 +620,7 @@ test('A12 (check 3 S6b, L-a): a failed tap, then its form answered elsewhere: re
   assert.deepEqual([look(s).line, look(s).retry, look(s).remove], [[], [], []])
 })
 
-test('A14 (check 3 S8): the tap\'s request in the stream before its 2xx: own row waiting, the ask "Sent"; the 2xx changes nothing', async () => {
+test('the tap\'s request in the stream before its 2xx: own row waiting, the ask "Sent"; the 2xx changes nothing', async () => {
   let release = null
   const s = await screen({ onPost: (b) => (b.origin === 'form' ? new Promise(r => { release = () => r(202) }) : 202) })
   await s.push(ASK)
@@ -635,7 +634,7 @@ test('A14 (check 3 S8): the tap\'s request in the stream before its 2xx: own row
   assert.deepEqual(look(s), before)
 })
 
-test('A15 (check 3 S9, S10b): a 429 with Retry-After 30 keeps "Sending"; past the budget: failed with Retry and Remove', async () => {
+test('a 429 with Retry-After 30 keeps "Sending"; past the budget: failed with Retry and Remove', async () => {
   const s = await screen({ onPost: () => reply(429, 'busy', { retryAfter: 30 }) })
   await s.push(ASK)
   await tapIt(s)
@@ -646,7 +645,7 @@ test('A15 (check 3 S9, S10b): a 429 with Retry-After 30 keeps "Sending"; past th
   assert.deepEqual([look(s).line, look(s).retry], [['chat2-choice-failed'], ['ask']])
 })
 
-test('A16 (check 3 S11): a tap behind a message that fails for good posts after it; each has its own controls at its own place', async () => {
+test('a tap behind a message that fails for good posts after it; each has its own controls at its own place', async () => {
   const s = await screen({ onPost: (b) => (b.origin === 'form' ? 202 : 422) })
   await s.push(ASK)
   const { act } = await import('react-test-renderer')
@@ -658,11 +657,11 @@ test('A16 (check 3 S11): a tap behind a message that fails for good posts after 
   assert.deepEqual([look(s).retry, look(s).remove], [['outbox'], ['outbox']])
 })
 
-test('A20 (check 3 S17, S18): a 2xx writer null removes the tap (the request ended); a foreign 200 every time is never "Sent"', async () => {
+test('a 2xx writer null removes the tap (the request ended); a foreign 200 every time is never "Sent"', async () => {
   const s = await screen({ onPost: (b) => ({ status: 202, body: routeAnswer(b.id, null) }) })
   await s.push(ASK)
   await tapIt(s)
-  // B5-OUT2 F2: the server has the tap (its request ended): "Sent" until the stream answers the form, never nothing
+  // The server has the tap (its request ended): "Sent" until the stream answers the form, never nothing
   assert.deepEqual([look(s).line, look(s).choices], [['chat2-choice-sent'], 0])
   const t = await screen({ onPost: () => 'html' })
   await t.push(ASK)
@@ -671,7 +670,7 @@ test('A20 (check 3 S17, S18): a 2xx writer null removes the tap (the request end
   assert.deepEqual(look(t).line, ['chat2-choice-failed'])
 })
 
-test('A21 (check 3 S19): P3a\'s order (received and form.answered), no reply, a frame, Remove: "No reply came" once on its row; the stale failed ends the row', async () => {
+test('the usual order (received and form.answered), no reply, a frame, Remove: "No reply came" once on its row; the stale failed ends the row', async () => {
   const s = await screen({ onPost: (b) => (b.origin === 'form' ? { status: 202, body: routeAnswer(b.id, 'alive') } : 202) })
   await s.push(ASK)
   await tapIt(s)
@@ -683,10 +682,10 @@ test('A21 (check 3 S19): P3a\'s order (received and form.answered), no reply, a 
   await s.click('chat2-discard')
   assert.deepEqual([look(s).noReply, look(s).waiting, look(s).retry], [[], [], []])
   await s.push([failedState(12, id)])
-  assert.equal(s.count('chat2-tap-failed'), 1)     // B5-P3B-2 (18.54): the choices back with their line
+  assert.equal(s.count('chat2-tap-failed'), 1)     // The choices back with their line
 })
 
-test('A36: another member\'s ask in a shared chat: no button, no item, 0 posts', async () => {
+test('another member\'s ask in a shared chat: no button, no item, 0 posts', async () => {
   const s = await screen({ me: 'p2' })
   await s.push(ASK)
   assert.equal(look(s).choices, 0)

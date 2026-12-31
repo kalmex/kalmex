@@ -1,4 +1,4 @@
-// A clickable row counts only its own clicks (S18.388 join, 20 Dec): a button inside the row, or a dialog that button
+// A clickable row counts only its own clicks: a button inside the row, or a dialog that button
 // opened (a portal, outside the row on the page but inside it for React's events), never opens the row as well.
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -35,6 +35,6 @@ test("a row opens on its own cell, never from its button or the dialog the butto
   await page.keyboard.press("Enter");
   await page.locator('[data-testid="confirm"]').waitFor();
   assert.deepEqual(await count(), [1, 1], "Enter on the trash button does not open the row");
-  // Enter on the row itself is not checked here: a row is display: contents, so Chrome never focuses it (FIX-LIST 20 Dec)
+  // Enter on the row itself is not checked here: a row is display: contents, so Chrome never focuses it
   await page.close();
 });

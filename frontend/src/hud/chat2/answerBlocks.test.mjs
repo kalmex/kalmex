@@ -17,7 +17,7 @@ test('adjacent plain and numbered lists keep their own markers and starting numb
   ])
 })
 
-test('an amount typed inside figure braces never shows its braces (remark 93)', () => {
+test('an amount typed inside figure braces never shows its braces', () => {
   for (const typed of ['{{8377.15}}', '{{123}}', '{{ 1,200 }}', '{{-12}}', '{{\u20aa40}}', '{{$5.10}}']) {
     const out = withoutTypedFigures(`The total is ${typed} ILS.`, '[missing]')
     assert.equal(out, 'The total is [missing] ILS.', typed)

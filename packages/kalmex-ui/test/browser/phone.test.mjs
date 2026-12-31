@@ -1,4 +1,4 @@
-// Go / no-go 3. Phone: at 390px wide the windows stack in one column, scroll inside, no sideways
+// Phone: at 390px wide the windows stack in one column, scroll inside, no sideways
 // scrolling, every button at least 44px. (Emulated phone in Chrome; a real phone is still pending.)
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";

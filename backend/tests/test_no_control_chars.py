@@ -47,9 +47,9 @@ SKIP_DIRS = {".git", "__pycache__", "node_modules", "venv", ".venv", "assets", "
 EXTS = (".py", ".js", ".jsx", ".mjs", ".ts", ".tsx")
 
 # ⚠ THE FRONTEND WAS NEVER SCANNED, and that is where the worst one lived. This checked .py only,
-# so three backspaces sat in Chat.jsx for six days inside the pattern that closes a workspace by
+# so three backspaces sat in the chat's file for six days inside the pattern that closes a workspace by
 # voice - "close the camera" matched NOTHING in English the entire time, while Hebrew (which needs
-# no word boundary) worked, which is what made it look like a language bug. The owner reported it twice.
+# no word boundary) worked, which is what made it look like a language bug. It was reported twice.
 # A guard with a blind spot is worse than no guard: it makes everyone believe the file was checked.
 ROOTS = [ROOT]
 _fe = str(Path(os.getenv("KALMEX_FRONTEND_TEST_ROOT") or Path(ROOT).parent / "frontend") / "src")

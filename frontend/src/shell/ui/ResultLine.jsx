@@ -1,4 +1,4 @@
-// The one line that says how a key check or a connection went: good, bad or busy (ANY-PROVIDER, S10.33, rule 7).
+// The one line that says how a key check or a connection went: good, bad or busy.
 // The key setup (selfHost/Setup.jsx), Settings > AI keys and Connections all draw their result with this part, so the
 // three places cannot say the same thing in three ways. Kit parts only; read out politely (role="status").
 import { Chip, Cluster, Hint } from '../../lib/kit.js'

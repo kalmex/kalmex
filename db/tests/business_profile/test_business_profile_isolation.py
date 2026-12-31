@@ -1,4 +1,4 @@
-"""Feature 3.3 gate on a migration-built local stack with fictional accounts."""
+"""Business profile gate on a migration-built local stack with fictional accounts."""
 
 import json
 from contextlib import contextmanager
@@ -7,8 +7,6 @@ from pathlib import Path
 import psycopg
 import pytest
 from psycopg.types.json import Jsonb
-
-from db.tests.test_function_row_ids import rpc
 
 
 pytestmark = pytest.mark.isolation
@@ -47,12 +45,13 @@ def api(s, person, workspace, method='GET', suffix='', **kwargs):
     return s.call(method, PATH + suffix, token=person.token if person else None, workspace=workspace, **kwargs)
 
 
-def suggest(s, person, workspace, field, value):
-    result = rpc(s, 'kalmex_profile_suggest', {
-        'p_workspace': workspace, 'p_field': field, 'p_value': value, 'p_note': 'Fictional onboarding note',
-    }, token=person.token, workspace=workspace)
-    assert result.status_code == 200, result.text
-    return result.json()
+def suggest(s, workspace, field, value) -> str:
+    """A suggestion that waits for a decision, as its row holds it."""
+    with psycopg.connect(s.stack.dsn()) as conn:
+        conn.execute('insert into public.kalmex_business_profile (user_id) values (%s) on conflict do nothing', (workspace,))
+        return str(conn.execute('insert into public.kalmex_profile_suggestions (user_id, field, value, source_note) '
+                                'values (%s, %s, %s, %s) returning id',
+                                (workspace, field, Jsonb(value), 'Fictional onboarding note')).fetchone()[0])
 
 
 @contextmanager
@@ -73,7 +72,7 @@ def test_owner_edits_win(app_stack, people):
     assert len(before['sources']) == len(PROPOSALS)
     assert all(m['source'] == 'owner' and m['set_at'] for m in before['sources'].values())
     for field, value in PROPOSALS.items():
-        assert suggest(s, a, wa, field, value)['status'] == 'open'
+        suggest(s, wa, field, value)
     assert api(s, a, wa).json()['profile'] == before
     opened = api(s, a, wa, suffix='/suggestions').json()['suggestions']
     assert len(opened) == len(PROPOSALS)
@@ -88,16 +87,17 @@ def test_owner_edits_win(app_stack, people):
     assert result.json()['decision']['status'] == 'dismissed'
     assert result.json()['profile']['tone']['sign_off'] == PROFILE_FIELDS['tone']['sign_off']
     assert len(api(s, a, wa, suffix='/suggestions').json()['suggestions']) == len(PROPOSALS) - 2
-    # Exercise automatic suggestions on a current field in a fresh profile.
+    # What Kalmex itself writes into a fresh profile says so.
     other, ws = s.owner_with_workspace('Fictional Birch')
-    assert suggest(s, other, ws, 'tone.words_to_avoid', ['Court diary'])['status'] == 'applied'
-    assert suggest(s, other, ws, 'tone.words_to_avoid', ['Court notes'])['status'] == 'applied'
+    with psycopg.connect(s.stack.dsn()) as conn:
+        conn.execute('insert into public.kalmex_business_profile (user_id) values (%s) on conflict do nothing', (ws,))
+        for words in (['Court diary'], ['Court notes']):
+            conn.execute('select kalmex_private.profile_set_field(%s, %s, %s, %s)', (ws, 'tone.words_to_avoid', Jsonb(words), 'kalmex'))
     again = api(s, other, ws).json()['profile']
     assert again['sources']['tone.words_to_avoid']['source'] == 'kalmex'
     assert again['tone']['words_to_avoid'] == ['Court notes']
-    clear = suggest(s, admin, wa, 'customers.area', None)
-    assert clear['status'] == 'open'
-    result = api(s, a, wa, 'POST', f"/suggestions/{clear['id']}", json={'accept': True})
+    clear = suggest(s, wa, 'customers.area', None)
+    result = api(s, a, wa, 'POST', f'/suggestions/{clear}', json={'accept': True})
     assert result.json()['profile']['customers']['area'] is None
     assert result.json()['profile']['sources']['customers.area']['source'] == 'owner'
 
@@ -108,7 +108,7 @@ def test_roles_direct_and_api(app_stack, people):
     for person, style in ((a, 'formal'), (admin, 'warm')):
         with as_person(s, person, wa) as conn:
             conn.execute('select public.kalmex_profile_save(%s, %s)', (wa, Jsonb({'tone': {'style': style}})))
-    item = suggest(s, a, wa, 'tone.style', 'calm')['id']
+    item = suggest(s, wa, 'tone.style', 'calm')
     assert api(s, member, wa).json()['can_change'] is False
     assert api(s, member, wa, suffix='/suggestions').json()['suggestions'][0]['id'] == item
     assert api(s, member, wa, 'PUT', json={'tone': {'style': 'calm'}}).status_code == 403
@@ -120,7 +120,8 @@ def test_roles_direct_and_api(app_stack, people):
     for sql, params in (
         ('update public.kalmex_business_profile set tone = %s', (Jsonb({'style': 'calm'}),)),
         ('select public.kalmex_profile_save(%s, %s)', (wa, Jsonb({'tone': {'style': 'calm'}}))),
-        ('select public.kalmex_profile_suggest(%s, %s, %s, %s)', (wa, 'tone.style', Jsonb('calm'), 'Fictional note')),
+        ('insert into public.kalmex_profile_suggestions (user_id, field, value, source_note) values (%s, %s, %s, %s)',
+         (wa, 'tone.style', Jsonb('calm'), 'Fictional note')),
         ('select public.kalmex_profile_decide(%s, true)', (item,)),
     ):
         with pytest.raises(psycopg.errors.InsufficientPrivilege), as_person(s, member, wa) as conn:
@@ -131,7 +132,7 @@ def test_other_workspace_cannot_read_change_or_decide(app_stack, people):
     s = app_stack
     a, wa, b, wb, _, _, other = people
     assert api(s, a, wa, 'PUT', json={'tone': {'style': 'warm'}}).status_code == 200
-    item = suggest(s, a, wa, 'tone.style', 'calm')['id']
+    item = suggest(s, wa, 'tone.style', 'calm')
     for person in (b, other):
         assert api(s, person, wa).status_code == 403
         assert api(s, person, wa, suffix='/suggestions').status_code == 403
@@ -145,7 +146,8 @@ def test_other_workspace_cannot_read_change_or_decide(app_stack, people):
             assert not conn.execute('select 1 from public.kalmex_profile_suggestions where user_id = %s', (wa,)).fetchall()
         for sql, params in (
             ('select public.kalmex_profile_save(%s, %s)', (wa, Jsonb({'tone': {'style': 'calm'}}))),
-            ('select public.kalmex_profile_suggest(%s, %s, %s, %s)', (wa, 'tone.style', Jsonb('calm'), 'Fictional note')),
+            ('insert into public.kalmex_profile_suggestions (user_id, field, value, source_note) values (%s, %s, %s, %s)',
+             (wa, 'tone.style', Jsonb('calm'), 'Fictional note')),
             ('select public.kalmex_profile_decide(%s, true)', (item,)),
         ):
             with pytest.raises(psycopg.errors.InsufficientPrivilege), as_person(s, person, wb) as conn:

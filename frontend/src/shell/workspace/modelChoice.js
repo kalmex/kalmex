@@ -1,5 +1,5 @@
-// The words and order of the two model screens (S10 - MODEL-SELECTOR-M4; design checks/design-model-selector Part 6
-// and 7): the quick select in the chat composer (hud/chat2/QuickSelect.jsx) and the full menu in Settings, AI models
+// The words and order of the two model screens: the quick select in the chat composer (hud/chat2/QuickSelect.jsx)
+// and the full menu in Settings, AI models
 // (ModelsWindow.jsx). Both read one view, GET /models (backend services/ai/model_view.py), and write only through the
 // routes of routers/models.py; nothing here decides which model runs or what a warning says, it only words the
 // codes and figures the backend computed (catalog.warnings). Numbers and money go through the app's format layer.
@@ -113,7 +113,7 @@ export function whyText(t, view, kind, model, level) {
 
 /** The empty option of a level's Choice: the model that runs without this level's own choice, from the view's
  *  reference (the same resolve the request makes, GET /models), named by where it comes from: the business default
- *  when that is what runs, else Kalmex's recommendation (S10 - MODEL-SELECTOR-M4-FIX, M-1).*/
+ *  when that is what runs, else Kalmex's recommendation.*/
 export function fallbackLabel(t, view, kind, level) {
   const k = kindOf(view, kind)
   const model = k && k.reference ? k.reference[level] : null
@@ -251,7 +251,7 @@ export function orbModelWords(t, view, ai) {
   return model ? labelOf(view, model) : buttonWords(t, view, ai).text
 }
 
-// ------------------------------------------------------------------ the AI models window (S10.33 E7)
+// ------------------------------------------------------------------ the AI models window
 
 /** What answers this person's chat now, from the one state and the one setting: { model, where } or null. */
 export function answeringNow(setting, ai, local) {
@@ -270,14 +270,16 @@ export function providerWord(ai, provider, info) {
   return info && info.connected ? 'ready' : 'noKey'
 }
 
-/** The row's state in one word of the window's list (E7): `ready` (it answers or models were found), `notRunning` (nothing
- *  found yet: it keeps looking), `empty` (a server answers with no model), `notInUse` (the role no longer allows it); null
+/** The row's state in one word of the window's list: `ready` (it answers or models were found), `notRunning` (nothing
+ *  found yet: it keeps looking), `empty` (a server answers with no model), `wantsKey` (it answers only with its key),
+ *  `notInUse` (the role no longer allows it); null
  *  when it is not offered here (a hosted Kalmex). */
 export function localRow(L) {
   const s = L.state
   if (!s || s.self_hosted === false) return null
   if (s.saved && s.allowed === false) return { word: 'notInUse', button: 'open' }
   if (L.found && L.found.state === 'found') return L.found.count ? { word: 'ready', button: 'open' } : { word: 'empty', button: 'open' }
+  if (L.found && L.found.state === 'key') return { word: 'wantsKey', button: 'open' }
   if (s.saved && !L.found) return { word: 'ready', button: 'open' }          // still looking: what was saved stays
   return { word: 'notRunning', button: 'look' }
 }

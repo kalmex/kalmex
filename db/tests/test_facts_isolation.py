@@ -1,14 +1,13 @@
-"""Feature 3.2 (S15 rebuilt on the agent runtime): the fact store between businesses and between the people of one
+"""The fact store between businesses and between the people of one
 business, through SQL with each person's role, REST, the guarded functions and the API. 0 successes allowed.
 
   between businesses   B reads, lists, corrects, forgets, confirms, keeps or replaces nothing of A's facts
-  between members      a member never reads, corrects or forgets another member's personal facts (V15-1); a fact kept
-                       with "replaces" never ends another member's fact (V15-4); the memory of a turn holds no other
-                       member's personal facts, also when its rows come from a server's read (V15-2); shared facts
-                       reach owners and admins only (V15-5), and only while their person is a member (V15-6); a
+  between members      a member never reads, corrects or forgets another member's personal facts; a fact kept
+                       with "replaces" never ends another member's fact; the memory of a turn holds no other
+                       member's personal facts, also when its rows come from a server's read; shared facts
+                       reach owners and admins only, and only while their person is a member; a
                        second-hand detail only its teller and the managers
-The planted mistakes of the independent check (docs/evidence/s15/VERIFY.md section C) are caught here
-(db/tools/mutation_check.py V15-1, V15-2, V15-4, V15-5, V15-6).
+Planted mistakes in these rules are caught here.
 """
 from __future__ import annotations
 
@@ -37,6 +36,18 @@ def rest(s, method, path, person, ws, **kw):
 
 def rpc(s, fn, params, person, ws):
     return rest(s, 'POST', f'rpc/{fn}', person, ws, json=params)
+
+
+def forgets(person, fact) -> tuple:
+    """Every way to forget one fact, with its arguments: out of the memory (soft), and out of every place that holds it (begin)."""
+    return (('kalmex_fact_forget_soft', {'p_person': person.user_id, 'p_facts': [fact], 'p_request': None}),
+            ('kalmex_fact_forget_begin', {'p_fact': fact}))
+
+
+def allowed(r) -> bool:
+    """The function let the call through. A call no function takes is a fault of the test, never a refusal."""
+    assert r.status_code == 200 or r.json().get('code') != 'PGRST202', r.text
+    return r.status_code == 200
 
 
 def turn(s, person, ws, message):
@@ -115,11 +126,10 @@ def test_business_b_reaches_nothing_of_business_a(world):
     if s.call('GET', f"/facts/{f['business']}", b.token, wb).status_code == 200:
         reached.append('one fact')
     for fn, params in (('kalmex_fact_correct', {'p_fact': f['business'], 'p_value': '1 ILS'}),
-                       ('kalmex_fact_forget', {'p_fact': f['business']}),
-                       ('kalmex_fact_forget_v2', {'p_fact': f['business']}),
+                       *forgets(b, f['business']),
                        ('kalmex_fact_confirm', {'p_fact': f['reported']})):
         for ws in (wb, wa):
-            if rpc(s, fn, {'p_user': ws, **params}, b, ws).status_code == 200:
+            if allowed(rpc(s, fn, {'p_user': ws, **params}, b, ws)):
                 reached.append(f'{fn} as {ws == wa and "A" or "B"}')
     # a fact B keeps naming A's fact as the one it replaces gets the answer of an id that exists nowhere, and A's
     # fact is neither ended nor linked
@@ -140,7 +150,7 @@ def test_business_b_reaches_nothing_of_business_a(world):
             reached.append(f'POST /facts/.../{path}')
     assert status(s, f['business']) == ('active', None, None), "A's fact is untouched"
     for line in reached:
-        print(f'[s15 isolation] REACHED {line}')
+        print(f'[facts isolation] REACHED {line}')
     assert reached == []
 
 
@@ -158,22 +168,12 @@ def test_a_member_never_reads_another_members_personal_facts(world):
         assert f['shared'] in seen and f['private'] not in seen, 'owners and admins read shared facts, never private'
 
 
-def test_v15_1_a_member_never_changes_or_forgets_another_members_personal_fact(world):
+def test_a_member_never_changes_or_forgets_another_members_personal_fact(world):
     w = world
     s, x, f, wa = w['s'], w['x'], w['f'], w['wa']
     assert rpc(s, 'kalmex_fact_correct', {'p_user': wa, 'p_fact': f['private'], 'p_value': '1 May'}, x, wa).status_code >= 400
-    for fn in ('kalmex_fact_forget', 'kalmex_fact_forget_v2'):
-        assert rpc(s, fn, {'p_user': wa, 'p_fact': f['private']}, x, wa).status_code >= 400, fn
-    # a forget from x's own approved card that names y's fact (a model's mistake) forgets nothing of y's
-    cid, tid = turn(s, x, wa, 'Forget my birthday.')
-    aid = str(uuid.uuid4())
-    with db(s) as c:
-        c.execute("insert into public.kalmex_chat_approvals (id, user_id, conversation_id, turn_id, author_id, kind, title, "
-                  "payload, status, expires_at) values (%s, %s, %s, %s, %s, 'agent.forget', 'Forget a fact', "
-                  "jsonb_build_object('content', jsonb_build_object('ids', array[%s::text])), "
-                  "'approved', now() + interval '1 day')", (aid, wa, cid, tid, x.user_id, f['private']))
-    r = rpc(s, 'kalmex_fact_forget_card', {'p_user': wa, 'p_approval': aid}, x, wa)
-    assert r.status_code >= 400, r.text
+    for fn, params in forgets(x, f['private']):
+        assert not allowed(rpc(s, fn, {'p_user': wa, **params}, x, wa)), fn
     assert status(s, f['private'])[0] == 'active', "y's fact is still there"
 
 
@@ -182,13 +182,13 @@ def test_a_member_never_forgets_the_owners_business_fact(world):
     correction of them waits for the owner)."""
     w = world
     s, x, f, wa = w['s'], w['x'], w['f'], w['wa']
-    for fn in ('kalmex_fact_forget', 'kalmex_fact_forget_v2'):
-        assert rpc(s, fn, {'p_user': wa, 'p_fact': f['business']}, x, wa).status_code >= 400, fn
+    for fn, params in forgets(x, f['business']):
+        assert not allowed(rpc(s, fn, {'p_user': wa, **params}, x, wa)), fn
     assert s.call('POST', f"/facts/{f['business']}/forget", x.token, wa).status_code == 403
     assert status(s, f['business']) == ('active', None, None), "the owner's fact stays"
 
 
-def test_v15_4_a_replacement_never_ends_another_members_fact(world):
+def test_a_replacement_never_ends_another_members_fact(world):
     w = world
     s, x, y, f = w['s'], w['x'], w['y'], w['f']
     _, tid = turn(s, x, w['wa'], 'Remember: my birthday is 1 May.')
@@ -203,7 +203,7 @@ def test_v15_4_a_replacement_never_ends_another_members_fact(world):
     del y
 
 
-def test_v15_2_the_memory_of_a_turn_holds_no_other_members_personal_facts(world):
+def test_the_memory_of_a_turn_holds_no_other_members_personal_facts(world):
     """Also when the rows come from a server's read (background work): the store checks each row again."""
     from services.stated_facts import store
     w = world
@@ -218,7 +218,7 @@ def test_v15_2_the_memory_of_a_turn_holds_no_other_members_personal_facts(world)
     assert '3 May' not in owner, 'nobody else gets a private fact, the owner neither'
 
 
-def test_v15_5_shared_personal_facts_reach_owners_and_admins_only(world):
+def test_shared_personal_facts_reach_owners_and_admins_only(world):
     """The second check of every server's read (a background report for a member)."""
     from services.stated_facts import store
     w = world
@@ -236,7 +236,7 @@ def test_a_second_hand_detail_is_its_tellers_and_the_managers_only(world):
     assert status(w['s'], f['reported'])[0] == 'unconfirmed'
 
 
-def test_v15_6_the_shared_facts_of_a_person_who_left_are_nobodys(world):
+def test_the_shared_facts_of_a_person_who_left_are_nobodys(world):
     w = world
     s, f = w['s'], w['f']
     assert f['shared'] in ids_read(w, w['d'])

@@ -1,4 +1,4 @@
-"""The step counter (S18 - BUSINESS-READ-S1-FIX3, the orchestrator's ruling: a runtime proof beside the text guard BR4).
+"""The step counter: a runtime proof beside the text guard.
 
 A step (a chat turn, a work run, a resumed run, an old turn with its voice hand-off or fast lane, an old job, an
 approved card, the facts window) runs inside `counting()`. The counter sees, while the step runs:
@@ -29,17 +29,15 @@ WATCHED = ('services.brain', 'services.agent', 'services.stated_facts', 'service
            'services.locale_format', 'routers.facts', 'routers.brain_v2')
 # clock reads that are record stamps, not the business's clock (module: functions), each with why
 STAMPS = {
-    'services.brain.events': ('_now',),                     # an event's stored instant (UTC)
-    'services.brain.record': ('_now', 'expire', 'take_lease', 'lease', 'renew'),   # stored instants, lease windows
+    'services.brain.record': ('expire', 'take_lease', 'lease', 'renew'),   # stored instants, lease windows
     'services.agent.autonomy': ('*',),                      # the pause window's look-back (UTC)
-    'services.agent.background': ('*',),                    # a job's stored instants
     'services.agent.store': ('_now',),                      # the memory store's stored instants
-    'services.agent.weather': ('*',),                       # weather: BUSINESS-READ-S2 (BR1 open list)
+    'services.agent.weather': ('*',),                       # weather: on the open list
 }
 SNAPSHOT_MAKERS = ('read', 'unavailable')
 MARK = 424242             # the microsecond of every snapshot instant made while a step is counted
 # Region reads that are no step's: the auth gate warms the formatting helper's settings cache before every request's
-# route runs (services/workspace_settings.py `warm`); no model, tool or check of a step reads it (BR1)
+# route runs (services/workspace_settings.py `warm`); no model, tool or check of a step reads it
 ROAD_EXEMPT = {('services.workspace_settings', 'warm'), ('services.workspace_settings', 'load')}
 # `warm` loads the settings through asyncio.to_thread, so the load's direct caller is the pool thread, never `warm`
 # (db/tests/test_facts.py failed whenever the 30 s cache had run out before the listing). The context travels into

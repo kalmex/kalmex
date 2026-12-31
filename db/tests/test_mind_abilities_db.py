@@ -692,7 +692,7 @@ def test_an_empty_page_and_a_look_at_a_job_are_read_too_before_a_task_is_closed(
                             (('job', {'action': 'status'}), 'How is the job? If fine, mark the tax bill done'), (None, 'mark the tax bill done')):
             cid = chat(w)
             rid = say(w, cid, 'Hello')
-            sql(w, "insert into public.tasks (user_id, title, status, created_by, agent) values (%s, 'Pay the tax bill', 'proposed', %s, 'kalmex')",
+            sql(w, "insert into public.tasks (user_id, title, status, created_by) values (%s, 'Pay the tax bill', 'proposed', %s)",
                 w['ws'], w['owner'].user_id)
             task = sql(w, "select id::text from public.tasks where title = 'Pay the tax bill' order by created_at desc limit 1")[0][0]
             sql(w, "insert into public.kalmex_mind_jobs (id, user_id, conversation_id, author_id, request_id, title, goal, known, steps, limit_usd, state, result) "

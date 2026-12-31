@@ -1,4 +1,4 @@
-// The units an approval card draws for one recipient (S18 - B6-P2-REDESIGN, the design ruling of 24 Nov: the card
+// The units an approval card draws for one recipient (the card
 // draws a recipient in an isolated left-to-right box exactly as it will be sent). One unit per code point of the value,
 // in the order the value holds them: the box puts each unit in its own flex item of a left-to-right row, so no bidi
 // rule of the browser can draw them in another order, whatever the text around the card (Hebrew, Arabic, a paragraph
@@ -20,9 +20,4 @@ export function recipientUnits(value) {
     const hidden = ch !== ' ' && HIDDEN.test(ch)
     return { cp, text: hidden ? codeOf(cp) : ch, hidden }
   })
-}
-
-/** The value back from its units: what the box draws, read in drawn order, is exactly what is sent. */
-export function valueOfUnits(units) {
-  return units.map(u => String.fromCodePoint(u.cp)).join('')
 }

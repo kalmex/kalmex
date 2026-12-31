@@ -13,7 +13,7 @@ import pytest
 from services import ai, page_reader, tenancy
 from services.agent import connectors, source_text, work_read
 from services.agent.tools import BY_NAME
-from tests.test_work_handoff_s2_fix import _ledger
+from tests.test_work_refused_tools_and_redirects import _ledger
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'pages'
 MENU = (FIXTURES / 'picture-menu.html').read_bytes()

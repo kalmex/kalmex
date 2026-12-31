@@ -1,5 +1,4 @@
-// Which app is this, and may it still talk to the server? (feature 1.10, backend services/app_version.py)
-//
+// Which app is this, and may it still talk to the server? (backend services/app_version.py)
 // The app names itself as "<platform>/<version>": the web app from its build settings
 // (VITE_KALMEX_APP_PLATFORM, default "web"; VITE_KALMEX_APP_VERSION, set by the deploy), a phone app
 // wrapper by putting { platform: 'ios' | 'android', version: '1.4.2' } on window.KalmexApp before the

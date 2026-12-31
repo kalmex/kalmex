@@ -1,4 +1,4 @@
-"""Go / no-go test 1 of feature 1.2: two workspaces, every route.
+"""Two workspaces, every route.
 
 Workspaces A and B each get a row in every business table (db/tests/seed.py); A also holds the
 environment-configured connections. Then, for EVERY route in the generated route inventory
@@ -19,7 +19,7 @@ Pass: 100% of the inventory called; 0 responses contain A's data (A's marker tex
 rows that the request did not itself send); 0 of A's rows changed (fingerprint of every A table);
 every attempt of kind 1 refused with 403, every attempt of kind 2 answered 403 or 404 or without any
 A data, admin routes 401 without the admin token. The per-route results are written to
-docs/evidence/s06/route-isolation.json.
+an evidence file.
 
 Outbound network is closed for the whole test (AI providers, Meta, Google...): the backend talks only
 to the local database stack.
@@ -44,34 +44,21 @@ from db.tests.seed import Plan
 from db.tools.route_inventory import fill_path
 
 ROOT = Path(__file__).resolve().parents[2]
-EVIDENCE = ROOT / 'docs' / 'evidence' / 's06' / 'route-isolation.json'
+EVIDENCE = ROOT / 'docs' / 'evidence' / 'isolation' / 'route-isolation.json'
 TIMEOUT = 30
 
 # which business table a path parameter names (by parameter name, then by the route's first segment)
 PARAM_TABLE = {
-    'task_id': 'tasks', 'lead_id': 'leads', 'project_id': 'projects', 'mission_id': 'missions',
-    'campaign_id': 'campaigns', 'slot_id': 'content_calendar', 'person_id': 'people', 'run_id': 'loop_runs',
-    'job_id': 'kalmex_jobs', 'jid': 'kalmex_jobs', 'call_id': 'kalmex_calls', 'conversation_id': 'kalmex_chat_sessions',
-    'engagement_id': 'engagements', 'activity_id': 'activity', 'record_id': 'kalmex_proof_records',
-    'review_id': 'kalmex_chat_reviews', 'comment_id': 'replied_comments', 'post_id': 'social_posts',
-    'message_id': 'lead_messages', 'work_id': 'kalmex_work_context', 'operation_id': 'kalmex_work_spend',
-    'qid': 'agent_questions', 'milestone_id': 'missions', 'loop_key': 'loops', 'routine_key': 'loops',
-    'agent_name': 'agent_state', 'agent': 'agent_state', 'fid': 'kalmex_conversation_sources',
-    'rid': 'kalmex_mira_rooms', 'record_id': 'activity',
-    'ledger_id': 'kalmex_usage_ledger',     # session S11: a usage ledger row (GET /usage/receipts/{ledger_id})
-    'connection_id': 'kalmex_connections',          # feature 5.1: connected accounts
+    'task_id': 'tasks', 'job_id': 'kalmex_jobs', 'jid': 'kalmex_jobs', 'conversation_id': 'kalmex_chat_sessions',
+    'activity_id': 'activity', 'record_id': 'activity', 'fid': 'kalmex_conversation_sources',
+    'ledger_id': 'kalmex_usage_ledger',     # a usage ledger row (GET /usage/receipts/{ledger_id})
+    'connection_id': 'kalmex_connections',          # connected accounts
 }
 PREFIX_TABLE = {
-    'tasks': 'tasks', 'leads': 'leads', 'projects': 'projects', 'missions': 'missions', 'campaigns': 'campaigns',
-    'content-calendar': 'content_calendar', 'competitors': 'competitors', 'chats': 'kalmex_chat_directory',
-    'brain': 'kalmex_chat_sessions', 'loops': 'loops', 'activity': 'activity', 'stock': 'stock',
-    'expenses': 'expenses', 'contacts': 'people', 'clients': 'people', 'memories': 'memories',
-    'agent-state': 'agent_state', 'agent-reports': 'agent_reports', 'guides': 'agent_guides',
-    'social': 'social_posts', 'inbox': 'inbox_mail', 'calls': 'kalmex_calls', 'mira': 'kalmex_mira_rooms',
-    'channels': 'kalmex_chat_directory', 'review-queue': 'kalmex_jobs', 'revenue': 'leads',
+    'tasks': 'tasks', 'chats': 'kalmex_chat_directory', 'brain': 'kalmex_chat_sessions', 'activity': 'activity',
+    'channels': 'kalmex_chat_directory', 'review-queue': 'kalmex_jobs',
     'connections': 'kalmex_connections',
 }
-COLUMN_FOR = {'loop_key': 'key', 'routine_key': 'key', 'agent_name': 'agent_name', 'agent': 'agent_name'}
 
 
 @pytest.fixture(scope='module')
@@ -98,7 +85,7 @@ def world(app_stack, closed_network):
         plan = Plan.read(c)
         rows_a = plan.seed(c, wa, marker)
         plan.seed(c, wb, f'B-{uuid.uuid4().hex[:12]}')
-    # A holds connections of its own (feature 1.3: its settings and vault, every value carrying A's
+    # A holds connections of its own (its settings and vault, every value carrying A's
     # marker): B must not reach them either, nor see any of their values
     from db.tests.connections_seed import give_connections
     give_connections(wa, marker)
@@ -119,7 +106,7 @@ def world(app_stack, closed_network):
 
 def table_for(path: str, param: str) -> str:
     # a path id the gate checks names exactly the table OBJECT_RULES says (so a new route is covered as
-    # soon as it is listed there, feature 3.1); the hand maps below cover every other parameter
+    # soon as it is listed there); the hand maps below cover every other parameter
     from services.auth import OBJECT_RULES
     for prefix, name, table in OBJECT_RULES:
         if path.startswith(prefix) and name == param:
@@ -141,9 +128,6 @@ def a_value(world, path: str, param: str):
         return '1'
     rows = world['rows_a'].get(table_for(path, param)) or world['rows_a']['tasks']
     row = rows[0]
-    col = COLUMN_FOR.get(param)
-    if col and row.get(col) is not None:
-        return str(row[col])
     return str(row.get('id') or row.get('user_id'))
 
 
@@ -171,12 +155,12 @@ def example(schema, components, world, path, name=''):
         # every field, not only the required ones: optional ids, lists and settings carry A's ids too
         out = {k: example(v, components, world, path, k) for k, v in props.items()}
         if not props:
-            out = {'id': a_value(world, path, 'id'), 'lead_id': a_value(world, path, 'lead_id'),
+            out = {'id': a_value(world, path, 'id'), 'task_id': a_value(world, path, 'task_id'),
                    'name': 'B probe', 'text': 'B probe'}
         return out
     if t == 'array':
         n = max(1, schema.get('minItems', 0))
-        item = name[:-1] if name.endswith('ids') else name     # lead_ids -> lead_id: A's id per item
+        item = name[:-1] if name.endswith('ids') else name     # task_ids -> task_id: A's id per item
         return [example(schema.get('items') or {}, components, world, path, item) for _ in range(n)]
     if t == 'string':
         fmt = schema.get('format')
@@ -212,8 +196,8 @@ def build(world, entry, openapi):
     params = {}
     for q in entry['query_params']:
         name = q['name']
-        if name.endswith('_id') or name in ('id', 'ids', 'key', 'loop', 'loop_key'):
-            params[name] = a_value(world, entry['path'], name if name.endswith('_id') else ('loop_key' if 'loop' in name or name == 'key' else 'id'))
+        if name.endswith('_id') or name in ('id', 'ids', 'key'):
+            params[name] = a_value(world, entry['path'], name if name.endswith('_id') else 'id')
         elif q['required'] or name in schemas:
             value = example(schemas.get(name) or {'type': 'string'}, comps, world, entry['path'], name)
             params[name] = value if not isinstance(value, (dict, list)) else json.dumps(value)
@@ -254,7 +238,7 @@ def leak(world, text: str) -> str:
 
 
 def declared_stream(path: str) -> bool:
-    """A GET route that declares an event stream (its response class is a StreamingResponse, S123 - LIVE-L2's
+    """A GET route that declares an event stream (its response class is a StreamingResponse, as
     GET /brain/v2/live): it answers and then stays open."""
     from fastapi.routing import APIRoute
     from starlette.responses import StreamingResponse
@@ -308,7 +292,7 @@ def call(world, method, path, headers, kw):
 
 def owner_call(world, method, path, headers, kw):
     """The owner's control call. A chat's stream (GET .../stream, server-sent events) answers 200 and then stays open
-    for as long as the chat is followed (chat screen slice 1: the /brain/v2 stream needs no switch, so it is no longer
+    for as long as the chat is followed (the /brain/v2 stream needs no switch, so it is no longer
     a quick 409): it is opened on a served copy of the app and only its status is read (and its body when it is not
     200), so the control still tells the object check's refusal from a pass."""
     if not (method == 'GET' and path.split('?')[0].endswith('/stream')):
@@ -429,10 +413,9 @@ def ws_send_a_ids(world, path):
     answer is checked for A's data."""
     from starlette.websockets import WebSocketDisconnect
     client, b, wb = world['client'], world['b'], world['wb']
-    ids = {k: a_value(world, '/brain', k) for k in ('conversation_id', 'job_id', 'work_id', 'lead_id', 'task_id',
-                                                     'call_id', 'review_id', 'person_id', 'project_id', 'mission_id')}
-    ids.update({'id': ids['lead_id'], 'chat_id': ids['conversation_id'], 'session_id': ids['conversation_id']})
-    texts = [f"show me lead {ids['lead_id']} and task {ids['task_id']}", world['marker']]
+    ids = {k: a_value(world, '/brain', k) for k in ('conversation_id', 'job_id', 'task_id', 'activity_id', 'connection_id')}
+    ids.update({'id': ids['task_id'], 'chat_id': ids['conversation_id'], 'session_id': ids['conversation_id']})
+    texts = [f"show me task {ids['task_id']} and job {ids['job_id']}", world['marker']]
     messages = [json.dumps({'type': t, **ids, 'text': texts[0], 'message': texts[0]}) for t in ws_message_types(path) or ['message']]
     messages += [json.dumps({**ids, 'text': texts[0], 'message': texts[0]}), texts[0]]
     for m in messages:
@@ -511,7 +494,7 @@ def write_and_check(world, routes, results):
         'object_level_status_counts': object_level,
         'row_id_routes_status_counts': row_level, 'unexpected': wrong,
     }
-    if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':      # refresh docs/evidence/s06 on purpose only
+    if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':      # refresh the evidence files on purpose only
         EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
         EVIDENCE.write_text(json.dumps({'summary': summary, 'routes': results}, indent=1, default=str) + '\n',
                             encoding='utf-8', newline='\n')

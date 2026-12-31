@@ -15,10 +15,7 @@
   clusters. Never use --shim against Supabase.
 - KALMEX_APPLY_REVIEW=1 (tests only: the check's `review` step and CI's review job) also applies every file
   waiting in supabase/review/ for a person's review, in version order among the migrations, so the whole
-  suite runs once on the schema as released and once as it will be after the review. It also applies the
-  next release's steps that a feature cannot be tested without (NEXT_RELEASE_TESTED: the drop of the original fact
-  reader). Other next-release folders hold drops of functions the live release's tests still call; they are applied
-  when they ship, not here.
+  suite runs once on the schema as released and once as it will be after the review.
 """
 from __future__ import annotations
 
@@ -36,10 +33,6 @@ ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / 'supabase' / 'migrations'
 REVIEW = ROOT / 'supabase' / 'review'
 SHIM = Path(__file__).resolve().parent / 'shim' / 'supabase_local.sql'
-# the next release's files the test clusters apply with the files waiting for review (each folder named, with why)
-NEXT_RELEASE_TESTED = (
-    'docs/evidence/chat-trash/next-release',   # the drop of the original fact reader (its release ships it)
-)
 NAME = re.compile(r'^(\d{14})_([a-z0-9_]+)\.sql$')
 
 TRACKING = """
@@ -95,10 +88,8 @@ def with_review() -> bool:
 
 
 def waiting_files() -> list[Path]:
-    """The files no release carries yet that the tests apply: supabase/review/ (waiting for a person's review) and the
-    next-release folders of NEXT_RELEASE_TESTED. Tests only (KALMEX_APPLY_REVIEW=1)."""
-    nxt = [p for d in NEXT_RELEASE_TESTED for p in (ROOT / d).glob('*.sql')]
-    return sorted(list(REVIEW.glob('*.sql')) + nxt, key=lambda p: p.name)
+    """The files of supabase/review/, which wait for a person's review. Tests only (KALMEX_APPLY_REVIEW=1)."""
+    return sorted(REVIEW.glob('*.sql'), key=lambda p: p.name)
 
 
 def list_migrations(folder: Path = MIGRATIONS) -> list[Migration]:

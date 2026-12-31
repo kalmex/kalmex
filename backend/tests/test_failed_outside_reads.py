@@ -1,4 +1,4 @@
-"""S18 - HELD-ACTION-CARD fix round 3 (check 3, H1): a failed outside read.
+"""A failed outside read.
 
 Why it failed: a failed page read handed the page's own words (its Content-Type header, in the page reader's
 refusal) to the model, and the run was not marked, because the mark was set only for a read that succeeded and the

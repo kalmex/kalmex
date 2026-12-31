@@ -1,4 +1,4 @@
-/* The voice flicker while Kalmex writes (chat-orb mock): the light gains .125 * |sin(t / 130 ms) * sin(t / 370 ms)|,
+/* The voice flicker while Kalmex writes: the light gains .125 * |sin(t / 130 ms) * sin(t / 370 ms)|,
    drawn as the pulse layer's opacity. The two waves meet again after 37 * 130 * pi ms = 15.111 s, so one loop of
    that length repeats exactly; the keyframes sample the product every 0.4 percent (60 ms) of the loop. */
 @keyframes k-glass-voice {

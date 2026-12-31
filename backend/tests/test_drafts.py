@@ -19,8 +19,8 @@ from services.agent.gate import content_hash
 from services.agent.owner_word import OwnerWord, PersonRecord, PersonStatement, of_person, person_messages
 from services.ai import ToolCall, ToolResult, arguments
 from services.brain import commitments, price_source
-from tests.b5_fakes import tool
-from tests.test_work_life_s1 import passes, response
+from tests.chat_provider_fakes import tool
+from tests.test_work_stop_engine import passes, response
 
 NOW = datetime(2026, 12, 21, 21, 20, tzinfo=timezone.utc)
 TZ = 'Asia/Jerusalem'
@@ -101,9 +101,6 @@ def test_facts_in_force_the_profile_and_records_a_person_wrote_are_theirs():
     owner.add_record_result(ToolCall('c1', 'get_calendar', {}), ToolResult('c1', 'get_calendar', '[]'), [
         PersonRecord('get_calendar', 'e1', 'dana', '2026-12-01T09:00:00Z', {'title': 'Visit', 'start': '2026-12-22T10:00:00+02:00'})])
     assert not_yours('', text, owner=owner) == []
-    profile = OwnerWord()
-    assert profile.add_profile(BusinessContext(workspace_id='ws', at=NOW, about='We answer within 24 hours.'))
-    assert not_yours('', 'We answer within 24 hours.', owner=profile) == []
 
 
 def test_only_the_ledger_of_their_word_is_asked():

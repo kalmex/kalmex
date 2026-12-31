@@ -11,9 +11,13 @@
     python tools/check.py --only journeys --shard 2/2   # every other browser journey (CI runs the halves side by side)
 
 Steps (each prints its own summary; the run fails if any step fails):
-  oldcode    dependence on the imported older code only shrinks: no new import into it, no old file grown,
+  oldcode    dependence on the code listed in old-code.json only shrinks: no new import into it, no old file grown,
              no stale entry, and old-code.json itself not grown since the merge base (an added edge or a
              raised size needs an exception with a reason)      tools/guards/old_code_guard.py, old-code.json
+  unused     nothing stays that Kalmex does not use: a name of the server or the page, a function or a table of the
+             database, and no comment that points to papers only we have. It reads the committed state and needs
+             PostgreSQL's programs; what stays all the same stands with its reason in unused.json
+             tools/guards/unused.py, unused.json
   registry   the registry of what Kalmex holds: every item has a live
              writer, one home per field, writer classes, reads with the caller's client only, the truth check's
              look:<item> tables generated, the look tool's size; every table placed (retired ones with no
@@ -21,7 +25,7 @@ Steps (each prints its own summary; the run fails if any step fails):
              tools/guards/registry_check.py, backend/services/registry/guard.py
              also checks unique planted-mistake IDs (tools/guards/mutation_ids.py), that a work state word
              of the chat screen is drawn only from the record (tools/guards/state_words.py), and the one model
-             catalogue: GM0 to GM3 (tools/guards/model_catalogue.py); the parity list of the old chat runtime
+             catalogue (tools/guards/model_catalogue.py); the parity list of the chat runtime
              (tools/guards/parity_check.py, tools/guards/parity/chat-runtime.json); every requirements*.txt
              the full pinned, hashed list with no include (tools/guards/one_requirements_file.py)
   shipped   the published source is complete: package.json scripts and document links   tools/shipped_check.py
@@ -36,7 +40,7 @@ Steps (each prints its own summary; the run fails if any step fails):
              (KALMEX_PREVIOUS_RELEASE, else origin/main)            tools/release/migration_guard.py
   isolation  every isolation test in db/tests (file name with "isolation", or marked `isolation`), each
              file in its own process: one account or workspace never reads another's data
-  backend    every backend test file, the way the old deploy guard suite ran them
+  backend    every backend test file
   release    the deploy configuration (EU regions, every secret and setting named, deploys only from
              main, staging before production) and the release tools' tests
              tools/release/check.py, test_release.py
@@ -49,9 +53,8 @@ Steps (each prints its own summary; the run fails if any step fails):
              window), the command deck, the chat history and connected accounts, and the
              production start-up check (the server runs 0 tests)      tools/journeys/run.py
   review     the database tests, the isolation suites and the journeys once more, with every file that waits
-             for the owner's review in supabase/review/ applied (KALMEX_APPLY_REVIEW=1, db/migrate.py), so a
-             change waiting for review is tested as it will run; ok at once when nothing waits;
-             the next-release folders the tests need (db/migrate.py NEXT_RELEASE_TESTED) are applied with them
+             for review in supabase/review/ applied (KALMEX_APPLY_REVIEW=1, db/migrate.py), so a
+             change waiting for review is tested as it will run; ok at once when nothing waits
 
 Known failures (tools/known-failures.json) fail on the original code base too. They are listed per test,
 not per file: a file whose failing tests are all on its list is reported and passes; any other failing
@@ -109,11 +112,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
 KNOWN = json.loads((ROOT / 'tools' / 'known-failures.json').read_text(encoding='utf-8'))
-STEPS = ['residue', 'oldcode', 'registry', 'names', 'secrets', 'shipped', 'licenses', 'calendar', 'db', 'isolation', 'backend', 'release', 'lint', 'frontend', 'deps', 'kit', 'kit-reference', 'journeys', 'review']
+STEPS = ['residue', 'oldcode', 'unused', 'registry', 'names', 'secrets', 'shipped', 'licenses', 'calendar', 'db', 'isolation', 'backend', 'release', 'lint', 'frontend', 'deps', 'kit', 'kit-reference', 'journeys', 'review']
 # The published source carries the developer checks, not the maintainers' own tools: a step listed here runs only
 # where its script is.
 STEP_SCRIPTS = {
     'residue': 'tools/guards/residue_scan.py', 'oldcode': 'tools/guards/old_code_guard.py',
+    'unused': 'tools/guards/unused.py',
     'registry': 'tools/guards/registry_check.py', 'names': 'tools/guards/name_scan.py',
     'licenses': 'tools/third_party_licenses.py', 'calendar': 'tools/api_calendar/check.py',
     'release': 'tools/release/check.py', 'deps': 'tools/dependency_audit.py',
@@ -122,9 +126,9 @@ STEP_SCRIPTS = {
 }
 STEPS = [s for s in STEPS if s not in STEP_SCRIPTS or (ROOT / STEP_SCRIPTS[s]).is_file()]
 # steps that need a machine of their own, run only when named (`--only flood`; CI runs each on its own runner):
-# the strict five-minute flood of feature 12.1 (db/load/test_flood.py); the whole check runs its short version
+# the strict five-minute flood (db/load/test_flood.py); the whole check runs its short version
 OWN_MACHINE_STEPS = ['flood']
-# steps run only when named (`--only acceptance`): the owner-hour checks of B1 (tools/acceptance/run.py): the eight
+# steps run only when named (`--only acceptance`): the acceptance checks (tools/acceptance/run.py): the eight
 # journeys in a real browser on the assembled product with the delay stand-in, about 40 minutes; on today's chat they
 # exercise the runtime chat. Every judged check must hold.
 # The strict suite check is named so daily and merge checks can request whole suites.
@@ -367,21 +371,21 @@ JOURNEY_RUNS = [
      ['tools/journeys/run.py'], dict(KALMEX_WORKER_INLINE='1')),          # the worker finds a new device and mails its alert
     ('2 the command deck: the first day, connected from a number, a task, the mails, the phone, ten timed openings',
      ['tools/journeys/run.py', '--script', 'decks.mjs', '--google-standin'], dict(KALMEX_APPLY_REVIEW='1')),
-    ('3 chat history (S13): the list, an opened chat, the phone, one Back',
+    ('3 chat history: the list, an opened chat, the phone, one Back',
      ['tools/journeys/run.py', '--script', 'history_screens.mjs']),
-    ('4 connections (S23): connect, disconnect, access removed, Reconnect and rate limits',
+    ('4 connections: connect, disconnect, access removed, Reconnect and rate limits',
      ['tools/journeys/run.py', '--script', 'connections.mjs', '--google-standin']),
-    ('5 chat (S14): the design checks on the one chat screen at 1920x1080, 1366x768, 1280x860 and 390x844, a long chat',
+    ('5 chat: the design checks on the one chat screen at 1920x1080, 1366x768, 1280x860 and 390x844, a long chat',
      ['tools/journeys/run.py', '--script', 'chat_runtime_checks.mjs', '--chat-fake', '--flag', 'chat_approvals'],
      dict(CHAT_ONLY='P', CHAT_NO_EVIDENCE='1')),
     ("6 the chat's answer: one front call, shown equals recorded; an approval card approved once",
      ['tools/journeys/run.py', '--script', 'chat_runtime_checks.mjs', '--chat-fake', '--flag', 'chat_approvals'],
      dict(CHAT_ONLY='A', CHAT_NO_EVIDENCE='1')),
     ('7 recovery and backups at three screen sizes',
-     ['tools/journeys/run.py', '--script', 's34.mjs']),
-    ('8 the conversation role (B5): composer free, no queue, the late answer once at the bottom, warm ping, the dot',
-     ['tools/journeys/run.py', '--script', 'b5_conversation.mjs', '--chat-fake'],
-     dict(KALMEX_B5_FRONT_FAKE='1')),
+     ['tools/journeys/run.py', '--script', 'recovery_screens.mjs']),
+    ('8 the conversation role: composer free, no queue, the late answer once at the bottom, warm ping, the dot',
+     ['tools/journeys/run.py', '--script', 'conversation.mjs', '--chat-fake'],
+     dict(KALMEX_CHAT_FRONT_FAKE='1')),
     ('9 business profile: save, reload, suggestions and member access at three screen sizes',
      ['tools/journeys/run.py', '--script', 'business-profile/journey.mjs', '--flag', 'business_profile']),
     ('10 Region and money: regional calendars, country and clock, and explicit Save at three screen sizes',
@@ -393,11 +397,11 @@ JOURNEY_RUNS = [
     # The first setup of an own installation pressed a Check that is gone: key-setup.e2e.mjs walks the page of today, and a
     # release is installed fresh from its public source and walked by hand (docs/self-host)
     ('12 system check: sign-in, manual check and repair at three screen sizes',
-     ['tools/journeys/run.py', '--script', 's114.mjs']),
+     ['tools/journeys/run.py', '--script', 'system_check.mjs']),
     ('13 chat trash on the one chat screen: rename, Undo, restore and permanent deletion by keyboard',
      ['tools/journeys/run.py', '--script', 'chat_trash_screen.mjs', '--chat-fake'],
      dict(KALMEX_APPLY_REVIEW='1')),
-    ('14 refusals (lines S1): every refusal screen at three screen sizes, its next step, no secret shown',
+    ('14 refusals: every refusal screen at three screen sizes, its next step, no secret shown',
      ['tools/journeys/run.py', '--script', 'refusal_screens.mjs', '--flag', 'connections']),
 ]
 
@@ -596,6 +600,11 @@ def run_step(name, a, hist, utf8, timings):
                     [PY, 'tools/guards/old_code_guard.py', '--self-test'], env=utf8) and \
             step('... no new import into old code, no old file grown, no stale entry, the list not grown '
                  'since the merge base', [PY, 'tools/guards/old_code_guard.py'], env=utf8)
+    if name == 'unused':
+        return step('nothing stays that Kalmex does not use: self-test (one planted of each kind)',
+                    [PY, 'tools/guards/unused.py', '--self-test'], env=utf8) and \
+            step('... names of the server, the page and the database, and comments that point to papers only we have '
+                 '(the committed state)', [PY, 'tools/guards/unused.py', '--database'], env=utf8)
     if name == 'registry':
         ids_ok = step('unique planted-mistake IDs', [PY, 'tools/guards/mutation_ids.py'], env=utf8)
         work_read_ok = step('shared read entry point', [PY, 'tools/guards/work_read.py'], env=utf8)
@@ -603,20 +612,20 @@ def run_step(name, a, hist, utf8, timings):
                            [PY, 'tools/guards/registry_check.py'], env=utf8)
         fact_trail_ok = step('fact trail and retired word search', [PY, 'tools/guards/fact_trail.py'], env=utf8)
         business_ok = step('the business read: BR1 one reader, BR2 no clock of its own, BR3 every tool context '
-                           'carries the business (S18 - BUSINESS-READ-DESIGN 3.5)',
+                           'carries the business',
                            [PY, 'tools/guards/business_read.py'], env=utf8)
-        # S18 - WORK-HANDOFF-S1: a work state word of the chat screen is drawn only from the record
+        # A work state word of the chat screen is drawn only from the record
         words_ok = step('state words of the chat screen come from the record: self-test (a planted computed Stopped)',
                         [PY, 'tools/guards/state_words.py', '--self-test'], env=utf8) and \
             step('... every place a work state word is drawn', [PY, 'tools/guards/state_words.py'], env=utf8)
-        # S18 - WORK-HANDOFF-S5: every ability of the old chat runtime carried, open or dropped
-        # with the owner's yes, and the code of every carried row still there
+        # Every ability on the chat runtime parity list is carried, open or dropped
+        # with an explicit yes, and the code of every carried row still there
         parity_ok = step('the parity list of the old chat runtime: self-test (a carried row\'s code removed, a row '
                          'gone, a drop with no recorded owner yes)',
                          [PY, 'tools/guards/parity_check.py', '--self-test'], env=utf8) and \
             step('... every row carried, open or dropped with the owner\'s recorded yes',
                  [PY, 'tools/guards/parity_check.py'], env=utf8)
-        # S10 - MODEL-SELECTOR-M1: one model catalogue (design 9.4)
+        # One model catalogue
         models_ok = step('the model catalogue: self-test (planted ids, a second opener, a rule by name)',
                          [PY, 'tools/guards/model_catalogue.py', '--self-test'], env=utf8) and \
             step('... GM0 files agree, GM1 no model id in code, GM2 one reader, GM3 nothing decided by a name',
@@ -634,7 +643,7 @@ def run_step(name, a, hist, utf8, timings):
             (not a.history or step('... history (the versions the working tree scan just read are not read again)',
                                     [PY, 'tools/guards/name_scan.py', '--history', '--after-tree'], env=utf8)) and \
             step('plain hyphens only', [PY, 'tools/guards/dash_scan.py', *hist], env=utf8) and \
-            step('no hard-coded time zone or currency outside the defaults table (feature 1.3): self-test',
+            step('no hard-coded time zone or currency outside the defaults table: self-test',
                  [PY, 'tools/guards/locale_scan.py', '--self-test'], env=utf8) and \
             step('... code, SQL, HTML and text files', [PY, 'tools/guards/locale_scan.py'], env=utf8)
     if name == 'secrets':
@@ -662,10 +671,10 @@ def run_step(name, a, hist, utf8, timings):
         return step('API-version calendar (drift)', [PY, 'tools/api_calendar/check.py'], env=utf8)
     if name == 'db':
         first = not a.shard or a.shard.startswith('1/')      # what only reads the files runs once
-        # CONTRACT 18.107: the lock order of a chat (C-LAST), read from the migrations, before any database starts
+        # The lock order of a chat, read from the migrations, before any database starts
         locks = not first or step('migrations: the lock order of a chat (db/tools/lock_order.py)',
                                   [PY, 'db/tools/lock_order.py'], env=utf8)
-        # STORAGE-NO-OWNER: every bucket Kalmex creates is bounded, and the platform's storage tables are never altered
+        # Every bucket Kalmex creates is bounded, and the platform's storage tables are never altered
         buckets = not first or not (ROOT / 'tools/guards/bucket_limits.py').is_file() or (
             step('migrations: bucket limits, self-test (planted unbounded inserts, platform table changes)',
                  [PY, 'tools/guards/bucket_limits.py', '--self-test'], env=utf8) and
@@ -690,7 +699,7 @@ def run_step(name, a, hist, utf8, timings):
             step('acceptance: the owner-hour chat journeys',
                  [PY, 'tools/acceptance/run.py'], env=utf8)
     if name == 'flood':
-        # feature 12.1, test 2, strict: five minutes of flood, on a machine nothing else uses
+        # Strict: five minutes of flood, on a machine nothing else uses
         from cpu_limit import limit_cpus
         cpus = limit_cpus(2)
         print(f'Flood CPU affinity: {cpus}; inherited by the backend, database and load generator', flush=True)
@@ -698,7 +707,7 @@ def run_step(name, a, hist, utf8, timings):
         # OS affinity alone does not describe that runtime's worker budget.
         env = dict(utf8, KALMEX_FLOOD_SECONDS=os.getenv('KALMEX_FLOOD_SECONDS') or '300',
                    GHCRTS=f'-N{len(cpus)}')
-        return step('the five-minute flood (feature 12.1, strict; a machine of its own)',
+        return step('the five-minute flood (strict; a machine of its own)',
                     [PY, '-m', 'pytest', 'db/load', '-q', '-s', '-rs', '-p', 'no:cacheprovider'], env=env)
     if name == 'isolation':
         files = shard(isolation_files(), a.shard)
@@ -795,10 +804,10 @@ def run_step(name, a, hist, utf8, timings):
     if name == 'review':
         if str(ROOT) not in sys.path:
             sys.path.insert(0, str(ROOT))
-        from db.migrate import waiting_files   # supabase/review/ and the next-release folders the tests need
+        from db.migrate import waiting_files
         waiting = [p.name for p in waiting_files()]
         if not waiting:
-            print('\n=== review: nothing waits for review in supabase/review/ or for the next release')
+            print('\n=== review: nothing waits for review in supabase/review/')
             return True
         print(f'\n=== review: the suites again with the files waiting for review applied: {waiting}', flush=True)
         rev = dict(utf8, KALMEX_APPLY_REVIEW='1')

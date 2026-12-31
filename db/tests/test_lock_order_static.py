@@ -1,4 +1,4 @@
-"""The static lock-order check of a chat (db/tools/lock_order.py, CONTRACT 18.107, design report section 6 A).
+"""The static lock-order check of a chat (db/tools/lock_order.py).
 
 No database: the check reads the migrations. Each plant is one migration file added after the real ones (a function
 re-created with one fault), so the check is run on exactly what a later change would add:
@@ -8,10 +8,9 @@ re-created with one fault), so the check is run on exactly what a later change w
   P3 request_for_write without the item's lock before the request's
   P4 a `for update` on a request
   P5 a new public function that appends an event after locking an item, not classed in PATHS
-  P6 the forget without the requests of its turns locked first (rule 3a, CONTRACT 18.109)
-  P7 the old chat commit without its turn's request locked first (rule 3a, one turn)
-  P8 (no fault) a set of turns limited to turns without a request needs no request (rule 3a, classed by data)
-  P9 the forget's redaction not limited to the turns it locked (rule 3a, a write of a set, CONTRACT 18.110)
+  P6 the forget without the requests of its turns locked first (requests first)
+  P8 (no fault) a set of turns limited to turns without a request needs no request (classed by data)
+  P9 the forget's redaction not limited to the turns it locked (a write of a set)
 """
 from __future__ import annotations
 
@@ -46,33 +45,23 @@ def _sub(text: str, old: str, new: str) -> str:
     return text.replace(old, new, 1)
 
 
-CHAT_DELETE = 'public.kalmex_chat_delete/2'
-
-
 def test_the_tree_keeps_the_rule():
     problems, entries = lo.check(MIG)
     assert len(entries) == len(lo.PATHS)
     assert problems == [], '\n'.join(problems)
 
 
-def test_the_exceptions_list_holds_exactly_the_chat_delete():
-    """Ruling 18.111: one exception, the legacy chat delete, set by the orchestrator. Any other entry fails here."""
-    assert sorted(lo.EXCEPTIONS) == [CHAT_DELETE], (
-        'the exceptions list holds exactly one entry, kalmex_chat_delete/2 (ruling 18.111); any other entry needs a '
-        'ruling, not a line here', sorted(lo.EXCEPTIONS))
-    reason, race = lo.EXCEPTIONS[CHAT_DELETE]
-    assert 'CONTRACT 18.111' in reason and race
+def test_the_exceptions_list_is_empty():
+    """The one exception was the old chat delete, and it left with its function. A new entry fails here."""
+    assert lo.EXCEPTIONS == {}, ('an exception needs its reason and its race test, not a line here', sorted(lo.EXCEPTIONS))
 
 
-def test_the_chat_delete_exception_expires():
-    """The entry lives only while the legacy chat delete exists and deletes turns itself; once the chat trash task
-    replaces it, this fails and says to remove the entry."""
-    schema = lo.read_schema(MIG)
-    fns = [schema.fns.get(k) for k in (CHAT_DELETE, 'kalmex_private.kalmex_chat_delete/2')]
-    deletes = [f for f in fns if f is not None and re.search(r'\bdelete\s+from\s+(public\.)?kalmex_chat_turns\b', f.body)]
-    assert schema.fns.get(CHAT_DELETE) is not None and deletes, (
-        'kalmex_chat_delete/2 no longer exists or no longer deletes turns itself: remove its entry from EXCEPTIONS in '
-        'db/tools/lock_order.py (ruling 18.111) and this test')
+def test_every_function_one_drop_names_is_gone(tmp_path):
+    """`drop function a(...), b(...)` takes both, whatever their arguments; a function it does not name stays."""
+    keys = ['public.kalmex_chat_trash/2', 'kalmex_private.kalmex_chat_trash/2', 'public.kalmex_chat_release_turns/2']
+    assert set(keys) <= set(lo.read_schema(MIG).fns)
+    _check_with(tmp_path, 'drop function\n    public.kalmex_chat_trash(uuid,uuid),\n    kalmex_private.kalmex_chat_trash(uuid, uuid);\n')
+    assert [k in lo.read_schema(tmp_path / 'migrations').fns for k in keys] == [False, False, True]
 
 
 def test_every_path_is_classed_and_has_a_driver():
@@ -159,13 +148,9 @@ end $$;
 
 
 RULE_3A = 'locks a turn of a request without holding that request first'
-# FORGET-F1-MERGE: the live forget (its word-search pass, untouched until the contract release) and the F1 forget (its
-# finish), each with the request lock its pass takes and the paths that reach it
+# the forget's finish, with the request lock its pass takes and the paths that reach it
 FORGETS = {
-    'live': ('kalmex_private.fact_forget_places/5', "      order by q.id for no key update of q) x;\n",
-             ('kalmex_fact_forget/2', 'kalmex_fact_forget_card/4')),
-    'f1': ('kalmex_private.forget_finish/3', "    order by q.id for no key update of q) x;\n",
-           ('kalmex_fact_forget_v2/2', 'kalmex_fact_forget_card/2', 'kalmex_fact_forget_finish/2')),
+    'f1': ('kalmex_private.forget_finish/3', "    order by q.id for no key update of q) x;\n", ('kalmex_fact_forget_finish/2',)),
 }
 
 
@@ -180,20 +165,18 @@ def test_p6_the_forget_without_the_requests_of_its_turns(tmp_path, forget):
 
 
 def test_p8_old_chat_turns_without_a_request_need_none(tmp_path):
-    """Rule 3a, classed by data: a set of turns the statement limits to turns without a request needs no request (the
-    legacy chat delete, its delete of the chat's turns limited to the old chat's: no rule 3a line). Read from its own
-    walk, past its exception (ruling 18.111): as it is, the walk names it; limited, it does not."""
-    def walked(sql):
+    """Rule 3a, classed by data: a set of turns the statement limits to turns without a request needs no request. Planted
+    as a delete of a chat's turns: as it is, its walk names it; limited to the turns without a request, it does not."""
+    def walked(limit: str):
         folder = tmp_path / str(len(list(tmp_path.iterdir())))
-        _check_with(folder, sql)
-        return lo.walk(lo.read_schema(folder / 'migrations'), CHAT_DELETE).problems
+        _check_with(folder, 'create function public.zz_plant_turns_leave(p_user uuid, p_chat uuid) returns void\n'
+                            "language plpgsql security definer set search_path = '' as $$\nbegin\n"
+                            '  delete from public.kalmex_chat_turns t where t.user_id=p_user and t.conversation_id=p_chat'
+                            f'{limit};\nend $$;\n')
+        return lo.walk(lo.read_schema(folder / 'migrations'), 'public.zz_plant_turns_leave/2').problems
 
-    sql = _latest('kalmex_private.kalmex_chat_delete/2')
-    assert any(RULE_3A in p for p in walked(sql))
-    sql = _sub(sql, ' delete from kalmex_chat_turns where user_id=p_user and conversation_id=p_chat;',
-               ' delete from kalmex_chat_turns t where t.user_id=p_user and t.conversation_id=p_chat\n'
-               '   and not exists (select 1 from kalmex_requests q where q.id = t.id);')
-    problems = walked(sql)
+    assert any(RULE_3A in p for p in walked(''))
+    problems = walked('\n   and not exists (select 1 from public.kalmex_requests q where q.id = t.id)')
     assert not any(RULE_3A in p for p in problems), problems
 
 
@@ -207,27 +190,40 @@ def test_p9_the_forget_writes_turns_it_did_not_lock(tmp_path, forget):
         assert any(path in p and RULE_3A in p and 'update public.kalmex_chat_turns' in p for p in problems), problems
 
 
-# ---------------------------------------------------------------- Guard round 5: the rules the check
-# missed (check 5, M1), each planted in the Stop's steer (it holds its item, then the chat's lock in its event)
+# ---------------------------------------------------------------- entry points the check once
+# missed, each planted in a note to a work item (it holds its item, then the chat's lock in its event)
 
-STEER = 'kalmex_private.kalmex_work_steer/3'
-STEER_END = "  return jsonb_build_object('id', w.id, 'notes', jsonb_array_length(w.steering));\n"
-
-
-def _steer(after_chat: str, declare: str = '') -> str:
-    sql = _latest(STEER)
-    if declare:
-        sql = _sub(sql, '  w public.kalmex_work_items;\n', '  w public.kalmex_work_items;\n' + declare)
-    return _sub(sql, STEER_END, after_chat + STEER_END)
+NOTE = 'public.zz_plant_note/2'
 
 
-def _steer_problems(tmp_path, sql: str) -> list[str]:
-    return [p for p in _check_with(tmp_path, sql) if p.startswith('public.kalmex_work_steer/3:')]
+def _note(after_chat: str, declare: str = '') -> str:
+    return ("create function public.zz_plant_note(p_user uuid, p_work_item uuid) returns jsonb\n"
+            "language plpgsql security definer set search_path = '' as $$\ndeclare\n  w public.kalmex_work_items;\n"
+            + declare + 'begin\n'
+            '  select * into w from public.kalmex_work_items x where x.id = p_work_item and x.user_id = p_user '
+            'for no key update;\n'
+            '  update public.kalmex_work_items set steering = steering where id = w.id\n  returning * into w;\n'
+            "  perform kalmex_private.request_event_append(p_user, w.conversation_id, w.request_id, 'notice',\n"
+            "    jsonb_build_object('code', 'work_steered', 'data', jsonb_build_object('work_item_id', w.id)));\n"
+            + after_chat + "  return jsonb_build_object('id', w.id);\nend $$;\n")
+
+
+def _note_problems(tmp_path, sql: str) -> list[str]:
+    """What the check says of the planted note, but that it is a new path (the plant is not classed)."""
+    said = [p for p in _check_with(tmp_path, sql) if p.startswith(f'{NOTE}:')]
+    new = [p for p in said if 'is not classed in PATHS' in p]
+    assert len(new) == 1, said                              # the plant is read, and as a chat path
+    return [p for p in said if p not in new]
+
+
+def test_m1_the_note_itself_keeps_the_rule(tmp_path):
+    """The plants below add one fault each to this."""
+    assert _note_problems(tmp_path, _note('')) == []
 
 
 def test_m1_for_share_waits(tmp_path):
     """FOR SHARE waits for a FOR NO KEY UPDATE holder: other items of the chat under the chat's lock."""
-    probs = _steer_problems(tmp_path, _steer(
+    probs = _note_problems(tmp_path, _note(
         '  perform 1 from public.kalmex_work_items x where x.conversation_id = w.conversation_id and x.id <> w.id '
         'for share;\n'))
     assert any("waits for a item row of kalmex_work_items after the chat's lock" in p for p in probs), probs
@@ -235,7 +231,7 @@ def test_m1_for_share_waits(tmp_path):
 
 def test_m1_for_key_share_waits(tmp_path):
     """FOR KEY SHARE waits too (for a FOR UPDATE holder): a request of the chat under the chat's lock."""
-    probs = _steer_problems(tmp_path, _steer(
+    probs = _note_problems(tmp_path, _note(
         '  perform 1 from public.kalmex_requests q where q.conversation_id = w.conversation_id and q.id <> w.request_id '
         'for key share;\n'))
     assert any("waits for a request row of kalmex_requests after the chat's lock" in p for p in probs), probs
@@ -244,7 +240,7 @@ def test_m1_for_key_share_waits(tmp_path):
 @pytest.mark.parametrize('var', ['v_other', 'v_other_chat'])
 def test_m1_a_second_chat_lock_in_straight_code(tmp_path, var):
     """A second chat's lock waited for in straight code, whatever the variable is called."""
-    probs = _steer_problems(tmp_path, _steer(
+    probs = _note_problems(tmp_path, _note(
         f'  select s.id into {var} from public.kalmex_chat_sessions s where s.user_id = p_user '
         f'and s.id <> w.conversation_id limit 1;\n'
         f'  perform pg_advisory_xact_lock(hashtextextended({var}::text, 0));\n', declare=f'  {var} uuid;\n'))
@@ -253,7 +249,7 @@ def test_m1_a_second_chat_lock_in_straight_code(tmp_path, var):
 
 def test_m1_the_same_chat_twice_is_no_second_chat(tmp_path):
     """The call's own chat named again (a parameter, a conversation_id, a variable filled from one) is re-entrant."""
-    probs = _steer_problems(tmp_path, _steer(
+    probs = _note_problems(tmp_path, _note(
         '  select x.conversation_id into v_same from public.kalmex_work_items x where x.id = w.id;\n'
         '  perform pg_advisory_xact_lock(hashtextextended(v_same::text, 0));\n'
         '  perform pg_advisory_xact_lock(hashtextextended(w.conversation_id::text, 0));\n', declare='  v_same uuid;\n'))
@@ -263,35 +259,35 @@ def test_m1_the_same_chat_twice_is_no_second_chat(tmp_path):
 def test_m1_a_trigger_on_a_table_that_is_not_a_chat_table(tmp_path):
     """The triggers of every table a path writes are followed: an update of the chat's session whose trigger locks the
     chat's items, fired under the chat's lock."""
-    sql = _steer('  update public.kalmex_chat_sessions set note = note where id = w.conversation_id;\n') + (
+    sql = _note('  update public.kalmex_chat_sessions set note = note where id = w.conversation_id;\n') + (
         "create or replace function kalmex_private.zz_plant_session_touch() returns trigger language plpgsql "
         "set search_path = '' as $$\nbegin\n  perform 1 from public.kalmex_work_items x where x.conversation_id = new.id "
         "order by x.id for no key update;\n  return new;\nend $$;\n"
         "create trigger zz_plant_session_touch after update on public.kalmex_chat_sessions for each row execute "
         "function kalmex_private.zz_plant_session_touch();\n")
-    probs = _steer_problems(tmp_path, sql)
+    probs = _note_problems(tmp_path, sql)
     assert any('zz_plant_session_touch' in p and "after the chat's lock" in p for p in probs), probs
 
 
 def test_m1_a_trigger_whose_when_cannot_hold_is_not_followed(tmp_path):
     """An update that sets a column to another literal than its trigger's `when` asks never fires it."""
-    sql = _steer("  update public.kalmex_chat_sessions set note = 'x' where id = w.conversation_id;\n") + (
+    sql = _note("  update public.kalmex_chat_sessions set note = 'x' where id = w.conversation_id;\n") + (
         "create or replace function kalmex_private.zz_plant_session_touch() returns trigger language plpgsql "
         "set search_path = '' as $$\nbegin\n  perform 1 from public.kalmex_work_items x where x.conversation_id = new.id "
         "order by x.id for no key update;\n  return new;\nend $$;\n"
         "create trigger zz_plant_session_touch after update on public.kalmex_chat_sessions for each row "
         "when (new.note = 'y') execute function kalmex_private.zz_plant_session_touch();\n")
-    assert _steer_problems(tmp_path, sql) == []
+    assert _note_problems(tmp_path, sql) == []
 
 
 def test_m1_another_items_owned_row(tmp_path):
     """An owned row of another item (a work lease) waited for under the chat's lock: its owner is not the held one."""
-    probs = _steer_problems(tmp_path, _steer(
+    probs = _note_problems(tmp_path, _note(
         "  perform 1 from kalmex_private.leases l where l.subject = 'work' and l.subject_id <> w.id "
         "and l.user_id = p_user for update;\n"))
     assert any('waits for a row of leases after the chat\'s lock, its own item or request not held' in p
                for p in probs), probs
-    probs = _steer_problems(tmp_path / 'own', _steer(
+    probs = _note_problems(tmp_path / 'own', _note(
         "  perform 1 from kalmex_private.leases l where l.subject = 'work' and l.subject_id = w.id for update;\n"))
     assert probs == [], probs
 
@@ -304,14 +300,14 @@ def test_m1_another_items_owned_row(tmp_path):
 def test_m1_dynamic_sql(tmp_path, stmt, flagged):
     """Dynamic SQL in a reachable function: classed when its text is a literal naming no chat table and no lock, a
     violation otherwise."""
-    probs = _steer_problems(tmp_path, _steer(stmt, declare="  v_sql text := 'select 1';\n"))
+    probs = _note_problems(tmp_path, _note(stmt, declare="  v_sql text := 'select 1';\n"))
     assert any('dynamic SQL' in p for p in probs) == flagged, probs
 
 
 @pytest.mark.parametrize('path', ["= public", "to 'public'", "to 'public', 'extensions'"])
 def test_m1_unqualified_calls_resolve_through_the_search_path(tmp_path, path):
     """A public function that calls a chat writer without its schema (search_path public, also written with quotes as
-    Postgres prints it: CONTRACT 18.115, L3) is a chat path."""
+    Postgres prints it) is a chat path."""
     sql = ("create function public.zz_plant_release_again(p_user uuid, p_conversation uuid)\n"
            f"returns integer language plpgsql security definer set search_path {path} as $$\nbegin\n"
            "  return kalmex_chat_release_turns(p_user, p_conversation);\nend $$;\n")
@@ -321,7 +317,7 @@ def test_m1_unqualified_calls_resolve_through_the_search_path(tmp_path, path):
 
 
 def test_no_driver_is_defined_twice():
-    """A driver defined twice in the race file shadows the first (Guard round 5 named one so): every top-level
+    """A driver defined twice in the race file shadows the first: every top-level
     function name there is unique."""
     import ast
     tree = ast.parse((ROOT / 'db' / 'tests' / 'test_chat_lock_order_db.py').read_text(encoding='utf-8'))
@@ -330,16 +326,16 @@ def test_no_driver_is_defined_twice():
 
 
 def test_m1_the_unseen_entry_points_are_seen():
-    """Check 5's two unseen entry points: the agent receipt (a trigger on kalmex_agent_receipts) and the begin with
+    """Two entry points the check once did not see: the agent receipt (a trigger on kalmex_agent_receipts) and the begin with
     recall (an unqualified call)."""
     _, entries = lo.check(MIG)
     assert {'public.kalmex_agent_receipt_record/7'} <= set(entries)
 
 
-def test_the_branch_before_round_4_shows_the_designs_crossings(tmp_path):
-    """On the migrations of 6b1cfb21 (the branch the design review mapped) the check names its crossings: H1 (the
+def test_an_earlier_branch_shows_the_crossings(tmp_path):
+    """On the migrations of an earlier branch the check names its crossings: H1 (the
     counter without the chat's lock), X2 (leased fail), X3 (legacy fail), X4 and X5 (the trip's replay), X6 (the tap),
-    X9 and X10 (the old chat's release and retry), X13 needs the changed helper so it is not here, and rule 6."""
+    X9 and X10 (the old chat's release and retry), and rule 6."""
     out = tmp_path / 'old.tar'
     r = subprocess.run(['git', 'archive', '-o', str(out), '6b1cfb21', 'supabase/migrations'], cwd=ROOT,
                        capture_output=True)
@@ -361,7 +357,7 @@ def test_the_branch_before_round_4_shows_the_designs_crossings(tmp_path):
         assert needle in text, needle
 
 
-# ---------------------------------------------------------------- the check's three extensions of S14 - CHAT-TRASH-MERGE:
+# ---------------------------------------------------------------- three readings for the chat trash:
 # the files waiting for review are read, a trigger's new row is followed to its insert's values, and a chat named by an
 # argument of the entry point is one chat in every round of a loop
 
@@ -395,7 +391,7 @@ def test_x1_a_function_in_a_review_file_is_checked(tmp_path):
     assert '29991231000000_plant.sql' in {f.name for f in lo.migration_files(tmp_path / 'supabase' / 'migrations')}
     own = lo.migration_files(MIG)
     assert '29991231000000_plant.sql' not in {f.name for f in own}
-    written = [f.name for f in own if f.name.startswith('20261128210800')] or [own[0].name]    # its file, or the start file
+    written = [f.name for f in own if f.name.startswith('20270108100000')] or [own[0].name]    # its last file, or the start file
     assert lo.read_schema(MIG).fns['kalmex_private.reject_erased_chat_insert/0'].file == written[0]
 
 

@@ -1,6 +1,6 @@
-// The shell's backend client and business client (build S06's rules): what every request and socket
+// The shell's backend client and business client: what every request
 // carries, what a 401 and a 403 do, and how the open business is chosen, made, opened and kept.
-// The modules are bundled with esbuild first (S06's shared modules import without file endings).
+// The modules are bundled with esbuild first (the shared modules import without file endings).
 import nodeTest from 'node:test'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
@@ -96,6 +96,9 @@ test('a 401 refreshes the session once and tries again; a 403 only says that som
   assert.deepEqual(await backend.json('/account/me', { workspace: false }), { ok: true })
   assert.deepEqual(calls, ['Bearer t1', 'Bearer t2'])
   assert.equal(auth.refreshed, 1)
+  answer = [json(401, {}), json(401, {})]
+  assert.equal((await backend.request('/brain/models')).status, 401)
+  assert.equal(calls.length, 4, 'a second 401 is returned, not tried for ever')
   const events = []
   backend.on((e) => events.push(e))
   answer = [json(403, { code: 'not_a_member', detail: 'You are not a member' })]
@@ -136,26 +139,6 @@ test('after a refusal the server is asked once what the person may see, and only
   await first.ask()
   await first.ask()
   assert.deepEqual(told, [['lost', 'ws-a']], 'said once')
-})
-
-test('sockets carry the token and the business in the kalmex subprotocols, and refreshed tokens reach them', async () => {
-  m.store.resetWorkspaceStore()
-  m.store.setWorkspacePerson('p1')
-  m.store.setWorkspace({ id: 'ws-b', name: 'B', role: 'member' })
-  const opened = []
-  class FakeSocket {
-    constructor(url, protocols) { this.url = url; this.protocols = protocols; this.readyState = 1; this.sent = []; opened.push(this) }
-    send(text) { this.sent.push(text) }
-    addEventListener() {}
-  }
-  const auth = fakeAuth()
-  const backend = m.createBackend({ auth, base: BASE, WebSocketImpl: FakeSocket })
-  const socket = await backend.socket('/ws/chat?page=2')
-  assert.equal(socket.url, 'wss://api.kalmex.test/ws/chat?page=2')
-  assert.deepEqual(socket.protocols, ['kalmex.v1', 'kalmex.bearer.t1', 'kalmex.workspace.ws-b'])
-  auth.emit({ access_token: 't9' }, 'TOKEN_REFRESHED')
-  assert.deepEqual(socket.sent.map((s) => JSON.parse(s)), [{ type: 'kalmex.auth', token: 't9' }])
-  await assert.rejects(backend.socket('/ws/x?access_token=abc'), /credential/)
 })
 
 function accountBackend(state) {
@@ -276,31 +259,6 @@ test('opening another business switches on the backend, remembers it and reloads
   assert.equal(m.store.getWorkspaceId(), 'ws-2')
   assert.equal(m.store.rememberedWorkspace('p7').id, 'ws-2')
   assert.equal(reloaded, 1)
-})
-
-test('signing out (here or in another tab) closes the open sockets at once, not at the server\'s re-check', async () => {
-  m.store.resetWorkspaceStore()
-  m.store.setWorkspacePerson('p1')
-  m.store.setWorkspace({ id: 'ws-c', name: 'C', role: 'owner' })
-  class FakeSocket {
-    constructor(url, protocols) { this.url = url; this.protocols = protocols; this.readyState = 1; this.closed = null; this.listeners = {} }
-    send() {}
-    addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn) }
-    close(code, reason) { this.closed = { code, reason }; this.readyState = 3; for (const fn of this.listeners.close || []) fn() }
-  }
-  const auth = fakeAuth()
-  const backend = m.createBackend({ auth, base: BASE, WebSocketImpl: FakeSocket })
-  const a = await backend.socket('/ws/one')
-  const b = await backend.socket('/ws/two')
-  b.close(1000, 'done')                                  // one already closed by its screen
-  auth.emit({ access_token: 't3' }, 'TOKEN_REFRESHED')   // a refresh keeps them open
-  assert.equal(a.closed, null)
-  auth.emit(null, 'SIGNED_OUT')
-  assert.deepEqual(a.closed, { code: 4401, reason: 'signed out' })
-  assert.deepEqual(b.closed, { code: 1000, reason: 'done' }, 'a closed socket is not closed again')
-  const c = await backend.socket('/ws/three')              // a socket opened later is closed by the next sign-out
-  auth.emit(null, 'SIGNED_OUT')
-  assert.equal(c.closed.code, 4401)
 })
 
 test('action and plan decisions notify the live reader without sending row data', async () => {

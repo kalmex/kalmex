@@ -84,6 +84,7 @@ class Progress:
     billable: Output = dataclasses.field(default_factory=Output)
     finished: bool = False
     request_ref: str = ''
+    answered: bool = False          # the provider's server began to answer; until then it gave no sign of life
 
     def observe(self, state):
         # Keep only counts, never the adapter, its key, or the answer.

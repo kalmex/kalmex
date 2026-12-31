@@ -8,17 +8,14 @@
 // daylight-saving rules.
 //
 //   formatDateTime(iso)            '24 Oct 2026, 09:00' in the workspace's zone ({ seconds: true }: 09:00:12)
-//   formatDate(iso), formatTime(iso), formatWeekdayTime(iso)
+//   formatDate(iso), formatTime(iso)
 //   localDay(iso)                  '2026-10-24' (the workspace's calendar day)
-//   zoneLabel()                    'New York time'
 //   formatMoney(1234.5)            '$1,234.50' in a US dollar workspace
 //   formatMoney(350, code)         an amount in its own currency
-//   formatReportMoney(n)           an amount in the currency totals are shown in
 //   formatCost(0.0056, code)       '$0.0056': the cost of AI work (cents, or two digits under a cent)
-//   currencySign(code), moneyWord(n, code), parseAmount('350 ...')
+//   currencySign(code)
 
-const DEFAULTS = { timezone: 'UTC', currency: 'USD', report_currency: null, language: 'en', week_start: 'monday' }
-const RTL = ['he', 'ar', 'fa', 'ur', 'yi']
+const DEFAULTS = { timezone: 'UTC', currency: 'USD', language: 'en', week_start: 'monday' }
 
 let settings = { ...DEFAULTS }
 let personLanguage = null
@@ -40,8 +37,7 @@ function validCurrency(code) {
 export function setLocaleSettings(next = {}) {
   const tz = typeof next.timezone === 'string' && validZone(next.timezone) ? next.timezone : DEFAULTS.timezone
   const cur = typeof next.currency === 'string' && validCurrency(next.currency.toUpperCase()) ? next.currency.toUpperCase() : DEFAULTS.currency
-  const rep = typeof next.report_currency === 'string' && validCurrency(next.report_currency.toUpperCase()) ? next.report_currency.toUpperCase() : null
-  settings = { ...DEFAULTS, ...next, timezone: tz, currency: cur, report_currency: rep,
+  settings = { ...DEFAULTS, ...next, timezone: tz, currency: cur,
     language: typeof next.language === 'string' ? next.language.toLowerCase() : DEFAULTS.language }
   emit()
 }
@@ -58,9 +54,7 @@ export function resetLocale() { settings = { ...DEFAULTS }; personLanguage = nul
 
 export function zone() { return settings.timezone }
 export function lang() { return (personLanguage || settings.language || 'en').split('-')[0] }
-export function dir() { return RTL.includes(lang()) ? 'rtl' : 'ltr' }
 export function currency() { return settings.currency }
-export function reportCurrency() { return settings.report_currency || settings.currency }
 
 // ------------------------------------------------------------------ time
 
@@ -134,13 +128,6 @@ export function formatRecent(value) {
   return day === today ? formatTime(value) : formatDate(value, { style: day.slice(0, 4) === today.slice(0, 4) ? 'day_month' : 'medium' })
 }
 
-export function formatWeekdayTime(value) {
-  const d = toDate(value)
-  if (!d || d.day) return formatDate(value, { style: 'full' })
-  const day = fmt('w', { weekday: 'long', day: 'numeric', month: 'long' }).format(d)
-  return lang() === 'he' ? `${day} בשעה ${formatTime(d)}` : `${day} at ${formatTime(d)}`
-}
-
 // The workspace's calendar day of an instant, 'YYYY-MM-DD'.
 export function localDay(value = new Date()) {
   const d = toDate(value)
@@ -158,25 +145,6 @@ export function wallClock(value = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: zone(), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     .formatToParts(d).map(p => [p.type, p.value]))
   return { hour: Number(parts.hour), minute: Number(parts.minute) }
-}
-
-export function zoneCity() {
-  const tz = zone()
-  if (tz === 'UTC' || tz === 'Etc/UTC') return 'UTC'
-  return tz.split('/').pop().replace(/_/g, ' ')
-}
-
-export function zoneLabel() {
-  const city = zoneCity()
-  if (city === 'UTC') return 'UTC'
-  if (lang() === 'en') return `${city} time`
-  // another language: the zone's own name in that language from the browser ("שעון ישראל"), never an English city
-  try {
-    const part = new Intl.DateTimeFormat(lang(), { timeZone: zone(), timeZoneName: 'longGeneric' }).formatToParts(new Date())
-      .find((p) => p.type === 'timeZoneName')
-    if (part && part.value && !/^GMT/.test(part.value)) return part.value
-  } catch { /* an old browser: the city below */ }
-  return city
 }
 
 // ------------------------------------------------------------------ money
@@ -264,8 +232,6 @@ export function formatMoneyByKind(kind, amount, code, options) {
   return moneyFormats[kind](amount, code, options)
 }
 
-export function formatReportMoney(amount, opts) { return formatMoneyByKind('money', amount, reportCurrency(), opts) }
-
 export function currencySign(code = currency()) {
   try {
     const part = new Intl.NumberFormat(lang(), { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' })
@@ -273,30 +239,6 @@ export function currencySign(code = currency()) {
     return part ? part.value : code
   } catch { return code }
 }
-
-// The spoken name of a currency ('dollars'), from the browser's own names.
-export function moneyWord(count = 2, code = currency()) {
-  try {
-    const name = new Intl.DisplayNames([lang()], { type: 'currency' }).of(code) || code
-    if (lang() !== 'en') return name
-    const last = name.split(' ').pop().toLowerCase()
-    return Math.abs(Number(count)) === 1 ? last : (last.endsWith('s') ? last : last + 's')
-  } catch { return code }
-}
-
-// '1,250.00 X', 'X350', '350' -> { amount, sign } (any currency sign the browser knows; the caller
-// decides the currency, by default the workspace's).
-export function parseAmount(text) {
-  const raw = String(text ?? '').trim()
-  if (!raw) return { amount: null, sign: null }
-  const sign = (raw.match(/\p{Sc}/u) || [null])[0]
-  const cleaned = raw.replace(/[^\d.,-]/g, '').replace(/,/g, '')
-  const m = cleaned.match(/-?\d+(?:\.\d+)?/)
-  return { amount: m ? Number(m[0]) : null, sign }
-}
-
-// Text that may carry an amount in any currency sign, for highlighting (no currency named here).
-export const MONEY_IN_TEXT = /\p{Sc}\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?\p{Sc}/u
 
 // ------------------------------------------------------------------ the browser's own date formatting
 
@@ -341,34 +283,7 @@ export function countryName(value, language, codes = settings.country_codes || [
   try { return new Intl.DisplayNames([language], { type: 'region' }).of(code) || code } catch { return code }
 }
 
-// The business's place in English, from its settings (ad sheets, briefs).
-export function businessPlace() {
-  const city = settings.region_city?.name
-  const country = countryName(settings.country, 'en')
-  return [city, country].filter(Boolean).join(', ') || '(the market you sell in)'
-}
-
-export function languageName(code = settings.language || 'en') {
-  try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(String(code).split('-')[0]) || code } catch { return code }
-}
-
-// A compact stamp on the business's clock, 'YYYY-MM-DD HH:MM' (lists that showed the raw stamp).
-export function formatStamp(value) {
-  return wallStamp(value).slice(0, 16).replace('T', ' ')
-}
-
 // The first day of the business's week as a Date.getDay() number (Sunday 0, Monday 1, Saturday 6).
 export function weekStartDay() {
   return { sunday: 0, monday: 1, friday: 5, saturday: 6 }[settings.week_start] ?? 1
-}
-
-// The business's wall clock as a plain Date whose LOCAL fields (getFullYear ... getMinutes, getDay)
-// are the business's: for calendar grids and greetings that do date arithmetic with Date.
-export function wallDate(value = new Date()) {
-  const d = toDate(value)
-  if (!d) return null
-  if (d.day) { const [y, m, dd] = d.day.split('-').map(Number); return new Date(y, m - 1, dd) }
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone(), year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(d).map(x => [x.type, x.value]))
-  return new Date(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second))
 }

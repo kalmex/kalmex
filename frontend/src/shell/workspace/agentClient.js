@@ -12,11 +12,6 @@ const send = (method, body) => ({ method, headers: { 'Content-Type': 'applicatio
 
 export const MODE_ORDER = ['off', 'ask', 'auto']
 
-/** The chip state of a mode (kit chip states). */
-export function modeChip(mode) {
-  return { off: 'paused', ask: 'needs', auto: 'done' }[mode] || 'info'
-}
-
 export function createAgentClient({ backend }) {
   async function call(path, init) {
     const response = await backend.request(path, init)

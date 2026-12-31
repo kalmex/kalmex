@@ -604,7 +604,7 @@ def test_a_report_starts_by_itself_only_when_this_message_asks_for_it():
 
 
 def test_a_card_says_which_of_its_sources_are_only_this_chat():
-    """The small card names a source when it is somebody else's (owner's rule of 26 Dec 2026: no line that explains). The hash a yes
+    """The small card names a source when it is somebody else's (no line that explains). The hash a yes
     names still covers all of them."""
     from services.mind import actions, sources
     own = [sources.label('source.answer'), sources.label('source.draft')]

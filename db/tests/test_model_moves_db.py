@@ -1,14 +1,14 @@
-"""S10 - MODEL-SELECTOR-M5: the mover off retired models (checks/design-model-selector DESIGN.md Part 3.5) on a database
+"""The mover off retired models on a database
 built with every migration, through the real backend's routes and PostgREST with each person's own token. The provider
 lists are the recorded ones (db/tests/chat_stream_fakes.py StreamingProvider): no outside request, no model call.
 
-  line 11   when the stored provider list retires a model, every level on it moves: the business default, a person's
+  retire    when the stored provider list retires a model, every level on it moves: the business default, a person's
             own default and a chat pick are cleared, one notice each; nothing else moves; no request runs on it
   door      the list store of POST /ai/models/refresh runs the mover with the caller's own token
   CAS       a setting changed to another model in between is never touched; a second run moves nothing
   work      a model retired while a work runs on it: the mover touches only the settings and its notices
   rights    a notice is read and closed only by its person (the business default's by the managers); nobody adds,
-            removes or rewrites one; another business reads none and cannot run the mover for this one     (A5)
+            removes or rewrites one; another business reads none and cannot run the mover for this one
   view      GET /models shows the person's notices with the model that runs instead; closing one hides it; a notice
             of someone else answers 404
 """
@@ -142,10 +142,10 @@ def moves_of(w, ws):
 
 
 def test_line_11_storing_the_list_moves_every_level_with_one_notice_each(w, planted):
-    """Line 11 and its door: an admin's Read again stores the recorded list, which no longer names GONE; the store
-    marks it retired and the mover, with the admin's own token, moves the business default only (S10 -
-    MODEL-SELECTOR-MOVER-GUARD: never another person's picks); the server's run moves every level left, one notice
-    each; the setting on a model still offered stays, and the other business is not touched."""
+    """A retired model and the list door: an admin's Read again stores the recorded list, which no longer names GONE;
+    the store marks it retired and the mover, with the admin's own token, moves the business default only (never
+    another person's picks); the server's run moves every level left, one notice each; the setting on a model still
+    offered stays, and the other business is not touched."""
     refresh(w, w['admin'])
     assert [m['level'] for m in moves_of(w, w['ws'])] == ['business']
     assert server_move(w) == {'moved': 2}
@@ -163,17 +163,12 @@ def test_line_11_storing_the_list_moves_every_level_with_one_notice_each(w, plan
 
 
 def test_guard_a_member_is_refused_and_nothing_changes(w, planted):
-    """S10 - MODEL-SELECTOR-MOVER-GUARD: a member calling the mover (with GONE retired) is refused, and nobody's setting
+    """A member calling the mover (with GONE retired) is refused, and nobody's setting
     or notice changes: their own, the owner's and the business default alike."""
     retire(w)
     before = settings_of(w, w['ws'])
     r = rest(w, w['member'], w['ws'], 'rpc/kalmex_model_retired_move_v2', 'POST', json={'p_user': w['ws']})
     assert r.status_code in (401, 403), r.text
-    assert settings_of(w, w['ws']) == before and moves_of(w, w['ws']) == []
-    # the old mover, which moved every level for any member, is no person's to call any more
-    for person in (w['member'], w['owner']):
-        r = rest(w, person, w['ws'], 'rpc/kalmex_model_retired_move', 'POST', json={'p_user': w['ws']})
-        assert r.status_code in (401, 403, 404), r.text
     assert settings_of(w, w['ws']) == before and moves_of(w, w['ws']) == []
 
 

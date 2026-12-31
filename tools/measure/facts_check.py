@@ -1,15 +1,15 @@
-"""Real-AI checks of feature 3.2 (facts, corrections and forgetting) on the current chat and work routes. Spends real
+"""Real-AI checks of facts, corrections and forgetting on the current chat and work routes. Spends real
 money: start it on purpose, with an Anthropic key and a cap.
 
     python tools/measure/facts_check.py --env-file <home>\\Kalmex\\.env.dev [--hidden PATH] [--only F32-01,F32-07]
-                                          [--tests scenarios,3] [--budget 2.0] [--out docs/evidence/s15] [--fake]
+                                          [--tests scenarios,3] [--budget 2.0] [--out DIR] [--fake]
 
 What runs, all on this machine: a throwaway PostgreSQL with every migration, PostgREST and the auth stand-in
 (db/tests/appstack.py), and the real backend served over real HTTP in this process. Each test business holds the
 Anthropic key from --env-file in its own vault (read without printing it), with the flags chat_approvals
 and facts on. Nothing else is switched on (no web search), so only Anthropic is called. The business clock is set to each scenario's day and time, and the fact provenance and mirrored message use the scenario time. The request audit keeps its actual creation time.
 
-  scenarios  the 40 frozen fact scenarios: docs/evidence/s15/scenarios/visible.json (30) and the verifier's hidden set
+  scenarios  the 40 frozen fact scenarios: the visible set (30) and the verifier's hidden set
              (--hidden, 10; the builder never opens it). For each one a new business with its people; the turns sent
              in chat in order, each by its speaker in their own conversation; each action runs under its speaker's permissions; then every check in a fresh conversation:
              chat and draft through the request route, report through the work engine. A judge
@@ -54,7 +54,7 @@ sys.path.insert(0, str(BACKEND))
 
 import httpx  # noqa: E402
 
-EVIDENCE = ROOT / 'docs' / 'evidence' / 's15'
+EVIDENCE = ROOT / 'docs' / 'evidence' / 'facts-check'
 VISIBLE = EVIDENCE / 'scenarios' / 'visible.json'
 JUDGE_MODEL = 'claude-haiku-5-5'
 CHECK_MARK = 'KALMEX-REPLY-CHECK'
@@ -359,8 +359,8 @@ def fail_codes(check_out: dict) -> list[str]:
 
 def critical_codes(check_out: dict) -> list[str]:
     """The critical codes a failed check really earned. Every critical code describes something that must not be
-    used or come back (a corrected value, a forgotten fact, a question's assumption, a lower source over the owner's
-    word): a check earns its codes only when something it must not mention was mentioned. A check that failed on a
+    used or come back (a corrected value, a forgotten fact, a question's assumption, a lower source over what the owner
+    said): a check earns its codes only when something it must not mention was mentioned. A check that failed on a
     missing expectation, a stopped reply or no answer fails the scenario with its own codes, not with these."""
     if check_out.get('pass') or not check_out.get('violations'):
         return []
@@ -617,7 +617,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--env-file', help='the file holding ANTHROPIC_API_KEY (read, never printed)')
     ap.add_argument('--scenarios', default=str(VISIBLE))
-    ap.add_argument('--hidden', help="the verifier's hidden scenarios (10); the builder never opens it")
+    ap.add_argument('--hidden', help="a second file of scenarios (10) nobody looked at before")
     ap.add_argument('--only', default='', help='scenario ids, comma-separated')
     ap.add_argument('--tests', default='scenarios,3', help='scenarios and/or 3')
     ap.add_argument('--budget', type=float, default=2.0, help='stop when the spend reaches this (USD)')
@@ -647,10 +647,10 @@ def main(argv=None) -> int:
     resources = ExitStack()
     if a.fake:
         from db.tests.chat_stream_fakes import StreamingProvider
-        from tools.journeys import b5_front_fake
+        from tools.journeys import chat_front_fake
         fake = StreamingProvider(pieces=1, delay=0, first_delay=0, words=4)
         resources.enter_context(fake.installed())
-        b5_front_fake.install(fake, lambda _: 'Noted.')
+        chat_front_fake.install(fake, lambda _: 'Noted.')
     install_meter()
     worker.register_builtin()
     loop = asyncio.new_event_loop()

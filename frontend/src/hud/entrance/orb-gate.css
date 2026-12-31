@@ -1,5 +1,5 @@
 /*
-  The log-in page built around the orb (build S112, OrbGate.jsx). Colors are kit settings (--k-hud-*, the HUD's
+  The log-in page built around the orb (OrbGate.jsx). Colors are kit settings (--k-hud-*, the HUD's
   colors from packages/kalmex-ui/src/tokens.css); this file names them and never writes a color. Only
   opacity and transform move, so every motion stays on the compositor.
 */

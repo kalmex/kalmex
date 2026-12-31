@@ -1,8 +1,8 @@
-// Background work of the open business, as a kit window opened from Businesses
-// (round 5 of S14 replaced S11's old dialog): its quiet hours, its work (the one list of work the Work window shows
-// too: hud/work/WorkItems.jsx on the registry's one read of work, work.items, S18 - REGISTRY-SLICE-2; each row with
-// its title, its recorded state, Stop where the record allows it and its chat link, `onOpenChat`, S18 -
-// BACKGROUND-WORK-JOB-ROWS), the messages held during quiet hours, and its schedules (each one's last run is the old
+// Background work of the open business, as a kit window opened from Businesses:
+// its quiet hours, its work (the one list of work the Work window shows
+// too: hud/work/WorkItems.jsx on the registry's one read of work, work.items; each row with
+// its title, its recorded state, Stop where the record allows it and its chat link,
+// `onOpenChat`), the messages held during quiet hours, and its schedules (each one's last run is the
 // worker's own record of its schedule, GET /background/schedules: not a list of work). Back and
 // the X stay in the window's title bar. Every call goes through the shell's backend client (the signed-in
 // person and the open business). Kit parts only; every word from the translation files, every time in the
@@ -19,7 +19,7 @@ import { createOperationsClient, halfHours } from './operationsClient.js'
 import { formatDateTime } from '../../lib/format.js'
 import { WorkItems } from '../../hud/work/WorkItems.jsx'
 
-// the last run of a schedule of the old worker (GET /background/schedules): its status words
+// the last run of a schedule (GET /background/schedules): its status words
 const STATUSES = ['completed', 'failed', 'working', 'waiting', 'paused', 'cancelled', 'waiting_for_information',
   'waiting_for_approval']
 const HELD = ['held', 'sent', 'failed', 'sending', 'cancelled']
@@ -31,10 +31,7 @@ const scheduleText = (t, key, what) => t(`ws.bg.schedule.${key}`, { defaultValue
 
 function cadence(t, s) {
   if (s.every) return s.every < 3600 ? t('ws.bg.everyMin', { count: Math.round(s.every / 60) }) : t('ws.bg.everyHour', { count: Math.round(s.every / 3600) })
-  if (s.window) {
-    const span = t('ws.bg.window', { from: `${String(s.window[0]).padStart(2, '0')}:00`, to: `${String(s.window[1]).padStart(2, '0')}:00` })
-    return s.weekday === 6 ? t('ws.bg.sundays', { span }) : span
-  }
+  if (s.window) return t('ws.bg.window', { from: `${String(s.window[0]).padStart(2, '0')}:00`, to: `${String(s.window[1]).padStart(2, '0')}:00` })
   return t('ws.bg.twice')
 }
 

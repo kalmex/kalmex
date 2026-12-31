@@ -1,7 +1,6 @@
-// The chat list and the chat's name for the one chat screen (chat screen slice 1, DESIGN 4.1): the person's chats
-// (S13's history list), the chat to open first, a chat's head (whose it is, whether it is shared), its name, and a new
+// The chat list and the chat's name for the one chat screen: the person's chats
+// (the history list), the chat to open first, a chat's head (whose it is, whether it is shared), its name, and a new
 // chat on the runtime. No reply path: the chat's words come only from the runtime's stream (useChatRuntime.js).
-//
 //   resume()                  GET  /history/resume           -> the chat to open first, or null
 //   threads({scope, offset})  GET  /history/threads          -> { threads, next_offset }
 //   name(cid, title)          PATCH /chats/{cid}/title       -> { ok, title } | { ok: false, error: 'not_yours' | 'failed' }

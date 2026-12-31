@@ -2,8 +2,8 @@
 
   - finished scheduled jobs leave the queue after KEEP_DONE_DAYS (failed ones after KEEP_FAILED_DAYS,
     so a failure stays visible on the jobs screen for two weeks); requested work is never removed here;
-  - TASKS registered by other features run on the same beat (feature 2.3 adds the expiry of usage
-    reservations, 12.1 the clean-up of old rate-limit counts, S123 - LIVE-L1 the purge of old live notes).
+  - TASKS registered by other features run on the same beat (the expiry of usage
+    reservations, the clean-up of old rate-limit counts, the purge of old live notes).
 """
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ async def drop_old_scheduled_jobs():
 
 @task('usage_reservations')
 async def expire_usage_reservations():
-    """Feature 2.3: a reservation past its expiry (10 minutes) is settled as estimated, so none stays open
+    """A reservation past its expiry (10 minutes) is settled as estimated, so none stays open
     longer than its expiry plus one housekeeping beat."""
     from services.supabase_client import get_supabase
     return await asyncio.to_thread(lambda: get_supabase().rpc('expire_kalmex_usage', {'p_limit': 2000}).execute().data or 0)
@@ -55,9 +55,9 @@ async def expire_usage_reservations():
 
 @task('rate_counts')
 async def prune_rate_counts():
-    """Feature 12.1: rate-limit windows older than an hour are dropped. An hour is the longest window of any
-    counter in the table (feature 1.11's invites and new-device alerts count per hour; a shorter keep would
-    drop the current hour's count and reset those limits; the request counts of 12.1 are per minute)."""
+    """Rate-limit windows older than an hour are dropped. An hour is the longest window of any
+    counter in the table (invites and new-device alerts count per hour; a shorter keep would
+    drop the current hour's count and reset those limits; the request counts are per minute)."""
     from services.supabase_client import get_supabase
     return await asyncio.to_thread(lambda: get_supabase().rpc('prune_kalmex_rate_counts', {'p_keep_seconds': 3600}).execute().data or 0)
 
@@ -69,9 +69,9 @@ _live_notes_last: list[float] = []
 
 @task('live_notes')
 async def purge_live_notes():
-    """S123 - LIVE-L1: live notes older than an hour are dropped, every 5 minutes (on the first beat after 5 minutes);
+    """Live notes older than an hour are dropped, every 5 minutes (on the first beat after 5 minutes);
     every mark stays, so a person's note numbers never repeat. A reader whose cursor is older than the oldest kept
-    note gets `reset` and reads everything again (L2)."""
+    note gets `reset` and reads everything again."""
     now = time.monotonic()
     if _live_notes_last and now - _live_notes_last[-1] < LIVE_NOTES_EVERY_SECONDS:
         return 'not due'

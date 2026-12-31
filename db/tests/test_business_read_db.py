@@ -1,6 +1,6 @@
-"""S18 - BUSINESS-READ-S1 against the real database (migrations, PostgREST, the test site's row rules): the business
+"""The business read against the real database (migrations, PostgREST, the test site's row rules): the business
 context's zone is the database's own zone rule for every stored shape, and the context is read with the asker's own
-rights (checks/design-business-read DESIGN.md 3.1, 3.2; the task's acceptance lines 10 and 11).
+rights.
 
     [10] the context's zone equals kalmex_private.business_zone (the database's rule) for a valid name, an unknown name,
          UTC+3, EST5EDT, empty and malformed; and the two rules agree on every name the database knows

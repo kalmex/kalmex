@@ -14,7 +14,6 @@ from email.message import EmailMessage
 from email.parser import BytesParser
 from services.mail_people import getaddresses
 from pathlib import Path
-from urllib.parse import urljoin
 
 import httpx
 
@@ -316,7 +315,7 @@ async def read(ctx, qualified_id: str) -> dict:
     if not message:
         return {}
     view = _view(message, row)
-    # S18.376: the pictures the mail holds, listed beside its text. Nothing is fetched here: a search or a list never
+    # the pictures the mail holds, listed beside its text. Nothing is fetched here: a search or a list never
     # reaches this function, and a remote picture is fetched only by `read_pictures`, for the one mail asked about
     payload = message.get('payload') or {}
     html = _walk(payload, 'text/html')

@@ -1,7 +1,7 @@
-/* The orb's ring in reading, writing, needs you and done (chat-orb mock: #halo, #halo2, #base, #arc, #ticks).
+/* The orb's ring in reading, writing, needs you and done (two halos, the base ring, the arc and the ticks).
    Today's ring, rings, sound waves and inner circles stay for standby, listening and speaking and give way here.
-   Sizes are the mock's pixels at its ring radius of 121 px, scaled by --k-orb-u (this ring's radius / 121).
-   Every change eases in CSS (registered properties, the mock's approach curve); the needs-you beat is one CSS
+   Sizes are the drawing's pixels at a ring radius of 121 px, scaled by --k-orb-u (this ring's radius / 121).
+   Every change eases in CSS (registered properties, one approach curve); the needs-you beat is one CSS
    animation of the ring's own --k-orb-wave. No script writes a style per frame. */
 @property --k-orb-arc { syntax: "<number>"; inherits: true; initial-value: 0; }
 @property --k-orb-pulse { syntax: "<number>"; inherits: true; initial-value: 0; }
@@ -47,7 +47,7 @@
 .k-orb-reading { animation: k-orb-read 4.32s linear infinite; }
 @keyframes k-orb-read { to { transform: rotate(360deg); } }
 
-/* the word under the docked ring: 10 px, 22 px below the ring, on screen at the mock's ring size */
+/* the word under the docked ring: 10 px, 22 px below the ring, on screen at the drawing's ring size */
 .k-orb-word {
   position: absolute; inset-inline: 0; max-inline-size: calc(2 * var(--front-orb-radius) + 160px * var(--k-orb-u, 1)); margin-inline: auto;
   overflow-wrap: anywhere; inset-block-start: calc(50% + var(--front-orb-radius) + 22px * var(--k-orb-u, 1)); text-align: center;

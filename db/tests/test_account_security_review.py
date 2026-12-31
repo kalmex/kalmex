@@ -1,4 +1,4 @@
-"""Feature 1.11, part 2 (20261030130000_account_security_enforcement.sql), on a scratch database. It must
+"""Account security enforcement (20261030130000_account_security_enforcement.sql), on a scratch database. It must
 
   1. be refused by the release guard ONLY for the items a person has to review (two triggers on existing
      tables, two replaced function bodies, one new trigger function): nothing removed, nothing narrowed,
@@ -94,6 +94,18 @@ def person(dsn, label):
     return {'id': pid, 'session': sid, 'email': f'{label}-{pid[:6]}@example.com'}
 
 
+def joins(dsn, who, token_hash):
+    """The invited person becomes a member of the business: the two rows an accepted invite leaves, written in that
+    person's session (Core 0 has no function that accepts an invite; the change log is written for every way in)."""
+    with psycopg.connect(dsn, autocommit=True) as c, c.transaction():
+        c.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps(
+            {'sub': who['id'], 'role': 'authenticated', 'session_id': who['session'], 'aal': 'aal1'}),))
+        ws, role, by = c.execute('update public.workspace_invites set accepted_at = now(), accepted_by = %s where token_hash = %s '
+                                 'returning workspace_id, role, invited_by', (who['id'], token_hash)).fetchone()
+        c.execute('insert into public.workspace_members (workspace_id, user_id, role, invited_by, last_used_at) '
+                  'values (%s, %s, %s, %s, now())', (ws, who['id'], role, by))
+
+
 def events(dsn, ws):
     with psycopg.connect(dsn) as c:
         return c.execute('select action, actor_email, subject_email, old_role, new_role from public.workspace_team_events '
@@ -115,8 +127,7 @@ def test_the_change_log_records_who_changed_what(db):
                               (ws, uuid.uuid4().hex * 2)).fetchone()[0]
         c.execute('select public.kalmex_revoke_invite(%s, %s)', (ws, withdrawn))
     for who in (admin, member):
-        with As(db, who) as c:
-            c.execute('select * from public.kalmex_accept_invite(%s)', (tokens[who['id']],))
+        joins(db, who, tokens[who['id']])
     with As(db, owner, workspace=ws) as c:
         c.execute("select public.kalmex_set_member_role(%s, %s, 'admin')", (ws, member['id']))
         c.execute("select public.kalmex_set_member_role(%s, %s, 'member')", (ws, member['id']))
@@ -165,12 +176,12 @@ def test_the_database_refuses_a_session_that_skipped_its_second_step(db):
     with As(db, plain) as c:
         ws2 = str(c.execute("select public.kalmex_create_workspace('No second step')").fetchone()[0])
     with psycopg.connect(db, autocommit=True) as c:
-        c.execute("insert into public.leads (user_id, name) values (%s, 'kept'), (%s, 'kept too')", (ws, ws2))
+        c.execute("insert into public.tasks (user_id, title) values (%s, 'kept'), (%s, 'kept too')", (ws, ws2))
         c.execute("insert into auth.mfa_factors (id, user_id, factor_type, status) values (%s, %s, 'totp', 'verified')",
                   (str(uuid.uuid4()), a['id']))
     for header in (ws, None):
         with As(db, a, 'aal1', header) as c:
-            assert c.execute('select count(*) from public.leads').fetchone()[0] == 0
+            assert c.execute('select count(*) from public.tasks').fetchone()[0] == 0
             # the account side: the person's own list of businesses (the signed-in role cannot read workspace_members
             # itself on the hosted database; the list is how the app reads its own memberships)
             assert c.execute('select count(*) from public.kalmex_list_workspaces() where id = %s', (ws,)).fetchone()[0] == 1
@@ -178,9 +189,9 @@ def test_the_database_refuses_a_session_that_skipped_its_second_step(db):
                 with c.transaction():
                     c.execute("select public.kalmex_rename_workspace(%s, 'renamed with one step')", (ws,))
         with As(db, a, 'aal2', header) as c:
-            assert c.execute('select count(*) from public.leads').fetchone()[0] == 1
+            assert c.execute('select count(*) from public.tasks').fetchone()[0] == 1
     with As(db, plain, 'aal1', ws2) as c:
-        assert c.execute('select count(*) from public.leads').fetchone()[0] == 1
+        assert c.execute('select count(*) from public.tasks').fetchone()[0] == 1
 
 
 def test_the_setup_state_reaches_only_the_account_side(db):
@@ -190,14 +201,14 @@ def test_the_setup_state_reaches_only_the_account_side(db):
     with psycopg.connect(db, autocommit=True) as c:
         c.execute("insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, 'admin'), "
                   "(%s, %s, 'member')", (ws, admin['id'], ws, member['id']))
-        c.execute("insert into public.leads (user_id, name) values (%s, 'kept')", (ws,))
+        c.execute("insert into public.tasks (user_id, title) values (%s, 'kept')", (ws,))
         c.execute("insert into public.kalmex_feature_flags (key) values ('two_step_required') on conflict do nothing")
         c.execute("insert into public.kalmex_flag_workspaces (flag_key, workspace_id, is_on) "
                   "values ('two_step_required', %s, true)", (ws,))
     for who in (owner, admin):
         for header in (ws, None):
             with As(db, who, 'aal1', header) as c:
-                assert c.execute('select count(*) from public.leads').fetchone()[0] == 0
+                assert c.execute('select count(*) from public.tasks').fetchone()[0] == 0
                 assert c.execute('select count(*) from public.kalmex_list_workspaces() where id = %s',
                                  (ws,)).fetchone()[0] == 1          # the own membership: the account side
                 me = c.execute('select public.kalmex_sign_in_state(%s)', (ws,)).fetchone()[0]
@@ -209,14 +220,14 @@ def test_the_setup_state_reaches_only_the_account_side(db):
                         with c.transaction():
                             c.execute(sql, args)
         with As(db, who, 'aal2', ws) as c:                   # after the second step (a factor set up)
-            assert c.execute('select count(*) from public.leads').fetchone()[0] == 1
+            assert c.execute('select count(*) from public.tasks').fetchone()[0] == 1
     with As(db, member, 'aal1', ws) as c:                     # a member is not asked
-        assert c.execute('select count(*) from public.leads').fetchone()[0] == 1
+        assert c.execute('select count(*) from public.tasks').fetchone()[0] == 1
     with psycopg.connect(db, autocommit=True) as c:           # the business stops requiring it
         c.execute("delete from public.kalmex_flag_workspaces where flag_key = 'two_step_required' and workspace_id = %s",
                   (ws,))
     with As(db, owner, 'aal1', ws) as c:
-        assert c.execute('select count(*) from public.leads').fetchone()[0] == 1
+        assert c.execute('select count(*) from public.tasks').fetchone()[0] == 1
 
 
 @pytest.mark.needs_source(FILE)
@@ -242,36 +253,3 @@ def test_the_review_file_comes_after_every_body_it_replaces():
         part = body.split(f'function {fn}(')[1].split('$$;')[0]
         assert 'second_step_ok' in part and 'deleted_at is null' in part, fn
     assert 'second_step_ok' in body.split('function public.kalmex_restore_workspace(')[1].split('end $$;')[0]
-
-def test_invite_codes_separate_each_refusal_and_leave_the_token_usable(db):
-    owner, invitee, outsider = (person(db, label) for label in ('issuer', 'invitee', 'outsider'))
-    token_hash = uuid.uuid4().hex * 2
-    with As(db, owner) as c:
-        ws = str(c.execute("select public.kalmex_create_workspace('Invite refusal test')").fetchone()[0])
-    with As(db, owner, workspace=ws) as c:
-        c.execute('select public.kalmex_create_invite(%s, %s, %s, %s)', (ws, invitee['email'], 'member', token_hash))
-
-    def refused(c, digest, code):
-        with pytest.raises(psycopg.Error) as error:
-            c.execute('select * from public.kalmex_accept_invite_coded(%s)', (digest,))
-        assert error.value.diag.message_detail == code
-        assert invitee['email'] not in str(error.value)
-        assert token_hash not in str(error.value)
-
-    with psycopg.connect(db, autocommit=True) as c:
-        c.execute('set role authenticated')
-        refused(c, token_hash, 'invite_signed_out')
-    with As(db, outsider) as c:
-        refused(c, token_hash, 'invite_other_address')
-    with As(db, invitee) as c:
-        refused(c, uuid.uuid4().hex * 2, 'invite_not_valid')
-    with psycopg.connect(db, autocommit=True) as c:
-        c.execute('update auth.users set email_confirmed_at = null where id = %s', (invitee['id'],))
-    with As(db, invitee) as c:
-        refused(c, token_hash, 'invite_unconfirmed')
-    with psycopg.connect(db, autocommit=True) as c:
-        c.execute('update auth.users set email_confirmed_at = now() where id = %s', (invitee['id'],))
-    with As(db, invitee) as c:
-        assert c.execute('select * from public.kalmex_accept_invite_coded(%s)', (token_hash,)).fetchone() == (uuid.UUID(ws), 'member')
-    with As(db, invitee) as c:
-        refused(c, token_hash, 'invite_not_valid')

@@ -1,4 +1,4 @@
-"""S10.33 third run (E6 point 6, E8): the measured minimum as data, the stuck model server, and work on the person's own
+"""The measured minimum as data, the stuck model server, and work on the person's own
 local model. Stand-in servers only (tests/local_model_fake.py); no model, nothing leaves the machine."""
 from __future__ import annotations
 
@@ -46,14 +46,14 @@ def test_a_model_reaches_the_bar_only_when_every_run_passes_every_rule(monkeypat
     assert local_models.tested_view('x:1')['reached'] is False
 
 
-# ---- S10.33 E5 point 6: "Do this with a cloud model" ------------------------------------------------------------------
+# ---- "Do this with a cloud model" ------------------------------------------------------------------
 
 import time
 import uuid
 
 from services.mind import talk as conv
 from tests.ollama_fake import OllamaFake
-from tests.b5_support import run
+from tests.chat_record_fixtures import run
 from tests.test_local_model_chat import WS
 
 
@@ -77,7 +77,7 @@ def test_the_server_decides_which_answer_has_the_button():
     assert brain_v2.cloud_reason({'requests': {'a': guide, new: sent}}, 'a', new) == 'already_sent'
 
 
-# ---- S10.33 E8: a stuck model server ---------------------------------------------------------------------------------------
+# ---- a stuck model server ---------------------------------------------------------------------------------------
 
 import asyncio
 
@@ -140,6 +140,41 @@ def test_a_server_that_is_always_silent_stops_the_run_as_stuck_with_no_score_and
     assert run.view()['reason'] == 'stuck' and run.view()['cases'] == []
 
 
+def _chat(monkeypatch, fake, limits):
+    """One message of the chat through the real loop, at the stand-in of the model's server. -> (thought or the failure)"""
+    from types import SimpleNamespace
+    from services import ai
+    from services.mind import loop
+    ready, _, _ = _ready(monkeypatch, fake)
+    monkeypatch.setattr(local_models, 'chat_data', lambda: {**real_chat(), **SMALL, **limits})
+    choice = SimpleNamespace(model=ready.model, provider='local', effort=None, local=ready)
+    brain = loop.Brain(choice, lambda p: '', 'ws-1', 'person-1', 'chat:1')
+    ctx = SimpleNamespace(request_id='r', question='Hello', before=[], notes=[], actions={}, asked={}, now=None)
+    try:
+        return asyncio.run(loop.think(brain, ctx, 'Be brief.', [ai.Message.user('Hello')], offered=()))
+    except loop.Broken as broken:
+        return broken
+
+
+def test_a_model_server_that_is_stuck_is_freed_and_the_message_is_answered(monkeypatch):
+    """Seen 30 Dec 2026: the server took every message and said nothing until the model was unloaded, three minutes long."""
+    with OllamaFake([{'say': 'Good morning.'}], stuck=True) as fake:
+        thought = _chat(monkeypatch, fake, {'first_word_seconds': 1.5})
+    assert 'Good morning.' in thought.text and len(fake.unloads) == 1 and fake.real == 2
+
+
+def test_a_model_server_that_stays_silent_is_freed_once_and_the_message_says_that_it_did_not_answer(monkeypatch):
+    with OllamaFake([{'say': 'Hello.'}], hang_always=True) as fake:
+        broken = _chat(monkeypatch, fake, {'first_word_seconds': 1.0})
+    assert broken.code == 'local_not_answering' and len(fake.unloads) == 1 and fake.real == 3
+
+
+def test_a_model_that_began_and_stopped_is_not_unloaded(monkeypatch):
+    with OllamaFake([{'stall': True}, {'say': 'Hello.'}]) as fake:
+        thought = _chat(monkeypatch, fake, {'first_word_seconds': 1.5})
+    assert 'Hello.' in thought.text and fake.unloads == []
+
+
 def test_the_time_left_is_worked_out_from_the_cases_so_far():
     ready = local_models.Ready(local_models.Setup('http://127.0.0.1:1', 'local:x:1'), None, 'ws', 'p')
     run = local_check.Run('ws', 'p', ready)
@@ -150,7 +185,7 @@ def test_the_time_left_is_worked_out_from_the_cases_so_far():
     assert run.left_seconds() is None
 
 
-# ---- S10.33 E6 point 6: planning, doing, closing and checks on the person's own model (Everything) ----------------------
+# ---- planning, doing, closing and checks on the person's own model (Everything) ----------------------
 
 
 from services.ai import selection

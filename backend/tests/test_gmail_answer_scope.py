@@ -1,8 +1,8 @@
-"""S18 - GMAIL-ANSWER-SCOPE: an answer says what was asked, the checker is silent and never breaks text, and a
-follow-up can say where a line came from (the owner's Gmail test of 7 Dec 2026, faults F1 to F3).
+"""An answer says what was asked, the checker is silent and never breaks text, and a
+follow-up can say where a line came from.
 
 No model call, no database: the rules the answer writers read, the reads' count, the ladder's whole-unit cut, the
-silent record and its read-back, on the shape of the owner's own mailbox read."""
+silent record and its read-back, on the shape of a real mailbox read."""
 from __future__ import annotations
 
 import asyncio
@@ -96,7 +96,7 @@ ANSWER_3 = ('Your latest email is the test message you sent this morning.\n\n'
 
 
 def test_a_figure_no_read_gave_is_named_in_its_line_and_the_list_it_opens_stays():
-    # the owner's answer 3: the lead-in carried a date no read holds; S18.316: the line and its items stay
+    # the lead-in carried a date no read holds: the line and its items stay
     got = ladder.check_reply(ANSWER_3, _scope(['what is my last email?', _read()]))
     assert 'Four security emails came from Google on [not in your records]:' in got.said
     assert sum(s.startswith('- ') for s in got.said) == 3 and got.said[-1] == 'Nothing else came in.'
@@ -149,7 +149,7 @@ def test_unknown_mailbox_names_the_connected_ones(monkeypatch):
 
 
 def test_a_named_mailbox_is_found_by_its_address_and_by_its_name(monkeypatch):
-    """The chat calls an account by its address; an older account also has a name of its own (S18.315, R2)."""
+    """The chat calls an account by its address; an older account also has a name of its own."""
     gmail, asked = _two_boxes(monkeypatch)
     rows = [{'id': 'a', 'label': 'Main mailbox', 'account_name': 'main@x.test'}, {'id': 'b', 'label': 'second@x.test', 'account_name': 'second@x.test'}]
     monkeypatch.setattr(gmail.tools, 'connections', lambda ctx, service: rows)

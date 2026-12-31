@@ -1,4 +1,4 @@
-"""A key added in the middle of a chat counts for the next message (owner's test, 27 Dec 2026)."""
+"""A key added in the middle of a chat counts for the next message (seen in use, 27 Dec 2026)."""
 import asyncio
 from types import SimpleNamespace
 

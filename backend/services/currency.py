@@ -14,9 +14,7 @@ its rate is a number nobody can check.
 The rates come from the public daily market feeds of the defaults table (locale_defaults.MARKET_FEEDS,
 quoted per US dollar, so any pair is a cross rate), tried in order, cached for half a day and checked
 against PLAUSIBLE_PER_USD. When no feed answers, FALLBACK_PER_USD is used and LABELLED 'fixed' - a
-silent fallback would let a stale rate masquerade as today's. Bookkeeping (a payment converted on its
-own date) prefers an official source when one publishes the pair (locale_defaults.RATE_SOURCES; see
-services/payment_fx.py, which uses official_source() and apply() here).
+silent fallback would let a stale rate masquerade as today's.
 """
 
 from __future__ import annotations
@@ -157,53 +155,3 @@ async def convert(amount, frm: str | None = None, to: str | None = None) -> dict
         # were today's rate while every feed was failing.
         result['warning'] = FIXED_WARNING
     return result
-
-
-# ------------------------------------------------------------------ official sources (bookkeeping)
-
-def official_source(a: str, b: str) -> tuple[str | None, dict | None]:
-    """(own, source) when an official source publishes the pair a/b: its values are units of `own` per
-    one unit of source['per'] (a central bank publishing its own currency per US dollar). (None, None) else."""
-    for own, other in ((a, b), (b, a)):
-        source = defaults.RATE_SOURCES.get(own)
-        if source and source.get('per') == other:
-            return own, source
-    return None, None
-
-
-def official_key(own: str, per: str) -> str:
-    """The saved field of an official value: units of own per one `per` (a stored contract, e.g. the
-    single-business era's saved payment rates)."""
-    return f'{own.lower()}_per_{per.lower()}'
-
-
-def factor(detail: dict, a: str, b: str) -> float | None:
-    """Units of `b` per one `a` from a rate detail (an official value or a plain `rate`), or None."""
-    if not isinstance(detail, dict):
-        return None
-    own, source = official_source(a, b)
-    if own:
-        value = detail.get(official_key(own, source['per']))
-        if isinstance(value, (int, float)) and math.isfinite(value) and value > 0:
-            return 1.0 / value if a == own else float(value)
-    value = detail.get('rate')
-    if isinstance(value, (int, float)) and math.isfinite(value) and value > 0:
-        return float(value)
-    return None
-
-
-def apply(amount, detail: dict, a: str, b: str) -> float | None:
-    """`amount` in `a` expressed in `b` with a rate detail, unrounded; None when the detail cannot price
-    the pair. An official value is divided or multiplied the way its source quotes it, exactly as the
-    saved conversions of the single-business era were computed."""
-    if amount is None or not isinstance(detail, dict):
-        return None
-    if a == b:
-        return float(amount)
-    own, source = official_source(a, b)
-    if own:
-        value = detail.get(official_key(own, source['per']))
-        if isinstance(value, (int, float)) and math.isfinite(value) and value > 0:
-            return float(amount) / value if a == own else float(amount) * value
-    r = factor(detail, a, b)
-    return None if r is None else float(amount) * r

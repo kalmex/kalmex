@@ -159,7 +159,6 @@ def request_password_reset(email: str | None) -> bool:
         return False
 
 
-ALERT_THROTTLE_HOURS = 24
 
 
 def _network_of(ip: str | None) -> str:

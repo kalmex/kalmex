@@ -1,9 +1,9 @@
-"""S18.320 - a slow database never throws away an answer: the one rule (services/db_retry.py) against a real database.
+"""A slow database never throws away an answer: the one rule (services/db_retry.py) against a real database.
 
 The real backend client (the person's own, through services/supabase_client.py) talks to a small proxy that drops or
 delays answers (db/tests/slow_proxy.py), which talks to the real data API and the real PostgreSQL. Each test names the
-plant it must catch. Timing: the client's read limit is shortened to 2 s for the quick cases (`quick`), and the case that
-is away for 2 minutes runs with the production limit (20 s per ask).
+plant it must catch. Timing: the client's read limit is shortened to 2 s for the quick cases (`quick`), and the case
+that is away for 2 minutes runs with the production limit (20 s per ask).
 """
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ import psycopg
 import pytest
 
 from db.tests.slow_proxy import SlowProxy, body_has
-from db.tests.test_b4_fix1_db import CALL, lapse, row
-from db.tests.test_b4_fix2_db import running_with
-from db.tests.test_b4_planner_db import inputs, take
+from db.tests.test_work_rules_db import CALL, lapse, row
+from db.tests.test_work_search_reserve_db import running_with
+from db.tests.test_planner_db import inputs, take
 from db.tests.test_request_record import call, db, team  # noqa: F401
 
 EVIDENCE = Path(__file__).resolve().parents[2] / 'docs' / 'evidence' / 'work-slow-database'
@@ -84,7 +84,7 @@ def count(t, sql, *args) -> int:
         return c.execute(sql, args).fetchone()[0]
 
 
-# ------------------------------------------------------------------ the investigation (S18.320, first 20 minutes)
+# ------------------------------------------------------------------ the investigation
 
 REPLAYS = {}
 
@@ -100,7 +100,7 @@ def _outcome(fn):
 def test_asking_every_work_write_again_after_it_landed_never_ends_in_23514(team):
     """Hypothesis to prove or disprove: APIError 23514 came from asking a write that had already succeeded again. Each
     write of the work engine is made, then made again with the same arguments, on the real database; the answer of the
-    second ask is recorded in docs/evidence/work-slow-database/replay.json. A second ask that ends 23514 would prove it."""
+    second ask is recorded in an evidence file. A second ask that ends 23514 would prove it."""
     t = team
     results = {}
     with db(t['s']) as c:
@@ -132,17 +132,6 @@ def test_asking_every_work_write_again_after_it_landed_never_ends_in_23514(team)
         cid = str(uuid.uuid4())
         twice('reserve_v2', lambda: ('kalmex_work_reserve_v2', (wid, lease, cid, {**CALL, 'usage': usage()})))
         twice('settle_sent', lambda: ('kalmex_work_settle', (wid, lease, cid, True, '')))
-        wid, rid, lease = fresh()
-        twice('checkpoint_save', lambda: ('kalmex_work_checkpoint_save', (wid, lease, {'resume_version': 1, 'a': 1})))
-        wid, rid, lease = fresh()
-        twice('step_reads', lambda: ('kalmex_work_step_reads', (wid, lease, 1, ['https://example.com/a'])))
-        wid, rid, lease = fresh()
-        twice('answer_result', lambda: ('kalmex_work_answer_v2', (wid, lease, {'kind': 'result', 'text': 'Done.'})))
-        wid, rid, lease = fresh()
-        twice('answer_failed', lambda: ('kalmex_work_answer_v2', (wid, lease, {
-            'kind': 'failed', 'text': 'It did not work.', 'reason_code': 'work_error'})))
-        wid, rid, lease = fresh()
-        twice('hold', lambda: ('kalmex_work_hold', (wid, lease)))
         # the moves the engine may really make, asked again after they landed (a replay finds the state already moved)
         wid, rid, lease = fresh()
         with c.transaction():
@@ -155,8 +144,6 @@ def test_asking_every_work_write_again_after_it_landed_never_ends_in_23514(team)
         twice('update_step_running', lambda: ('kalmex_work_update', (wid, lease, {'step': step})))
         wid, rid, lease = fresh()
         twice('update_state_failed_then_answer', lambda: ('kalmex_work_update', (wid, lease, {'state': 'failed', 'reason_code': 'work_error'})))
-        twice('answer_after_failed_state', lambda: ('kalmex_work_answer_v2', (wid, lease, {
-            'kind': 'failed', 'text': 'It did not work.', 'reason_code': 'work_error'})))
         # the record's own writes (the person's request), asked again
         from db.tests.test_request_record import as_person
         rid2 = str(uuid.uuid4())
@@ -167,6 +154,10 @@ def test_asking_every_work_write_again_after_it_landed_never_ends_in_23514(team)
                     return call(c, fn, t['ws'], *params)
             results[name] = {'first': _outcome(lambda: _json(one())), 'second': _outcome(lambda: _json(one()))}
         person_twice('request_begin', 'kalmex_request_begin', (t['owner_chat'], rid2, 'What is two plus two?', None, None))
+        rid3 = str(uuid.uuid4())
+        person_twice('request_begin_of_the_answered', 'kalmex_request_begin', (t['owner_chat'], rid3, 'And three plus three?', None, None))
+        person_twice('request_answer', 'kalmex_request_answer', (rid3, {'kind': 'answer', 'text': 'Six.'}))
+        assert results['request_answer']['second']['ok']['replay'] is True, results['request_answer']
         person_twice('request_outcome_delegate', 'kalmex_request_outcome', (rid2, {
             'outcome': 'delegate', 'ack': 'I am on it.', 'work': {'title': 'Solar tenders', 'brief': 'Search'}}))
         # the same write asked again with words the model wrote anew (an ack is model text: a retry does not repeat it)

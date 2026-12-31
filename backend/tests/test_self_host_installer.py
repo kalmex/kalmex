@@ -389,7 +389,7 @@ def test_compose_pins_dependencies_and_one_loopback_port():
             assert re.fullmatch(r'[^@]+:(?!latest@)[^@]+@sha256:[0-9a-f]{64}', value['image'])
         assert not value.get('privileged') and value.get('network_mode') != 'host'
         assert all('docker.sock' not in mount for mount in value.get('volumes', []))
-    # Only the processes that call a model on the host computer may name it (local models, S118).
+    # Only the processes that call a model on the host computer may name it (local models).
     assert {name: value['extra_hosts'] for name, value in services.items() if value.get('extra_hosts')} == {
         'backend': ['host.docker.internal:host-gateway'], 'worker': ['host.docker.internal:host-gateway']}
     # Docker publishes no port of a container that sits only on an internal network (the test overlay's default):
@@ -735,7 +735,6 @@ def test_source_archive_migration_selection_needs_no_review_files(source_archive
 from db import migrate
 assert not migrate.with_review()
 assert not migrate.REVIEW.exists()
-assert all(not (migrate.ROOT / directory).exists() for directory in migrate.NEXT_RELEASE_TESTED)
 assert not migrate.waiting_files()
 assert [migration.path for migration in migrate.list_migrations()] == sorted(migrate.MIGRATIONS.glob('*.sql'))
 baseline = migrate.read_baseline()
@@ -1188,12 +1187,10 @@ def test_table_classes_name_every_table_once_and_prove_each_system_table():
     from tools.self_host import inventory_check
     declared = json.loads((ROOT / 'tools/self_host/table_classes.json').read_text(encoding='utf-8'))
     data, system = inventory_check.load_classes()
-    assert len(data) == len(declared['data']) + len(declared['data_retired_sha256']) and not data & system
-    retired = {'sha256:' + digest for digest in declared['data_retired_sha256']}
-    assert retired and retired <= data
+    assert len(data) == len(declared['data']) and not data & system
     assert all(inventory_check.entry(name, (data, system)) == name for name in declared['data'])
     assert system == {'kalmex_private.worker_heartbeats', 'public.kalmex_jobs', 'public.ai_provider_models',
-                      'public.ai_provider_health', 'kalmex_private.account_mails'}
+                      'public.ai_provider_health', 'kalmex_private.account_mails', 'kalmex_private.mind_job_keys'}
     assert all(len(reason) > 40 for reason in declared['system'].values())
     for name in ('auth.users', 'storage.objects', 'public.workspaces', 'supabase_migrations.schema_migrations'):
         assert name in data
@@ -1235,6 +1232,19 @@ def test_inventory_check_exact_data_growing_system_and_unlisted_tables():
     assert 'public.workspaces has no key checksum' in inventory_check.compare(before, no_keys, classes)[0]
 
 
+def test_a_backup_made_while_a_job_ran_counts_none_of_the_rows_it_leaves_out(tmp_path):
+    """v0.1.0 counted the sealed sign-in of a running job, although its archive never held the row: such a backup was
+    refused by every restore. db/tests/test_self_host_isolation.py restores one made by this version."""
+    from tools.recovery import backup
+    from tools.self_host import backup_inventory as inventory
+    assert backup.LEFT_OUT == {('kalmex_private', 'mind_job_keys')}
+    (tmp_path / inventory.INVENTORY).write_text(json.dumps({
+        'version': 1, 'schemas': ['kalmex_private', 'public'], 'keys': [],
+        'tables': [['kalmex_private', 'mind_job_keys', 2], ['public', 'kalmex_mind_jobs', 2]]}), encoding='utf-8')
+    counts = inventory.load(tmp_path, {'hashes': {inventory.INVENTORY: 'x'}})[1]
+    assert counts == {('kalmex_private', 'mind_job_keys'): 0, ('public', 'kalmex_mind_jobs'): 2}
+
+
 def test_a_backup_needs_only_the_client_programs_an_installed_copy_has(tmp_path, monkeypatch):
     """The installed image holds pg_dump and pg_restore and no server (Backend.Dockerfile, KALMEX_PG_BIN=/usr/bin)."""
     from db import cluster
@@ -1250,11 +1260,11 @@ def test_a_backup_needs_only_the_client_programs_an_installed_copy_has(tmp_path,
 @pytest.mark.needs_source('tools/self_host/inventory_check.py')
 def test_every_table_the_migrations_make_has_its_class_for_the_restore_check():
     """A table missing from table_classes.json fails the clean-computer run, forty minutes later than here."""
-    classes = (ROOT / 'tools' / 'self_host' / 'table_classes.json').read_text(encoding='utf-8')
-    made = set()
-    for path in sorted((ROOT / 'supabase' / 'migrations').glob('202612*.sql')):
-        made |= set(re.findall(r'^create table (?:if not exists )?([a-z_]+\.[a-z_0-9]+)', path.read_text(encoding='utf-8'), re.M))
-    assert sorted(name for name in made if f'"{name}"' not in classes) == []
+    from services.registry.guard import migration_tables
+    from tools.self_host import inventory_check
+    data, system = inventory_check.load_classes()
+    made = {name if '.' in name else f'public.{name}' for name in migration_tables(ROOT)}
+    assert made and sorted(name for name in made if inventory_check.entry(name, (data, system)) not in data | system) == []
 
 
 # ------------------------------------------------------------------ whose request it is, and the page's own rules

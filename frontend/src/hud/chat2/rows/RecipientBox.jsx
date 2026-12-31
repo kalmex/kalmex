@@ -1,4 +1,4 @@
-// The approval card's recipient box (S18 - B6-P2-REDESIGN, the design ruling of 24 Nov, item 2): every recipient of
+// The approval card's recipient box: every recipient of
 // the action drawn in an isolated left-to-right box byte for byte as it will be sent (recipientUnits.js), with the
 // label the backend gave it (services/agent/card_recipients.py: written by the person, written but not plainly, not in
 // their words). The person approves what they see; nothing here decides who it goes to.

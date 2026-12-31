@@ -5,26 +5,20 @@ itself, once per workspace it works on:
 
     from services.tenancy import for_each_workspace
 
-    async def morning_brief_tick():
-        await for_each_workspace('morning_brief', run_brief_for)      # run_brief_for(workspace_id)
-
-    await for_each_workspace('telegram_poll', poll, needs=('TELEGRAM_BOT_TOKEN',))   # only the
-                                                                                     # businesses with a bot
+    await for_each_workspace('ai_model_lists', refresh)      # refresh(workspace_id)
 
 Each workspace has its own settings (services/workspace_settings.py: time zone, currency, language,
 report recipients) and its own connections (services/connections.py: accounts, addresses, and keys
-encrypted in the vault). Feature 1.3 replaced the single-business era's environment connections
-(`business_env` and the `legacy_connections` flag): no business can reach another business's
+encrypted in the vault). No business can reach another business's
 accounts, because every connection is read for the workspace the code works for.
 """
 from __future__ import annotations
 
 import logging
-import os
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Awaitable, Callable, Iterable, Optional
+from typing import Awaitable, Callable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +26,7 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class WorkspaceContext:
     workspace_id: str
-    # Tests and offline single-business scripts only (tests/workspace_helpers.py): read connections
+    # Tests only (tests/workspace_helpers.py): read connections
     # from the process environment instead of the workspace's settings and vault. Production code
     # never sets it.
     environment_connections: bool = False
@@ -105,30 +99,6 @@ def current_workspace_id() -> Optional[str]:
     return ctx.workspace_id if ctx else None
 
 
-def sender_address() -> str:
-    """The From address of a business's own e-mails: its connected mailbox when it has one, else the
-    platform's sender (KALMEX_SMTP_FROM)."""
-    from services.connections import connection
-    return connection('GMAIL_FROM') or os.getenv('KALMEX_SMTP_FROM') or 'assistant@example.com'
-
-
-async def owner_addresses(workspace_id: Optional[str] = None) -> list[str]:
-    """Where a business's own reports and digests go: the report recipients an owner or admin chose
-    in the workspace settings, else the sign-in addresses of the workspace's owners. Job worker only
-    (reads the owners with the service key)."""
-    import asyncio
-    ws = workspace_id or current_workspace_id()
-    if not ws:
-        return []
-    from services.workspace_settings import load
-    settings = await asyncio.to_thread(load, ws)
-    if settings.report_recipients:
-        return list(settings.report_recipients)
-    rows = await asyncio.to_thread(lambda: _service_db().rpc('kalmex_workspace_owner_emails',
-                                                               {'p_workspace': ws}).execute().data or [])
-    return [r if isinstance(r, str) else next(iter(r.values())) for r in rows if r]
-
-
 # ------------------------------------------------------------------ the job worker's view (service key)
 
 def _service_db():
@@ -146,31 +116,16 @@ async def active_workspaces() -> list[WorkspaceContext]:
     return await asyncio.to_thread(read)
 
 
-async def most_recent_workspace() -> Optional[str]:
-    """The workspace any member used most recently (job worker only: warm-ups)."""
-    import asyncio
-
-    def read():
-        rows = (_service_db().table('workspace_members').select('workspace_id,last_used_at')
-                .order('last_used_at', desc=True, nullsfirst=False).limit(1).execute().data or [])
-        return str(rows[0]['workspace_id']) if rows else None
-    return await asyncio.to_thread(read)
-
-
-async def for_each_workspace(job: str, fn: Callable[[str], Awaitable], *, needs: Iterable[str] = ()) -> dict:
+async def for_each_workspace(job: str, fn: Callable[[str], Awaitable]) -> dict:
     """Run fn(workspace_id) once per workspace, each in its own workspace context with its settings
-    and keys loaded; one workspace's failure never stops the others. With `needs`, only the
-    workspaces that hold every named connection setting. Returns {workspace_id: result or the error
-    text}."""
+    and keys loaded; one workspace's failure never stops the others. Returns {workspace_id:
+    result or the error text}."""
     from services import connections
-    needs = tuple(needs or ())
     out: dict = {}
     for ws in await active_workspaces():
         with workspace_context(ws.workspace_id):
             try:
                 await connections.warm(ws.workspace_id, keys=True)
-                if needs and not connections.has_connection(*needs):
-                    continue
                 out[ws.workspace_id] = await fn(ws.workspace_id)
             except Exception as exc:  # noqa: BLE001 - one business must not stop the rest
                 logger.error('%s failed for one workspace: %s', job, exc)

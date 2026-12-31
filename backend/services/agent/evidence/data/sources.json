@@ -1,5 +1,5 @@
 {
-  "about": "Who writes each field of the tagged sources the truth check reads (S18 - TRUTH-SCOPE design item 1, moved here from the language file by B6: it is not language-dependent). A writer class is person, system, checked, outside or model; a field a table does not place is model. Only person, system, checked and outside fields support a statement (services.brain.truth.projection).",
+  "about": "Who writes each field of the tagged sources the truth check reads (kept apart from the language file: it is not language-dependent). A writer class is person, system, checked, outside or model; a field a table does not place is model. Only person, system, checked and outside fields support a statement (services.brain.truth.projection).",
   "source_writers": {
     "context": {
       "now": "system",

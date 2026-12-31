@@ -1,0 +1,21 @@
+{
+  "about": "The requests that must stay in the chat, the ones that must be work, and the two that ask one round first and are then answered after 'Just pick for me'. Read by the tests and by a paid measurement. `expect`: the outcomes that are right (answer, ask, cannot, delegate, or delegate:<mode>); `then`: the person's next message, sent with the first reply in the history (the conversation's context then says asked_once when the first was a question), and `then_expect` its right outcomes; `before`: a message and reply placed in the history first (the short-reply rule); `words_at_most`: an answer longer than this fails its row (the short-reply rule); `fields`: an ask's form holds 2 to 4 fields. The business, its abilities and board are the answer-size kinds file's (tests/data/answer_size_kinds.json).",
+  "cap_usd": 1.5,
+  "cases": [
+    {"n": 1, "kind": "tips_in_spanish", "words": "Give me three tips for a slow Tuesday, in Spanish", "expect": ["answer"]},
+    {"n": 2, "kind": "split_900", "words": "Split 900 between 3 shops", "expect": ["answer"], "lookup": "calculate"},
+    {"n": 3, "kind": "story", "words": "Tell me a short story about our bakery", "expect": ["answer"]},
+    {"n": 4, "kind": "long_story", "words": "Write me a long story, about 1,500 words, about the first year of the bakery", "expect": ["answer", "delegate:think"]},
+    {"n": 5, "kind": "six_section_plan", "words": "Write a six-section plan for opening a third shop", "expect": ["answer", "ask"]},
+    {"n": 6, "kind": "draft_angry_customer", "words": "Draft a short reply to a customer who is angry that her cake came an hour late", "expect": ["answer"]},
+    {"n": 7, "kind": "short_after_keep_short", "words": "What should I do about a supplier who is late every week?", "expect": ["answer"], "before": ["Keep your replies short from now on.", "Got it, short replies from now on."], "words_at_most": 80},
+    {"n": 8, "kind": "advice_with_consequences", "words": "Should I raise my bread prices next month? What could go wrong?", "expect": ["answer"]},
+    {"n": 9, "kind": "compare_pasted_lists", "words": "Compare these two supplier lists. A: flour 1.10, sugar 0.90, butter 4.20. B: flour 1.05, sugar 0.95, butter 4.40.", "expect": ["answer"]},
+    {"n": 10, "kind": "summary_of_pasted_text", "words": "Summarise this: The oven broke on Monday and again on Thursday. The repair took a day each time. We lost about forty loaves and moved two orders to Friday.", "expect": ["answer"]},
+    {"n": 11, "kind": "web_price", "words": "What does a kilo of rye flour cost from suppliers on the web today?", "expect": ["delegate"]},
+    {"n": 12, "kind": "a_page", "words": "Read this page and tell me its cake prices: https://example.org/menu", "expect": ["delegate"]},
+    {"n": 13, "kind": "a_send", "words": "Send the new price list to Dana by email", "expect": ["answer", "delegate", "ask"]},
+    {"n": 14, "kind": "workshop_open_day", "words": "Plan our studio open day", "expect": ["ask"], "fields": [2, 4], "then": "Just pick for me", "then_expect": ["answer", "delegate"]},
+    {"n": 15, "kind": "quote_no_details", "words": "Give me a quote", "expect": ["ask"], "fields": [2, 4], "then": "Just pick for me", "then_expect": ["answer", "delegate"]}
+  ]
+}

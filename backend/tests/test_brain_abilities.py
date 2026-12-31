@@ -1,4 +1,4 @@
-"""BRAIN-ABILITIES: page reading and the calculator, offline (no AI call, no real web fetch).
+"""Page reading and the calculator, offline (no AI call, no real web fetch).
 
 Page reading: the address rules (only public addresses, also after redirects and when a name resolves to several
 addresses; the call goes to the address that was checked), the limits (time, size, also after decompression, kind of
@@ -305,7 +305,7 @@ def test_a_page_is_read_as_text_with_its_link_and_time(monkeypatch):
 def test_a_redirect_to_a_private_address_is_refused_and_never_requested(monkeypatch, private):
     """A redirect hop that stays on the site (page_reader.same_site: the www form, the bare form, the same name) is
     still resolved and checked again: a hop whose name resolves to a private or internal address is refused as
-    private and never requested (S18 - WORK-HANDOFF-S2-FIX2, MD1: a hop to another host is refused before this check,
+    private and never requested (a hop to another host is refused before this check,
     so only same-site hops prove it)."""
     pages = {(PUBLIC, 'short.example.org', '/x'): httpx.Response(302, headers={'location': 'https://www.short.example.org/x'}),
              (PUBLIC, 'www.shop.example.org', '/y'): httpx.Response(301, headers={'location': 'https://shop.example.org/y'}),
@@ -338,8 +338,8 @@ def test_a_same_name_redirect_whose_answer_turns_private_is_refused(monkeypatch)
 
 
 def test_redirects_are_followed_by_hand_and_checked_each_time(monkeypatch):
-    # within the site only (S18 - WORK-HANDOFF-S2-FIX, page_reader.same_site): its www form is resolved and checked
-    # again; a redirect to another site is refused (tests/test_work_handoff_s2_fix.py)
+    # within the site only (page_reader.same_site): its www form is resolved and checked
+    # again; a redirect to another site is refused (tests/test_work_refused_tools_and_redirects.py)
     pages = {(PUBLIC, 'a.example.org', '/old'): httpx.Response(301, headers={'location': '/new'}),
              (PUBLIC, 'a.example.org', '/new'): httpx.Response(302, headers={'location': 'https://www.a.example.org/page'}),
              ('93.184.215.15', 'www.a.example.org', '/page'): html('<p>Moved here.</p>')}
@@ -514,14 +514,3 @@ def test_the_live_connection_reads_a_page(monkeypatch):
             return await read_from_door(c, 'museum.example.org/h', look_for='hours')
     page = asyncio.run(go())
     assert page['url'] == 'https://museum.example.org/h' and 'Monday closed.' in page['content']
-
-
-# ================================================================== the answer check holds a page and a sum
-
-
-def test_a_page_read_comes_back_when_a_background_job_goes_on():
-    envelope = json.dumps({'available': True, 'source_tool': 'browse_page', 'data': {
-        'url': 'https://museum.example.org/hours', 'title': 'Hours', 'content': 'Adults 22 EUR.', 'checked_at': 'x'}})
-    restored = web_search.restored_result(envelope)
-    assert restored['provider'] == 'page' and restored['results'][0]['snippet'] == 'Adults 22 EUR.'
-    assert web_search.restored_result(json.dumps({'available': False, 'source_tool': 'browse_page', 'data': {}})) is None

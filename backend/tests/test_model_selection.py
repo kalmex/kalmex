@@ -1,16 +1,16 @@
-"""S10 - MODEL-SELECTOR-M2: the one reader of the model setting (services/ai/selection.py), its order, its limits for
+"""The one reader of the model setting (services/ai/selection.py), its order, its limits for
 members, its write checks, the registry's item and key, and one path. No database, no network: the inputs are what
 the one database read returns (kalmex_model_choice_inputs), as plain values.
 
   order     chat, then person, then business, then Kalmex's recommendation; a candidate that cannot run is skipped
-            and named (dropped)                                                                  (design 5.2; P5)
-  members   the allowance is read when the request runs; no allowance row is only the business default (the owner's
-            ruling of 25 Nov 2026); owners and admins are not limited                                   (5.3; P2)
-  keys      a model of a provider without a key never runs and is never offered for a write             (A3; P3)
-  writes    the same checks as the reader: kind, can do, can run, allowed                                 (5.5)
-  look      `look settings.models` answers with the model the request runs on                    (acceptance 13)
-  G7        every kind of work has its `models.<kind>` key                                                (9.4)
-  one path  no reader of the old inputs                                                                     (14)
+            and named (dropped)
+  members   the allowance is read when the request runs; no allowance row is only the business default;
+            owners and admins are not limited
+  keys      a model of a provider without a key never runs and is never offered for a write
+  writes    the same checks as the reader: kind, can do, can run, allowed
+  look      `look settings.models` answers with the model the request runs on
+  keys      every kind of work has its `models.<kind>` key
+  one path  no reader of the old inputs
 """
 from __future__ import annotations
 
@@ -53,12 +53,12 @@ def test_the_order_chat_person_business_kalmex():
 
 
 def test_a_chat_pick_of_a_chat_that_is_not_mine_is_never_read():
-    """P1 at the reader: a chat value is read only for the chat's author (the database gives none otherwise)."""
+    """A chat value is read only for the chat's author (the database gives none otherwise)."""
     assert decide(chat=HAIKU, chat_author=False).model == SONNET
 
 
 def test_a_pick_that_cannot_run_is_skipped_and_named():
-    """A11, A3: a retired model, a provider without a key, a model the catalogue says cannot do the kind, a model the
+    """A retired model, a provider without a key, a model the catalogue says cannot do the kind, a model the
     begin trip does not accept: each skipped with its reason, the next layer answers."""
     got = decide(chat=ARGON, person='claude-opus-4-6', business='gpt-6-luna')
     assert got.model == SONNET and got.layer == 'kalmex'
@@ -71,7 +71,7 @@ def test_a_pick_that_cannot_run_is_skipped_and_named():
 
 
 def test_no_key_for_any_provider_means_no_model():
-    """Acceptance 4: with no key nothing can run (never a model of a provider without a key); with only an OpenAI key
+    """With no key nothing can run (never a model of a provider without a key); with only an OpenAI key
     no Anthropic model runs: until the OpenAI run measures its models, nothing is ready (a plain failure, no guess)."""
     got = decide(keys=[])
     assert got.model is None and ('kalmex', SONNET, 'no_key') in got.dropped
@@ -103,7 +103,7 @@ def test_owners_and_admins_are_not_limited_and_the_business_default_is_always_al
 
 
 def test_a_role_the_request_names_is_never_read():
-    """Rule 9: the role is the database's answer; a member's inputs with a field claiming more change nothing."""
+    """The role is the database's answer; a member's inputs with a field claiming more change nothing."""
     assert decide(role='member', chat=HAIKU, claimed_role='owner').model == SONNET
 
 
@@ -115,7 +115,7 @@ def test_a_write_is_checked_like_the_reader():
     assert selection.refusal('conversation', HAIKU, 'business', inputs()) is None
     assert selection.refusal('conversation', ARGON, 'business', inputs()) == 'no_key'
     assert selection.refusal('conversation', 'gpt-6-luna', 'business', inputs(keys=['OPENAI_API_KEY'])) == 'cannot_run'
-    assert selection.refusal('conversation', 'local:llama3.2', 'business', inputs()) == 'cannot_do'       # A7
+    assert selection.refusal('conversation', 'local:llama3.2', 'business', inputs()) == 'cannot_do'
     assert selection.refusal('conversation', FABLE, 'chat', inputs()) == 'cannot_run'
     assert selection.choosable('conversation', 'chat', inputs()) == [OPUS, SONNET, HAIKU]
     assert selection.choosable('conversation', 'chat', inputs(role='member')) == [SONNET]
@@ -137,7 +137,7 @@ def test_resolve_reads_once_with_the_candidates_of_the_kind():
     assert (kind, chat) == ('conversation', 'c1') and SONNET in models and 'gpt-6-luna' in models and 'claude-nobody' not in models
 
 
-# ------------------------------------------------------------------ the registry: look and G7
+# ------------------------------------------------------------------ the registry: look and its guard
 
 class Client:
     """A client whose one read answers as the database would for this person (kalmex_model_choice_inputs)."""
@@ -175,7 +175,7 @@ class Client:
 
 
 def test_look_settings_models_answers_with_the_model_the_request_runs_on():
-    """Acceptance 13: "which model answers this chat?" reads the same resolve the request runs, for this chat."""
+    """"which model answers this chat?" reads the same resolve the request runs, for this chat."""
     from services.registry import look
     client = Client(inputs(chat=HAIKU), moves=[{'level': 'person', 'kind': 'conversation', 'model': 'claude-opus-4-6',
                                                 'provider': 'anthropic', 'moved_at': '2026-11-28T09:00:00+00:00'}])
@@ -187,7 +187,7 @@ def test_look_settings_models_answers_with_the_model_the_request_runs_on():
     assert client.calls[0][0] == 'kalmex_model_choice_inputs' and client.calls[0][1]['p_chat'] == 'chat-1'
     # the configurable kinds read live: "which model runs my jobs?" answers as well
     assert [m['kind'] for m in body['row']['models']] == ['conversation', 'jobs', 'search']
-    # S10 - MODEL-SELECTOR-M5: "did a model of mine move?" reads the mover's notices through the same item
+    # "Did a model of mine move?" reads the mover's notices through the same item
     assert body['row']['moved'] == [{'kind': 'conversation', 'level': 'person', 'model': 'claude-opus-4-6',
                                      'label': 'Claude Opus 4.6', 'provider': 'anthropic',
                                      'moved_at': '2026-11-28T09:00:00+00:00'}]
@@ -206,7 +206,7 @@ def test_g7_every_kind_of_work_has_its_key():
     assert any('G7 models.conversation: its reader' in p for p in guard.g7(reg))
 
 
-# ------------------------------------------------------------------ one path (acceptance 14, M2's part)
+# ------------------------------------------------------------------ one path
 
 def test_one_path_no_old_input_of_the_conversations_model():
     """No reader of KALMEX_CONVERSATION_MODEL in the product, no `model` in the send body, no model in the role's
@@ -428,8 +428,8 @@ PICK_CALLS = {
     ('services/ai/model_view.py', 'cat.recommended'): (1, 'display of unwired kinds'),
     ('services/agent/source_transcription.py', 'catalog.source_transcription_models'): (1, 'the low-cost picture reader of each company'),
     ('services/registry/reads.py', 'selection.resolve'): (1, 'setting read through the resolver'),
-    ('services/ai/local_models.py', 'selection.Choice'): (2, 'the person\'s own model on this computer (S118; with Everything on, for planning and work too, S10.33 E6)'),
-    ('services/web_search.py', 'catalog.recommended'): (1, 'the order in which the companies of the held keys are asked to search (S10.33 D)'),
+    ('services/ai/local_models.py', 'selection.Choice'): (2, 'the person\'s own model on this computer (with Everything on, for planning and work too)'),
+    ('services/web_search.py', 'catalog.recommended'): (1, 'the order in which the companies of the held keys are asked to search'),
     ('services/web_search.py', 'selection.handover'): (1, 'a search at the next company after the first refused'),
     ('services/mind/talk.py', 'selection.resolve'): (1, 'the model of a message'),
     ('services/mind/jobs.py', 'selection.resolve'): (2, 'the model of a job, and the chat it belongs to: the own model of that chat does its jobs too'),
@@ -506,9 +506,8 @@ PROVIDER_MODEL_BOUNDARIES = {
     ('services/mind/ask_web.py', 'request', 'Request', 'name'): 'a question for the web, on the resolved model of the conversation',
     ('services/mind/context.py', 'summary_request', 'Request', 'model'): 'shortens a long chat on the model that answered it',
     ('services/web_search.py', 'search', 'router.run', 'choice.model'): 'resolved search or approved reservation',
-    ('services/ai/key_trial.py', 'run', 'router.run', 'model'): 'the smallest call that tests a saved key, on the cheapest ready model of that provider (S10.33)',
-    ('services/ai/local_guide.py', 'talk_request', 'types.Request', 'model'): 'the person\'s own model answers the guide (talk only)',
-    ('tools/measure_search.py', 'run', 'Request', 'model'): 'the measuring run names the model it measures (S18.362)',
+    ('services/ai/key_trial.py', 'run', 'router.run', 'model'): 'the smallest call that tests a saved key, on the cheapest ready model of that provider',
+    ('tools/measure_search.py', 'run', 'Request', 'model'): 'the measuring run names the model it measures',
     ('tools/measure_search.py', 'run', 'complete', 'request'): 'the measuring run, started by hand only',
 }
 # the search adapters of Anthropic, OpenAI and Google each make their one call through `search`

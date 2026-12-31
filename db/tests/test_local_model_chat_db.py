@@ -1,10 +1,10 @@
-"""S118 LOCAL-MODEL-CHECK on the real stack (the migrations, PostgREST, the real backend, the real usage ledger and
+"""The local model check on the real stack (the migrations, PostgREST, the real backend, the real usage ledger and
 vault): the check of a person's own model through its routes, the sealed pass, the switch locked until the pass, and a
 chat reply written by the person's own model through the whole writer, leaving one usage row at 0 USD with provider
 local. The model is a fake Ollama (backend/tests/ollama_fake.py) unless KALMEX_LOCAL_PROOF_REAL=1 names the real one:
-then the address is KALMEX_LOCAL_PROOF_ADDRESS (default http://127.0.0.1:11434/v1) and the model KALMEX_LOCAL_PROOF_MODEL
-(default qwen3.5:2b), the pass is forced (the real check is run by tools of the evidence folder), and the answer is the
-model's own.
+then the address is KALMEX_LOCAL_PROOF_ADDRESS (default http://127.0.0.1:11434/v1) and the model
+KALMEX_LOCAL_PROOF_MODEL (default qwen3.5:2b), the pass is forced (the real check is run by separate tools), and the
+answer is the model's own.
 
   1  the check runs in the background (progress n of 30), stores a sealed result bound to the model and its digest,
      writes no chat, request or work, and a model that fails the bar cannot be switched on
@@ -56,10 +56,10 @@ def world(app_stack, request):
         apply_staging_rights(c)
         c.execute("insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, 'member')",
                   (ws, member.user_id))
-    from db.tests.test_b5_conversation_acceptance import B5Model
+    from db.tests.test_conversation_db import ConversationModel
     from services import provider_http
     from db.tests.chat_stream_helpers import ANSWER, front_answer
-    fake = B5Model()
+    fake = ConversationModel()
     fake.first_token = 0.05
     fake.front = front_answer
     installed = fake.installed()
@@ -147,7 +147,7 @@ def test_1_the_check_runs_in_the_background_stores_a_sealed_result_and_a_failed_
     s, owner, ws = world['s'], world['owner'], world['ws']
     save_model(world, ollama)
     with db(world) as c:
-        chats_before = c.execute('select count(*) from public.kalmex_chat_requests where user_id = %s', (ws,)).fetchone()[0]
+        chats_before = c.execute('select count(*) from public.kalmex_requests where user_id = %s', (ws,)).fetchone()[0]
     r = s.call('POST', '/ai/local/check', owner.token, ws)
     assert r.status_code == 200, r.text
     twice = s.call('POST', '/ai/local/check', owner.token, ws)          # a second tab: the same run, not another
@@ -169,7 +169,7 @@ def test_1_the_check_runs_in_the_background_stores_a_sealed_result_and_a_failed_
     assert view['chat_on'] is False
     assert len(ollama.chats) >= 30
     with db(world) as c:
-        assert c.execute('select count(*) from public.kalmex_chat_requests where user_id = %s', (ws,)).fetchone()[0] == chats_before
+        assert c.execute('select count(*) from public.kalmex_requests where user_id = %s', (ws,)).fetchone()[0] == chats_before
         stored = c.execute('select check_pass from public.kalmex_local_models where user_id = %s', (ws,)).fetchone()[0]
     assert 'ciphertext' in stored and 'passed' not in stored            # sealed: the column holds no readable result
     r = s.call('PUT', '/ai/local/switch', owner.token, ws, json={'chat_on': True})

@@ -1,8 +1,8 @@
 """The person's answer rules: a standing wish about how Kalmex answers them, read as a typed rule and measured by code
 
 Why it failed: "From now on keep replies short, up to two sentences" was kept only if the model chose to, reached the
-answer only as words, and nothing counted the answer: "tell me a story" got three sentences (owner test 25 Nov,
-remark 25). The general feature: the wish is the person's chat style in the fact store (one home); code reads it as a
+answer only as words, and nothing counted the answer: "tell me a story" got three sentences.
+The general feature: the wish is the person's chat style in the fact store (one home); code reads it as a
 typed rule from the person's own quoted words, on every chat turn and every work run, and measures every answer
 against it: within the rule it is shown, broken it gets the one retry, still broken it is cut at the last whole unit
 within the limit. Never shown broken.
@@ -12,7 +12,7 @@ within the limit. Never shown broken.
 
 A rule's kind is one of the data's closed list (max_sentences, max_words, max_lines, no_lists, no_tables, other);
 `other` is followed by the model and never measured. What the person asks for in the message itself (a length, a number
-of items, a list, a table) wins over the standing rule for that one answer (check 1 H1, owner question Q-C): the answer
+of items, a list, a table) wins over the standing rule for that one answer: the answer
 stands with the "as you asked" line when it is longer than the rule. The model signals this with [[more:yes]].
 Units are the truth ladder's own (brain/truth/sentences.units), so a
 "sentence" is what the release shows: a list item is a unit, a table line is a table. Every word that depends on the

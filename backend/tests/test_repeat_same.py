@@ -1,4 +1,4 @@
-"""S18.413. Script decisions, verify the actual prompt, release, notes and retry."""
+"""Script decisions, verify the actual prompt, release, notes and retry."""
 import asyncio
 import uuid
 
@@ -23,7 +23,7 @@ def controls(record, rid):
 
 
 def test_regeneration_is_a_separate_person_message(monkeypatch):
-    from tests.test_b5_p3b import _mini_app
+    from tests.test_conversation_server_part import _mini_app
 
     sent = []
 

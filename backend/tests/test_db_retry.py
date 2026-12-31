@@ -1,4 +1,4 @@
-"""S18.320: the one rule for a slow database (services/db_retry.py), against a local server that cuts connections.
+"""The one rule for a slow database (services/db_retry.py), against a local server that cuts connections.
 
 Each test names the plant it must catch. No database, no model: the server stands for the data API.
 """
@@ -183,7 +183,7 @@ def test_the_callers_end_stops_the_asks(served, client, monkeypatch, retry_clock
 
 def test_an_inner_end_never_lengthens_an_outer_one(served, client, monkeypatch, retry_clock):
     """The outer block is the short one and the inner block asks for more: the outer end stands. Plant: `within` takes the
-    inner end (S18.320 check, planted mistake C3 missed)."""
+    inner end."""
     monkeypatch.setattr(db_retry, 'BACKOFF', (0.3, 0.3, 0.3))
     s = served(['cut_first'] * 4)
     with db_retry.within(0.2):
@@ -232,7 +232,7 @@ def test_the_rule_sits_under_every_database_client():
         assert isinstance(http._transport, db_retry.RetryTransport)
 
 
-# ------------------------------------------------------------------ the caller's kind (S18.320 check, blocks 1 and 2)
+# ------------------------------------------------------------------ the caller's kind
 
 def test_a_web_request_has_one_end_for_all_its_database_calls_together(served, client, monkeypatch):
     """Two calls of one request, each hanging: the request's end covers both, a second call is not given a new one. Plant:
@@ -308,9 +308,9 @@ def test_a_function_the_database_marks_stable_is_asked_again_like_a_read(served,
     """A POST to a function in the generated list (stable or immutable) is a read; any other POST is a write. Plant: the
     list ignored (every POST a write), or every POST a read."""
     names = db_retry.read_functions()
-    assert 'kalmex_chat_list' in names and 'kalmex_session_touch' not in names
+    assert 'kalmex_chat_page' in names and 'kalmex_session_touch' not in names
     s = served(['cut_first'])
-    assert client.post(s.url + '/rest/v1/rpc/kalmex_chat_list', json={}).status_code == 200 and s.seen == 2
+    assert client.post(s.url + '/rest/v1/rpc/kalmex_chat_page', json={}).status_code == 200 and s.seen == 2
     s = served(['cut'])
     with pytest.raises(httpx.TransportError):
         client.post(s.url + '/rest/v1/rpc/kalmex_session_touch', json={})
@@ -318,7 +318,7 @@ def test_a_function_the_database_marks_stable_is_asked_again_like_a_read(served,
 
 
 def test_no_more_than_the_set_number_of_calls_are_under_way_at_once(monkeypatch):
-    """14 Dec: ten calls at once made the small database computer swap for a minute. Every call is still answered."""
+    """Seen on 14 Dec: ten calls at once made the small database computer swap for a minute. Every call is still answered."""
     import threading
     import time
     import httpx
@@ -347,7 +347,7 @@ def test_no_more_than_the_set_number_of_calls_are_under_way_at_once(monkeypatch)
 
 
 def test_a_call_without_an_answer_keeps_its_line_and_one_line_stays_in_use(monkeypatch):
-    """14 Dec: every ask again woke one more session of a database that was still busy with the first ask.
+    """Seen on 14 Dec: every ask again woke one more session of a database that was still busy with the first ask.
     Plant: release the line of a lost call at once (most = 4)."""
     import threading
     import time

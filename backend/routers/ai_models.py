@@ -1,16 +1,13 @@
 """The model router's API: the provider model lists, the local model, the request log. The chat's model
-and every model setting people choose are routers/models.py (S10 - MODEL-SELECTOR-M4 removed GET /ai/chat-mode).
+and every model setting people choose are routers/models.py.
 
     GET    /ai/models                         every member: each provider's current models for this business
                                               (read again first when the list is older than a day), may I change
     POST   /ai/models/refresh                 owners and admins: read every provider's model list now
     GET    /ai/requests?limit=&offset=        every member: the request log, newest first, paged
 
-Which model runs each kind of work is the one setting's (S10 - MODEL-SELECTOR-M2 and M3: routers/models.py writes it,
-services/ai/selection.py reads it where the work starts). The job types' routes (PUT and DELETE
-/ai/job-types/{job_type}, its notice-seen), the composer's mode (GET /ai/chat-mode) and the one-off request of a job
-type with a model named in its body (POST /ai/run) went with the job types: none of them was the one setting, and a
-model named by the caller is never trusted.
+Which model runs each kind of work is the one setting's (routers/models.py writes it,
+services/ai/selection.py reads it where the work starts). A model named by the caller is never trusted.
 
 Every route is a workspace route (services/auth.py): the person's token is the database credential, so
 the row rules decide what is read and written; the request log and the model lists are written only by
@@ -28,7 +25,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from services.ai import model_lists, router as ai_router
-from services.ai.errors import ProviderError
+from services.ai.errors import AuthenticationError, PermissionDeniedError, ProviderError
 from services.refusals import Refused
 from services.auth import Principal, current_principal, current_user, require_role
 from services.locale_defaults import PROVIDER_CURRENCY      # providers bill in their own currency
@@ -60,7 +57,7 @@ async def _view(workspace: str, who: Principal, *, refreshed: dict | None = None
 async def models(refresh: bool = False, workspace: str = Depends(current_user),
                  who: Principal = Depends(current_principal)):
     """The picker. A provider's list older than a day (or never read) is read again first, so the picker
-    stays current even before the daily job runs (S11's worker)."""
+    stays current even before the daily job runs."""
     avail = await ai_router.availability(workspace)
     stale = model_lists.stale_providers(avail)
     refreshed = None
@@ -80,7 +77,7 @@ async def refresh_models(workspace: str = Depends(current_user), who: Principal 
 
 
 def _check_line(workspace: str, person: str | None, setup) -> dict | None:
-    """The check of this person's model in one small piece for every screen (E8): running (n of total, time left), or how
+    """The check of this person's model in one small piece for every screen: running (n of total, time left), or how
     the last one ended (done with its verdict, failed with why, stopped), or interrupted by a restart. None when there is
     nothing to say. The run is keyed by its start time: a screen that has shown its notice does not show it again."""
     from services.ai import local_check
@@ -100,7 +97,7 @@ def _check_line(workspace: str, person: str | None, setup) -> dict | None:
 
 
 async def compute_state(workspace: str, person_id: str | None, admin: bool) -> dict:
-    """The one state of a business's AI (S10.33 E3): works, no_key, key_rejected, no_credit or not_tried, worked out from the
+    """The one state of a business's AI: works, no_key, key_rejected, no_credit or not_tried, worked out from the
     key names held, the last bad word of each provider (services/ai/health.py) and the person's own local model. Never a paid
     call, never a key value. `can_add_key`: this person may add one (owners and admins)."""
     from services.ai import health, state as ai_state_mod, local_models
@@ -116,14 +113,14 @@ async def compute_state(workspace: str, person_id: str | None, admin: bool) -> d
         setup = await asyncio.to_thread(local_models.setup_of, workspace, person_id)
         if setup is not None and setup.model and setup.allowed:          # a person who is no admin any more has none that answers
             check = _check_line(workspace, person_id, setup)
-            # E6: no lock. Whether it answers is the person's own switch
+            # No lock. Whether it answers is the person's own switch
             local_mode = 'full' if setup.chat_on else 'talk_only'
             local_model = setup.model
     out = ai_state_mod.business_state(names, failures, local_passed=local_mode == 'full')
     out['can_add_key'] = admin
     out['local_only'] = local_mode == 'full' and not names
     out['local'] = {'mode': local_mode, 'model': local_model} if local_mode else None
-    # point 8g: what a real call said of each key held (never a value): ok with its time, a bad word, or untested
+    # What a real call said of each key held (never a value): ok with its time, a bad word, or untested
     out['keys'] = {p: ({'state': rows[p]['state'], 'checked_at': rows[p].get('at')} if p in rows else {'state': 'untested', 'checked_at': None})
                    for p, name in ai_router.KEY_NAMES.items() if name in names}
     out['check'] = check              # the check of the person's model as every screen shows it (the activity row, the notice)
@@ -145,9 +142,13 @@ async def ai_state(workspace: str = Depends(current_user), who: Principal = Depe
 
 # ------------------------------------------------------------------ a model on the owner's own computer
 
+KEY_WANTED = 'key_wanted'         # the server answers, and not without its key
+
+
 class LocalAddressIn(BaseModel):
     model_config = ConfigDict(extra='forbid')
     address: str = Field(min_length=1, max_length=300)
+    key: Any = None               # of the server at this very address; untyped for the reason of LocalKeyIn
 
 
 class LocalIn(LocalAddressIn):
@@ -155,7 +156,7 @@ class LocalIn(LocalAddressIn):
 
 
 class LocalTestIn(BaseModel):
-    """Test runs only on the caller's own saved model (owner rule 4): no address or model in the body."""
+    """Test runs only on the caller's own saved model: no address or model in the body."""
     model_config = ConfigDict(extra='forbid')
 
 
@@ -168,7 +169,7 @@ class LocalSwitchIn(BaseModel):
 
 def _check_view(workspace: str, setup) -> dict:
     """The check as the Local model block shows it: the run in progress (n of 30), the stored result of this exact model
-    and Kalmex's minimum as data (S10.33 E6: the 30 cases are advice, never a lock). Plain data; the screen words it."""
+    and Kalmex's minimum as data (the 30 cases are advice, never a lock). Plain data; the screen words it."""
     from services.ai import local_check, local_models
     person = local_models.requesting_person()
     out = {'total': len(local_check.data()['cases']), 'version': local_check.cases_version(), 'state': 'idle', 'n': 0,
@@ -180,7 +181,7 @@ def _check_view(workspace: str, setup) -> dict:
         out.update(state=run.state, n=run.n, reason=run.reason, left_seconds=run.left_seconds(),
                    id=run.started, elapsed=round((run.ended or time.time()) - run.started))
     elif run is None and setup.check_run and setup.check_run.get('model') == setup.model:
-        out.update(state='interrupted', id=setup.check_run.get('started'))          # Kalmex was restarted while the check ran: nothing of it is left (E8)
+        out.update(state='interrupted', id=setup.check_run.get('started'))          # Kalmex was restarted while the check ran: nothing of it is left
     got = setup.passed
     if got and got.get('model') == setup.model:
         out['result'] = {'date': got.get('date'), 'version': got.get('version'), 'passed': bool(got.get('passed')),
@@ -191,12 +192,12 @@ def _check_view(workspace: str, setup) -> dict:
 
 
 def _local_state(workspace: str) -> dict:
-    """The caller's OWN local model in this business (owner rule 4): never anyone else's."""
+    """The caller's OWN local model in this business: never anyone else's."""
     from services.ai import local_models
     from services.ai import local_guide
     from routers.models import others_kept
     setup = local_models.setup_of(workspace)
-    return {'capabilities': local_guide.window(setup), 'self_hosted': local_models.self_hosted(), 'default_address': local_models.DEFAULT_ADDRESS,
+    return {'capabilities': local_guide.window(setup, workspace, local_models.requesting_person()), 'self_hosted': local_models.self_hosted(), 'default_address': local_models.DEFAULT_ADDRESS,
             'address': setup.address if setup else '', 'model': (setup.model if setup else '') or '',
             'name': ai_router.display_name(setup.model) if setup and setup.model else '',
             'saved': setup is not None,
@@ -204,7 +205,7 @@ def _local_state(workspace: str) -> dict:
             # earlier chats keep the model that answered them: "Everything" says so while there are any
             'others': bool(setup and setup.chat_on) and others_kept(workspace, local_models.requesting_person()), 'cloud_fallback': bool(setup and setup.cloud_fallback),
             'check': _check_view(workspace, setup),
-            # round 4: the role is checked on every request; a demoted person keeps the row but it serves nothing
+            # The role is checked on every request; a demoted person keeps the row but it serves nothing
             'allowed': local_models.may_set_up(),
             'key_set': bool(setup) and local_models.key_set(workspace)}       # never the key itself
 
@@ -212,8 +213,8 @@ def _local_state(workspace: str) -> dict:
 @router.get('/local')
 async def local_state(workspace: str = Depends(current_user)):
     """The Local model block: the caller's own address (the default when none is saved), the chosen model,
-    self-hosted or not, whether their role still allows it, whether their key is set. Every member reads their own
-    (owner rule 4); setting one up stays with owners and admins."""
+    self-hosted or not, whether their role still allows it, whether their key is set. Every member reads their own;
+setting one up stays with owners and admins."""
     return await asyncio.to_thread(_local_state, workspace)
 
 
@@ -235,9 +236,14 @@ class LocalKeyIn(BaseModel):
 @router.put('/local/key', dependencies=[Depends(admin_only)])
 async def local_key_save(body: LocalKeyIn, workspace: str = Depends(current_user)):
     """Store the caller's own key of their local server, write-only: the answer says only that it is set."""
+    await _store_key(workspace, body.key)
+    return await asyncio.to_thread(_local_state, workspace)
+
+
+async def _store_key(workspace: str, key: Any) -> None:
     from services.ai import local_models
     try:
-        await asyncio.to_thread(local_models.set_key, workspace, body.key)
+        await asyncio.to_thread(local_models.set_key, workspace, key)
     except local_models.KeyRefused as exc:
         raise Refused(422 if exc.code != 'not_set_up' else 409, f'key_{exc.code}', 'The key was not stored.')
     except Exception as exc:  # noqa: BLE001
@@ -245,7 +251,6 @@ async def local_key_save(body: LocalKeyIn, workspace: str = Depends(current_user
             raise Refused(403, 'business_admin_required', DB_REFUSED) from None
         logger.warning('a local model key was not stored (%s)', type(exc).__name__)
         raise Refused(503, 'key_not_stored', 'The key was not stored.')
-    return await asyncio.to_thread(_local_state, workspace)
 
 
 @router.delete('/local/key')
@@ -257,11 +262,29 @@ async def local_key_remove(workspace: str = Depends(current_user)):
 
 
 @router.post('/local/detect', dependencies=[Depends(admin_only)])
-async def local_detect(body: LocalAddressIn):
+async def local_detect(body: LocalAddressIn, workspace: str = Depends(current_user)):
     """Detect: the server at the address and its models (offered by default, other models, cloud ones left out);
-    at the default address with nothing there, Docker's address for the host is tried second."""
+    at the default address with nothing there, Docker's address for the host is tried second. A server that wants a key
+    says so (state `key`)."""
     from services.ai import local_models
-    return await local_models.detect_defaults(body.address.strip())      # Docker's address second (design 5.1)
+    address = body.address.strip()
+    return await local_models.detect_defaults(address, key=await _key_for(workspace, address, body.key))
+
+
+async def _key_for(workspace: str, address: str, given: Any) -> str:
+    """The key to ask the server at this address with: the one given with the address, else the stored one when it was given
+    for this address, else none."""
+    from services.ai import local_models
+    if given is not None:
+        try:
+            return local_models.readable_key(given)
+        except local_models.KeyRefused as exc:
+            raise Refused(422, f'key_{exc.code}', 'The key was not used.') from None
+
+    def stored():
+        setup = local_models.setup_of(workspace)
+        return local_models._key(workspace) if setup and setup.address == address.rstrip('/') else ''
+    return await asyncio.to_thread(stored)
 
 
 @router.post('/local/test', dependencies=[Depends(admin_only)])
@@ -277,7 +300,9 @@ async def local_test(body: LocalTestIn | None = None, workspace: str = Depends(c
         person = local_models.requesting_person()
         if not person or not setup.allowed or not local_models.self_hosted():
             raise Refused(409, 'not_set_up', 'Choose a model on your computer first.')
-        seen = await asyncio.to_thread(local_models.facts, setup.address, refresh=True)
+        seen = await asyncio.to_thread(local_models.facts_of, setup, workspace, person, refresh=True)
+        if seen.locked:
+            raise Refused(409, KEY_WANTED, 'The server at this address wants its key.')
         if not seen.reachable or not seen.lists(setup.model):
             raise Refused(409, 'local_failed', 'The model on this computer did not answer.')
         ready = local_models.Ready(setup, seen, str(workspace), str(person))
@@ -294,6 +319,8 @@ async def local_test(body: LocalTestIn | None = None, workspace: str = Depends(c
         raise Refused(409, exc.code, 'The local model request was refused')
     except local_models.LedgerUnavailable:
         raise Refused(503, 'ledger_unavailable', 'The usage ledger could not be written, so nothing was sent.')
+    except (AuthenticationError, PermissionDeniedError):         # it lists its models to everybody and answers nobody without its key
+        raise Refused(409, KEY_WANTED, 'The server at this address wants its key.') from None
     except ProviderError as exc:
         raise Refused(502, 'local_failed', f'The model on this computer did not answer ({exc.kind}).')
 
@@ -307,7 +334,7 @@ async def local_check_start(workspace: str = Depends(current_user)):
     setup = await asyncio.to_thread(local_models.setup_of, workspace)
     if not person or setup is None or not setup.model or not setup.allowed or not local_models.self_hosted():
         raise Refused(409, 'not_set_up', 'Set up a model on your computer first')
-    seen = await asyncio.to_thread(local_models.facts, setup.address, refresh=True)
+    seen = await asyncio.to_thread(local_models.facts_of, setup, workspace, person, refresh=True)
     if not seen.reachable or not seen.lists(setup.model):
         raise Refused(409, 'local_unreachable', 'The model on this computer did not answer')
     local_check.start(workspace, person, local_models.Ready(setup, seen, str(workspace), person))
@@ -342,7 +369,7 @@ async def local_switch(body: LocalSwitchIn, workspace: str = Depends(current_use
 @router.put('/local', dependencies=[Depends(admin_only)])
 async def local_save(body: LocalIn, workspace: str = Depends(current_user), who: Principal = Depends(current_principal)):
     """Save the address and the model chosen from the server's own list (a model it does not list, or one marked
-    cloud, is refused)."""
+    cloud, is refused), with the key given for this address, if any. Another address ends the key of the old one."""
     from services.ai import local_models
     address = body.address.strip()
     try:
@@ -350,11 +377,14 @@ async def local_save(body: LocalIn, workspace: str = Depends(current_user), who:
     except local_models.Refused as exc:
         raise Refused(409, exc.code, 'The local model request was refused')
     model = (body.model or '').strip()
+    key = await _key_for(workspace, address, body.key)
     if model:
         if local_models.is_cloud(model):
             raise Refused(409, 'cloud', 'A cloud model is not a model on your own computer.')
-        found = await local_models.detect(address)
+        found = await local_models.detect(address, key=key)
         names = {m['id'] for m in found.get('models', []) + found.get('other', [])}
+        if found.get('state') == 'key':
+            raise Refused(409, KEY_WANTED, 'The server at this address wants its key, so the model was not saved.')
         if found.get('state') != 'found':
             raise Refused(409, 'nothing_found', 'Nothing answered at this address, so the model was not saved.')
         if local_models.model_view(model)['id'] not in names:
@@ -365,6 +395,8 @@ async def local_save(body: LocalIn, workspace: str = Depends(current_user), who:
         if _refused(exc):
             raise Refused(403, 'business_admin_required', DB_REFUSED) from None
         raise
+    if body.key is not None:
+        await _store_key(workspace, key)
     if model:
         await asyncio.to_thread(_on_when_alone, workspace, getattr(who, 'person_id', None))
     return await asyncio.to_thread(_local_state, workspace)

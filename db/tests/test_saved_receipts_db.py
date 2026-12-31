@@ -15,11 +15,11 @@ def test_task_record_and_replayed_receipt_match_the_database(app_stack, request)
         assert decide(w, aid, 'approve').json()['state'] == 'done'
     saved = state(w, cid)['actions'][aid]
     assert saved['request_id'] == rid and saved['state'] == 'done'
-    rows = sql(w, 'select id::text, created_by::text, agent, due_date::text from tasks where user_id=%s and title=%s',
+    rows = sql(w, 'select id::text, created_by::text, due_date::text from tasks where user_id=%s and title=%s',
                w['ws'], title)
     assert len(rows) == 1
     task = rows[0][0]
-    assert rows == [(task, str(w['owner'].user_id), 'kalmex', day)]
+    assert rows == [(task, str(w['owner'].user_id), day)]
     receipt, = [e['data'] for e in events(w, rid, 'receipt.recorded')]
     assert receipt['told']['task_id'] == task and receipt['told']['due_day'] == day
     assert receipt['told']['outcome'] == 'done' and receipt['summary'] == title

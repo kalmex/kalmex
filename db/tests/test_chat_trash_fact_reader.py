@@ -10,7 +10,7 @@ import pytest
 from postgrest import SyncPostgrestClient
 from postgrest.exceptions import APIError
 
-from db.tests.test_b5_p5_merge_db import t5  # noqa: F401
+from db.tests.test_two_releases_together_db import t5  # noqa: F401
 from db.tests.test_chat_lock_order_db import Scene, _trashed, remember_from, roomy  # noqa: F401
 from db.tests.test_request_record import as_person, begin, call, db, new_chat, team  # noqa: F401
 
@@ -221,7 +221,8 @@ def test_fact_read_waits_for_an_open_forget(source, by_id):
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         with db(t['s']) as holder, as_person(holder, t['owner'], ws):
-            assert call(holder, 'kalmex_fact_forget_v2', ws, fid)['forgotten'] == 1
+            forget = call(holder, 'kalmex_fact_forget_begin', ws, fid)
+            assert call(holder, 'kalmex_fact_forget_finish', ws, forget)['forgotten'] == 1
             request = pool.submit(read)
             assert started.wait(5)
             deadline = time.monotonic() + 5
@@ -236,7 +237,7 @@ def test_fact_read_waits_for_an_open_forget(source, by_id):
 
 
 def test_a_forget_reads_an_earlier_value_whose_chat_is_in_trash(source):
-    """FORGET-F2 round 1 M2: the fact reader leaves a trashed chat's value out, so the forget reads the values itself:
+    """The fact reader leaves a trashed chat's value out, so the forget reads the values itself:
     the scan must know the words of a value that is deleted with the fact."""
     scene, fid, word = source
     t, ws = scene.t, scene.t['ws']

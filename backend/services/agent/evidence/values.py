@@ -1,4 +1,4 @@
-"""Values, not text (CONTRACT 6.1, B2 part A): the figures of a reply read as typed values and compared by value.
+"""Values, not text: the figures of a reply read as typed values and compared by value.
 
     from services.agent.evidence import values
     found = values.values_in('The game is at 9:00 PM UTC, 23:00 on your clock.', 'en', tz)
@@ -162,7 +162,7 @@ _WARMED: set = set()
 
 def warm(lang: str = 'en') -> None:
     """Build the reader's tables once per process in a background thread, beside the zone tables (zones.warm): the
-    value grammar, which holds every generated currency form since FIGURES-F1 mechanism 2, and the money reader's own
+    value grammar, which holds every generated currency form, and the money reader's own
     grammar. The first reply of a process then does not spend its unit budget (limits.UNIT_MS) compiling them."""
     zones_mod.warm(lang)
     if lang in _WARMED:
@@ -284,7 +284,7 @@ def _grammar(lang: str) -> dict:
         'label_re': _label_re(w.get('ordinal_suffixes') or ()),
         'street_re': re.compile(r'(?<![\w,.])(\d{1,5}[A-Za-z]?)\s+((?:[A-Z][\w\'.-]*\s+){0,3})(?:'
                                 + _alt(w.get('street_words') or ('-',)) + r')(?![\w])'),
-        # grouped by first letter: every generated currency form is in these (FIGURES-F1 mechanism 2)
+        # grouped by first letter: every generated currency form is in these (the value grammar)
         'names_after': re.compile(r'\s?(' + _alt_grouped(names) + r')(?![\w])', re.I),
         'names_any': re.compile(r'(?<![\w])(' + _alt_grouped(n for n in names if len(n) > 3) + r')(?![\w])', re.I),
         'scale_res': [((re.compile((r'' if len(word) <= 3 else r'\s?') + re.escape(word) + r'(?![\w])',
@@ -698,7 +698,7 @@ class _Reader:
                                weekday=wd, options=((day.year, day.month, day.day),), relative=True), *m.span())
 
     def _ordinal_days(self):
-        """A day of the month written as an ordinal (fix round 4): "on the 18th", "by the 1st", "due the 15th", with
+        """A day of the month written as an ordinal: "on the 18th", "by the 1st", "due the 15th", with
         a lead word before it and no noun after it (data: ordinal_day_lead, ordinal_day_after); "the 2nd option",
         "3rd floor", "1st place" stay ordinals. Its month and year: a date of its own unit, else the month the reply
         named before it (`months`), else none: then it is compared with the day of the sources' dates."""
@@ -1109,7 +1109,7 @@ class _Reader:
         dates = [i for i, v in enumerate(self.out) if v.kind == 'date' and (v.month or v.weekday is not None)]
         times = sorted((i for i, v in enumerate(self.out) if v.kind == 'time'), key=lambda i: self.out[i].at)
         bound_dates: set[int] = set()
-        # exclusion of days (S18 - TRUTH-SCOPE design item 8, R3): a weekday under an exclusion ("closed on
+        # exclusion of days: a weekday under an exclusion ("closed on
         # Saturday", "every day except Saturday") binds no time; it is an excluded day of the times of its unit, and
         # the weekday itself is read as an excluded one (it supports only an excluded weekday)
         out_days: dict = {}                 # unit start -> the weekdays excluded in it
@@ -1338,7 +1338,7 @@ def field_words(name: str) -> tuple:
 
 
 def _field_unit(head: list, g: dict, w: dict) -> str | None:
-    """The unit a field name states (fix round 4: anywhere in the name). Its last word or two first ("weight_kg",
+    """The unit a field name states (anywhere in the name). Its last word or two first ("weight_kg",
     "transit_business_days"), then any other word of at least two letters that names a unit ("kg_weight",
     "last_order_days_ago", "duration_ms"), never a word the data file marks as no unit in a field name ("min", "in")."""
     lower_units = {k.lower(): u for k, u in g['units'].items() if len(k) > 1}
@@ -1362,8 +1362,8 @@ def _field_kind(path: tuple, lang: str):
     the name), money, a percent, an identifier, an hour, a year, or a count or plain number. Returns (kind, extra): the
     unit of a quantity; for money {'currency': code or None, 'minor': bool}.
 
-    Money, identifiers and counts are typed by the EXACT field name, never by a word inside a longer name (B5 truth
-    sources): `field_counts` (and a name ending in one of `count_field_endings`) is a count; `identifier_field_names`
+    Money, identifiers and counts are typed by the EXACT field name, never by a word inside a longer name:
+    `field_counts` (and a name ending in one of `count_field_endings`) is a count; `identifier_field_names`
     is an identifier, which labels a thing and is a source for no number of a reply (no amount); money is a name of
     `money_field_names`, or such a name with the currency it is in or its minor unit as its last word ("total_usd",
     "price_cents"), or a name whose last word is a currency code."""
@@ -1401,8 +1401,8 @@ def _field_kind(path: tuple, lang: str):
     if (code or last_minor) and len(base) > 1:
         base = base[:-1]
     # a currency code or a minor unit at the end of a name types money only when the base is a money name (the base
-    # whole, or its last word, a money word of the data file) or the name is only the code (DESIGN 2.1 rule 9, L3):
-    # `id_usd` is no money
+    # whole, or its last word, a money word of the data file) or the name is only the code: `id_usd` is
+    # no money
     money_words = set(w.get('money_fields') or ())
     marked = bool(code or last_minor)
     money_base = '_'.join(base) in money_names or (marked and len(name) > 1 and base[-1] in money_words)
@@ -1459,7 +1459,7 @@ def _typed_number(x, path: tuple, currency: str | None, lang: str) -> Value | No
         return Value('percent', text, amount=value * 100 if value < 1 and frac else value, step=step, sig=sig, **common)
     if kind in ('id', 'phone'):
         # an identifier labels a thing: it is a source for no number of a reply, not a count, not money, not itself
-        # (B5 truth sources, rule c): no amount
+        # no amount
         return Value(kind, text, token=_token(text) if kind == 'id' else re.sub(r'\D', '', text),
                      amount=None, claim='record', **common)
     if kind == 'money':
@@ -1522,7 +1522,7 @@ def _walk(root, lang: str, tz: str, today: date, out: list, allowed: frozenset |
             stack.extend(reversed([(item, path + (f'#{i}',), currency, zone_keys) for i, item in enumerate(node)]))
             continue
         if node is None or isinstance(node, bool) or not supports:
-            continue                        # text no checked writer wrote (B5 truth sources): supports nothing
+            continue                        # text no checked writer wrote: supports nothing
         if isinstance(node, (int, float)):
             v = _typed_number(node, path, currency, lang)
             if v is not None:
@@ -1536,7 +1536,7 @@ def _walk(root, lang: str, tz: str, today: date, out: list, allowed: frozenset |
         kind, extra = _field_kind(path, lang) if path else ('number', None)
         if kind in ('id', 'phone') and re.search(r'\d', text) and not re.fullmatch(r'\d{4}-\d{2}-\d{2}.*', text):
             token = _token(text) if kind == 'id' else re.sub(r'\D', '', text)
-            # an identifier is never a figure (B5 truth sources): no amount
+            # an identifier is never a figure: no amount
             out.append(Value(kind, text, 0, 0, token=token, claim='record', typed=True, amount=None))
             continue
         if path and _PLAIN_NUMBER.fullmatch(text):
@@ -1797,7 +1797,7 @@ def _same_day(at: tuple, d: date) -> bool:
 def _time_equal(r: Value, s: Value, src: _Sources, tz: str, today: date):
     """True: the same instant (with the date and weekday bound to it); 'undated': the same time of day from a source
     that gives no date (the reply's date is then judged as a date); False."""
-    # an excluded day (design item 8): a time on a day the other takes out is not the same time ("open on Saturday
+    # an excluded day: a time on a day the other takes out is not the same time ("open on Saturday
     # from 7:00" against "7:00 to 19:00, closed on Saturday"); two exclusions that name other days disagree
     if (r.weekday_at is not None and r.weekday_at in s.excluded) or (
             s.weekday_at is not None and s.weekday_at in r.excluded) or (
@@ -1864,7 +1864,7 @@ def _date_equal(r: Value, s: Value, src: _Sources, tz: str, today: date) -> bool
     days = _days_of(s, src, tz, today)
     if not r.month and s.kind == 'date' and not s.month and s.weekday is not None and bool(r.excluded) != bool(
             s.excluded):
-        # an excluded weekday against one that is not (design item 8): "open on Saturday" is not "closed on
+        # an excluded weekday against one that is not: "open on Saturday" is not "closed on
         # Saturday"; another day says nothing about it either way
         mine = (r.weekday,) if r.weekday is not None else tuple(r.weekdays)
         return False if s.weekday in mine else None
@@ -2001,7 +2001,7 @@ def _support_only(r: Value, s: Value, currency: str | None = None) -> bool:
     for 4.7 out of 5); an amount of money that a bare source number in a record naming its currency holds."""
     if r.kind == 'money' and s.kind == 'number' and s.amount is not None and r.amount is not None:
         # a field's currency comes from its own name or its record's currency field, never from the business's
-        # (DESIGN 2.1 rule 9, L2): a count such as steps_total never supports "$4"; the business currency is the
+        # own: a count such as steps_total never supports "$4"; the business currency is the
         # currency of a bare number of prose
         theirs = set(s.currencies) | ({currency} if currency and not s.typed else set())
         return bool(set(_money_codes(r, currency)) & theirs) and _same_amount(r, s.amount)
@@ -2142,14 +2142,14 @@ def _decimal_ok(x) -> bool:
 
 def spelled_amounts(text: str, lang: str = 'en') -> list:
     """The whole numbers a text writes in words (the language file's `spelled_numbers`: "three shops" gives 3), as
-    Decimals in order. Read for the calculator's coverage of the person's amounts only (S18 - TRUTH-SCOPE DESIGN 7.3
-    point 4): a reply's spelled number is still no figure of the reply's check."""
+    Decimals in order. Read for the calculator's coverage of the person's amounts only:
+    a reply's spelled number is still no figure of the reply's check."""
     return [value for _, _, value in spelled_runs(text, lang)]
 
 
 def spelled_runs(text: str, lang: str = 'en') -> list:
     """Each number a text writes in words, as (start, end, Decimal) in order: the one reader of spelled numbers
-    (spelled_amounts reads its values; S18 - DRAFTS-NO-PROMISE reads the places too, to judge an offer's amount)."""
+    (spelled_amounts reads its values; the drafts check reads the places too, to judge an offer's amount)."""
     w = words(lang)
     table = w.get('spelled_numbers') or {}
     scales = w.get('spelled_scales') or {}

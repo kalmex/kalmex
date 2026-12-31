@@ -128,7 +128,7 @@ function NotUpdated({ work, t }) {
   </Cluster>
 }
 
-// The check of the person's model (S10.33 E8) is background work too, though it is not a work item of a chat: its row stands
+// The check of the person's model is background work too, though it is not a work item of a chat: its row stands
 // on top of the list while it runs (bar, count, time left) and, once over, says how it ended with the button that opens the
 // result in the AI models window. The data is the server's `check` piece of GET /ai/state, read by the screen that opens this.
 function CheckRow({ check, onOpenCheck }) {

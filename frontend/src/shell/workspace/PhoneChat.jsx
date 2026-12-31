@@ -1,4 +1,4 @@
-// The workspace on a phone (feedback item 16): the chat fills the screen. A slim top bar carries the
+// The workspace on a phone: the chat fills the screen. A slim top bar carries the
 // open business's name (opens the Businesses window), the chat history and a new chat; the typing box
 // sits at the bottom, above the keyboard, inside the safe areas. The orb is not drawn on a phone.
 // The windows (Businesses, Settings ...) open as kit pages over the chat, each with Back and X.

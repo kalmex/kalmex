@@ -28,12 +28,12 @@ import logging
 import asyncio
 
 
-# Feature 12.1: every log line is one JSON object with time, business, person and request id, written to
+# Every log line is one JSON object with time, business, person and request id, written to
 # standard output and the local log (services/logs.py); errors also go to the error tracker when its DSN
 # is set.
 from services.logs import configure as configure_logs, RequestIdMiddleware, ErrorCapture
 configure_logs(process="web")
-# Feature 2.3: every HTTP call to a paid provider, from any module, is reserved, measured and settled in the
+# Every HTTP call to a paid provider, from any module, is reserved, measured and settled in the
 # usage ledger of the business it is made for (services/usage/meter.py).
 from services.usage.meter import install as install_usage_meter
 install_usage_meter()
@@ -41,16 +41,14 @@ install_usage_meter()
 logger = logging.getLogger(__name__)
 
 
-# Feature 1.4: the background loops that used to run here (25 owner-bound `while True` loops) are
-# schedules of the job worker now, a process of its own (backend/worker.py): one dispatcher queues each
+# Background work is the job worker's, a process of its own (backend/worker.py): one dispatcher queues each
 # schedule per business on its own clock, the worker runs the jobs fairly, crash-safe and inside each
-# business (services/background/). The web server only answers requests. LOOPS.md in
-# docs/evidence/s11 maps every old loop to its schedule.
+# business (services/background/). The web server only answers requests.
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Feature 1.2: start-up work runs outside any request, as a reviewed service-key scope
+    # Start-up work runs outside any request, as a reviewed service-key scope
     # (services/service_key_allowlist.py): 'startup:...' for one-shot housekeeping.
     with service_scope("startup:lifespan"):
         async with _lifespan_body(app):
@@ -83,7 +81,7 @@ async def _inline_worker(stop: asyncio.Event):
 
 @asynccontextmanager
 async def _lifespan_body(app: FastAPI):
-    # CONTRACT 18.48 L2: a bad default month cap stops the start (it never reaches a request)
+    # A bad default month cap stops the start (it never reaches a request)
     from services.runtime_settings import require, WEB
     require(WEB)
     from services.usage.ledger import check_settings
@@ -98,10 +96,10 @@ async def _lifespan_body(app: FastAPI):
     except RuntimeError as exc:
         logger.error('%s', exc)
         raise
-    # Phase 4 nervous system: capture ERRORs into the in-process ring (inspect_system area='self')
+    # the last errors, kept in memory for the health page (services/error_ring.py)
     from services.error_ring import install as _install_ring
     _install_ring()
-    # Feature 1.3: the key vault. A wrong or missing master key never stops the start: the check marks
+    # The key vault. A wrong or missing master key never stops the start: the check marks
     # the values it cannot open "needs re-entry" (and opens them again once the right key is back);
     # values still under an older master key are re-encrypted with the active one.
     asyncio.create_task(_vault_startup())
@@ -123,7 +121,6 @@ async def _lifespan_body(app: FastAPI):
             logger.error("KALMEX_WORKER_INLINE is ignored on a deployed release: the worker service runs the jobs")
         else:
             tasks.append(asyncio.create_task(_inline_worker(stop_worker)))
-    # S111: no Telegram webhook registration at start (Telegram is not a built Kalmex feature)
     from services.provider_http import tls
     tasks.append(asyncio.create_task(asyncio.to_thread(tls)))      # so the first person does not wait for it
     yield
@@ -149,7 +146,7 @@ install(app)
 # THE ONE AUTH HELPER: every request and WebSocket passes the gate before any route
 # code runs (services/auth.py). Added first, so CORS stays the outer layer and preflights and refusals
 # still carry CORS headers.
-# Feature 12.1: an unhandled error is logged inside the request's business (innermost, so the gate has
+# An unhandled error is logged inside the request's business (innermost, so the gate has
 # set it), and every request carries a request id from the outermost layer in.
 app.add_middleware(ErrorCapture)
 app.add_middleware(AuthGate)
@@ -165,7 +162,7 @@ app.add_middleware(
     expose_headers=["X-Request-Id"],
 )
 app.add_middleware(RequestIdMiddleware)
-# Feature 1.3: no response body ever carries a key the vault decrypted (the outermost layer).
+# No response body ever carries a key the vault decrypted (the outermost layer).
 from services.vault import SecretScrubber  # noqa: E402
 app.add_middleware(SecretScrubber)
 
@@ -176,10 +173,10 @@ app.include_router(workspaces_router.router)   # businesses, members, roles, inv
 from routers import recovery
 app.include_router(recovery.router)
 from routers.security_login import router as security_login_router  # noqa: E402
-app.include_router(security_login_router)   # password sign-in through the account count (S87 login lock)
+app.include_router(security_login_router)   # password sign-in through the account count
 app.include_router(account_security_router.router)   # two-step sign-in, sessions, devices, alerts
 from routers import agent as agent_router
-import services.agent.handlers  # noqa: E402,F401 - the agent's approved actions are registered with S14's approvals
+import services.agent.handlers  # noqa: E402,F401 - the agent's approved actions are registered with the approvals
 for route in (agent_router.router, auth.router):
     app.include_router(route)
 from routers import metrics
@@ -200,27 +197,27 @@ app.include_router(brain_router.router)         # the chat's model choice and pu
 from routers import history as history_router
 app.include_router(history_router.router)   # Chat history: threads, pages, saved results
 from routers import brain_v2 as brain_v2_router
-app.include_router(brain_v2_router.router)  # the brain redesign's new flow: the chat's one path, no switch
+app.include_router(brain_v2_router.router)  # the chat's one path, no switch
 from routers import models as models_router  # noqa: E402
-app.include_router(models_router.router)  # S10 - MODEL-SELECTOR-M2: the one model setting's writes (design 5.5)
+app.include_router(models_router.router)  # the one model setting's writes
 from routers import money as money_router      # noqa: E402
 app.include_router(money_router.router)      # Today's FX rate, so the browser and the backend
                                              # never count the same order at two rates
 from routers import usage as usage_router  # noqa: E402
-app.include_router(usage_router.router)  # feature 2.3: usage, spending cap, receipts, estimates
+app.include_router(usage_router.router)  # usage, spending cap, receipts, estimates
 from routers import tasks as tasks_router  # noqa: E402
 app.include_router(tasks_router.router)
 from routers import deck as deck_router  # noqa: E402
 app.include_router(deck_router.router)  # the numbers, the day and the mails of the Command deck
 from routers import background as background_router  # noqa: E402
-app.include_router(background_router.router)  # feature 1.4: the business's jobs, schedules and quiet hours
+app.include_router(background_router.router)  # the business's jobs, schedules and quiet hours
 
 
 @app.get("/health")
 def health(x_admin_token: str | None = Header(default=None)):
-    # Feature 12.1 (test 3): the public answer is status and version only (services/health.py).
+    # The public answer is status and version only (services/health.py).
     # Everything else - the deployed identity, CI's test verdict for this commit (stamped in by the
-    # deploy; tests never run inside production, feature 1.5), error counts, the last error lines and
+    # deploy; tests never run inside production), error counts, the last error lines and
     # the mail round - is shown only with the admin token: it can name one business's data.
     from services.health import public_status, admin_details_allowed
     if not admin_details_allowed(x_admin_token):
@@ -234,7 +231,7 @@ def health(x_admin_token: str | None = Header(default=None)):
         out.update(extra())
     out['trust_proxy'] = proxy_trusted()
     out["errors_since_deploy"] = error_count()
-    # S123 - LIVE-L2: the live channel's watcher (idle, ok or failing): while it fails, live lines are stale until
+    # The live channel's watcher (idle, ok or failing): while it fails, live lines are stale until
     # their window ends and they read their notes again
     try:
         from services.live import watch as live_watch
@@ -257,6 +254,6 @@ from routers import app_version, flags
 app.include_router(flags.router)
 app.include_router(app_version.router)
 
-# Feature 12.1: the EU copy of the logs carries the business, person and request id (services/logs.py).
+# The EU copy of the logs carries the business, person and request id (services/logs.py).
 from services.logs import keep_eu_copy  # noqa: E402
 keep_eu_copy()

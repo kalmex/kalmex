@@ -1,16 +1,15 @@
-// Chat state comes from the stream. The receiver accepts legacy writer fields only where the B5 contract
+// Chat state comes from the stream. The receiver accepts legacy writer fields only where the contract
 // permits them. Durable sequence numbers are cursors, and shared chats can skip numbers.
 import { refusalKey } from '../../shell/backend/refusal.js'
 import { WORDS, lookOf, tapOf } from './outgoing.js'
 import { stateOf, stateOfItem } from './workState.js'
 
-// S18 - WORK-HANDOFF-S1-FIX3 (the orchestrator's ruling after CHECK-S1-FIX2.md H-B2; engineering rule 16: the
-// mechanism changes, not the text search): in dev and test builds the stream state this module produces, and the rows
+// In dev and test builds the stream state this module produces, and the rows
 // of its row model, are READ-ONLY all the way down. Every write from outside the reducer throws, whatever its
 // spelling (`x.f = v`, `x['f'] = v`, `Reflect.set`, `Object.assign`, `delete`, a write through another name), so no
 // component, timer or alias can change a record the screen draws. A production build (import.meta.env.PROD) skips the
-// wrapping, except the journeys' build (VITE_KALMEX_READ_ONLY_STATE=1, tools/journeys/run.py: S18 -
-// WORK-HANDOFF-S1-FIX4), so a write throws in a real browser too. The reducer only ever builds new objects.
+// wrapping, except the journeys' build (VITE_KALMEX_READ_ONLY_STATE=1),
+// so a write throws in a real browser too. The reducer only ever builds new objects.
 const READ_ONLY = !(import.meta && import.meta.env && import.meta.env.PROD) ||
   !!(import.meta && import.meta.env && import.meta.env.VITE_KALMEX_READ_ONLY_STATE === '1')
 const VIEWS = new WeakMap()
@@ -33,15 +32,9 @@ function readOnly(value) {
   return view
 }
 
-export const PARTS = ['ack', 'answer']   // (ENUMS 'text.conversation.part' and 'drop.part')
-
-export const SCREEN_VIEWS = Object.freeze([
-  'sending', 'waiting', 'words', 'decided', 'working', 'confirm', 'tapped', 'answered', 'failed',
-])
-
 const ended = ['answered', 'done', 'stopped', 'failed']
-// S28 - CHAT-EXCHANGE-WINDOW fix 2: every value the receiver accepts for a field of the contract's closed lists, in ONE
-// place, keyed by its path in docs/evidence/b5/frames.schema.json (`enum` and `receiver_enum` together). The app cannot
+// Every value the receiver accepts for a field of the contract's closed lists, in ONE
+// place, keyed by its path in the frame schema (`enum` and `receiver_enum` together). The app cannot
 // read that file (the self-hosted web image is built from frontend and the kit only), so exchange.test.mjs holds this
 // object equal to the file: a kind the screen accepts and the contract does not name, or the other way round, fails
 // there. The answer kinds the exchange window must draw are read from the file (answer_parts), never from here.
@@ -53,7 +46,7 @@ export const ENUMS = Object.freeze({
   'request.outcome.outcome': ['answer', 'ask', 'cannot', 'control', 'delegate'],
   'request.outcome.basis': ['social', 'chat', 'board', 'abilities', 'knowledge'],
   // too_long: a reply longer than the chat holds, handed to background work; old_runtime: the
-  // reason the live B3 legacy writer stores (frames.schema.json receiver_enum): accepted, never explained by a dot
+  // reason the live legacy writer stores (frames.schema.json receiver_enum): accepted, never explained by a dot
   'request.outcome.routing.reason': ['conversation_fixed', 'stepped_up_rule', 'stepped_up_unsure', 'fallback', 'form', 'too_long', 'old_runtime'],
   'request.outcome.routing.chosen': ['chosen_by_person', 'chosen_by_business'],
   'action.opened.state': ['waiting'],
@@ -131,7 +124,7 @@ const currentForm = shape({ title: isString, fields: arrayOf(shape({
 })) })
 const formField = shape({ key: string(1, 64), kind: of('answer.committed.form.fields[].kind') },
   { label: string(0, 200), required: isBoolean, options: arrayOf(string(1, 200)) })
-// B5-P3B-2 fix round 1 (H1): what each choice's item is, one per option (null: no item, Not now), drawn as plain text
+// What each choice's item is, one per option (null: no item, Not now), drawn as plain text
 // beside its button, never inside it
 const itemNote = nullable(shape({ outside: isBoolean }, { title: nullable(string(0, 200)), number: nullable(integer(1)),
   asked: nullable(string(0, 64)) }))
@@ -195,7 +188,7 @@ const durableData = {
   notice: shape({ code: string(1, 64) }),
   'plan.proposed': shape({ plan_id: nonempty, work_item_id: nonempty, version: integer(1), state: nonempty }, { kind: of('plan.proposed.kind') }),
   'plan.decided': shape({ plan_id: nonempty, work_item_id: nonempty, version: integer(1), state: nonempty }, { kind: of('plan.decided.kind') }),
-  // S18 - REGISTRY-SLICE-1: the slip record of a lookup, and the price mark of a reply (both written by its writer)
+  // The slip record of a lookup, and the price mark of a reply (both written by its writer)
   'lookup.done': shape({ item: string(1, 64), op: string(0, 16), asked: isObject, recorded: isBoolean, figures: isObject },
     { why: string(0, 32), refused: string(0, 64) }),
   // the registry's costs.charges answer as it is: the figures of the settled charges
@@ -303,9 +296,7 @@ function nextOf(state, event) {
       const w = { id: wid, requestId: rid, steps: {}, ...prev }
       if (rid !== null) s.requests = withRequest(state, rid, { workItemId: wid })
       if (event.type === 'work.created') {
-        Object.assign(w, { kind: d.kind, title: d.title, executor: d.executor, budgetUsd: d.budget_usd, state: w.state || 'queued',
-          // the item's one identity, filled by the server's stream from board.item_numbers (CONTRACT 18.95 point 2)
-          number: Number.isInteger(d.item_number) && d.item_number > 0 ? d.item_number : w.number })
+        Object.assign(w, { kind: d.kind, title: d.title, executor: d.executor, budgetUsd: d.budget_usd, state: w.state || 'queued' })
       } else if (event.type === 'work.state') {
         Object.assign(w, { state: d.state, stopping: !!d.stopping, reasonCode: d.reason_code,
           budgetUsd: d.budget_usd, executor: d.executor, waitingOn: d.waiting_on })
@@ -343,8 +334,9 @@ function nextOf(state, event) {
     case 'plan.decided': {
       const previous = Object.hasOwn(state.plans, d.work_item_id) ? state.plans[d.work_item_id] : null
       if (previous && previous.version > d.version) break
-      // chat screen slice 1: what the plan card shows (B4's work_plan_data): its title, steps and the most the work may
-      // spend once approved, as the database worked it out (plan.ceiling_usd, the approval it sets); never computed here
+      // What the plan card shows (work_plan_data): its title, steps and the most the work may
+      // spend once approved, as the database worked it out (plan.ceiling_usd, the approval it sets); never computed
+      // here
       const plan = isObject(d.plan) ? d.plan : {}
       const steps = Array.isArray(plan.steps) ? plan.steps.filter(x => isObject(x) && isString(x.title))
         .map(x => ({ n: x.n, title: x.title })) : []
@@ -369,7 +361,7 @@ function nextOf(state, event) {
       s.notices = [...state.notices, d].slice(-20)
       break
     case 'request.charged':
-      // the newest stands: a charge settled late writes a second one (chat design R11)
+      // the newest stands: a charge settled late writes a second one
       if (rid === null) break
       s.requests = withRequest(state, rid, { charge: chargeFrom(d, { seq: event.seq }) })
       break
@@ -431,13 +423,13 @@ function textOf(state, frame) {
   return { state: { ...state, live: { ...state.live, [rid]: { part: frame.part, by, text, key } } }, gap: false }
 }
 
-/** A text frame in the contract but for its length: more than MAX_TEXT characters (P4A-SPEC D21). */
+/** A text frame in the contract but for its length: more than MAX_TEXT characters. */
 function isOverlong(frame) {
   return isObject(frame) && frame.type === 'text' && isString(frame.text) && frame.text.length > MAX_TEXT &&
     isServerFrame({ ...frame, text: 'x' }) && chars(frame.text) > MAX_TEXT
 }
 
-/** D21: an over-long text frame is counted and closes those words: they go, and that writer's later words of the same
+/** An over-long text frame is counted and closes those words: they go, and that writer's later words of the same
  *  key (the conversation's) or of the request (the work's) are ignored without a gap until the committed answer, which
  *  has no length limit. Without this, every reconnect would replay the whole text at 0 and be refused again: a loop. */
 function closeWords(state, frame) {
@@ -511,13 +503,13 @@ export function confirmationOf(state, rid, me) {
   return ref?.id === rid && ref.kind ? { question: rid, kind: ref.kind } : null
 }
 
-/** The dot's reason; the legacy writer's `old_runtime` is accepted but never explained (no dot, D15). */
+/** The dot's reason; the legacy writer's `old_runtime` is accepted but never explained (no dot). */
 export function whyOf(request) {
   const reason = request?.routing?.reason
   return (request?.ack || request?.answer) && reasons.includes(reason) ? reason : null
 }
 
-/** The ONE rule of "this form is open" (B5-P3B-2, DESIGN S5; the database's kalmex_private.front_form_open): no
+/** The ONE rule of "this form is open" (the database's kalmex_private.front_form_open): no
  *  request answers it, or the request that answered it failed before any outcome (the tap is born whole on the server,
  *  so such a tap did nothing). Every place that asks reads this: the choices, the ask's view, the tap's look and its
  *  `superseded` fact, the ask's line. */
@@ -531,16 +523,16 @@ export const isFailed = (req) => req?.state === 'failed'   // the one place that
 export const tapDidNothing = (req) => req?.state === 'failed' && !req.outcome
 
 /** A tap of this form failed on the server before any outcome and the form is open again (the line under the
- *  choices, CONTRACT 18.54): read from the stream only (the form answered by it, or its own request named failed).*/
+ *  choices): read from the stream only (the form answered by it, or its own request named failed).*/
 export function tapFailedOf(state, formId) {
   if (!formOpen(state, formId)) return false
   return Object.values(state?.requests || {}).some(r => r.origin === 'form' && r.originRef === formId && tapDidNothing(r))
 }
 
-/** The text key of a failed request's own line when it has its own (B5-P3B-2: a request the ledger could not count,
+/** The text key of a failed request's own line when it has its own (a request the ledger could not count,
  *  failure code usage_unavailable, says the plain line of 503 usage_unavailable; a tap that failed before any outcome
- *  says the tap line, CONTRACT 18.86 point 7), else null: the column then says the failure's plain key (B3,
- *  `hud.chat2.failure.<plain_key>`). */
+ *  says the tap line), else null: the column then says the failure's plain key
+ *  (`hud.chat2.failure.<plain_key>`). */
 export function failureKeyOf(req) {
   if (req?.failure?.code === 'usage_unavailable') return WORDS.usageUnavailable
   if (req?.failure?.code === 'model_not_allowed') return refusalKey(req.failure.code)
@@ -569,7 +561,7 @@ export function itemNoteParts(note, formats, now = new Date()) {
 }
 
 const OPENS_ISOLATE = new Set([0x2066, 0x2067, 0x2068])
-/** The closers a title needs so that it ends where its slot ends (fix round 3, L1): one U+2069 for every isolate the
+/** The closers a title needs so that it ends where its slot ends: one U+2069 for every isolate the
  *  title opens and does not close. A browser draws an isolating element by bracketing it with isolate controls in the
  *  paragraph's text, so a title's own unclosed isolate would take the element's closer and keep the words after the
  *  slot inside it. With these closers every isolate the title opened ends inside the slot, and so does every embedding
@@ -584,9 +576,6 @@ export function titleClosers(title) {
   }
   return '\u2069'.repeat(open)
 }
-
-/** The number of a work item as the stream told it (the one identity), or null. */
-export const itemNumberOf = (state, wid) => state?.work?.[wid]?.number ?? null
 
 export function choicesOf(state, rid, { me, tapped } = {}) {
   const request = state.requests[rid]
@@ -617,8 +606,8 @@ function chargeFrom(d, extra) {
   return { none: true, models: [], ...extra }
 }
 
-/** The request's charge as the one read answered it when fetched (the runtime reads it once a work answered, S18 -
- *  WORK-HANDOFF-S1-FIX M1): it stands over every mark the stream wrote before the work's answer.*/
+/** The request's charge as the one read answered it when fetched (the runtime reads it once a work answered): it
+stands over every mark the stream wrote before the work's answer.*/
 export function withCharge(state, rid, body) {
   if (!Object.hasOwn(state.requests, rid)) return state
   return readOnly({ ...state, requests: withRequest(state, rid, { charge: chargeFrom(body, { fetched: true }) }) })
@@ -643,7 +632,7 @@ export function settledWorkCost(request) {
     !c.open && !c.about && c.workUsd > 0 ? c.workUsd : null
 }
 
-/** THE cost shown about a request (S18 - WORK-HANDOFF-S1-FIX M1; the reply dot's price mark and its popover): the
+/** THE cost shown about a request (the reply dot's price mark and its popover): the
  *  settled ledger total of the whole request, the conversation's charges and its work's, with the models of every
  *  part in call order without repeats. `open` (not settled yet) while any charge is open, while the request's work has
  *  not answered, or until a mark read after its answer arrives: never a partial figure (the conversation's part alone,
@@ -745,8 +734,8 @@ export function lookupsOf(request) {
   return (request?.lookups || []).filter(x => !x.refused && x.op !== 'reading')
 }
 
-/** How the Checking line of request `rid` ends, read from the records by the row model (moved here from
- *  useChatRuntime.js, S18 - WORK-HANDOFF-S4-FIX: no screen module reads a recorded state): 'stopped' (its work was
+/** How the Checking line of request `rid` ends, read from the records by the row model (no screen module
+ *  reads a recorded state): 'stopped' (its work was
  *  asked to stop, or it or its work ended stopped or failed), 'words' (something of it is on the screen), 'ended' (an
  *  answer or an ended request without words), else null. */
 export function checkingEndOf(state, rid) {
@@ -766,14 +755,14 @@ export function checkingEndOf(state, rid) {
   return answer || ['answered', 'done', 'stopped', 'failed'].includes(req.state) ? 'ended' : null
 }
 
-/** The request ended with what it was asked for (answered, or its work done): the orb's "finished" (S18 -
- *  WORK-HANDOFF-S4-FIX: the row model reads a recorded state; no screen does).*/
+/** The request ended with what it was asked for (answered, or its work done): the orb's "finished" (the row model
+reads a recorded state; no screen does).*/
 export const requestCompleted = (request) => ['answered', 'done'].includes(request?.state)
 
 /** The request ended without what it was asked for (failed, or stopped by the person). */
 export const requestQuit = (request) => ['failed', 'stopped'].includes(request?.state)
 
-/** What a recorded work item is doing, by the one table of a work's state (workState.js, S18 - WORK-HANDOFF-S4), for
+/** What a recorded work item is doing, by the one table of a work's state (workState.js), for
  *  the modules that act on it without drawing it: Stop's look (outgoing.js). */
 export const workStoppable = (work) => !!work && stateOfItem(work).stoppable
 export const workDone = (work) => !!work && stateOfItem(work).done
@@ -802,15 +791,15 @@ export function canStopAnswer(state, rid, { me } = {}) {
   return request.origin === 'person' || request.origin === 'retry' || !!state.live?.[rid] || waitsForReplyOf(request)
 }
 
-/** The request's view (P4A-SPEC 3), the only place a view is decided. `items` (the outbox's live items) and `ended`
- *  (its ended ones) give a tap's ask view by `lookOf` (B5-OUT1); `item` and `tapped` (a Set of form ids) are the
+/** The request's view, the only place a view is decided. `items` (the outbox's live items) and `ended`
+ *  (its ended ones) give a tap's ask view by `lookOf`; `item` and `tapped` (a Set of form ids) are the
  *  lower form the table walks use. */
 export function viewOf(state, rid, { me, item, tapped, items, ended: endedItems } = {}) {
   const request = state.requests[rid]
   const own = item ?? (items || []).find(i => i.id === rid)
   if (!request?.receivedSeq) return own?.status === 'failed' ? 'failed' : 'sending'
   if (request.answer) {
-    // form.answered ends only an open choice ask (confirm, tapped); in every other view it keeps (P4A-SPEC 4)
+    // form.answered ends only an open choice ask (confirm, tapped); in every other view it keeps
     const choice = choicesOf(state, rid, { me, tapped })
     let sent = !!tapped?.has(choice?.formId)
     if (choice && (items || endedItems)) {
@@ -828,8 +817,8 @@ export function viewOf(state, rid, { me, item, tapped, items, ended: endedItems 
   return state.live[rid] ? 'words' : 'waiting'
 }
 
-/** The chat column's rows, in order (CONTRACT section 4 point 4): each request at its seq with its message, its ack
- *  and the words being written, and its answer under it, always (owner ruling of 26 Nov, S18 - WORK-HANDOFF-S1). An
+/** The chat column's rows, in order: each request at its seq with its message, its ack
+ *  and the words being written, and its answer under it, always. An
  *  answer that came after newer requests also gets a notice at the bottom that jumps to it (`late`), until the person
  *  sends something after it. An answer is drawn once, under its own question; never between a newer question and its
  *  answer. */
@@ -839,7 +828,7 @@ export function columnRows(state) {
   const late = []
   requests.forEach((req, i) => {
     const answeredLate = !!req.answer && requests.slice(i + 1).some(r => (r.receivedSeq || 0) < (req.answerSeq || 0))
-    // S18 - WORK-HANDOFF-S1-FIX3: the row's state words, derived here from its OWN request's record by the one
+    // The row's state words, derived here from its OWN request's record by the one
     // producer (workState.js stateOf); a component draws this field and nothing else for a work's state
     rows.push({ key: req.id, request: req, live: state.live[req.id] || null, answerHere: !!req.answer,
       stateWord: stateOf(state, req.id) })
@@ -899,7 +888,7 @@ export function actionRowsOf(state, requestId) {
 }
 
 
-/** The ceiling the request's work runs under (S18.310, the one start rule): its newest version once approved, by its
+/** The ceiling the request's work runs under (by the one start rule): its newest version once approved, by its
  *  author or by the business's ask amount, as the database worked it out (plan.ceiling_usd); null without one. Every
  *  kind of work has it, so the work line shows "up to" for every kind; never computed here. */
 export function ceilingOf(state, requestId) {
@@ -908,7 +897,7 @@ export function ceilingOf(state, requestId) {
   return plan && plan.state === 'approved' && plan.ceilingUsd !== null ? plan.ceilingUsd : null
 }
 
-/** Approvals still open of a request (one line each, with Approve and Reject; their window is B7's).*/
+/** Approvals still open of a request (one line each, with Approve and Reject).*/
 export function openApprovals(state, requestId) {
   return Object.values(state.approvals).filter(a => a.requestId === requestId && (!a.state || a.state === 'pending') && !a.decided)
 }

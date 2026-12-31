@@ -1,4 +1,4 @@
-"""S18.339 part 6: the estimate of a plan counts its expected web searches at the price table's price; a
+"""The estimate of a plan counts its expected web searches at the price table's price; a
 model with no search price says so and is never priced as 0; a plan with no search is unchanged; a finished work shows
 what was approved beside what it really cost. No model is called."""
 from __future__ import annotations

@@ -1,9 +1,9 @@
-// The facts of the open business (feature 3.2, S15 rebuilt on the agent runtime), a kit window opened from Businesses
+// The facts of the open business, a kit window opened from Businesses
 // or another door: what the people of the business told Kalmex, each fact with where it came from (the
 // exact words, who said it in which role, how and when). Correct a fact, forget it, restore it, erase it permanently,
 // confirm a statement that waits for the owner. Business facts are every member's;
 // my facts are mine; owners and admins also see the personal facts people shared with the business. The facts are
-// kept and used only by the new brain: where it does not answer this business, the window says so. The backend and
+// kept and used by the chat: where it does not answer this business, the window says so. The backend and
 // the database check every change again: this only decides which controls show.
 // Built on the kit's parts and rules (packages/kalmex-ui/README.md): Window with Back, X and a short title, a Choice
 // for the view, SectionHead, a Stack of facts, Dialog for a correction and for the forget question.

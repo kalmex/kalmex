@@ -1,7 +1,7 @@
 """The worker clean-up of the count and the feedback for known and unknown addresses, on the local stack.
 
-S87 - SECURITY-LAND removed the route's reservation, so nothing is given back any more: the give-back tests of the
-lock branch went with it (an attempt is counted only where a password was really checked)."""
+The route makes no reservation, so nothing is given back any more: there are no give-back tests (an attempt is
+counted only where a password was really checked)."""
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor

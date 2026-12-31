@@ -1,5 +1,4 @@
-// Every Choice list opens anchored to its field (S14 round 8, the owner's report: Business profile > Industry
-// covered its own field and ran past the window): right under its field or right above it, never over it, wholly
+// Every Choice list opens anchored to its field: right under its field or right above it, never over it, wholly
 // inside the screen, a long list scrolling inside about eight rows high, the search a line in the panel. Chrome, at
 // 1920x1080, 1366x768 and 390x844, left to right and right to left.
 import test, { before, after } from "node:test";

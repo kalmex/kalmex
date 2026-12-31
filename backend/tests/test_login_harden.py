@@ -67,8 +67,8 @@ def _fresh_sign_in_rates(monkeypatch, **settings):
 
 
 def test_rate_limit_keeps_room_for_new_visitors_and_never_drops_a_limited_address():
-    # S87 - SECURITY-LAND: the lock branch's own counter dropped the oldest address even when it was limited, which
-    # handed it a fresh count; security B's rule (round 3: churning keys never resets a limited visitor) holds now:
+    # Dropping the oldest address even when it is limited would hand it a fresh
+    # count. The rule is that churning keys never resets a limited visitor:
     # a full table makes room with the oldest address below its limit, and a limited address stays limited
     from services.security_rates import AddressRate
 

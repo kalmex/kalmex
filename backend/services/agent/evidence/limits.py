@@ -1,4 +1,4 @@
-"""The limits of the truth check (B2 part A fix round 4): what it reads, how deep, how long.
+"""The limits of the truth check: what it reads, how deep, how long.
 
 The check runs on text a person, a page or a tool wrote, so its input has no shape or size it can trust. Every input
 is read inside these limits; what lies outside them is no value (it is skipped, never an error), and the check knows

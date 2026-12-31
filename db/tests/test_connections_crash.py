@@ -1,4 +1,4 @@
-"""Feature 5.1, test 5: the backend killed between the provider's callback and the token save, 3 times.
+"""The backend killed between the provider's callback and the token save, 3 times.
 
 A real backend process (db/tests/connections_backend.py: uvicorn, the full lifespan) on the test stack, the
 Google stand-in, one business. Each time the person connects and the backend is killed (TerminateProcess /
@@ -211,7 +211,7 @@ def test_5_crash_between_callback_and_save(crash):
     log_hits = sum(1 for v in issued if v in log_text)
     report = {'kills': kills, 'retry': retry, 'backend_log_lines': log_text.count('\n'),
               'tokens_and_codes_in_the_backend_log': log_hits,
-              # S11's request lines (services/logs.py, kalmex.requests) carry the route, never the query string;
+              # the request lines (services/logs.py, kalmex.requests) carry the route, never the query string;
               # an access line that does carry it must show the code and the state redacted
               'return_route_lines': len(re.findall(r'GET /connections/oauth/return(?=[?\s])', log_text)),
               'return_route_lines_with_a_query': len(re.findall(r'GET /connections/oauth/return\?', log_text)),

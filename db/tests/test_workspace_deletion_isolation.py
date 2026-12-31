@@ -6,7 +6,7 @@ business cannot delete or restore this one, through the backend and straight to 
 name is refused; after the delete the business is gone from every member's list and requests, a direct
 read of its row and its rows in business tables come back empty, and whoami gives no role; a member
 cannot restore; the owner restores and everything is back; after 30 days the restore is refused.
-Nothing is erased in this round (docs/WORKSPACES.md, decision 14).
+Nothing is erased here.
 """
 import json
 import uuid
@@ -96,7 +96,7 @@ def test_delete_hides_the_business_for_everyone_and_restore_brings_it_back(world
         rows = rest(s, 'GET', f'kalmex_chat_sessions?user_id=eq.{ws}&select=id', person.token, ws).json()
         assert rows == [], (label, rows)
     with psycopg.connect(s.stack.dsn()) as c:
-        assert c.execute('select count(*) from public.kalmex_chat_sessions where user_id = %s', (ws,)).fetchone()[0] == before, 'nothing is erased in this round'
+        assert c.execute('select count(*) from public.kalmex_chat_sessions where user_id = %s', (ws,)).fetchone()[0] == before, 'nothing is erased'
         assert c.execute('select deleted_at is not null from public.workspaces where id = %s', (ws,)).fetchone()[0]
         kinds = c.execute("select count(*) from public.workspace_access_events where workspace_id = %s and kind = 'removed'", (ws,)).fetchone()[0]
         assert kinds >= 3, 'every member is told to close their sockets'
@@ -139,7 +139,7 @@ def test_a_person_cannot_repeat_a_business_name(world):
     person = s.sign_up()
     assert s.call('POST', '/workspaces', person.token, json={'name': 'Corner Shop'}).status_code == 201
     r = s.call('POST', '/workspaces', person.token, json={'name': '  corner shop '})
-    # the refusal is coded since 1ef4d74b: its words are the registered line, the body no longer repeats the name
+    # the refusal is coded: its words are the registered line, the body no longer repeats the name
     assert r.status_code == 409 and r.json()['code'] == 'business_request_refused', r.text
     ws2 = s.new_workspace(person, 'Other Shop')
     r = s.call('PATCH', f'/workspaces/{ws2}', person.token, ws2, json={'name': 'CORNER SHOP'})

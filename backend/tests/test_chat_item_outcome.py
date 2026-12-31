@@ -1,9 +1,9 @@
-"""Every route that names a chat item answers a missing one with the one outcome (S14 - CHAT-TRASH-LAND-FIX, check M3;
-rules 6 and 17). The routes are found, never listed: every route of the app whose path id OBJECT_RULES checks against a
-table the chat trash's read policies cover (`chat_trash_select`, read from the finished database text).
-The app's routes are read from the code, not by importing the app or its old routers (backend/main.py,
-routers/chats.py and routers/live_conversation.py are old code; S14 - CHAT-TRASH-LAND-JOIN2): the registry's route
-list (services/registry/guard.py app_routes, held equal to the running app's own by test_registry_slice4.py) and,
+"""Every route that names a chat item answers a missing one with the one outcome. The routes are found, never
+listed: every route of the app whose path id
+OBJECT_RULES checks against a table the chat trash's read policies cover (`chat_trash_select`, read from the
+finished database text).
+The app's routes are read from the code, not by importing the app or its old routers: the registry's route
+list (services/registry/guard.py app_routes, held equal to the running app's own by test_registry_every_table_placed.py) and,
 for each route, its endpoint read from its router's source.
 
   1. services/chat_outcome.py CHAT_ITEM_TABLES equals those tables (OBJECT_RULES tables with a trash read policy)
@@ -145,7 +145,7 @@ def test_the_chat_item_tables_are_the_trash_policy_tables_of_object_rules():
 
 def test_every_chat_item_route_is_found_and_answers_with_the_one_outcome():
     found = doors()
-    # '/usage/jobs/{job_id}/receipt' left with core-dev's registry slice 2 (the route and its object rule removed)
+    # '/usage/jobs/{job_id}/receipt' is gone (the route and its object rule)
     required = {
         ('DELETE', '/models/chats/{cid}/{kind}'),
         ('DELETE', '/recovery/documents/{document_id}'),

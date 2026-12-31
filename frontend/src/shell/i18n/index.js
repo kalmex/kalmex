@@ -1,11 +1,9 @@
 // Every word on screen comes from a translation file (locales/<language>.json), through i18next.
-//
-// Why i18next (decided 22 Oct 2026, S03): it is the most used translation library for React and plain
+// Why i18next: it is the most used translation library for React and plain
 // JavaScript, so the HUD's non-React code, the kit's own words and the screens share one catalog; plural
 // rules come from the browser's Intl.PluralRules for every language; i18next.dir() knows right-to-left
 // languages; files are plain JSON that translators and tools (i18next-parser, Crowdin, Lokalise) read;
 // and it is small (about 15 kB with react-i18next). Dates, numbers and money use Intl directly (format.js).
-//
 // Keys are flat ("auth.login.title"), placeholders are {{name}}. The kit's own words live under "kit.*" and
 // keep the kit's {name} placeholders.
 
@@ -17,7 +15,7 @@ import { DEFAULT_LANGUAGE, LANGUAGE_CODES, REGISTRY, enabledLanguages, isEnabled
 export { REGISTRY, DEFAULT_LANGUAGE, enabledLanguages, isEnabled, languageOf }
 
 /** Every registered language (registry.js): a disabled one still runs through ?lang= (the tests), but is
- *  not offered. Hebrew (right to left) since build S10: a key without a Hebrew sentence shows its English one.*/
+ *  not offered. Hebrew (right to left): a key without a Hebrew sentence shows its English one.*/
 export const LANGUAGES = LANGUAGE_CODES
 /** Test languages (dev and test builds only): a longer marker language and a right-to-left one. */
 export const TEST_LANGUAGES = Object.freeze(Object.keys(testLocales))
@@ -28,7 +26,7 @@ export function supportedLanguages(withTest) {
 }
 
 /** Pick the language: ?lang= in the address (any registered language: the tests open a disabled one this
- *  way), then the saved choice (an enabled language only), then the default (feedback item 20: the phone's
+ *  way), then the saved choice (an enabled language only), then the default (the phone's
  *  own language no longer decides). */
 export function pickLanguage({ search = '', saved = '', withTest = false } = {}) {
   const fromUrl = new URLSearchParams(search).get('lang')
@@ -83,11 +81,6 @@ export function initI18n({ withTest = false, language } = {}) {
     react: { useSuspense: false }
   })
   return i18next
-}
-
-/** "ltr" or "rtl" for a language (the test language ar-XB is right to left). */
-export function directionOf(lang) {
-  return i18next.dir(lang)
 }
 
 /** The kit's own words (window buttons, deck help, captions) from the catalog, in the kit's format. */

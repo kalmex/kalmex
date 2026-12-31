@@ -1,8 +1,8 @@
-"""BRAIN-QUALITY (12 Nov 2026): the approved rules, the tool texts and notes written the same way, the reply check
+"""The approved rules, the tool texts and notes written the same way, the reply check
 split into safety and quality, the two styles with a confirm before one is replaced, a receipt for every action, and
 the blind side by side made ready. Offline: a scripted model, the fictional business, no AI call.
 
-  the rules        prompt.SYSTEM is the text the owner approved, byte for byte, and names only tools that exist
+  the rules        prompt.SYSTEM is the approved text, byte for byte, and names only tools that exist
   the context      which model wrote the last reply and what it cost, after the person's words, for a plain answer
   two styles       the chat style and the customers style are kept apart, in both directions
   no silent swap   a style that would replace a saved one waits for the person's word, in a later turn
@@ -24,14 +24,10 @@ from services.stated_facts import provider as provider_mod, store
 DATA = Path(__file__).with_name('data')
 APPROVED = DATA / 'brain_rules_approved.txt'
 BEFORE = DATA / 'brain_rules_before.txt'
-# the text the owner approved on 12 Nov 2026 (codex evidence BRAIN-RULES-DRAFT, "The draft"), as one hash
+# the approved text of the rules, as one hash
 APPROVED_SHA256 = '9f6b75faf28aea76db2ba1b916088f0c908651db06088ecf37e106aabf3ec17f'
 TODAY = date(2026, 11, 12)
 
-
-# ------------------------------------------------------------------ the rules
-
-# ------------------------------------------------------------------ the tool texts and the notes
 
 # ------------------------------------------------------------------ two styles, kept apart
 
@@ -82,9 +78,9 @@ class Client:
     def rpc(self, fn, params):
         if fn == 'kalmex_fact_read_v3':        # the one reader of the facts (a read: not kept with the writes)
             return Query(self.rows)
-        if fn == 'kalmex_model_visible_ids':   # the model's filter (F3): every id is visible here, a read
+        if fn == 'kalmex_model_visible_ids':   # the model's filter: every id is visible here, a read
             return Query(list(params['p_ids']))
-        if fn == 'kalmex_fact_trail':       # F1: an explicit answer's trail, the ids still visible
+        if fn == 'kalmex_fact_trail':       # An explicit answer's trail, the ids still visible
             return Query(list(params['p_facts']))
         self.calls.append((fn, params))
         return Query([{'id': 'abcdef12-0000', 'status': 'active'}])
@@ -207,7 +203,7 @@ BOOKKEEPING = {'note_plan', 'what_is_available', 'calculate'}        # the turn'
 
 
 def _no_row(at):
-    """A business with no Region row at the instant `at` (S18 - BUSINESS-READ-S1-FIX: the old context block reads the
+    """A business with no Region row at the instant `at` (the context block reads the
     step's one business snapshot)."""
     from services import business_context, workspace_settings
     return business_context.build('ws', workspace_settings.DEFAULT, saved=False, raw={}, name=None, at=at)

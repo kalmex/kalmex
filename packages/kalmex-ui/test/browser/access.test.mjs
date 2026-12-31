@@ -1,4 +1,4 @@
-// Go / no-go 7. Accessible: screen reader names, keyboard only, 200% text and the calm high-contrast
+// Accessible: screen reader names, keyboard only, 200% text and the calm high-contrast
 // mode: every action reachable and named; text contrast measured on the real rendered page.
 // A real screen reader session (NVDA, VoiceOver) is still pending; this checks what a machine can.
 import test, { before, after } from "node:test";

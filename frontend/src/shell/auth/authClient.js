@@ -1,6 +1,5 @@
 // THE one place the app talks to the sign-in service. Screens call these functions and never the
-// provider, so the accounts service replaces this file and nothing else changes.
-//
+// provider, so another accounts service replaces this file and nothing else changes.
 // Contract (errors are { code, detail }, codes in authErrors.js):
 //   initialStatus()                                -> 'out' | 'loading' (no stored session: show sign-in at once)
 //   getSession()                                   -> { session | null, error, away }   away: the service gave no answer
@@ -24,7 +23,6 @@
 //                                                     "this sign-in is over": when the sign-in service refuses to renew it,
 //                                                     this browser is signed out (every tab hears SIGNED_OUT). No answer,
 //                                                     an error of the server or a limit decides nothing
-// Feature 1.11:
 //   providers()                                    -> Promise<{ google, apple }> which outside sign-ins the
 //                                                     service has switched on (both false until configured)
 //   signInWith(provider)                           -> { ok, error }  leaves for Google or Apple; they send the
@@ -42,8 +40,7 @@
 //   twoStep.usePasskey(factorId)                   -> { ok, error }
 //   twoStep.remove(factorId)                       -> { ok, error }
 //   twoStep.passkeysWork()                         -> boolean  this browser can use passkeys
-//
-// Today it speaks the Supabase Auth API (the same contract the backend and the S01 smoke test use): the
+// Today it speaks the Supabase Auth API (the same contract the backend and the smoke test use): the
 // real project in production, scripts/local-auth.mjs in development and tests.
 
 // Only the sign-in part of the Supabase client (the full client also carries database, storage and
@@ -175,7 +172,7 @@ export function createAuthClient({ url, key, siteUrl, storage, backendUrl, fetch
       return error ? fail(error) : { ok: true, session: data.session, error: null }
     }),
     signIn: ({ email, password }) => guard(async (auth) => {
-      // S87 login lock: through the backend, which counts every attempt per account before the sign-in service
+      // Login lock: through the backend, which counts every attempt per account before the sign-in service
       const response = await passwordRequest({ email: String(email).trim(), password })
       if (!response.ok) {
         const status = response.status
@@ -294,7 +291,7 @@ export function createAuthClient({ url, key, siteUrl, storage, backendUrl, fetch
       return error ? fail(error) : { ok: true, error: null }
     }),
     async signOut() {
-      // this session ends on the server as well (build S06: the backend and the database check the session
+      // this session ends on the server as well (the backend and the database check the session
       // on every request, so a signed-out token reads nothing); the person's other devices stay signed in
       loggingOut = true
       try { await (await load()).signOut({ scope: 'local' }) } catch { /* the local session is cleared anyway */ } finally { loggingOut = false }

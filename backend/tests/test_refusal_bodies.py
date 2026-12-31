@@ -1,4 +1,4 @@
-"""Every route of the app refuses with a code, never words (lines and rules slice 1, fix round 2).
+"""Every route of the app refuses with a code, never words.
 
 A middleware of this test reads every error response the app sends. The routes come from the app object itself (not
 a file list), and each is driven into refusals: signed out, signed in with a body it cannot use, signed in with
@@ -147,6 +147,6 @@ def test_every_route_refuses_with_a_code_and_never_words(driven):
 
 
 def test_the_check_catches_words_in_a_body():
-    # a router that sends words is red (the delta check's plant): the same check over a body with a sentence
+    # a router that sends words is red: the same check over a body with a sentence
     assert words_in({'detail': 'This could not be done, try again later', 'code': 'request_invalid'}) == ['body.detail']
     assert words_in({'detail': 'request_invalid', 'code': 'request_invalid', 'fields': [{'loc': ['body', 'x']}]}) == []

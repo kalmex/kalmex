@@ -1,7 +1,7 @@
-"""Feature 1.3 (W4): every part of user_settings is classified as a member's working state or a setting.
+"""Every part of user_settings is classified as a member's working state or a setting.
 
 The database lets a member change only the working-state keys (kalmex_private.member_state_keys); the
-backend mirrors the list (the settings rights contract). This checks that the two lists agree, and that
+backend mirrors the list. This checks that the two lists agree, and that
 every automation-config key the backend reads or writes is classified, so a new key cannot slip in
 unnoticed (it would be a setting, refused for members, which is the safe side; this makes the choice
 explicit).
@@ -90,8 +90,8 @@ def test_every_automation_config_key_is_classified():
 
 
 def test_the_key_scan_finds_a_planted_unclassified_key(tmp_path):
-    """The scan is not vacuous: a key a module reads is found, and one nobody classified is reported. (S111: the
-    imported product's automation settings were its only readers; with them gone the backend reads none.)"""
+    """The scan is not vacuous: a key a module reads is found, and one nobody classified is reported. (The
+    backend reads none.)"""
     (tmp_path / 'planted.py').write_text("value = get_automation_config(user_id, 'planted_new_key')\n", encoding='utf-8')
     found = _backend_keys(tmp_path)
     assert found == {'planted_new_key': {'planted.py'}}, found

@@ -1,5 +1,5 @@
 {
-  "about": "Provider model list answers (feature 2.2, session S10): the offline acceptance backend (tools/self_host/fake_backend.py) answers the model list API from them, and the model router tests read the same files. Response bodies only; no headers, no keys.",
+  "about": "Provider model list answers: the offline acceptance backend (tools/self_host/fake_backend.py) answers the model list API from them, and the model router tests read the same files. Response bodies only; no headers, no keys.",
   "anthropic": {"source": "recorded live on 2026-10-26: GET https://api.anthropic.com/v1/models?limit=1000 with the dev key, anthropic-version 2026-10-21 (one page, has_more false)"},
   "openai": {"source": "built from the documented shape of GET /v1/models (https://developers.openai.com/api/reference/resources/models/methods/list, read 2026-10-26): object list, data[] of id, object, created, owned_by, shutdown_date; no key exists yet, replace with a live recording once one does"},
   "google": {"source": "built from the documented shape of models.list (https://ai.google.dev/api/models, read 2026-10-26): models[] with name, baseModelId, version, displayName, description, token limits, supportedGenerationMethods, thinking; nextPageToken (two pages here, to test paging); no key exists yet, replace with a live recording once one does"},

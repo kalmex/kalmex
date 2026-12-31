@@ -1,4 +1,4 @@
-"""Go / no-go test 1 (backend part): the backend runs on a database built only from migrations.
+"""The backend runs on a database built only from migrations.
 
 Create a business, send one request to the conversation role with a fake provider, and reopen its saved answer.
 
@@ -15,7 +15,7 @@ import httpx
 from db.tests import chat_fakes
 from db.tests.chat_stream_fakes import KEYS
 from db.tests.planner_fakes import wait_for
-from db.tests.test_b5_conversation_acceptance import B5Model, outcome_block
+from db.tests.test_conversation_db import ConversationModel, outcome_block
 
 MOCK_REPLY = 'Hello from the mocked model. Kalmex is running on a fresh database.'
 
@@ -23,7 +23,7 @@ MOCK_REPLY = 'Hello from the mocked model. Kalmex is running on a fresh database
 def test_health_check(app_stack):
     r = app_stack.call('GET', '/health')
     assert r.status_code == 200, r.text
-    # feature 12.1: the public answer is status and version only
+    # the public answer is status and version only
     assert r.json()['status'] == 'ok' and set(r.json()) == {'status', 'version'}
 
 
@@ -43,7 +43,7 @@ def test_sign_up_and_one_chat_with_a_mocked_ai(app_stack):
     cid = r.json()['conversation_id']
 
     words = 'Hello, can you hear me?'
-    model = B5Model()
+    model = ConversationModel()
     model.front = lambda _: outcome_block('answer', say=MOCK_REPLY)
     rid = str(uuid.uuid4())
     headers = {'Authorization': f'Bearer {person.token}', 'X-Kalmex-Workspace': ws}

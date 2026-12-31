@@ -22,7 +22,7 @@ _KNOWN_SHAPE = re.compile(r'\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_
 # the answer a provider sends back after a sign-in (an authorization code and its state) and the PKCE
 # values, wherever they appear as query parameters, even in a request line without a scheme
 _OAUTH_QUERY = re.compile(r"(?i)([?&#](?:code|state|code_verifier|code_challenge)=)[^&\s\"'#]+")
-# The providers' token shapes (feature 5.1; Google today): access tokens (ya29.), refresh tokens (1//0) and
+# The providers' token shapes (Google today): access tokens (ya29.), refresh tokens (1//0) and
 # authorization codes (4/0). Every token of a known provider is masked by its shape, however old: the
 # exact list of connection tokens is bounded (RECENT_TOKENS below). A provider added to
 # backend/services/connectors adds its shapes here. The response guard (services/vault.py) masks the token
@@ -38,7 +38,7 @@ _PEM = re.compile(r'-----BEGIN [^-]*PRIVATE KEY-----.*?(?:-----END [^-]*PRIVATE 
 _ROW = re.compile(r"""(?s),?\s*(['"])(?:details|hint)\1\s*:\s*(?:'(?:\\.|[^'\\])*(?:'|\Z)|"(?:\\.|[^"\\])*(?:"|\Z))""")
 _env_snapshot = None
 _values = None
-# Keys the backend decrypted from its vault (feature 1.3, backend/services/vault.py): redacted like
+# Keys the backend decrypted from its vault (backend/services/vault.py): redacted like
 # environment secrets, in every log line and error report of this process. They are few (a business's
 # pasted keys) and kept for the life of the process.
 _registered: set = set()

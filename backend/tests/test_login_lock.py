@@ -1,4 +1,4 @@
-"""S87 login lock, release A: the backend parts without a database (fakes only)."""
+"""The login lock: the backend parts without a database (fakes only)."""
 import ast
 import asyncio
 import uuid
@@ -128,7 +128,7 @@ def test_touch_refusal_on_retry(fake_db, status):
 
 
 def test_a_database_without_the_touch_is_asked_again_after_a_growing_pause(fake_db, monkeypatch):
-    """L3: a backend that met the database before the migration starts recording without a restart."""
+    """A backend that met the database before the migration starts recording without a restart."""
     from services import auth
     now = [1000.0]
     monkeypatch.setattr(auth, '_clock', lambda: now[0])
@@ -153,7 +153,7 @@ def test_a_database_without_the_touch_is_asked_again_after_a_growing_pause(fake_
 
 
 def test_a_socket_token_refresh_is_not_activity(fake_db, monkeypatch):
-    """Plant CK5: the token a socket receives is checked passively, like the socket's timer."""
+    """The token a socket receives is checked passively, like the socket's timer."""
     from services import auth
     monkeypatch.setattr(auth, '_ensure_access_watch', lambda: None)
     seen = []
@@ -217,8 +217,8 @@ def _python_files():
 
 
 def test_the_allowlist_entry_is_one_function_reached_from_one_module():
-    """The orchestrator's condition for accepting LOGIN_FUNCTIONS (contract 18.29): it holds exactly
-    kalmex_password_state (S87 - SECURITY-LAND: it reads the count; no reservation), SignInStateRequest is built only
+    """The condition for accepting LOGIN_FUNCTIONS: it holds exactly
+    kalmex_password_state (it reads the count; no reservation), SignInStateRequest is built only
     in services/security_login.py, and the request classes that hold the service key are a fixed, reviewed list."""
     from services.service_key_allowlist import LOGIN_FUNCTIONS
     assert LOGIN_FUNCTIONS == frozenset({'kalmex_password_state'}) and isinstance(LOGIN_FUNCTIONS, frozenset)
@@ -332,8 +332,8 @@ def test_the_route_is_public_and_pauses_before_the_auth_service_is_asked(route, 
 @pytest.mark.parametrize('failure', [(500, {}), (502, {}), (503, {}), (504, {}), (404, {}),
                                      httpx.ReadTimeout('slow'), httpx.ConnectError('away')])
 def test_an_auth_service_failure_is_not_a_wrong_password_and_does_not_count(route, failure):
-    """M2: a 5xx, a 404 or a timeout of the auth service answers 503 with a plain code; the route wrote nothing
-    (S87 - SECURITY-LAND: the hook counts the passwords the auth service really checked)."""
+    """A 5xx, a 404 or a timeout of the auth service answers 503 with a plain code; the route wrote nothing
+    (the hook counts the passwords the auth service really checked)."""
     AuthService.answer = failure
     assert route() == (503, '{"error":"auth_unavailable"}')
     assert Count.log == [('status', None)]

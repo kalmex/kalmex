@@ -4,7 +4,7 @@ WHY THIS EXISTS. Twice in one night a name that doesn't exist shipped to the own
 
   · `log_activity(..., title=)` - the argument isn't called that. The TypeError was swallowed by an
     `except`, so the Kalmex inbox surfaced nothing for eleven days and looked healthy.
-  · `LOOP_KEY` used in morning_brief.py after a cleanup deleted the line that defined it. The
+  · `LOOP_KEY` used in one service after a cleanup deleted the line that defined it. The
     NameError was swallowed the same way, so "Good morning, Kalmex" quietly answered with something
     else entirely on the first morning that mattered.
 

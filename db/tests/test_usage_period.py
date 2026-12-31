@@ -82,14 +82,14 @@ def test_usage_period_permissions_and_sums(app_stack):
             assert response.status_code == 200, response.text
             assert len(response.json()['businesses']) == count
         for person, status in ((owner, 200), (admin, 200), (member, 403), (outsider, 403)):
-            legacy_figures = rest(s, 'POST', 'rpc/kalmex_usage_business_figures', person.token, a, json=args)
             figures = rest(s, 'POST', 'rpc/kalmex_usage_business_figures_v2', person.token, a, json=args)
-            assert legacy_figures.status_code == figures.status_code == status, figures.text
+            assert figures.status_code == status, figures.text
             if status == 200:
                 data = figures.json()
                 assert data.pop('measured_usd') == 0.31
                 assert data.pop('estimated_usd') == 2
-                assert data == legacy_figures.json()
+                assert data == {'spent_usd': 2.31, 'scope': 'business', 'timezone': 'UTC',
+                                'by_feature': [{'feature': 'chat', 'cost_usd': 2.31, 'calls': 32}]}
         wrong_workspace = rest(s, 'POST', 'rpc/kalmex_usage_business_figures_v2', owner.token, b, json=args)
         assert wrong_workspace.status_code == 403, wrong_workspace.text
         for person, status in ((owner, 200), (admin, 200), (member, 200), (outsider, 403), (None, 401)):

@@ -3,8 +3,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createSettingsClient, loadLocale, startSettings } from './settingsClient.js'
-import { businessFormats, createFormats, plain } from '../i18n/format.js'
+import { businessFormats, createFormats } from '../i18n/format.js'
 import { localeSettings, resetLocale, setPersonLanguage } from '../../lib/format.js'
+
+// without the direction marks and narrow spaces Intl puts around numbers
+const plain = (s) => String(s).replace(/[\u200e\u200f\u061c]/g, '').replace(/[\u00a0\u202f]/g, ' ').trim()
 
 function fakeBackend(answers = {}) {
   const calls = []

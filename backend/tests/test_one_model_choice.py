@@ -1,4 +1,4 @@
-"""One choice of the model that answers, the last one made (owner's test, 27 Dec 2026: Gemini had the tick and qwen went on answering)."""
+"""One choice of the model that answers, the last one made (seen in use, 27 Dec 2026: Gemini had the tick and qwen went on answering)."""
 from types import SimpleNamespace
 
 import pytest
@@ -14,7 +14,7 @@ def own(monkeypatch):
     state = SimpleNamespace(on=True)
     monkeypatch.setattr(local_models, 'self_hosted', lambda: True)
     monkeypatch.setattr(local_models, 'setup_of', lambda ws, person: SimpleNamespace(model=OWN, chat_on=state.on, allowed=True, address='x'))
-    monkeypatch.setattr(local_models, 'facts', lambda *a, **k: SimpleNamespace(reachable=True))
+    monkeypatch.setattr(local_models, 'facts', lambda *a, **k: SimpleNamespace(reachable=True, locked=False))
     monkeypatch.setattr(local_models, 'Ready', type('Ready', (), {'__init__': lambda self, setup, *a: setattr(self, 'model', setup.model)}))
     return state
 

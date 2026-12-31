@@ -1,11 +1,11 @@
-"""S18.316 fix round 1: everything a work writes is judged with one scope, through one door.
+"""Everything a work writes is judged with one scope, through one door.
 
-Why it failed (the independent check of 3c147802): the rule "a figure is checked only when the turn read business
+Why it failed: the rule "a figure is checked only when the turn read business
 data" needs the list of what was read. The answer got that list, the fields a work writes (a document, a mail, a task)
 got a poorer one or none, so a wrong invoice was saved without a check and a right delivery time was refused.
 
 The engine, its dispatch, its release and its save path are the real ones; the model's calls are written here and the
-database records what it is asked to save (tests/test_work_life_s1.py).
+database records what it is asked to save (tests/test_work_stop_engine.py).
 """
 from __future__ import annotations
 
@@ -64,12 +64,6 @@ def test_an_approved_task_is_written_as_it_was_approved(monkeypatch):
     assert written == [('Call Dana at +1 503 555 0142', 'She asked about the cake.')]
     with pytest.raises(TypeError):
         asyncio.run(live.act('create_task', {'title': ModelText('Call Dana')}, 'approval:2', ctx))
-
-
-# ------------------------------------------------------------------ 3. a limit is a figure of its own
-
-
-# ------------------------------------------------------------------ 4. the answer: one retry, and the general line
 
 
 # ------------------------------------------------------------------ 5. a cut result, and a check that ran out of time

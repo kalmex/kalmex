@@ -1,11 +1,11 @@
-// S10 - MODEL-SELECTOR-M4: the two model screens in a real browser, on the views the backend builds
+// The two model screens in a real browser, on the views the backend builds
 // (test-fixtures/model-views.json, services/ai/model_view.py over the real catalogue; backend/tests/test_model_view.py
 // holds the file equal to a fresh build). The real chat screen with its quick select (hud/chat2/ChatScreen.jsx,
 // QuickSelect.jsx) and the real AI models window (shell/workspace/ModelsWindow.jsx); only the backend's answers are
 // fixed here, and every request the screens send is kept in window.__calls. No backend or provider call.
 //   ?view=quick|menu  &scenario=owner|member|measured|moved|refused (three answers another model gave)
-// &chat=modern|phone  &on=website (not on the person's own computer)  &reply=handover (S10 - MODEL-SELECTOR-M5:
-//   the reply was handed over, its routing as the conversation records it)
+// &chat=modern|phone  &on=website (not on the person's own computer)  &reply=handover (the reply
+//   was handed over, its routing as the conversation records it)
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { KalmexProvider, Page } from '@kalmex/ui/react'
@@ -97,6 +97,7 @@ const backend = {
     if (path === '/ai/keys/anthropic/test') return json(200, { state: 'ok' })
     if (path === '/ai/models/refresh') return json(200, { ...LISTS, refresh: Object.fromEntries(setting.providers.map(p => [p.provider, { ok: query.get('lists') !== 'fail' }])) })
     if (path.startsWith('/ai/requests')) return json(200, { items: [], next_offset: null, cost_currency: 'USD', scope: owner ? 'business' : 'member' })
+    if (path === '/ai/local/detect' && query.get('detect')) return json(200, { state: query.get('detect'), code: 'key_wanted', runtime: '', models: [], other: [], count: 0 })
     if (path === '/ai/local') return json(200, { self_hosted: query.get('on') !== 'website', default_address: 'http://127.0.0.1:11434/v1', address: '', model: '', saved: false, allowed: owner, key_set: false, jobs: [], running: [] })
     if (!init.body) return stream()
     return json(202, { request_id: JSON.parse(init.body).id, seq, replay: false, writer: 'started' })

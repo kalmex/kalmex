@@ -1,9 +1,9 @@
 """The adapter contract of the connection framework.
 
-One adapter per provider (services/connectors/google.py, later Meta, LinkedIn ...). Built on the idea of
-services/social_platforms.py: a screen renders from what the adapter reports, a capability is "active" only
+One adapter per provider (services/connectors/google.py, later Meta, LinkedIn ...).
+A screen renders from what the adapter reports, a capability is "active" only
 when the code and the configuration are really there, and a refusal is a structured answer, never a crash
-or an empty success. docs/evidence/s23/ADAPTER-CONTRACT.md compares the two.
+or an empty success.
 
 An adapter never stores, caches or logs a token: the framework hands tokens in from the vault and stores
 what the adapter returns (services/connectors/store.py).
@@ -16,8 +16,8 @@ what the adapter returns (services/connectors/store.py).
         probe(access_token, services)    -> Probe   ok | unauthorized | forbidden | unavailable, and a reason
         revoke(token)                    -> Revoke  revoked | already_invalid | unsupported | unreachable
 
-One account, several services (S10 - GOOGLE-SCOPES-MERGE, 7 Dec 2026; one rule for every provider with several
-services on one account: Google now, Microsoft next):
+One account, several services (one rule for every provider with several
+services on one account):
   - what an account has granted is what the provider's token response confirms (Grant.scopes), stored whole at every
     sign-in; the sign-in asks the provider to include the earlier grants (authorize_url), so a second service
     connected later adds to the first instead of replacing it;
@@ -47,7 +47,6 @@ RETURN_PATH = '/connections/oauth/return'
 # every service of the connection; a permission of one service (its scopes not granted): that service only.
 LOST_ACCESS = ('revoked_or_expired', 'scope_missing', 'unauthorized', 'no_token')
 SERVICE_LOST = ('scope_missing',)
-ACCOUNT_LOST = tuple(r for r in LOST_ACCESS if r not in SERVICE_LOST)
 # problems: counted, never a Reconnect button
 PROBLEMS = ('provider_unavailable', 'rate_limited', 'api_disabled', 'blocked_by_admin', 'app_refused',
             'provider_refused', 'storage_unavailable')

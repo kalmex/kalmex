@@ -1,5 +1,5 @@
-// The source files of the one chat screen (chat screen slice 1): the screen, its runtime hook and its row parts. The
-// source rules that held the scaffold ChatColumn.jsx (no markup from model text, words only from the text files, a
+// The source files of the one chat screen: the screen, its runtime hook and its row parts. The
+// source rules (no markup from model text, words only from the text files, a
 // title never a parameter of t, the places that post, UI-only state) read these files now, together.
 import { readFileSync, readdirSync } from 'node:fs'
 

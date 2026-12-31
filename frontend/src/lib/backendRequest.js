@@ -1,7 +1,6 @@
 // Pure rules for talking to the Kalmex backend (no Supabase, no React - unit tested on their own).
 //
-// The backend accepts the sign-in token ONLY in the Authorization header (or, for WebSockets, the
-// kalmex.bearer.* subprotocol). A request whose URL carries a credential is refused with 401, and a
+// The backend accepts the sign-in token ONLY in the Authorization header. A request whose URL carries a credential is refused with 401, and a
 // token in a URL ends up in logs, history and Referer headers. So:
 //   - backend URLs get `Authorization: Bearer <token>` and `X-Kalmex-Workspace: <id>` headers;
 //   - every other origin gets neither (never leak the token to a third party);

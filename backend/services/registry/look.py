@@ -1,7 +1,7 @@
-"""The one lookup over the registry (S18 - SYSTEM-DATA-LOOKUPS-DESIGN 3.5 to 3.8): the `look` tool's schema and
+"""The one lookup over the registry: the `look` tool's schema and
 words, the slip check, the dispatch to the item's ONE read function, the result shape and the slip record.
 
-    look.TOOL_SCHEMA, look.description()       the tool as the conversation role offers it (outcome.py)
+    look.TOOL_SCHEMA, look.description()       the tool as the conversation role offers it
     look.check(slip) -> None | {'refused': <field>, 'allowed': [...]}      pure: no database, nothing read
     look.run(slip, Context(...)) -> Looked      checked, then read with the caller's own client
     look.charge(client, ws, request_id)         the price mark of one request (`request.charged`), the same read
@@ -12,7 +12,7 @@ A slip names one item (department.item), one operation (one, list, total, group)
 allows (`of`, `period`, `filter`, `by`, `top`). A slip that fails the check is refused before anything is read
 (`refused` names the field, `allowed` what that field may hold), so the model can correct it in its second round;
 nothing is guessed. Nothing recorded is `recorded: false` with `why` (none, unavailable, open), never a row and never
-0; a member asking about the owner's private chat gets the same `none` (DESIGN 3.6). `open`: the charges exist and
+0; a member asking about the owner's private chat gets the same `none`. `open`: the charges exist and
 none is settled yet (services/registry/reads.py, the one rule of settled and open).
 
 Figures by reference: with the turn's figure table in its Context, a result's money values are
@@ -21,9 +21,8 @@ model reads them; every result is written by figures.dumps, so no text of a row 
 record keeps the plain figures.
 An item whose rows carry words its own writer did not check (`outside` in stores.json: work.items, whose title and
 answer the work wrote) is outside content: its result is the same JSON as every result (so the truth check reads it by
-its own `look:<item>` table, guard G11) with <, > and & escaped as the outside wrapper escapes them (a planted tag
-closes nothing), its words say what it is (en.json), and the turn that reads it is tainted (`Looked.outside`, CONTRACT
-18.18 K3, O1): the rule of the old board-item lookup, now the item's.
+its own `look:<item>` table) with <, > and & escaped as the outside wrapper escapes them (a planted tag
+closes nothing), its words say what it is (en.json), and the turn that reads it is tainted (`Looked.outside`).
 
 Language-neutral: keys and data (stores.json); the model's words are en.json; nothing here reads the person's words.
 """
@@ -64,7 +63,7 @@ def items() -> dict:
 
 def askable() -> dict:
     """The items a slip may name: every item but those shown, not asked (`look` false: settings.region, carried in
-    every message by the business context, registry design 2.6)."""
+    every message by the business context)."""
     return {k: v for k, v in items().items() if v.get('look', True) is not False}
 
 
@@ -81,7 +80,7 @@ def all_periods() -> list[str]:
 
 
 def schema() -> dict:
-    """The tool's flat, closed input schema (DESIGN 3.5): the enums the provider validates; the per-item rules are
+    """The tool's flat, closed input schema: the enums the provider validates; the per-item rules are
     `check`'s."""
     return {'type': 'object', 'properties': {
         'item': {'type': 'string', 'enum': list(askable())},
@@ -99,7 +98,7 @@ def schema() -> dict:
 
 def description() -> str:
     """The tree as the model reads it: the tool line, each department and its items with what a slip may name, and
-    the rules. Static (the same for every business), so it stays in the cached prefix (DESIGN 2.4)."""
+    the rules. Static (the same for every business), so it stays in the cached prefix."""
     w = words()
     lines = [w['tool']]
     for dept in registry()['departments']:
@@ -146,12 +145,12 @@ def _filter_ok(key: str, value, spec) -> bool:
 
 
 def check(slip) -> dict | None:
-    """Every rule of a slip, before anything is read (DESIGN 3.5). None: the slip may be read; else the refusal."""
+    """Every rule of a slip, before anything is read. None: the slip may be read; else the refusal."""
     if not isinstance(slip, Mapping):
         return _refuse('slip', SLIP_KEYS)
     for key in slip:
         if key not in SLIP_KEYS:
-            # a key the item's own filter names, written beside the slip instead of inside `filter` (S18.311: `what`
+            # a key the item's own filter names, written beside the slip instead of inside `filter` (such as `what`
             # for prices.outside): the refusal says where it goes, so the next round is right, not a second guess
             home = askable().get(slip.get('item')) if isinstance(slip.get('item'), str) else None
             if home is not None and key in (home.get('filter') or {}):
@@ -262,10 +261,10 @@ READ_SHARE = 0.75        # of the lookup's time; the rest shapes the result and 
 
 
 def read(slip: Mapping, ctx: Context) -> dict:
-    """The item's read for a checked slip, with the caller's own client: the body of the result (DESIGN 3.6)."""
+    """The item's read for a checked slip, with the caller's own client: the body of the result."""
     item = items()[slip['item']]
     if ctx.reader != 'conversation' and (item.get('privacy') != 'business' or not item.get('jobs')):
-        return {'recorded': False, 'why': 'none'}          # DESIGN 3.7, ruling 5: no person item for work
+        return {'recorded': False, 'why': 'none'}          # No person item for work
     fn = read_function(item)
     if slip['item'] in ('work.items', 'results.results', 'chats.chats', 'actions.done'):
         fn = functools.partial(fn, for_model=True)
@@ -280,7 +279,7 @@ def read(slip: Mapping, ctx: Context) -> dict:
     if item.get('turn'):
         fn = functools.partial(fn, own_request=ctx.request)      # the answered request is known by id
     if item.get('paged'):
-        # a read that pages through a store stops by the lookup's own time (CHECK-P2-FIX M-2), never after it
+        # a read that pages through a store stops by the lookup's own time, never after it
         import time
         until = ctx.deadline if ctx.deadline is not None else time.monotonic() + read_seconds()
         fn = functools.partial(fn, deadline=until)
@@ -373,9 +372,9 @@ def basis(source: str) -> str | None:
 
 
 def shape(slip: Mapping, body, table=None, zone: str | None = None) -> Looked:
-    """A checked slip's read body as the model reads it (the envelope of DESIGN 3.6; for an `outside` item, escaped
+    """A checked slip's read body as the model reads it (for an `outside` item, escaped
     as outside content is) and its slip record. The run scripts' stand-ins build their results with this same function.
-    `table`: the turn's figure table its money is marked into (S18 - FIGURES-F1; None: not marked)."""
+    `table`: the turn's figure table its money is marked into (None: not marked)."""
     item = items()[slip['item']]
     asked = _args(slip)
     body = dict(body or {'recorded': False, 'why': 'none'})

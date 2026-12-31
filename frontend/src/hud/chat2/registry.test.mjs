@@ -1,4 +1,4 @@
-// S18 - REGISTRY-SLICE-1, the screen's half of cases 3 and 6 (checks/design-registry DESIGN.md Part 4, Slice 1): the
+// The screen's half of the lookup record: the
 // price mark (`request.charged`, read through the registry's costs.charges) and the slip record (`lookup.done`) reach
 // the reply dot from the stream, are in the one contract, and a reload (the same
 // events replayed) shows the same. Nothing recorded draws no cost, never $0.
@@ -82,7 +82,7 @@ test('nothing recorded draws no cost; an open charge says not settled yet; the n
 })
 
 test('every charge open: the answer is recorded false, the dot says not settled yet, never $0', () => {
-  // S18 - REGISTRY-SLICE-1-FIX (M1): the read answers `recorded: false, why: open`; the mark is that answer as it is
+  // The read answers `recorded: false, why: open`; the mark is that answer as it is
   const answer = { recorded: false, why: 'open', open: 1 }
   const e = ev(9, 'request.charged', 'q2', answer)
   assert.deepEqual(problems(e, 'sender'), [])
@@ -97,7 +97,7 @@ test('every charge open: the answer is recorded false, the dot says not settled 
   delete own.cost_usd
   const mixed = reduce([...EVENTS.slice(0, 8), ev(9, 'request.charged', 'q2', own)])
   assert.equal(mixed.ignored, 0)
-  // S18 - WORK-HANDOFF-S1-FIX (M1): the mark is the whole request's, so it names the models of every part
+  // The mark is the whole request's, so it names the models of every part
   assert.deepEqual(costOf(mixed.requests.q2), { usd: null, about: false, open: true,
     models: ['claude-sonnet-5-5', 'claude-opus-5-5'] })
   // an open answer that is not well formed (no count of what is open) is ignored, never drawn as a cost
@@ -112,13 +112,13 @@ test('a malformed note is ignored, never half applied', () => {
   assert.equal(costOf(bad.requests.q1), null)
 })
 
-test('S18 - REGISTRY-SLICE-2: a look of work says the item by its number, or the newest one', () => {
+test('a look of work says the item by its number, or the newest one', () => {
   assert.equal(lookedUpLine(t, { item: 'work.items', op: 'one', asked: { of: '3' } }), 'Looked up: Work > work items, item 3')
   assert.equal(lookedUpLine(t, { item: 'work.items', op: 'one', asked: { of: 'last' } }), 'Looked up: Work > work items, the newest one')
   assert.equal(lookedUpLine(t, { item: 'costs.charges', op: 'one', asked: { of: 'last' } }), 'Looked up: Costs > charges, your last reply')
 })
 
-test('S18 - FIGURES-PRICE-SOURCE: a look of the price table says "Looked up: Prices > AI models and services"', () => {
+test('a look of the price table says "Looked up: Prices > AI models and services"', () => {
   const looked = { item: 'prices.outside', op: 'list', asked: { filter: { what: 'ai_model', class: 'light' } },
     recorded: true, figures: { count: 6, cut: false, rows: 6 } }
   const e = ev(6, 'lookup.done', 'q2', looked)

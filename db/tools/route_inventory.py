@@ -1,7 +1,7 @@
 """The route inventory: every HTTP route and WebSocket of the backend, with how the auth
 gate treats it. Generated from the app itself, so a new route is in the inventory the moment it exists.
 
-    python -m db.tools.route_inventory            # writes docs/evidence/s06/route-inventory.json
+    python -m db.tools.route_inventory            # writes the inventory as JSON
 
 Each entry: method, path, kind (workspace | account | public | admin | callback, from ROUTE_RULES in
 backend/services/auth.py), the path / query / body parameters, the router module, and for public and
@@ -17,13 +17,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / 'backend'
-OUT = ROOT / 'docs' / 'evidence' / 's06' / 'route-inventory.json'
+OUT = ROOT / 'docs' / 'evidence' / 'isolation' / 'route-inventory.json'
 
 
 def fill_path(path: str, name: str, value) -> str:
     """Put `value` into the path parameter `name` of a route path. A typed parameter (`{cid:uuid}`, `{rest:path}`)
     is filled like a plain one: its converter is part of the slot, so a plain replace of `{cid}` finds nothing and the
-    request reaches the router's 404 instead of the gate (S35, N35 of the 10 Dec re-measure)."""
+    request reaches the router's 404 instead of the gate."""
     return re.sub(r'\{' + re.escape(name) + r'(?::[^}]*)?\}', lambda _: str(value), path)
 
 

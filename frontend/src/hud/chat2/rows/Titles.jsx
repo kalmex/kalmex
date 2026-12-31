@@ -1,7 +1,7 @@
-// Titles of the chat drawn as data (moved from the scaffold ChatColumn.jsx, unchanged): a title is never a parameter
+// Titles of the chat drawn as data: a title is never a parameter
 // of t, it is its own isolate inside its slot, closed by titleClosers, so no character of it can move the words after
-// it (CONTRACT 18.95, fix round 3 L1). Described: buttons with fixed words, each with what it is about beside it, one
-// row of the kit's table per item (fix round 3 M1, round 4 L1 and L2).
+// it. Described: buttons with fixed words, each with what it is about beside it, one
+// row of the kit's table per item.
 import { Fragment } from 'react'
 import { Data, Hint, Table, TableRow } from '@kalmex/ui/react'
 import { itemNoteParts, titleClosers } from '../requestState.js'

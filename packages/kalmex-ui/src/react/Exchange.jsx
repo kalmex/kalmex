@@ -1,4 +1,4 @@
-// One exchange of a conversation (S28 - CHAT-EXCHANGE-WINDOW, owner's design session of 6 Dec): ONE glass window per
+// One exchange of a conversation: ONE glass window per
 // question and its answer. The question is the window's title on the start side, two lines at most (a longer question
 // is a control: a tap or Enter shows all of it). Only the saved document gets its own frame in the answer.
 // The foot holds the model and cost.

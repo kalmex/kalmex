@@ -1,13 +1,12 @@
-"""S18 - WORK-ANSWER-RESULTS (level A, private data): a work's report answer saved as a result of its chat, on a
+"""Private data: a work's report answer saved as a result of its chat, on a
 database built with every migration, through the real functions, backend and PostgREST.
 
-    W1  the engine's save of a report answer (the payload the previous release built for it: no
-        title, no chat, no author) through kalmex_work_made_save gives ONE result in History for the work's chat, its
-        author the chat's author, its title the work item's, its answer the report; a replay keeps one
-    W2  each person's report is private like their chat: the owner, an admin and a member each list and reopen only
+    1  a report answer that an earlier version of Kalmex saved gives ONE result in History for the work's chat, its
+        author the chat's author, its title the work item's, its answer the report
+    2  each person's report is private like their chat: the owner, an admin and a member each list and reopen only
         their own (GET /history/results, GET /history/results/{rid}: 404 for another's), and as the signed-in role in
         SQL the view and the table give another's report to nobody
-    W3  shared by its author (POST /history/results/{rid}/share), the business reads it; unshared, nobody again
+    3  shared by its author (POST /history/results/{rid}/share), the business reads it; unshared, nobody again
 Fakes only: no model, no outside service.
 """
 from __future__ import annotations
@@ -16,28 +15,27 @@ import uuid
 
 import pytest
 
-from db.tests.test_b4_planner_db import take
+from db.tests import earlier_work
 from db.tests.test_request_record import as_person, begin, call, db, delegate, team  # noqa: F401
 
 REPORT = '# Wasting less bread\n\nBake to demand.\n\n## Steps\n- Count what is left each day. MARK-{who}'
 
 
 def running(c, t, who):
-    """A quick work item of `who` running in `who`'s own private chat, its inline lease taken: (wid, rid, lease)."""
+    """A quick work item of `who` running in `who`'s own private chat: (wid, rid)."""
     person, chat = t[who], t[f'{who}_chat']
     rid, _ = begin(c, person, t['ws'], chat, f'Write a report {uuid.uuid4().hex[:6]}')
     wid = delegate(c, person, t['ws'], rid, kind='quick', executor='inline')['work_item_id']
-    lease = take(c, t['ws'], 'work', wid, 'inline')['token']
+    lease = earlier_work.hold(c, t['ws'], 'work', wid, 'inline')
     with c.transaction():
         call(c, 'kalmex_work_update', t['ws'], wid, lease, {'state': 'running', 'heartbeat': True})
-    return wid, rid, lease
+    return wid, rid
 
 
-def engine_payload(wid, who):
-    """What the engine sends for a report answer (engine `_save_made` with no document made): the ids from the work
-    item, no title (the work item's own), no chat and no author (the database sets them)."""
+def report_of(wid, title, who):
+    """A report answer as an earlier version saved it: its ids made from the work item, its title the work item's."""
     job = str(uuid.uuid5(uuid.NAMESPACE_URL, f'kalmex:made:{wid}:0'))
-    return {'job_id': job, 'output_id': str(uuid.uuid5(uuid.NAMESPACE_URL, f'kalmex:output:{job}')), 'title': '',
+    return {'job_id': job, 'output_id': str(uuid.uuid5(uuid.NAMESPACE_URL, f'kalmex:output:{job}')), 'title': title,
             'context': {'brief': {'_owner_original_request': 'Write a report'}, 'medium': 'report'},
             'result': {'answer': REPORT.format(who=who), 'format': 'report', 'model': 'claude-opus-5-5'}}
 
@@ -51,15 +49,12 @@ def reports(team):
     out = {}
     with db(s) as c:
         for who in ('owner', 'admin', 'member'):
-            wid, rid, lease = running(c, t, who)
-            m = engine_payload(wid, who)
-            with c.transaction():
-                call(c, 'kalmex_work_made_save', t['ws'], wid, lease, m)
-            with c.transaction():                     # the replay of the same answer path
-                call(c, 'kalmex_work_made_save', t['ws'], wid, lease, m)
+            wid, rid = running(c, t, who)
+            title = c.execute('select title from public.kalmex_work_items where id = %s', (wid,)).fetchone()[0]
+            m = report_of(wid, title, who)
+            earlier_work.save_document(c, t['ws'], wid, m)
             res = c.execute('select id, author_id, conversation_id, title, answer from public.kalmex_chat_results '
                             'where user_id = %s and job_id = %s', (t['ws'], m['job_id'])).fetchall()
-            title = c.execute('select title from public.kalmex_work_items where id = %s', (wid,)).fetchone()[0]
             out[who] = {'wid': wid, 'rid': rid, 'rows': res, 'title': title}
     return t, out
 
@@ -105,19 +100,3 @@ def test_w3_shared_by_its_author_the_business_reads_it_and_unshared_nobody(repor
         r = s.call('POST', f'/history/results/{rid}/share', t['owner'].token, t['ws'], json={'shared': False})
         assert r.status_code == 200, r.text
     assert s.call('GET', f'/history/results/{rid}', t['member'].token, t['ws']).status_code == 404
-
-
-def test_w4_the_payload_cannot_name_another_chat_or_author(reports):
-    """CHECK-WAR L-1 (its plant W2): a save whose payload names another person's chat and author is saved in the work's
-    own chat with the chat's author; the database's values win."""
-    t, _ = reports
-    with db(t['s']) as c:
-        wid, rid, lease = running(c, t, 'owner')
-        m = engine_payload(wid, 'inject')
-        m['context'] = {**m['context'], 'conversation_id': str(t['member_chat']), 'author_id': str(t['member'].user_id),
-                        'turn_id': str(uuid.uuid4())}
-        with c.transaction():
-            call(c, 'kalmex_work_made_save', t['ws'], wid, lease, m)
-        (author, chat), = c.execute('select author_id, conversation_id from public.kalmex_chat_results '
-                                    'where user_id = %s and job_id = %s', (t['ws'], m['job_id'])).fetchall()
-    assert str(author) == str(t['owner'].user_id) and str(chat) == str(t['owner_chat'])

@@ -1,5 +1,5 @@
-"""B3 fix round 3: every id the request record functions accept, from the three places an id must never reach into
-(the independent check of 15 Nov, Y1), as the chat's own author with the test site's grants:
+"""Every id the request record functions accept, from the three places an id must never reach into, as the chat's own
+author with the test site's grants:
 
   another business            a request, work item, output, saved result or handle job of another business
   another member's private    the same of a private chat of another member of this business
@@ -7,8 +7,8 @@
                               but not of the request or chat the call names)
 
 Each id goes into each argument and each JSON path that takes it (kalmex_request_answer's work_item_id;
-kalmex_request_outcome's work.id and work.job_id; kalmex_request_output_add's id, work_item_id, result_id and
-revision_of; the request of an event and the request a retry names; the work item of an update, a note and a stop).
+kalmex_request_outcome's work.id and work.job_id; kalmex_request_output_put's id, work_item_id, result_id and
+revision_of; the request of an event and the request a retry names; the work item of an update).
 Pass: every call is refused as "not found in this business" and nothing of any of the three places changes (no answer,
 output, work item, job or event is written, no state moves). The generated suites cover the same functions with ids
 of another business (test_isolation_negative_suite, one JSON path at a time) and with another member's ids
@@ -23,7 +23,7 @@ import psycopg
 import pytest
 
 from db.tests.test_request_record import (REFUSED, as_person, begin, call, db, delegate, engine,  # noqa: F401
-                                          lease_of, new_chat, team)
+                                          new_chat, team, work_answer)
 
 
 def _result(c, ws, cid, title) -> str:
@@ -44,7 +44,7 @@ def _place(c, person, ws, cid, words) -> dict:
     rid, _ = begin(c, person, ws, cid, words)
     out = delegate(c, person, ws, rid, words[:40], kind='long', executor='worker')
     result = _result(c, ws, cid, words)
-    output = call(c, 'kalmex_request_output_add', ws, rid, {'kind': 'document', 'title': words[:40], 'result_id': result})
+    output = call(c, 'kalmex_request_output_put', ws, rid, {'kind': 'document', 'title': words[:40], 'result_id': result})
     return {'request': rid, 'work': out['work_item_id'], 'job': out['job_id'], 'output': output['id'], 'result': result}
 
 
@@ -67,7 +67,7 @@ def places(team):
         target, _ = begin(c, owner, ws, chat, 'The request the calls name')
         working, _ = begin(c, owner, ws, chat, 'The request whose work runs')
         own = delegate(c, owner, ws, working, 'Own running work', kind='quick', executor='inline')
-        engine(c, ws, own['work_item_id'], {'state': 'running'})        # B4: the engine's write, with its lease
+        engine(c, ws, own['work_item_id'], {'state': 'running'})        # the engine's write, with its lease
         found = {
             'another business': _place(c, team['other'], team['other_ws'], foreign_chat, 'Foreign business research'),
             "another member's private chat": _place(c, member, ws, member_chat, 'Private salary research'),
@@ -83,7 +83,7 @@ def _calls(places, ws) -> list[tuple[str, str, tuple]]:
     for where, p in places['found'].items():
         out += [
             (f'{where}: answer work_item_id', 'kalmex_request_answer',
-             # S18 - TRUTH-SCOPE fix round 1: the B3 answer takes no work answer (`written_by: work`) from a caller; the
+             # the request answer takes no work answer (`written_by: work`) from a caller; the
              # id path is the result's own work item check
              (ws, w, {'kind': 'result', 'text': 'Forged result.', 'work_item_id': p['work']})),
             (f'{where}: outcome work.id', 'kalmex_request_outcome',
@@ -92,15 +92,16 @@ def _calls(places, ws) -> list[tuple[str, str, tuple]]:
             (f'{where}: outcome work.job_id', 'kalmex_request_outcome',
              (ws, t, {'outcome': 'delegate', 'ack': 'On it.', 'work': {'kind': 'long', 'executor': 'worker',
                                                                        'title': 'Taken job', 'job_id': p['job']}})),
-            (f'{where}: output id', 'kalmex_request_output_add', (ws, t, {'kind': 'document', 'title': 'Taken',
+            (f'{where}: output id', 'kalmex_request_output_put', (ws, t, {'kind': 'document', 'title': 'Taken',
                                                                           'id': p['output']})),
-            (f'{where}: output work_item_id', 'kalmex_request_output_add',
+            (f'{where}: output work_item_id', 'kalmex_request_output_put',
              (ws, w, {'kind': 'document', 'title': 'Taken', 'work_item_id': p['work']})),
-            (f'{where}: output result_id', 'kalmex_request_output_add',
+            (f'{where}: output result_id', 'kalmex_request_output_put',
              (ws, t, {'kind': 'document', 'title': 'Taken', 'result_id': p['result']})),
-            (f'{where}: output revision_of', 'kalmex_request_output_add',
+            (f'{where}: output revision_of', 'kalmex_request_output_put',
              (ws, t, {'kind': 'document', 'title': 'Taken', 'revision_of': p['output']})),
-            (f'{where}: event p_request', 'kalmex_request_event', (ws, chat, p['request'], 'notice', {'code': 'probe'})),
+            (f'{where}: event p_request', 'kalmex_request_event_v2',
+             (ws, chat, p['request'], 'notice', {'code': 'probe'}, str(uuid.uuid4()))),
             (f'{where}: begin p_origin_ref (a retry of it)', 'kalmex_request_begin',
              (ws, chat, str(uuid.uuid4()), 'Again please', 'retry', p['request'])),
         ]
@@ -111,11 +112,8 @@ def _calls(places, ws) -> list[tuple[str, str, tuple]]:
                 ('kalmex_request_outcome', (ws, p['request'], {'outcome': 'answer', 'answer': {'text': 'Forged.'}})),
                 ('kalmex_request_fail', (ws, p['request'], {'code': 'forged'})),
                 ('kalmex_request_live', (ws, p['request'], 'answer', 'Forged words', 'conversation')),
-                ('kalmex_request_output_add', (ws, p['request'], {'kind': 'document', 'title': 'Forged'})))]
-            # (an owner stops a member's private work only by the overview's reference, D3: never by its id). B4: the
-            # engine's update is no person's function at all (test_the_engines_update_is_no_persons_function)
-            out += [(f'{where}: work_steer p_work_item', 'kalmex_work_steer', (ws, p['work'], 'Forged note')),
-                    (f'{where}: work_stop p_work_item', 'kalmex_work_stop', (ws, p['work']))]
+                ('kalmex_request_output_put', (ws, p['request'], {'kind': 'document', 'title': 'Forged'})))]
+            # (the engine's update of a work item is no person's function: test_the_engines_update_is_no_persons_function)
     return out
 
 
@@ -123,7 +121,7 @@ def test_every_id_of_another_business_another_members_private_chat_and_another_c
     s, ws, owner = team['s'], team['ws'], team['owner']
     workspaces = [ws, team['other_ws']]
     calls = _calls(places, ws)
-    assert len(calls) == 3 * 9 + 2 * 7
+    assert len(calls) == 3 * 9 + 2 * 5
     passed, through = [], []
     with db(s) as c:
         before = _fingerprint(c, workspaces)
@@ -153,22 +151,20 @@ def test_the_same_calls_with_the_callers_own_ids_go_through(team, places):
     with db(s) as c:
         result = _result(c, ws, chat, 'Own result')
         with as_person(c, owner, ws):
-            first = call(c, 'kalmex_request_output_add', ws, t, {'kind': 'document', 'title': 'Own', 'result_id': result})
-            assert call(c, 'kalmex_request_output_add', ws, t, {'kind': 'document', 'title': 'Own v2',
+            first = call(c, 'kalmex_request_output_put', ws, t, {'kind': 'document', 'title': 'Own', 'result_id': result})
+            assert call(c, 'kalmex_request_output_put', ws, t, {'kind': 'document', 'title': 'Own v2',
                                                                 'revision_of': first['id']})['revision_of'] == first['id']
-            assert call(c, 'kalmex_request_output_add', ws, w, {'kind': 'document', 'title': 'Own work doc',
+            assert call(c, 'kalmex_request_output_put', ws, w, {'kind': 'document', 'title': 'Own work doc',
                                                                 'work_item_id': places['own_work']})['work_item_id']
-            assert call(c, 'kalmex_request_event', ws, chat, t, 'notice', {'code': 'probe'})['seq'] > 0
+            assert call(c, 'kalmex_request_event_v2', ws, chat, t, 'notice', {'code': 'probe'}, str(uuid.uuid4()))['seq'] > 0
             assert call(c, 'kalmex_request_begin', ws, chat, str(uuid.uuid4()), 'Again please', 'retry',
                         t)['state'] == 'received'
-        # B4: the work's result is the engine's, with its lease (kalmex_work_answer)
-        got = call(c, 'kalmex_work_answer', ws, places['own_work'], lease_of(c, ws, places['own_work']),
-                   {'kind': 'result', 'text': 'Own result.'})
-        assert got['state'] == 'done'
+        # the work's result is no caller's: it is written as the work's own answer
+        assert work_answer(c, ws, places['own_work'], {'kind': 'result', 'text': 'Own result.'})['state'] == 'done'
 
 
 def test_the_engines_update_is_no_persons_function(team, places):
-    """B4 (DESIGN 2.3): kalmex_work_update, in both forms, is the server's: a person's call with any id is refused."""
+    """kalmex_work_update, in both forms, is the server's: a person's call with any id is refused."""
     s, ws, owner = team['s'], team['ws'], team['owner']
     with db(s) as c:
         for p in places['found'].values():

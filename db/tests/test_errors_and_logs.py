@@ -1,14 +1,12 @@
-"""Feature 12.1, tests 1, 5 and 6: an error shows its business; the logs answer "what did A do" fast; both
+"""An error shows its business; the logs answer "what did A do" fast; both
 on a clean self-hosted install with no paid service.
 
   1  an error in a request of business A reaches the error tracker (a local Sentry-compatible collector)
      within 60 seconds with its business, person and request id, and 0 secrets or e-mail text in the event;
      with no tracker configured (Core 0, no paid account) the same error is in the local log with the same
-     fields (test 6).
+     fields.
   5  everything A did in the last hour in one search of the local logs (tools/logs/search.py) in under a
      minute; every line has time, business and request id; none of B's lines come back.
-
-Reports: docs/evidence/s11/test-12.1-1-error-shows-its-workspace.json, test-12.1-5-logs-search.json.
 """
 from __future__ import annotations
 
@@ -23,8 +21,8 @@ from unittest.mock import patch
 
 import pytest
 
-from db.tests.s11_evidence import write
-from db.tests.s11_fakes import ROOT, Collector
+from db.tests.job_reports import write
+from db.tests.job_worker_fakes import ROOT, Collector
 
 
 @pytest.fixture
@@ -97,7 +95,7 @@ def test_1_and_6_an_error_shows_its_workspace_and_nothing_secret(app_stack, logs
         logged = [ln for ln in lines(folder) if ln.get('request_id') == rid and ln['level'] == 'ERROR']
         assert logged, 'the error is not in the local log'
         assert logged[0]['workspace'] == ws and logged[0]['person'] == person.user_id
-        # Core 0 with no tracker at all (test 6): the local log alone has it, with the same fields
+        # Core 0 with no tracker at all: the local log alone has it, with the same fields
         logs(None)
         with patch('services.usage.ledger.summary', planted_failure(secret, person.email)):
             r2 = s.call('GET', '/usage', person.token, ws)

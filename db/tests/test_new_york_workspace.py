@@ -1,4 +1,4 @@
-"""Feature 1.3 go / no-go test 1: a workspace set to America/New_York and US dollars.
+"""A workspace set to America/New_York and US dollars.
 
 Against the real backend, PostgREST and a migration-built database (db/tests/appstack.py), outbound
 network closed, no model calls:
@@ -13,8 +13,6 @@ network closed, no model calls:
 2. The daily 09:00 slot of a background job in New York (locale_format.at_local) is 13:00 UTC on Friday
    30 October (EDT) and 14:00 UTC on Monday 2 November (EST), across the US clock change (2026-11-01).
 
-S111: the flows and task reminders the imported product scheduled (and their routes) are gone; their
-checks went with them.
 """
 from __future__ import annotations
 
@@ -70,19 +68,15 @@ def ny(app_stack, closed_network):
     # rows that keep every column at its DATABASE default (the seed above fills every column, which
     # would hide a default naming another business's market, language or currency)
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        c.execute("insert into public.campaigns(user_id) values (%s)", (ws,))
-        c.execute("insert into public.missions(user_id, title, status) values (%s, 'Defaults only', 'active')", (ws,))
-        person = c.execute('insert into public.people(user_id) values (%s) returning id', (ws,)).fetchone()[0]
-        c.execute("insert into public.engagements(user_id, person_id, kind) values (%s, %s, 'list')", (ws, person))
-        c.execute("insert into public.follower_snapshots(user_id, account_id, followers_count) values (%s, 'defaults', 1)", (ws,))
+        c.execute("insert into public.tasks(user_id, title) values (%s, 'Defaults only')", (ws,))
+        c.execute("insert into public.kalmex_customers(user_id, name) values (%s, 'Defaults only')", (ws,))
     # made through the API like the screens make them: a chat, the quiet hours and the spending cap
     assert s.call('POST', '/brain/v2/chats', owner.token, ws).status_code == 201
     assert s.call('PUT', '/background/settings', owner.token, ws,
                   json={'quiet_enabled': True, 'quiet_start': '21:00', 'quiet_end': '08:00'}).status_code == 200
     assert s.call('PUT', '/usage/cap', owner.token, ws, json={'monthly_cap_usd': 120.5}).status_code == 200
     from fastapi.testclient import TestClient
-    return {'s': s, 'owner': owner, 'ws': ws, 'person': str(person),
-            'client': TestClient(s.main.app, raise_server_exceptions=False)}
+    return {'s': s, 'owner': owner, 'ws': ws, 'client': TestClient(s.main.app, raise_server_exceptions=False)}
 
 
 def sample(kind: str, name: str, text: str):
@@ -95,9 +89,16 @@ def test_1_every_response_shows_new_york_and_dollars(ny):
     s, owner, ws, client = ny['s'], ny['owner'], ny['ws'], ny['client']
     view = s.call('GET', '/workspace/settings', owner.token, ws).json()
     assert view['settings']['timezone'] == 'America/New_York' and view['settings']['currency'] == 'USD'
+    from db.tests.test_isolation_accounts import call_stream, streams
     from db.tools.route_inventory import inventory
+    endless = streams(s.main.app)
     for e in inventory(s.main.app):
         if e['method'] != 'GET' or '{' in e['path'] or e['kind'] != 'workspace':
+            continue
+        if e['path'] in endless:                                            # it answers and then stays open
+            status, text, _ = call_stream(s.main.app, e['path'], {'token': owner.token, 'ws': ws})
+            assert status == 200, (e['path'], status, text[:200])
+            sample('API response', f'GET {e["path"]} ({status}), to its first frame', text)
             continue
         r = client.get(e['path'], headers=s.headers(owner.token, ws))
         if e['path'] == '/workspace/settings' and r.status_code == 200:
@@ -131,9 +132,6 @@ def test_1_every_response_shows_new_york_and_dollars(ny):
         money = lf.fmt_money(1234.5)
         sample('money text', 'an amount of the business', money)
         assert money == '$1,234.50', money
-        report = lf.fmt_report_money(99)
-        sample('money text', 'a report total', report)
-        assert report == '$99.00'
     bad = [x for x in SAMPLES if x['hits']]
     print(f'\n[new york] {len(SAMPLES)} samples ({sum(1 for x in SAMPLES if x["kind"] == "API response")} API responses); '
           f'Israel times or shekel amounts found: {len(bad)}')
@@ -158,5 +156,6 @@ def test_9_write_the_samples(ny):
     import os
     from pathlib import Path
     if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
-        out = Path(__file__).resolve().parents[2] / 'docs' / 'evidence' / 's08' / 'test1-api-samples.json'
+        out = Path(__file__).resolve().parents[2] / 'docs' / 'evidence' / 'workspace-settings' / 'test1-api-samples.json'
+        out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps({'samples': SAMPLES}, indent=1), encoding='utf-8')

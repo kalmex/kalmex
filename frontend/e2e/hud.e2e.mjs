@@ -1,9 +1,7 @@
-// Test 6: the HUD is the current product's, whole. The window column (no window covers another or the
-// HUD), the chat composer's camera, folder
-// and model choice (honestly "not connected" while nothing is behind them), every modes-menu item that
-// is not the owner's own, waves (remembered), and the two-sided wake toolbar.
+// Test 6: the HUD of a computer. The welcome of a new person covers nothing of it, the modes menu remembers the waves,
+// and the command deck opens from the Overview panel and closes back to the orb.
 import { test, expect } from '@playwright/test'
-import { newPerson, watchConsole, shot } from './helpers.mjs'
+import { newPerson, welcome, watchConsole, shot } from './helpers.mjs'
 
 test.beforeEach(async ({}, info) => {
   test.skip(info.project.name === 'phone-webkit', 'the HUD is the computer screen; the phone has its own page')
@@ -17,73 +15,35 @@ const box = (page, sels) => page.evaluate((sels) => Object.fromEntries(sels.map(
 })), sels)
 const covers = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
 
-const PARTS = ['[data-hud="work-window"]', '[data-testid="empty-workspace"]', '[data-hud="lamp"]', '[data-orb-ring]', '.orb-status-bar',
-  '[data-testid="logout-btn"]', '[data-testid="chat-menu-btn"]', '[data-testid="work-launcher"]', '[data-testid="orb-mode-toggle"]',
-  '[data-testid="business-switcher"]']
+const PARTS = ['[data-hud="lamp"]', '[data-orb-ring]', '.orb-status-bar', '[data-testid="language-btn"]', '[data-testid="logout-btn"]',
+  '[data-testid="chat-menu-btn"]', '[data-testid="work-launcher"]', '[data-testid="orb-mode-toggle"]']
+const WELCOME = '[data-testid="empty-workspace"]'
 
-test('windows never cover each other or the HUD, with everything open', async ({ page }, info) => {
+test('the welcome of a new person covers no part of the HUD, and its main action can always be reached', async ({ page }, info) => {
   const errors = watchConsole(page)
   await newPerson(page)
-  await page.waitForFunction(() => window.__kalmexHud)
-  // everything that opens: the work center, the workspace's More, the lamp's tiles, then the wake toolbar
-  await page.getByTestId('work-launcher').click()
-  await expect(page.locator('[data-hud="work-window"]')).toBeVisible()
-  await page.getByTestId('empty-workspace').locator('[data-k-more]').click()
-  await expect(page.getByTestId('empty-workspace').getByText(/Nothing here yet/)).toBeAttached()
-  await page.getByTestId('overview-lamp').click()
-  await expect(page.getByTestId('overview-lamp')).toHaveAttribute('aria-expanded', 'true')
+  const card = await welcome(page)
+  await card.locator('[data-k-more]').click()
+  await expect(card.getByText(/Nothing here yet/)).toBeVisible()
   for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }, { width: 1100, height: 700 }]) {
+    const at = `${size.width}x${size.height}`
     await page.setViewportSize(size)
-    await page.waitForTimeout(500)
-    await page.evaluate(() => document.activeElement?.blur())
-    await page.waitForTimeout(800)
-    const all = [...PARTS]
-    const r = await box(page, all)
-    for (const p of all) expect(r[p], `${size.width}x${size.height}: ${p} on screen`).not.toBeNull()
-    // no window covers another window or any HUD part (the HUD's own parts sit as in the current product:
-    // the toolbar's pills flank the status bar, the open lamp's box reaches across)
-    const WINDOWS = PARTS.slice(0, 2)
-    const pairs = [[WINDOWS[0], WINDOWS[1]], ...WINDOWS.flatMap((w) => PARTS.slice(2).map((x) => [w, x]))]
-    for (const [a, b] of pairs) expect(covers(r[a], r[b]), `${size.width}x${size.height}: ${a} covers ${b}`).toBe(false)
-    for (const p of all) expect(r[p].bottom, `${size.width}x${size.height}: ${p} inside the screen`).toBeLessThanOrEqual(size.height)
-    // a window cut short by the column scrolls inside: its main action is still there to reach
-    const start = page.getByTestId('empty-workspace').getByRole('button', { name: 'Start a conversation' })
+    await page.waitForTimeout(1300)
+    const r = await box(page, [WELCOME, ...PARTS])
+    for (const p of [WELCOME, ...PARTS]) {
+      expect(r[p], `${at}: ${p} on screen`).not.toBeNull()
+      expect(r[p].bottom, `${at}: ${p} inside the screen`).toBeLessThanOrEqual(size.height)
+    }
+    for (const p of PARTS) expect(covers(r[WELCOME], r[p]), `${at}: the welcome covers ${p}`).toBe(false)
+    // a window cut short by its column scrolls inside: its main action is still there to reach
+    const start = card.getByRole('button', { name: 'Start a conversation' })
     await start.scrollIntoViewIfNeeded()
     await expect(start).toBeInViewport()
     const b = await start.boundingBox()
-    expect(b.y + b.height, `${size.width}x${size.height}: the main action stays above the corner controls`).toBeLessThanOrEqual(r['[data-testid="work-launcher"]'].top)
-    if (size.width === 1100) await shot(page, `${info.project.name}-6-windows-1100-all-open`)
+    expect(b.y + b.height, `${at}: the main action stays above the corner controls`).toBeLessThanOrEqual(r['[data-testid="work-launcher"]'].top)
+    await shot(page, `${info.project.name}-6-welcome-${size.width}`)
   }
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.waitForTimeout(400)
-  await shot(page, `${info.project.name}-6-windows`)
   expect(errors, 'console errors').toEqual([])
-})
-
-test('the chat composer keeps camera, folder and model choice, and says plainly what is not connected', async ({ page }, info) => {
-  await newPerson(page)
-  await page.goto('/chat')
-  await expect(page.locator('[data-hud="root"][data-mode="chat"]')).toBeVisible()
-  const order = await page.evaluate(() => ['chat-camera', 'chat-attach', 'chat-folder', 'chat-input', 'chat-model', 'chat-send']
-    .map((id) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect().left ?? null))
-  expect(order.every((x) => x !== null), 'camera, attach, folder, text, model and send are all there').toBe(true)
-  expect([...order].sort((a, b) => a - b), 'in the copied order').toEqual(order)
-  await page.getByTestId('chat-camera').click()
-  await expect(page.locator('.k-toast')).toContainText('The camera is not connected yet')
-  // the notice rises above the composer: it never hides what the person is typing
-  const r = await box(page, ['.k-toast.is-on', '[data-testid="chat-input"]', '[data-testid="chat-send"]'])
-  expect(r['.k-toast.is-on'].bottom).toBeLessThanOrEqual(Math.min(r['[data-testid="chat-input"]'].top, r['[data-testid="chat-send"]'].top))
-  await page.getByTestId('chat-folder').click()
-  await expect(page.locator('.k-toast')).toContainText('Working folders are not connected yet')
-  // the quick select: this chat's models from GET /models, and All models
-  await page.getByTestId('chat-model').click()
-  const model = page.getByTestId('chat-model-popover')
-  await expect(model).toBeVisible()
-  await expect(model).toContainText('Replies')
-  await shot(page, `${info.project.name}-6-model`)
-  await page.keyboard.press('Escape')
-  await expect(model).toHaveCount(0)
-  await expect(page.getByTestId('chat-model')).toBeFocused()
 })
 
 test('the modes menu remembers waves', async ({ page }, info) => {
@@ -106,20 +66,6 @@ test('the modes menu remembers waves', async ({ page }, info) => {
   await menu.getByTestId('mode-brain').click()
   await expect(page.getByTestId('models-window')).toBeVisible()
   await page.keyboard.press('Escape')
-})
-
-test('the main screen has no big bottom buttons: chat opens from the small icon row', async ({ page }) => {
-  await newPerson(page)
-  await page.waitForFunction(() => window.__kalmexHud)
-  await page.evaluate(() => document.activeElement?.blur())
-  await page.keyboard.press('Space')
-  await page.waitForTimeout(400)
-  await expect(page.locator('[data-hud="toolbar"], [data-hud="toolbar-language"]')).toHaveCount(0)
-  await page.getByTestId('chat-menu-btn').click()
-  await expect(page.getByTestId('chat2-input')).toBeFocused()
-  await expect(page.getByTestId('chat2-input')).toHaveValue('')
-  await expect(page.getByTestId('chat2-request')).toHaveCount(0)
-  await expect(page.locator('[data-hud="root"][data-mode="chat"]')).toBeVisible()
 })
 
 test('the orb is the main screen; the command deck is opened from the Overview tile', async ({ page }) => {
@@ -150,4 +96,32 @@ test('the orb is the main screen; the command deck is opened from the Overview t
   await expect(page.locator('[data-hud="root"][data-mode="chat"]')).toBeVisible()
   await page.getByTestId('chat-close').click()
   await expect(page.locator('[data-hud="root"][data-mode="main"]')).toBeVisible()
+})
+
+test('words typed right after New chat go out in the new chat, also while the page still looks for the last one', async ({ page }) => {
+  await newPerson(page)
+  await page.goto('/chat')
+  await expect(page.getByTestId('chat2-input')).toBeVisible()
+  await page.waitForTimeout(1500)
+  // a slow server: the last chat is found before the new one is made
+  const later = (ms) => async (route) => { await new Promise((done) => setTimeout(done, ms)); await route.continue().catch(() => {}) }
+  await page.route('**/history/resume*', later(3000))
+  let made
+  await page.route('**/brain/v2/chats', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    await new Promise((done) => setTimeout(done, 5000))
+    const answer = await route.fetch()
+    made = (await answer.json()).conversation_id
+    return route.fulfill({ response: answer })
+  })
+  const went = []
+  page.on('request', (r) => { const chat = r.method() === 'POST' && r.url().match(/chats\/([^/]+)\/requests$/); if (chat) went.push(chat[1]) })
+  await page.goto('/chat', { waitUntil: 'commit' })
+  await page.getByRole('button', { name: 'Chat menu' }).click()
+  await page.getByRole('button', { name: 'New chat', exact: true }).or(page.getByRole('menuitem', { name: 'New chat' })).first().click()
+  await page.getByTestId('chat2-input').fill('hello from the new chat')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('[data-k-exchange]').last()).toContainText('hello from the new chat', { timeout: 20_000 })
+  await expect(page.getByTestId('chat2-input')).toHaveValue('')
+  expect(went).toEqual([made])
 })

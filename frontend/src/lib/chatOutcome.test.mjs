@@ -1,4 +1,4 @@
-// Opening one chat has one outcome and one set of words (S14 - CHAT-TRASH-LAND-FIX, check M2; rules 6 and 17).
+// Opening one chat has one outcome and one set of words.
 //   1. chatOutcome: open (the head), in my trash, not found, or not known, from the one head read and my trash
 //   2. one reader: no screen file reads a chat's head itself; every opener goes through lib/chatOutcome.js
 //   3. one wording: every screen that opens a single chat draws a gone chat only with components/ChatOutcome.jsx, and
@@ -110,16 +110,18 @@ test('one wording: every opener draws a gone chat only with ChatOutcome, in the 
   }
 })
 
-// ------------------------------------------------------------------ every reader of a chat item, found (check M3)
+// ------------------------------------------------------------------ every reader of a chat item, found
 // The doors are the backend's own: every OBJECT_RULES entry of backend/services/auth.py whose table the chat trash's
-// read policies cover, in the database's start file and every migration. A web app file that names one of those paths
+// read policies cover, in the database's start file and the migrations after it. A web app file that names one of those paths
 // with an id is a reader of a chat item; it is found here, never listed.
 const REPO = join(SRC, '..', '..')
 export function doorPrefixes() {
-  const policies = ['baseline', 'migrations'].flatMap(part => readdirSync(join(REPO, 'supabase', part))
-    .filter(name => name.endsWith('.sql')).map(name => readFileSync(join(REPO, 'supabase', part, name), 'utf8'))).join('\n')
+  const files = part => readdirSync(join(REPO, 'supabase', part)).filter(name => name.endsWith('.sql')).sort()
+  const start = files('baseline').at(-1)                                // what stands in it is what is there; the files before it are history
+  const policies = [['baseline', start], ...files('migrations').filter(name => name.slice(0, 14) > start.slice(0, 14)).map(name => ['migrations', name])]
+    .map(([part, name]) => readFileSync(join(REPO, 'supabase', part, name), 'utf8')).join('\n')
   const covered = new Set([...policies.matchAll(/create policy chat_trash_select on public\.(\w+)/gi)].map(m => m[1]))
-  assert.ok(covered.size >= 38, `${covered.size} tables with the chat trash's read policy`)
+  assert.ok(covered.size >= 26, `${covered.size} tables with the chat trash's read policy`)
   const auth = readFileSync(join(REPO, 'backend', 'services', 'auth.py'), 'utf8')
   const rules = [...auth.matchAll(/\('([^']+)', '(\w+)', '(\w+)'\)/g)].filter(m => covered.has(m[3])).map(m => m[1])
   const out = new Set()
@@ -137,8 +139,8 @@ export function readers(files = sources().map(rel), text = read) {
   return files.filter(f => !f.startsWith('previews/') && named.some(re => re.test(text(f))))
 }
 // words a screen would show for a missing item (a client's words reach the person only through en.json keys, which
-// the wording test above reads; a screen file's own string is shown as it is)
-const SAYS_MISSING = /['"`][^'"`\n]*(not[ _]?found|deleted|no longer|is gone|does not exist|isn't available)[^'"`\n]*['"`]/i
+// the wording test above reads, so the key of a t() call is no such word; a screen file's own string is shown as it is)
+const SAYS_MISSING = /['"`][^'"`\n]*(not[ _]?found|\bdeleted\b|no longer|is gone|does not exist|isn't available)[^'"`\n]*['"`]/i
 
 export function readerProblems(files, text = read) {
   const problems = []
@@ -147,7 +149,7 @@ export function readerProblems(files, text = read) {
     const src = text(f)
     for (const line of src.split('\n')) {
       if (!/\.jsx$/.test(f) || /^\s*(\/\/|\*|\/\*)/.test(line)) continue
-      if (SAYS_MISSING.test(line)) problems.push(`${f}: says a missing chat item in its own words: ${line.trim().slice(0, 90)}`)
+      if (SAYS_MISSING.test(line.replace(/\bt\(['"`][\w.]+['"`]/g, 't('))) problems.push(`${f}: says a missing chat item in its own words: ${line.trim().slice(0, 90)}`)
     }
     if (/[^\w.]404\b/.test(src.replace(/\/\/[^\n]*/g, '')) && !/import \{[^}]*\bisUnavailable\b[^}]*\} from '[^']*chatOutcome\.js'/.test(src)) {
       problems.push(`${f}: decides a chat item's 404 itself (lib/chatOutcome.js isUnavailable decides it)`)

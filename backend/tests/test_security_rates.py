@@ -29,7 +29,7 @@ def test_business_fallback_has_person_business_and_time_bounds():
 
 
 def signin_client(address):
-    # a public route counted by the gate's public bucket (S87 - SECURITY-LAND: the password route counts its own tries
+    # a public route counted by the gate's public bucket (the password route counts its own tries
     # in security_rates.SIGN_IN, so these edge tests use another public pre-sign-in route, the token check)
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -241,7 +241,7 @@ def test_signin_policy_has_prefix_total_and_retry_after():
 
 
 def test_a_silent_database_at_the_gate_is_an_answer_the_screen_can_read(monkeypatch):
-    """14 Dec: the sign-in check waited for a silent database and the request ended with no answer at all; the home
+    """Seen on 14 Dec: the sign-in check waited for a silent database and the request ended with no answer at all; the home
     stood empty. Now it is a 503 with Retry-After, and another fault is still raised as it was."""
     import httpx
     from services.auth import AuthGate

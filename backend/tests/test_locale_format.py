@@ -1,4 +1,4 @@
-"""The one formatting helper (services/locale_format.py, feature 1.3): times and money in the ACTIVE
+"""The one formatting helper (services/locale_format.py): times and money in the ACTIVE
 workspace's settings, never in a hard-coded zone or currency.
 
 A New York / US dollar business and a Jerusalem / shekel business (the existing one, which counts in
@@ -44,17 +44,13 @@ def test_same_instant_in_new_york_and_jerusalem():
     instant = utc(2026, 10, 24, 12, 0)
     assert lf.fmt_time(instant, NY) == '08:00'
     assert lf.fmt_time(instant, JLM) == '15:00'
-    assert lf.utc_offset(instant, NY) == 'UTC-04:00'
-    assert lf.utc_offset(instant, JLM) == 'UTC+03:00'
-    assert lf.iso_local(instant, NY) == '2026-10-24T08:00:00-04:00'
-    assert lf.iso_local(instant, JLM) == '2026-10-24T15:00:00+03:00'
     assert lf.fmt_datetime(instant, NY) == '24 Oct 2026, 08:00'
     assert lf.fmt_datetime(instant, NY, with_zone=True) == '24 Oct 2026, 08:00'
     assert lf.fmt_datetime(instant, JLM_EN, with_zone=True) == '24 Oct 2026, 15:00'
     # late evening in New York is already tomorrow in Jerusalem
     late = utc(2026, 10, 24, 23, 30)
-    assert lf.local_day(late, NY) == date(2026, 10, 24)
-    assert lf.local_day(late, JLM) == date(2026, 10, 25)
+    assert lf.to_local(late, NY).date() == date(2026, 10, 24)
+    assert lf.to_local(late, JLM).date() == date(2026, 10, 25)
     # both read the same instant back
     assert lf.to_local(instant, NY) == lf.to_local(instant, JLM) == instant
 
@@ -79,7 +75,7 @@ def test_the_active_workspace_answers(workspace):
     workspace(timezone='Asia/Jerusalem', currency='ILS', report_currency='USD')
     assert lf.zone_label(language='en') == 'Jerusalem time'
     assert lf.currency() == 'ILS' and lf.report_currency() == 'USD'
-    assert lf.fmt_money(350, compact=True) == '₪350' and lf.fmt_report_money(94.5) == '$94.50'
+    assert lf.fmt_money(350, compact=True) == '₪350'
 
 
 def test_workspace_zone_tzinfo_follows_the_active_workspace(workspace):
@@ -117,11 +113,8 @@ def test_wall_clock_round_trip():
     for instant in (utc(2026, 10, 30, 13, 0), utc(2026, 11, 2, 14, 0), utc(2027, 3, 14, 7, 30),
                     utc(2026, 7, 1, 23, 59, 30)):
         for settings in (NY, JLM):
-            digits = lf.wall_clock(instant, settings)
-            assert digits.tzinfo is None
+            digits = lf.to_local(instant, settings).replace(tzinfo=None)
             assert lf.from_wall_clock(digits, settings) == instant
-    assert lf.wall_clock(utc(2026, 8, 24, 9, 0), JLM) == datetime(2026, 8, 24, 12, 0)
-    assert lf.wall_clock(utc(2026, 11, 2, 14, 0), NY) == datetime(2026, 11, 2, 9, 0)
     assert lf.from_wall_clock(datetime(2026, 11, 2, 9, 0), NY) == utc(2026, 11, 2, 14, 0)
     # the repeated autumn hour reads as its first occurrence
     assert lf.from_wall_clock(datetime(2026, 11, 1, 1, 30), NY) == utc(2026, 11, 1, 5, 30)
@@ -153,7 +146,7 @@ def test_fmt_money_yen_has_no_decimals_and_signs():
 
 
 def test_one_rounding_rule_with_the_web_app_halves_away_from_zero():
-    """The server and the web app round shown amounts the same way (S08 verification, test 1: JPY
+    """The server and the web app round shown amounts the same way (JPY
     1,234.5 was 1,234 here and 1,235 in the web app); both read the cases from one file."""
     import json
     cases = json.loads((Path(__file__).resolve().parents[2] / 'frontend' / 'src' / 'lib' / 'roundingCases.json')
@@ -171,7 +164,6 @@ def test_money_defaults_to_the_workspace_currency():
     assert lf.sign(settings=NY) == '$' and lf.sign(settings=JLM) == '₪'
     assert lf.currency(JLM) == 'ILS' and lf.report_currency(JLM) == 'USD'
     assert lf.report_currency(NY) == 'USD'
-    assert lf.fmt_report_money(94.5, JLM_EN) == '$94.50'
     assert lf.money_word(1, 'USD', NY) == 'dollar' and lf.money_word(2, 'USD', NY) == 'dollars'
     assert lf.money_word(2, 'ILS', JLM) == 'שקלים'
     assert lf.money_word(3, 'XYZ', NY) == 'XYZ'
@@ -187,19 +179,14 @@ def test_known_code_reads_signs_and_aliases(text, code):
     assert lf.known_code(text) == code
 
 
-def test_known_code_unknown_and_pattern_lists():
+def test_known_code_unknown():
     assert lf.known_code('') is None and lf.known_code('tennis') is None and lf.known_code('XYZ') is None
-    signs = lf.currency_signs()
-    assert all(s in signs for s in '$₪€£¥')
-    words = lf.currency_words()
-    assert {'USD', 'ILS', 'NIS', 'shekels', 'dollars'} <= set(words)
-    assert len(words[0]) >= len(words[-1])       # longest first, for patterns
 
 
 # ------------------------------------------------------------------ the model's "now" line
 
 def test_model_stamp_names_no_zone_and_no_country():
-    """Owner, 9 Dec: Kalmex never names a time zone. The model is given the local time only, so it has none to repeat."""
+    """Seen in use, 9 Dec: Kalmex never names a time zone. The model is given the local time only, so it has none to repeat."""
     ny = lf.model_stamp(NY)
     jlm = lf.model_stamp(JLM)                    # English month names even in a Hebrew workspace
     for line in (ny, jlm):

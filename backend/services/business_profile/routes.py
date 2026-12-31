@@ -1,4 +1,4 @@
-"""Workspace routes for feature 3.3."""
+"""Workspace routes of the business profile."""
 
 from uuid import UUID
 

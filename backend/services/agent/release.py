@@ -54,7 +54,7 @@ async def release_field(text: str | ModelText, *, question: str = '', short: boo
     figure shows as missing. `missing` receives the figures nothing gave, for the note to the model."""
     if scope is None:
         from services.agent.fields import field_scope
-        # `tz`, `now`: the caller's business snapshot (S18 - BUSINESS-READ: the release reads no clock of its own)
+        # `tz`, `now`: the caller's business snapshot (the release reads no clock of its own)
         scope = field_scope(question, tz=tz, now=now)
     release = await field(text, scope, short=short)
     if missing is not None:
@@ -155,8 +155,7 @@ class Release:
 
     def accepted_text(self) -> ReleasedText:
         """The text actually released, including any code-written notices. It carries `own_from`, where Kalmex's own
-        lines start (None: the model's words only), so the history can give the model its own words alone (S18 -
-        FIX-ANSWER-RULE-CONFIRM)."""
+        lines start (None: the model's words only), so the history can give the model its own words alone."""
         out = ReleasedText(self.said)
         out.own_from = self.own_at
         return out
@@ -298,7 +297,7 @@ __all__ = ['Release', 'release_field']
 def _warm() -> None:
     """The reader's tables (the value grammar with every generated currency form, the money grammar, the zone tables)
     are built in a background thread when the release is first imported, so the first reply of a process does not
-    build them inside its unit budget or before its done (FIGURES-F1: the money stage reads every unit)."""
+    build them inside its unit budget or before its done (the money stage reads every unit)."""
     from services.agent.evidence import values
     values.warm()
 

@@ -2,12 +2,11 @@ import { announceAiChange } from './aiState.js'
 import { refusalOf } from '../backend/refusal.js'
 // The model router through the shell's backend client (it names the person and the
 // open business on every request).
-//
 //   createModelsClient({ backend })
 //   client.models()                       -> the provider lists: { providers, models, can_change, cost_currency }
 //   client.refresh()                      -> the same view after reading every provider's model list again
-// client.view(chat)                     -> the one model setting as both model screens show it (GET /models, S10 -
-// MODEL-SELECTOR-M4): { role, manages, chat, chat_author, providers, kinds:
+// client.view(chat)                     -> the one model setting as both model screens show it (GET /models):
+//                                          { role, manages, chat, chat_author, providers, kinds:
 //                                            [{ kind, honoured, quick, levels, values, recommended, reference, resolved,
 //                                            rows: { model: { why, ready, refused, warnings } },
 //                                            quick_models }], models: [{ id, label, provider, class, prices, cost,
@@ -18,11 +17,12 @@ import { refusalOf } from '../backend/refusal.js'
 // client.closeMoved(id)                 -> one of the mover's notices closed by its reader:
 //                                            { id, seen }
 //   client.usage()                        -> this month's spending: { spent_usd, reserved_usd, cap_usd, cost_currency }
-// client.local()                        -> the Local model block (owners and admins, S118): { self_hosted,
+// client.local()                        -> the Local model block (owners and admins): { self_hosted,
 //                                            default_address, address, model, name, jobs, saved }
-//   client.localDetect(address)           -> { state: 'found' | 'nothing' | 'refused', code, runtime, models,
-//                                            other, count, cloud_left_out }
-//   client.localSave(address, model)      -> the block after saving (a model the server does not list is refused)
+//   client.localDetect(address, key)      -> { state: 'found' | 'nothing' | 'refused' | 'key', code, runtime, models,
+//                                            other, count, cloud_left_out }; key: the server answers only with its key
+//   client.localSave(address, model, key) -> the block after saving (a model the server does not list is refused). `key`
+//                                            in both: the one typed for this very address
 //   client.localRemove()                  -> the block after removing the caller's own model (every role may)
 //   client.localKeySave(key)              -> the block after storing the caller's own key: { key_set: true }, never
 //                                            the key itself (owners and admins)
@@ -32,7 +32,6 @@ import { refusalOf } from '../backend/refusal.js'
 //                                           while the check of this exact model stands) or their cloud fallback box
 //   client.localTest()                    -> the caller's own saved model: { ok: true, reply, first_word_seconds,
 //                                            words_per_second, ... } or { ok: false, error: { code, detail } }
-//
 // Errors throw Error { status, code, message, details }.
 
 const send = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -69,8 +68,8 @@ export function createModelsClient({ backend }) {
     closeMoved: (id) => call(`/models/moves/${encodeURIComponent(id)}/seen`, { method: 'POST' }),
     usage: () => call('/usage'),
     local: () => call('/ai/local'),
-    localDetect: (address) => call('/ai/local/detect', send('POST', { address })),
-    localSave: (address, model) => call('/ai/local', send('PUT', { address, model: model || null })),
+    localDetect: (address, key) => call('/ai/local/detect', send('POST', { address, ...(key ? { key } : {}) })),
+    localSave: (address, model, key) => call('/ai/local', send('PUT', { address, model: model || null, ...(key ? { key } : {}) })),
     localRemove: () => call('/ai/local', { method: 'DELETE' }),
     localKeySave: (key) => call('/ai/local/key', send('PUT', { key })),
     localKeyRemove: () => call('/ai/local/key', { method: 'DELETE' }),

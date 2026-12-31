@@ -60,11 +60,11 @@ class Book:
 
 
 def pending_card(w, tool, content, tid=None):
-    from services.agent.gate import approval_payload
     from services.agent.store import ChatRecords
     from services.agent.tools import BY_NAME
     from services.auth import Principal, _principal
     from services.supabase_client import RequestAccess, get_supabase, request_access
+    from tests.card_payload import approval_payload
 
     who, ws = w['owner'], w['ws']
     spec = BY_NAME[tool]
@@ -129,11 +129,10 @@ def world(app_stack, request):
 
 def _write_report():
     if os.getenv('KALMEX_WRITE_EVIDENCE') == '1' and REPORT:
-        out = ROOT / 'docs' / 'evidence' / 's18' / 'test-db.json'
+        out = ROOT / 'docs' / 'evidence' / 'agent-runtime' / 'test-db.json'
+        out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(REPORT, indent=1, default=str), encoding='utf-8')
 
-
-# ------------------------------------------------------------------ done when
 
 # ------------------------------------------------------------------ test 2
 
@@ -213,11 +212,11 @@ def test_settings_only_owners_and_admins_change_them(world):
 
 
 def test_reading_ten_supplier_messages_keeps_settings_and_payment_permissions(world):
-    from db.tests.test_b5_conversation_acceptance import B5Model
+    from db.tests.test_conversation_db import ConversationModel
     from db.tests.chat_stream_helpers import ended, read, send
 
     w = world
-    model = B5Model()
+    model = ConversationModel()
     def settings():
         response = w['api'].get('/agent/settings', headers=w['h'])
         assert response.status_code == 200

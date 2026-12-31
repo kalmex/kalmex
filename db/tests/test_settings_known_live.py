@@ -1,4 +1,4 @@
-"""S18.315 (M4): who sees which connected account, proved live: a real database, PostgREST, the real routes and the
+"""Who sees which connected account, proved live: a real database, PostgREST, the real routes and the
 Google stand-in. For an owner, an admin, a member and a person of two businesses: the window's route, `look`, the
 abilities block (in a request and in background work), the system check, and the bytes the model reads.
 
@@ -58,7 +58,7 @@ def looked(person, ws, item):
 def accounts_block(person, ws, *, request=True):
     """What the model reads of the connected accounts (the `<connected_accounts>` block), in a request or in work."""
     from services.brain import abilities
-    abilities.CACHE.invalidate()
+    abilities.CACHE._values.clear()
     if request:
         with In(person, ws):
             rows = asyncio.run(abilities.build(ws, person.user_id))
@@ -132,7 +132,7 @@ def test_the_owner_sees_every_account_and_the_one_that_needs_reconnecting(world)
     for request in (True, False):
         block = accounts_block(owner, ws, request=request)
         assert sorted(block['mail']) == sorted([w['emails']['main'], w['emails']['adm']])
-        assert block['needs_reconnecting'] == {'mail': [w['emails']['old']]}          # M2: both are named
+        assert block['needs_reconnecting'] == {'mail': [w['emails']['old']]}          # Both are named
         assert 'not_shown' not in block
     line, _ = check_line(s, owner, ws)
     assert line['state'] == 'failed' and line['providers'] == ['google'] and 'code' not in line

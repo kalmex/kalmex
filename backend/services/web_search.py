@@ -233,7 +233,6 @@ def anthropic_sources(content) -> list[dict]:
 
 
 OPENAI_TOOL = {'type': 'web_search'}
-OPENAI_PROMPT = ANTHROPIC_PROMPT
 
 
 _OPENAI_TAG = re.compile(r'(?<=[?&])utm_source=openai(?:&|(?=#|$))')
@@ -305,9 +304,9 @@ GOOGLE_SEARCH_FEE_KEY = 'google:search_grounding'
 
 
 def google_search_enabled() -> bool:
-    """The one data switch of Google's search (brain/data/models.json search.google_search_enabled). OFF until the
-    owner decides how Kalmex shows Google's Search Suggestions and keeps Grounded Results (checks/any-provider/
-    GOOGLE-SEARCH-TERMS.md): the adapter refuses to run while it is off, whatever the setting says."""
+    """The one data switch of Google's search (brain/data/models.json search.google_search_enabled). OFF until it
+    is decided how Kalmex shows Google's Search Suggestions and keeps Grounded Results: the adapter
+    refuses to run while it is off, whatever the setting says."""
     from services.brain import estimate
     return bool(estimate.table()['search'].get('google_search_enabled', False))
 
@@ -396,7 +395,7 @@ def located_query(query):
 
 @dataclass
 class AnthropicSearch:
-    """Anthropic's server-side web search through the model router, the path S18 used: the business's own
+    """Anthropic's server-side web search through the model router, with the business's own
     Anthropic key from the vault (the router reads it; `key` only marks that it exists), the router's request
     log, and the transport meter, whose reservation includes the search allowance. Work applies its mode's search
     settings. Ordinary chat uses the search setting resolved for its conversation."""
@@ -636,7 +635,7 @@ class SearchKeyMissing(NotConnected):
 def _configuration(workspace_id):
     """[(company, key)] in the order they are asked: the one the business chose and its fallback, a search company it has
     a key of, then every AI company it has a key of whose models can search, the setting's own first. Google's search
-    stays out while it is switched off (ANY-PROVIDER, part F)."""
+    stays out while it is switched off."""
     from services.ai import catalog
     from services.connections import connection
     from services.feature_flags import flag_on
@@ -874,7 +873,7 @@ def answer_problems(answer: str, results: list[dict], question: str = '', *, req
     known_days = _calendar_days(raw + ' ' + ' '.join(str(r.get('checked_at', '')) for r in results))
     plain = _without_known_days(DATES.sub(' ', without_times), known_days)
     # Dates never justify money or percentages. Totals may use an explicit count in the question and
-    # a price from one snippet, as S18 already permits arithmetic grounded in one record.
+    # a price from one snippet, as arithmetic grounded in one record is already permitted.
     strict = _figures(' '.join(prose[a.at:a.end] for a in figures.amounts(prose)[0]) + ' ' +
                       ' '.join(re.findall(r'\d[\d,.]*\s*(?:%|percent\b|אחוז)', prose, re.I)))
     counts = {n for n in _figures(DATES.sub(' ', question)) if n == int(n) and 1 <= n <= 100}   # the question's own
@@ -885,27 +884,6 @@ def answer_problems(answer: str, results: list[dict], question: str = '', *, req
     for n in sorted(unknown):
         problems.append(f'unsupported search figure: {n}')
     return problems
-
-
-def restored_result(content, tool: str | None = None):
-    """The research a tool result of a checkpoint holds, as the search or the page read returned it. `tool` is the
-    tool of the call that result answers: a result that says it is another tool's is not taken."""
-    import json
-    try:
-        envelope = json.loads(content)
-    except (ValueError, TypeError):
-        return None
-    if not isinstance(envelope, dict) or (tool is not None and envelope.get('source_tool') != tool):
-        return None
-    data = envelope.get('data')
-    if (envelope.get('source_tool') == 'web_search' and envelope.get('available', True)
-            and isinstance(data, dict) and data.get('searched')):
-        return data
-    if (envelope.get('source_tool') == 'browse_page' and envelope.get('available', True) and isinstance(data, dict)
-            and data.get('url') and data.get('content')):
-        from services.page_reader import as_research
-        return as_research(data)              # a page read before the background job went on
-    return None
 
 
 def history(ctx, record_id: str = '', query: str = '', limit: int = 20, offset: int = 0) -> dict:

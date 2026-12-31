@@ -1,4 +1,4 @@
-// S10.33 point 8h: the words under the orb name the model that answers a new chat, of any provider or this computer.
+// The words under the orb name the model that answers a new chat, of any provider or this computer.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { orbModelWords } from './modelChoice.js'

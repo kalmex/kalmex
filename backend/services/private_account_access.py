@@ -5,7 +5,7 @@ require_owner(workspace_id, account, person_id=None) is the one door to every pr
 door, connectors/google_tools.allowed, the metrics reader and any future one): it judges the run's author, the
 person the running context carries (every run carries its author: services/tenancy.run_as_author, entered by the
 auth gate for a request, by the engine for a piece of work, by the worker and background_run for a job and a
-repeated request; S23 - CONNECTIONS-LIST fix 2), with that person's role in the business read now
+repeated request), with that person's role in the business read now
 (services/tenancy.author_role_now, the one reader). A run with no author is refused, never taken for the
 owner; staff seats (admin, member) never read the owner's mailbox, calendars, drafts or files.
 """

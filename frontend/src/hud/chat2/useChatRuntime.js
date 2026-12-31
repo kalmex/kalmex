@@ -1,4 +1,4 @@
-// The one source of the chat screen's rows (chat screen slice 1, DESIGN 4.1): the open chat, the runtime's stream folded
+// The one source of the chat screen's rows: the open chat, the runtime's stream folded
 // into its state (requestState.js), the outbox of everything this screen sends (requestStream.js createOutbox, read
 // through useSyncExternalStore, never copied), the warm ping, the Checking line of the newest message, the orb's chat
 // signal and the activity the orb and status bar read. Every press acts only as the look of its
@@ -36,8 +36,9 @@ const CHARGE_READS = 3
 const CHARGE_AGAIN_MS = 4000
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 
-/** The places that post on a request's row, each a look of `outgoing.js` (B5-OUT2): the ask, the stream's failed line,
- *  the work line's Stop, the plan card. `offered` is what the stream allows there; the look adds what this screen sent. */
+/** The places that post on a request's row, each a look of `outgoing.js`: the ask, the stream's failed line,
+ *  the work line's Stop, the plan card. `offered` is what the stream allows there; the look adds what this screen
+ *  sent. */
 export function placesOf(state, req, out, me) {
   const view = viewOf(state, req.id, { me, items: out.live, ended: out.ended })
   const options = choicesOf(state, req.id, { me })
@@ -67,6 +68,7 @@ export function useChatRuntime({ backend, delivery = NO_OPTIONS, me }) {
   const [leaving, setLeaving] = useState(false)
   const [made, setMade] = useState(null)
   const starting = useRef(null)
+  const finding = useRef(null)                  // the look for the chat to open first, while it lasts
   const [target, setTarget] = useState(null)
   // the chat's head: undefined while it is read, then the head or null (none)
   const [head, setHead] = useState(undefined)
@@ -110,7 +112,7 @@ export function useChatRuntime({ backend, delivery = NO_OPTIONS, me }) {
   // the chat to open first: the person's newest own chat, else a new chat on the runtime
   useEffect(() => {
     if (cid) return
-    const controller = new AbortController()
+    const controller = finding.current = new AbortController()
     const { signal } = controller
     headOf.current.changed = false
     ;(async () => {
@@ -193,7 +195,7 @@ export function useChatRuntime({ backend, delivery = NO_OPTIONS, me }) {
   // the stream is read as facts after every step (a fact read again changes nothing)
   useEffect(() => { if (outbox) outbox.observe(state) }, [state, outbox])
 
-  // S18 - WORK-HANDOFF-S1-FIX (M1): the cost shown about a request is the settled ledger total of the whole request.
+  // The cost shown about a request is the settled ledger total of the whole request.
   // The stream's own mark (`request.charged`) is written when the conversation ends, before a work it started runs, so
   // once a work answered the runtime reads the same one read for it (GET /brain/v2/requests/{rid}/charge: services/
   // registry/look.py charge, the registry's costs.charges, services/usage/ledger.py request_cost), once per request in
@@ -250,7 +252,7 @@ export function useChatRuntime({ backend, delivery = NO_OPTIONS, me }) {
   // the stream's first frame says the runtime holds nothing of this chat while its head counts saved messages
   const oldChat = !!head && (head.has_messages || Number(head.message_count) > 0) && newest === 0 && !rows.length && !outboxRows.length
   const readOnly = !!head && head.can_write === false
-  // THE one readiness of the composer and of `actions.send` (C1): 'no' (the chat cannot take words: the stream refused
+  // THE one readiness of the composer and of `actions.send`: 'no' (the chat cannot take words: the stream refused
   // it, an old chat, another person's), 'wait' (not known yet: the chat is being opened, its head read, its stream's
   // first frame not in; a press is held and goes out once it is 'yes'), 'yes'. The screen reads only this value.
   const known = !!outbox && head !== undefined && (newest !== null || status === 'reconnecting')
@@ -331,6 +333,8 @@ export function useChatRuntime({ backend, delivery = NO_OPTIONS, me }) {
       setTarget(null)
       setMade(null)
       setLeaving(true)
+      // the person wants a new chat: the one still looked for would open first and take the words typed for the new one
+      finding.current?.abort()
       const mine = starting.current = {}
       try {
         const id = await createChat()
@@ -342,6 +346,7 @@ export function useChatRuntime({ backend, delivery = NO_OPTIONS, me }) {
       } catch {
         if (starting.current !== mine) return true
         setLeaving(false)
+        if (!cid) setOpening(n => n + 1)                      // no new chat and none open: the last one is looked for again
         return false
       }
     },

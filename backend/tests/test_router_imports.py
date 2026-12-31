@@ -1,18 +1,7 @@
-"""EVERY ROUTER MUST BE IMPORTABLE, OR THERE IS NO SERVER.
+"""Every router can be imported. One wrong name in one import stops the whole server, not only its own part.
 
-2026-08-29. routers/money.py did `from routers.auth import current_user`. It lives in services.auth.
-Railway deployed it, uvicorn could not load the app, and EVERY endpoint went down - chat, the desk,
-the mail round, all of it - because of one wrong module name in one new file.
-
-⚠ WHY NOTHING CAUGHT IT: fastapi is not installed on the machine this was written on, so the router
-cannot simply be imported here. That is exactly the gap this file fills - it reads the imports
-STATICALLY, with no dependency on the packages being present, and asks one question of each:
-
-    does the name this file imports actually exist in the module it names?
-
-A wrong module name, a renamed function, a helper that moved - all of them look like this, and all of
-them take the whole server down rather than just their own feature. The blast radius is what earns
-this a guard: a broken endpoint is a bug, a broken import is an outage.
+Read without importing anything, so no package is needed: does every name that a file imports from our own modules
+exist in the module it names?
 
 Run:  python tests/test_router_imports.py
 """

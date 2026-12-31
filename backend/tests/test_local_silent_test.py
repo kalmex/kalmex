@@ -12,7 +12,7 @@ RIGHT = "17\nPlease come and meet us at 10:30."
 
 @pytest.mark.parametrize('replies, asked, explains', [(['', RIGHT], 2, True), ([RIGHT], 1, True), (['', ''], 2, False), (['Screen 17.\nNo.'], 1, False)])
 def test_a_silent_reply_is_asked_once_more(monkeypatch, replies, asked, explains):
-    seen = SimpleNamespace(reachable=True, lists=lambda m: True, digest=lambda m: 'd', runtime='ollama', thinks=lambda m: True)
+    seen = SimpleNamespace(reachable=True, locked=False, lists=lambda m: True, digest=lambda m: 'd', runtime='ollama', thinks=lambda m: True)
     setup = SimpleNamespace(model='local:qwen3.5:9b', address='http://127.0.0.1:11434/v1', allowed=True)
     left, kept = list(replies), []
 

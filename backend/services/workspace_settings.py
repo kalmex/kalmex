@@ -38,7 +38,7 @@ BUSINESS_FIELDS = {
     'legal_name': 120, 'about': 2000, 'industry': 120, 'address': 300, 'city': 120, 'phone': 40,
     'email': 320, 'website': 300, 'tax_id': 40, 'team_size': 20,
 }
-# basics chosen from a list, never typed (the owner's design rule): the stored key is one of these
+# basics chosen from a list, never typed: the stored key is one of these
 BUSINESS_CHOICES = {'team_size': ('just_me', '2_5', '6_20', '21_50', 'over_50')}
 WEEK_STARTS = defaults.WEEK_STARTS
 EMAIL = re.compile(r'^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,63}$')
@@ -124,16 +124,16 @@ def from_row(workspace_id: Optional[str], row: Optional[dict]) -> Settings:
     conns = row.get('connections') if isinstance(row.get('connections'), dict) else {}
     country = defaults.location_country(row.get('country'))
     business_clean = {k: v for k, v in business.items() if k in BUSINESS_FIELDS and isinstance(v, str)}
-    # a business saved before the structured address: its one line is the street (nothing is lost)
+    # an address saved as one line only (through the basics): the line is the street (nothing is lost)
     stored_address = row.get('address')
     address = addresses.read(stored_address)
     if isinstance(stored_address, dict) and stored_address.get('country') and not address.get('country'):
-        # Do not print a retired country from the legacy, preformatted copy of a structured address.
+        # Do not print a retired country from the preformatted copy of a structured address.
         business_clean.pop('address', None)
         if address:
             business_clean['address'] = addresses.one_line(address)[:BUSINESS_FIELDS['address']]
     if not address:
-        address = addresses.from_legacy(business_clean, country)
+        address = addresses.from_line(business_clean, country)
     recipients = tuple(r for r in (row.get('report_recipients') or []) if isinstance(r, str) and EMAIL.match(r))
     return Settings(
         workspace_id=workspace_id,

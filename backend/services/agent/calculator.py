@@ -1,4 +1,4 @@
-"""Exact sums for the agent (BRAIN-ABILITIES): totals, shares, percentages, dates and amounts of money.
+"""Exact sums for the agent: totals, shares, percentages, dates and amounts of money.
 
     calculator.calculate('add_percent(1250 * 3, 18)', currency=code)  ->  {'result': '4425.00', 'exact': True, ...}
 
@@ -412,49 +412,11 @@ def numbers_in(expression: str) -> list[Decimal]:
     return found                        # a written percentage gives its own number and a 100 (FREE)
 
 
-def _operands(expression: str) -> list[Decimal]:
-    """The numbers an expression is worked out from (numbers_in), without the number of decimal places a `round`
-    is asked for: a way of writing the result, not a figure it is worked out from."""
-    try:
-        expr = _prepare(expression)
-        tree = _parse(expr)
-    except CalcError:
-        return []
-    places = set()
-    for node in ast.walk(tree):
-        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'round'
-                and len(node.args) == 2 and isinstance(node.args[1], ast.Constant)):
-            places.add(id(node.args[1]))
-    found = []
-    for node in ast.walk(tree):
-        if id(node) in places:
-            continue
-        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
-            text = (ast.get_source_segment(expr, node) or '').replace('_', '')
-            try:
-                found.append(Decimal(text))
-            except InvalidOperation:
-                continue
-    return found
-
-
 def _key(n) -> Decimal:
     return Decimal(str(round(n, 6))).normalize()
 
 
 AMOUNT_KINDS = ('number', 'money', 'percent', 'quantity')     # identifiers, dates, times, years, ordinals are none
-
-
-def person_amounts(person_words: str, lang: str = 'en', *, tz: str | None = None, now=None) -> list:
-    """(kind, amount) of every amount the person gave in this request, read by the values reader (typed numbers,
-    money, percents, quantities; spelled whole numbers from the language file); never an identifier, a date, a time,
-    a year or an ordinal. `tz`, `now`: the caller's business snapshot (S18 - BUSINESS-READ: no clock of its own)."""
-    from services.agent.evidence import values
-    clock = {'tz': tz} if tz else {}
-    out = [(v.kind, _key(v.amount)) for v in values.values_in(str(person_words or ''), lang, **clock, now=now)
-           if v.kind in AMOUNT_KINDS and v.amount is not None]
-    out += [('number', _key(n)) for n in values.spelled_amounts(str(person_words or ''), lang)]
-    return out
 
 
 def amounts_with_units(text: str, lang: str = 'en') -> list:

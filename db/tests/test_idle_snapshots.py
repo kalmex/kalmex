@@ -15,6 +15,7 @@ def test_two_workers_one_durable_claim_and_a_due_schedule(app_stack, monkeypatch
     monkeypatch.setattr(worker, 'HANDLERS', {kind: (None, False)})
     a, b = worker.Worker(worker_id='a'), worker.Worker(worker_id='b')
     with psycopg.connect(app_stack.stack.dsn(), autocommit=True) as db:
+        cid = app_stack.call('POST', '/brain/v2/chats', owner.token, ws).json()['conversation_id']
         jid = db.execute("insert into public.kalmex_jobs(id,user_id,kind,request) values(gen_random_uuid(),%s,%s,'test') returning id",
                          (ws, kind)).fetchone()[0]
 
@@ -22,8 +23,8 @@ def test_two_workers_one_durable_claim_and_a_due_schedule(app_stack, monkeypatch
                    "on conflict(session_id) do update set last_seen=now()", (owner.claims['session_id'],))
 
         async def race():
-            db.execute("insert into public.loops(user_id,loop_key,deleted_at,enabled) "
-                       "values (%s,'idle-test',now()-interval '29 days',false)", (ws,))
+            db.execute("insert into public.kalmex_conversation_sources(id,user_id,conversation_id,name,sha256,mime,deleted_at) "
+                       "values (gen_random_uuid(),%s,%s,'idle-test',repeat('a',64),'text/plain',now()-interval '29 days')", (ws, cid))
             early = await a.tick(beat=True, maintain=False, dispatch=True, claim=False)
             assert ws not in early['dispatch']['members']
             db.execute("update kalmex_private.session_activity set last_seen=now()-interval '4 minutes' "
@@ -35,10 +36,10 @@ def test_two_workers_one_durable_claim_and_a_due_schedule(app_stack, monkeypatch
             # Python and PostgreSQL can report different milliseconds for the same instant.
             from services.background.schedules import _with_expired_records
             cutoff = datetime.now(timezone.utc) - timedelta(days=30)
-            db.execute("update public.loops set deleted_at=%s where user_id=%s", (cutoff, ws))
+            db.execute("update public.kalmex_conversation_sources set deleted_at=%s where user_id=%s", (cutoff, ws))
             with service_scope('job:dispatcher'):
                 assert await _with_expired_records([ws]) == {ws}
-            db.execute("update public.loops set deleted_at=now()-interval '30 days' where user_id=%s", (ws,))
+            db.execute("update public.kalmex_conversation_sources set deleted_at=now()-interval '30 days' where user_id=%s", (ws,))
             results = await asyncio.gather(*(
                 w.tick(beat=True, maintain=True, dispatch=True, claim=True) for w in (a, b)))
             assert [r['job']['id'] for r in results if r['job']] == [str(jid)]

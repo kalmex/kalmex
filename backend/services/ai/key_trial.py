@@ -1,4 +1,4 @@
-"""The test call of a saved key (S10.33 point 8g). Saving a key says nothing about it working: one real, smallest possible
+"""The test call of a saved key. Saving a key says nothing about it working: one real, smallest possible
 answer with the provider's cheapest ready model does (a list of models proves the key, not the credit). The call goes through
 the router, so it is in the usage list with its cost (feature `ai.key_test`); its word is stored in ai_provider_health, the one
 record every later real call updates too. Never a key value in a log or a result."""

@@ -6,7 +6,7 @@ in the same database as the job, and its receipt is recorded after. If the worke
 the job runs again and finds the record:
 
     from services.background.actions import outside_action
-    receipt = await outside_action(f'reminder:{task_id}:{slot}', 'telegram', send, lookup=None)
+    receipt = await outside_action(f'reminder:{task_id}:{slot}', 'mail', send, lookup=None)
 
   - `call(key)` does the action; the key doubles as the provider's idempotency key where it has one;
   - `lookup(key)` (optional) asks the provider whether an action with that key already happened and

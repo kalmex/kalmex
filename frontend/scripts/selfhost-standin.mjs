@@ -1,5 +1,5 @@
-// A self-hosted Kalmex in one process, for the browser tests of the AI key setup and the chat's no-key and talk-only lines
-// (S10.33 parts E2 to E5). One origin like the Compose web service: the built app, /runtime-config.js (which makes the app a
+// A self-hosted Kalmex in one process, for the browser tests of the AI key setup and the chat's lines without a working AI
+// One origin like the Compose web service: the built app, /runtime-config.js (which makes the app a
 // self-hosted one), /supabase/* (the local sign-in stand-in) and /api/* (the account and business routes of
 // scripts/local-backend.mjs plus the routes below). Nothing real is called: a key is judged by its words (starts with
 // "bad": rejected, "down": unreachable, "nocredit": accepted, then the first answer says no credit), a model server by the
@@ -274,6 +274,7 @@ export function createStandIn({ port = 5201, web = 'http://localhost:5180', auth
       if (url.startsWith('/__dev/')) return upstream(`http://127.0.0.1:${authPort}`, req, res, url)
       return upstream(web, req, res, url)
     })
+    server.keepAliveTimeout = 0      // as in local-auth.mjs
     await new Promise((r) => server.listen(port, '127.0.0.1', r))
     return { port, close: async () => { await new Promise((r) => server.close(r)); await authServer.close() }, auth: authServer }
   }

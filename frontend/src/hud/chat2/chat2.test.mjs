@@ -1,4 +1,4 @@
-// The new chat's state and stream reader (brain redesign B3): events in, state out; applying an event twice changes
+// The new chat's state and stream reader: events in, state out; applying an event twice changes
 // nothing; text only at its offset; the one answer only from answer.committed; the reader reconnects from its cursor
 // after a drop, after `again`, after a gap and after 45 s without a byte, and every event and character arrives once.
 import test from 'node:test'
@@ -9,7 +9,8 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { applyEvent, applyText, columnRows, confirmationOf, initialState, reduce } from './requestState.js'
 import { BUDGET, createOutbox, followChat } from './requestStream.js'
-import { testClock } from './deliveryFakes.mjs'      // a clock the test moves (fix round 5: the outbox's time is its budget's)
+import { REACH_PATH } from '../../lib/serverReach.js'
+import { testClock } from './deliveryFakes.mjs'      // a clock the test moves (the outbox's time is its budget's)
 // every event from the one contract-valid fake: it refuses an event the screen would ignore
 import { ev } from './eventFakes.mjs'
 
@@ -106,7 +107,7 @@ test('text is applied only at its offset; a gap asks for a reconnect; committed 
 })
 
 test('after a hand-off the ack is drawn once: late words of the conversation never come back under it', () => {
-  // the frame order the check of B3 found on the server (X1): the conversation's words sent again at 0 after the ack
+  // a frame order the server can send: the conversation's words sent again at 0 after the ack
   const ack = 'I will search the tenders now.'
   const feed = [
     ev(1, 'request.received', 'r1', { message: 'Find tenders', request_seq: 1 }),
@@ -231,12 +232,13 @@ test('the stall rule: 45 s without a byte ends the connection and the reader ask
   assert.ok(calls >= 2, `reconnected after the stall (calls ${calls})`)
 })
 
-test('a message sent while offline waits in the outbox, unposted, and is posted with its id when the browser is online', async () => {
+test('a message sent while the server is gone waits in the outbox, unposted, and is posted with its id when the browser is online', async () => {
   const posted = []
   const clock = testClock()
   let offline = true
   let back
   const backend = { request: async (path, init) => {
+    if (offline) throw new TypeError('Failed to fetch')
     const body = JSON.parse(init.body)
     posted.push(body.id)
     return { status: 202, json: async () => ({ request_id: body.id, writer: 'started' }) }
@@ -255,8 +257,58 @@ test('a message sent while offline waits in the outbox, unposted, and is posted 
   outbox.stop()
 })
 
+test('the browser says offline and the server answers, as one on this computer does: two messages go out at once and are answered', async () => {
+  const posted = []
+  const clock = testClock()
+  const backend = { request: async (path, init) => {
+    if (path === REACH_PATH) return { ok: true, status: 200 }
+    const body = JSON.parse(init.body)
+    posted.push(body.id)
+    return { status: 202, json: async () => ({ request_id: body.id, writer: 'started' }) }
+  } }
+  const outbox = createOutbox({ storage: null, backend, cid: 'c1', sleep: clock.sleep, now: clock.now, offline: () => true, online: () => new Promise(() => {}) })
+  const first = outbox.send('Cedar')
+  await clock.settle()
+  assert.deepEqual(posted, [first])
+  const second = outbox.send('Birch')
+  await clock.pass(60000)
+  assert.deepEqual(posted, [first, second], 'each once')
+  assert.equal(outbox.waiting().length, 0)
+  outbox.stop()
+})
+
+test('without a server a message waits, is sent once when the server is back though the browser still says offline, and one taken back is never sent', async () => {
+  const posted = []
+  const clock = testClock()
+  let gone = 'refuses'                 // 'refuses': no connection; 'hangs': no answer at all; 'broken': a gateway without its server
+  const backend = { request: async (path, init) => {
+    if (gone === 'hangs') return new Promise(() => {})
+    if (gone === 'broken') return { ok: false, status: 502 }
+    if (gone) throw new TypeError('Failed to fetch')
+    if (path === REACH_PATH) return { ok: true, status: 200 }
+    posted.push(JSON.parse(init.body).id)
+    return { status: 202, json: async () => ({ request_id: posted.at(-1), writer: 'started' }) }
+  } }
+  const outbox = createOutbox({ storage: null, backend, cid: 'c1', sleep: clock.sleep, now: clock.now, offline: () => true, online: () => new Promise(() => {}) })
+  const taken = outbox.send('Never mind'), kept = outbox.send('Hello')
+  await clock.pass(20000)
+  gone = 'hangs'
+  await clock.pass(20000)
+  gone = 'broken'
+  await clock.pass(20000)
+  assert.deepEqual(outbox.items().map(i => [i.id, i.status, i.posts, i.message]), [[taken, 'waiting', 0, 'Never mind'], [kept, 'waiting', 0, 'Hello']],
+    'both wait with their words, and no try is counted: nothing was sent')
+  outbox.discard(taken)
+  gone = ''
+  await clock.pass(6000)
+  assert.deepEqual(posted, [kept])
+  await clock.pass(60000)
+  assert.deepEqual(posted, [kept], 'once')
+  outbox.stop()
+})
+
 test('a message with an unknown outcome is posted once, one refused as busy again within its budget; then it is shown failed', async () => {
-  // S18.347: a 503 that does not say the writer never started may hide a paid call, so only the person sends it again;
+  // A 503 that does not say the writer never started may hide a paid call, so only the person sends it again;
   // a 429 was refused before the writer. Then the screen shows it failed with Retry and Remove
   for (const [status, allowed] of [[503, 1], [429, 4]]) {
     const clock = testClock()
@@ -275,7 +327,7 @@ test('a message with an unknown outcome is posted once, one refused as busy agai
   // offline for longer than the budget's time: failed, never posted
   const clock = testClock()
   let posts = 0
-  const outbox = createOutbox({ storage: null, backend: { request: async () => { posts += 1; return { status: 202 } } }, cid: 'c1',
+  const outbox = createOutbox({ storage: null, backend: { request: async (path) => { if (path === REACH_PATH) throw new TypeError('Failed to fetch'); posts += 1; return { status: 202 } } }, cid: 'c1',
     sleep: clock.sleep, now: clock.now, online: () => new Promise(() => {}), offline: () => true })
   outbox.send('Later')
   await clock.pass(BUDGET.lifeMs)
@@ -286,7 +338,7 @@ test('a message with an unknown outcome is posted once, one refused as busy agai
 
 test('every word of the new chat comes from the translation file, and only kit parts draw its rows', () => {
   const src = screenSource()
-  // the shell's words and the column's own text file (B5 P4a, P4A-SPEC.md 2) once it exists
+  // the shell's words and the column's own text file once it exists
   const own = join(HERE, 'locales', 'en.json')
   const en = { ...JSON.parse(readFileSync(join(HERE, '..', '..', 'shell', 'i18n', 'locales', 'en.json'), 'utf8')),
     ...(existsSync(own) ? JSON.parse(readFileSync(own, 'utf8')) : {}) }

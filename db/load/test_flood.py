@@ -1,8 +1,8 @@
-"""Feature 12.1, tests 2 and 6, STRICT: flooding one business for five minutes does not slow the others.
+"""STRICT: flooding one business for five minutes does not slow the others.
 
 This is the full test, on a machine of its own: `python tools/check.py --only flood` locally and the CI job
 "flood" (its own runner). It is not part of the whole check's shared steps: on a shared, busy machine other
-work slows B by itself (VERIFY-2.md, item 4). The whole check runs the short version instead
+work slows B by itself. The whole check runs the short version instead
 (db/tests/test_rate_limits_isolation.py: B against its own baseline under the same load, many samples, and
 every route over the limit).
 
@@ -20,7 +20,7 @@ Pass: A gets 429; at least 95% of B's requests during the flood within 20% of B'
 (its p95 in the quiet seconds), and 0 errors. Also: B cannot count requests against A (the function's
 guard), and the counters are not reachable through the REST API at all.
 
-Report: docs/evidence/s11/test-12.1-2-flood.json (with KALMEX_EVIDENCE_DIR).
+A report is written when KALMEX_EVIDENCE_DIR is set.
 """
 from __future__ import annotations
 
@@ -37,8 +37,8 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 import pytest
 
-from db.tests.s11_evidence import write
-from db.tests.s11_fakes import BACKEND, worker_env
+from db.tests.job_reports import write
+from db.tests.job_worker_fakes import BACKEND, worker_env
 
 LIMIT = 120         # requests a minute for the business in this test
 WARMUP_REQUESTS = 60  # one minute of normal traffic per business, spanning a rate window
@@ -76,7 +76,7 @@ def server(app_stack):
         s.bind(('127.0.0.1', 0))
         port = s.getsockname()[1]
     env = worker_env(KALMEX_RATE_LIMITS='1', KALMEX_RATE_BUSINESS_RPM=LIMIT, KALMEX_RATE_PERSON_RPM=LIMIT,
-                     KALMEX_LOG_DIR='-')
+                     KALMEX_LOG_DIR='-', ALLOWED_ORIGIN='http://localhost:5173')     # the start asks for it
     proc = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', str(port),
                              '--no-access-log'], cwd=BACKEND, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f'http://127.0.0.1:{port}'

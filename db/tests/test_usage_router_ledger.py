@@ -1,16 +1,14 @@
-"""Feature 2.3 with S10's model router: every model call lands in the usage ledger with its job type and model.
+"""With the model router, every model call lands in the usage ledger with its job type and model.
 
 The router (services/ai/router.py) runs every call inside usage_tag(feature=..., specialist='model_router:<job
 type>'); the usage meter (services/usage/meter.py) reserves and settles each attempt. Here a business with keys
-asks the router (router.run on the model its caller gave, S10 - MODEL-SELECTOR-M3) for both kinds it serves (search
-and pictures), on each provider, and once a provider refuses; the provider is S10's fake
+asks the router (router.run on the model its caller gave) for both kinds it serves (search
+and pictures), on each provider, and once a provider refuses; the provider is a fake
 (db/tests/ai_router_fakes.py, each provider's own answer shape) behind the REAL metered transport: the backend's
 HTTP client is a plain httpx.AsyncHTTPTransport, the meter wraps it as in production, and only the network
 underneath is the fake. For every request of the router's log there is one ledger row with the same business,
 provider, model, job type (specialist model_router:<job type>) and cost from the one price table
 (services/ai/models.json); the refused request is in the ledger as $0, measured.
-
-Report: docs/evidence/s11/test-2.3-8-router-calls-in-the-ledger.json (with KALMEX_EVIDENCE_DIR).
 """
 from __future__ import annotations
 
@@ -21,7 +19,7 @@ import httpx
 import psycopg
 
 from db.tests.ai_router_fakes import HOSTS, FakeProviders
-from db.tests.s11_evidence import write
+from db.tests.job_reports import write
 
 KEYS = {'ANTHROPIC_API_KEY': 'fake-anthropic-key-for-tests', 'OPENAI_API_KEY': 'fake-openai-key-for-tests',
         'GOOGLE_API_KEY': 'fake-google-key-for-tests'}

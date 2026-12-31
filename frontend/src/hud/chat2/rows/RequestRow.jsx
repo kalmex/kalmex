@@ -1,10 +1,10 @@
-// One request of the chat: ONE exchange window (S28 - CHAT-EXCHANGE-WINDOW, owner's picks of 6 Dec; the kit's
+// One request of the chat: ONE exchange window (the kit's
 // Exchange). The person's words are the window's title on the start side; Kalmex's answer fills its body in plain
 // document type (its words, a document card, the status line of its work, a part asking approval, a failure).
 // Only the document card has a frame. The foot holds the reply dot
 // (model and cost). Copy and Share sit beside the speaker. Every row is drawn from the runtime's state (requestState.js) and the outbox's
 // looks (outgoing.js) only; a control that posts is drawn only from the look of its place and acts only as that look
-// says. The test ids of tools/acceptance/SELECTORS.md sit on these elements.
+// says. The test ids the screen checks read sit on these elements.
 import { ActionCards } from './ActionCards.jsx'
 import { RunningLine, StopFailed, runsBehind } from '../Running.jsx'
 import { UserPicture } from '../UserPicture.jsx'
@@ -60,7 +60,7 @@ const COLUMN = { display: 'flex', flexDirection: 'column', gap: '12px' }
 // the person's words inside the window's title (the kit's Exchange folds them to two lines; a tap shows them all)
 const USER_LINE = { display: 'inline', whiteSpace: 'pre-wrap' }
 
-/** The reply slot the Checking line sits in (the owner's ruling): the room of one line of words, so the first words
+/** The reply slot the Checking line sits in: the room of one line of words, so the first words
  *  take its place without moving the composer or the earlier windows. */
 function ReplySlot({ children, end, ...rest }) {
   return (
@@ -107,14 +107,14 @@ const GUIDE_WINDOWS = new Map(Object.entries({
   'security-methods': 'security:methods', work: 'work', chats: 'chats', 'chat-trash': 'chats:trash',
 }))
 
-/** Under a talk-only answer (S10.33 E5): the button to the screen of the picked entry and "Add a key". Server-built.*/
+/** Under a talk-only answer: the button to the screen of the picked entry and "Add a key". Server-built.*/
 function GuideActions({ notes, workspaceRole, t, cloud: cloudKey }) {
   const note = (notes || []).find(n => n && n.key === 'local.guide')
   const cloud = note?.window ? null : cloudKey         // a cloud model already answered: the button only opens the window
   const { open: openPlace } = usePlaces()
   const [sent, setSent] = useState(null)               // null, 'sending', 'sent', 'failed': the server decides "once"
   if (!note) return null
-  // "Do this with a cloud model" (E5 point 6): shown when a cloud key works; the press asks the server, which sends the
+  // "Do this with a cloud model": shown when a cloud key works; the press asks the server, which sends the
   // stored message once (the same press again, in this tab or another, is the same request)
   const press = async () => {
     setSent('sending')
@@ -224,7 +224,7 @@ function Committed({ line, openItem, me, onConnections, cloud, workspaceRole, re
   const notices = reconnectNotices((answer.notes || []).filter(n => n?.key === 'work.connection_notice').map(n => n.notice))
   const refused = answer.kind === 'cannot' && notices.length > 0
   // the first document's saved result, read once: its card shows it, and when the answer's words begin with it (a
-  // work's report saved as its result) the card stands for the report: only what follows it is drawn (DECISIONS Q1)
+  // work's report saved as its result) the card stands for the report: only what follows it is drawn
   const firstId = documents.length && typeof documents[0][1].result_id === 'string' ? documents[0][1].result_id : null
   const first = useResult(backend, firstId)
   const job = jobEndedOf(answer)?.action_id
@@ -332,7 +332,7 @@ export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOp
       backend={backend} documents={documents} rt={rt} place={rt.cid} chat={mine ? rt.cid : null} ownResult={mine} retry={view !== 'failed' && failed?.buttons.includes('retryRequest') ? () => act.retry(req) : null} />
   ) : null
   if (row.late) {
-    // the notice of a late result (owner ruling of 26 Nov): its answer stands under its own question; here only a line
+    // the notice of a late result: its answer stands under its own question; here only a line
     // that jumps to it
     if (checking) return null
     return (
@@ -514,7 +514,7 @@ export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOp
 }
 
 /** An item at its own outbox row (its request is not in the stream yet): the person's line with "Sending" (or the
- *  Checking line by the owner's ruling), or the error card with Retry and Remove. */
+ *  Checking line), or the error card with Retry and Remove. */
 export function UnconfirmedRow({ look, checking, rt, t, backend }) {
   const item = look.of
   const sending = look.line === 'sending'
@@ -525,7 +525,7 @@ export function UnconfirmedRow({ look, checking, rt, t, backend }) {
         pictures={(item.pictures || []).map(id => ({ id, name: '' }))} />}>
       <div data-testid="chat2-outbox" data-request-id={item.id} data-state={sending ? 'sending' : failed ? 'not_sent' : 'ended'} style={COLUMN}>
         {sending ? (
-          // the owner's Checking ruling: a message of this composer says nothing for 1,200 ms, then Checking (with Remove)
+          // a message of this composer says nothing for 1,200 ms, then Checking (with Remove)
           checking ? <ReplySlot data-testid="chat2-sending-line" end={checking.visible
             ? <ItemButtons item={item} buttons={look.buttons} onResend={rt.actions.resend} onDiscard={rt.actions.discard} t={t} /> : null}>
             <CheckingLine visible={checking.visible} t={t} />

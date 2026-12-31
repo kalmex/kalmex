@@ -1,16 +1,16 @@
-"""S123 - LIVE-L1 (S18 - LIVE-CHANNEL-DESIGN, slice L1), cases 4 and 7: the order of the notes and what their lock
-costs, on a database built in the real order: every migration up to the one before the notes, a run, then the notes'
-migration, the same run again.
+"""Cases 4 and 7: the order of the notes, on the finished database and on one built in the real order (every migration up
+to the one before the notes, a run, then the notes' migration, the same run again), and there what their lock costs.
 
     case 4   order: two chats of one business write 200 events each from two connections at once; for every person
              the numbers are 1..n with no gap, and a reader polling during the run never sees n+1 before n
     case 7   locks: db/tools/lock_order.py passes; every note trigger is deferred; under case 4's load the p95 time of
-             kalmex_request_event is within 5 ms of the same run before the migration (both numbers in
-             docs/evidence/live/l1-locks.json when KALMEX_WRITE_EVIDENCE=1)
+             kalmex_request_event is within 5 ms of the same run before the migration (both numbers are
+             written when KALMEX_WRITE_EVIDENCE=1)
 
 The load: owner A, admin C and member M; chat X is A's private chat, chat Y is A's chat shared with the business. Each
-of two connections appends `approval.opened` events to its own chat through public.kalmex_request_event (one call, one
-transaction, as the server calls it), timed from the call to its commit. Each event writes actions.waiting and
+of two connections appends `approval.opened` events to its own chat (one call, one transaction, as the server calls it),
+timed from the call to its commit: through public.kalmex_request_event_v2, and on the database of that time through the
+public.kalmex_request_event it had. Each event writes actions.waiting and
 work.items notes: X's for A (and a blind work.items note for C), Y's for all three.
 """
 from __future__ import annotations
@@ -30,13 +30,13 @@ import pytest
 from db import migrate
 
 ROOT = Path(__file__).resolve().parents[2]
-BEFORE = '20261124120100'          # the newest migration before the notes (registry slice 1's guards)
+BEFORE = '20261124120100'          # the newest migration before the notes
 AFTER = '20261124130000'           # the notes' own migration (later migrations are not part of this measure)
 NOTES = 'supabase/migrations/20261124130000_live_notes.sql'      # not in every copy of the source: then only case 4, finished database
 LOAD = 200
 WARM = 20
 LIMIT_MS = 5.0
-EVIDENCE = ROOT / 'docs' / 'evidence' / 'live' / 'l1-locks.json'
+EVIDENCE = ROOT / 'docs' / 'evidence' / 'live' / 'locks.json'
 
 
 def _business(c) -> dict:
@@ -55,9 +55,14 @@ def _business(c) -> dict:
     return {'ws': ws, 'owner': a, 'admin': adm, 'member': m, 'x': x, 'y': y}
 
 
-def _event(c, ws, chat):
-    c.execute('select public.kalmex_request_event(%s, %s, null, %s, %s)',
-              (ws, chat, 'approval.opened', json.dumps({'approval_id': str(uuid.uuid4()), 'state': 'pending'})))
+def _event(c, ws, chat, first):
+    """One event, through today's function, or through the first one on a database of its time."""
+    data = json.dumps({'approval_id': str(uuid.uuid4()), 'state': 'pending'})
+    if first:
+        c.execute('select public.kalmex_request_event(%s, %s, null, %s, %s)', (ws, chat, 'approval.opened', data))
+    else:
+        c.execute('select public.kalmex_request_event_v2(%s, %s, null, %s, %s, %s)',
+                  (ws, chat, 'approval.opened', data, str(uuid.uuid4())))
 
 
 def _contiguous(c, ws) -> tuple[bool, dict]:
@@ -67,7 +72,7 @@ def _contiguous(c, ws) -> tuple[bool, dict]:
     return all(s == list(range(1, len(s) + 1)) for s in got.values()), got
 
 
-def run_load(dsn: str, b: dict, n: int, read: bool) -> dict:
+def run_load(dsn: str, b: dict, n: int, read: bool, first: bool = False) -> dict:
     """Two connections, n events each into chats X and Y at once (after WARM untimed ones each); a reader polls the
     notes while they write when `read`."""
     times: list[float] = []
@@ -82,12 +87,12 @@ def run_load(dsn: str, b: dict, n: int, read: bool) -> dict:
         try:
             with psycopg.connect(dsn, autocommit=True) as c:
                 for _ in range(WARM):
-                    _event(c, b['ws'], chat)
+                    _event(c, b['ws'], chat, first)
                 barrier.wait(120)
                 mine = []
                 for _ in range(n):
                     t0 = time.perf_counter()
-                    _event(c, b['ws'], chat)
+                    _event(c, b['ws'], chat, first)
                     mine.append((time.perf_counter() - t0) * 1000)
                 with lock:
                     times.extend(mine)
@@ -124,20 +129,19 @@ def run_load(dsn: str, b: dict, n: int, read: bool) -> dict:
             'max_ms': round(times[-1], 3) if times else None}
 
 
-@pytest.fixture(scope='module')
-def runs(cluster):
+def _runs(cluster, step: bool):
+    """The load on the finished database, or with `step` before and after the notes' own migration."""
     name = 'kalmex_live_' + uuid.uuid4().hex[:10]
     cluster.create_db(name)
     dsn = cluster.dsn(name)
     try:
-        step = (ROOT / NOTES).is_file()
         migrate.apply_release(dsn, shim=True, until=BEFORE if step else None, log=lambda *_: None)
         with psycopg.connect(dsn, autocommit=True) as c:
             assert (c.execute("select to_regclass('public.kalmex_live_notes')").fetchone()[0] is None) is step
             b = _business(c)
-        before = run_load(dsn, b, LOAD, read=False) if step else None
+        before = run_load(dsn, b, LOAD, read=False, first=True) if step else None
         applied = migrate.apply_release(dsn, until=AFTER, log=lambda *_: None).applied if step else None
-        after = run_load(dsn, b, LOAD, read=True)
+        after = run_load(dsn, b, LOAD, read=True, first=step)
         with psycopg.connect(dsn, autocommit=True) as c:
             ok, final = _contiguous(c, b['ws'])
             deferred = c.execute(
@@ -149,17 +153,37 @@ def runs(cluster):
         cluster.drop_db(name)
 
 
-def test_case4_every_persons_numbers_are_gapless_and_in_commit_order(runs):
-    after, b = runs['after'], runs['b']
-    if runs['applied'] is not None:
-        assert runs['applied'] and all('live_notes' in f for f in runs['applied']), runs['applied']
+@pytest.fixture(scope='module')
+def runs(cluster):
+    yield from _runs(cluster, True)
+
+
+@pytest.fixture(scope='module')
+def today(cluster):
+    yield from _runs(cluster, False)
+
+
+PER_CHAT = LOAD + WARM                   # events of each chat in a run
+
+
+def _in_order(got):
+    after = got['after']
     assert after['errors'] == [] and after['calls'] == 2 * LOAD, after['errors'][:3]
     assert after['gaps_seen'] == [] and after['polls'] >= 10, (after['gaps_seen'], after['polls'])
-    assert runs['contiguous']
-    per_chat = LOAD + WARM               # events of each chat in the run
-    if runs['applied'] is None:          # the finished database writes further notes beside them: gapless is what counts
-        assert min(runs['final'].values()) >= 2 * per_chat, runs['final']
-        return
+    assert got['contiguous']
+
+
+def test_case4_every_persons_numbers_are_gapless_and_in_commit_order(today):
+    _in_order(today)
+    # the finished database writes further notes beside them: gapless is what counts
+    assert min(today['final'].values()) >= 2 * PER_CHAT, today['final']
+
+
+@pytest.mark.needs_source(NOTES)
+def test_case4_the_notes_migration_alone_writes_exactly_these_notes(runs):
+    b, per_chat = runs['b'], PER_CHAT
+    assert runs['applied'] and all('live_notes' in f for f in runs['applied']), runs['applied']
+    _in_order(runs)
     assert runs['final'] == {b['owner']: 4 * per_chat, b['admin']: 3 * per_chat, b['member']: 2 * per_chat}
 
 
@@ -177,7 +201,7 @@ def test_case7_the_note_lock_is_last_deferred_and_costs_within_5_ms(runs):
     if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
         EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
         EVIDENCE.write_text(json.dumps({
-            'what': 'S123 - LIVE-L1 case 7 (rule 11): the p95 time of public.kalmex_request_event, from the call to its '
+            'what': 'case 7: the p95 time of public.kalmex_request_event, from the call to its '
                     'commit, under case 4\'s load (two connections, 200 approval.opened events each into two chats of one '
                     'business at once, after 20 untimed each), on one database built in the real order: every migration '
                     f'up to {BEFORE} (before), then 20261124130000_live_notes.sql (after)',

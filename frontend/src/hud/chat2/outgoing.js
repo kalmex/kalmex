@@ -1,30 +1,30 @@
-// One outgoing item (B5-OUT1, P4A-SPEC 4 "One outgoing item", design: checks b5-outbox-review REVIEW.md, CONTRACT
-// 18.32). Everything the person sends (a message, a retry, a tap, a Stop, a decision) is ONE outbox item with a `kind`
+// One outgoing item. Everything the person sends (a message, a retry, a tap, a Stop, a decision) is ONE outbox item
+// with a `kind`
 // and a `target`, living by the one table LIFE (requestStream.js). This module holds, as data and pure functions:
 //   KINDS          the kinds table: route, id, lane and the three stream facts of each kind
 //   HTTP_ANSWERS   what each answer of each route is (equal to the contract's `screen_answers`)
 //   factsOf        the three facts read from the stream's state: witnessed, settled, superseded
 //   lookOf         what the person sees of one item: one anchor, its line and its buttons
-// askLook, failedRowLook, approvalLook   the look of each place that posts (B5-OUT2): its item's look,
+// askLook, failedRowLook, approvalLook   the look of each place that posts: its item's look,
 //                  else the place's idle controls; the column draws a posting control only from one of these
 //   pressOf        what a press of a control of a place does, read from the place's look
-//   kindOf         the kind of a stored item (items stored before this build have only an `origin`)
+//   kindOf         the kind of a stored item (items stored by an earlier version have only an `origin`)
 // No React, no storage, no network: the outbox moves items, the column draws `lookOf`.
 import { formOpen, tapFailedOf, workStoppable } from './requestState.js'
 
 /** Owner-facing defaults: one place each.*/
 export const OWNER_DEFAULTS = Object.freeze({
-  failedTapLook: 'choices back',            // Q1: a tap's own request failed on the server: the
+  failedTapLook: 'choices back',            // a tap's own request failed on the server: the
                                             // choices come back with "That choice did not go through. Choose again."
                                             // ('reply in a message': the fallback before the tap was born whole)
-  alreadyLine: true,                        // Q2: "Already answered." / "Already decided.", never "not saved"
-  removeWhileSending: true,                 // Q3: a tap still sending has Remove, like a message
-  streamWaitMs: 30000,                      // L2: a Stop or a decision answered 2xx that the stream has not shown by
+  alreadyLine: true,                        // "Already answered." / "Already decided.", never "not saved"
+  removeWhileSending: true,                 // a tap still sending has Remove, like a message
+  streamWaitMs: 30000,                      // a Stop or a decision answered 2xx that the stream has not shown by
                                             // then says so with a reload hint (nothing stays disabled for good)
 })
 
-/** The line names `lookOf` gives, and their text keys (the column's words, P4a's own text file or the shell's). No
- *  work state word is among them: those come from the work record only (workState.js, S18 - WORK-HANDOFF-S1-FIX H1).*/
+/** The line names `lookOf` gives, and their text keys (the column's words, its own text file or the shell's). No
+ *  work state word is among them: those come from the work record only (workState.js).*/
 export const WORDS = Object.freeze({
   sending: 'hud.chat2.sending', choiceSent: 'hud.chat2.choiceSent', notSent: 'hud.chat2.notSent',
   noReply: 'hud.chat2.noReply', waitingReply: 'hud.chat2.waitingReply', alreadyAnswered: 'hud.chat2.alreadyAnswered',
@@ -35,7 +35,7 @@ export const WORDS = Object.freeze({
   tapFailed: 'hud.chat2.tapFailed', usageUnavailable: 'hud.chat2.usageUnavailable',
 })
 
-/** The kinds table (P4A-SPEC 4): the facts are named as the spec names them, and `factsOf` reads these names. */
+/** The kinds table : `factsOf` reads the facts by these names. */
 export const KINDS = Object.freeze({
   message: Object.freeze({ id: 'new request id', route: 'send.person', lane: 'requests', target: 'none',
     witnessed: 'received', settled: 'moved', superseded: 'never' }),
@@ -50,13 +50,13 @@ export const KINDS = Object.freeze({
 })
 const CALLS = ['stop', 'decide']
 
-// ------------------------------------------------------------------ the HTTP answers (P4A-SPEC 4, `screen_answers`)
+// ------------------------------------------------------------------ the HTTP answers (`screen_answers`)
 
 const row = (status, reason, event, adopted) => Object.freeze({ status, reason, event, ...(adopted ? { adopted } : {}) })
 const WRITERS = [['2xx', 'writer started', 'started'], ['2xx', 'writer alive', 'alive'], ['2xx', 'writer null', 'ended']]
 // the rows every route of the record shares (the route's ANSWERS, the gateway, no answer); `over` changes some events
 function recordRows(ok, over = {}, adopted = null) {
-  // B5-P3B-2: 503 usage_unavailable (the ledger cannot count the trip's call): final; a send route gives it its own
+  // 503 usage_unavailable (the ledger cannot count the trip's call): final; a send route gives it its own
   // event (`unavailable`: its own line), the form route and Stop never reserve (listed as final)
   const rows = [...ok, ['2xx', 'other', 'foreign'], [503, 'usage_unavailable', 'final'], [503, 'try_again', 'again'],
     ['5xx', 'any', 'again'], [408, 'any', 'again'],
@@ -104,7 +104,7 @@ export function reasonOf(route, status, body, id) {
 }
 
 /** The table event one answer is for an item of this route: the row of the status and the reason, then the status
- *  with `any`, then `5xx`, then `other` (P4A-SPEC 4). `adopted`: a request this screen only watched. */
+ *  with `any`, then `5xx`, then `other`. `adopted`: a request this screen only watched. */
 export function answerEvent(route, { status, body } = {}, { id, adopted = false } = {}) {
   const rows = rowsOf(route)
   const s = typeof status === 'number' ? status : null
@@ -122,7 +122,8 @@ export function answerEvent(route, { status, body } = {}, { id, adopted = false 
 
 // ------------------------------------------------------------------ the item, its kind and its facts
 
-/** The kind of a stored or new item: its own `kind`, else from its origin (items stored before B5-OUT1); null for an
+/** The kind of a stored or new item: its own `kind`, else from its origin (items stored by an earlier version); null
+for an
  *  origin no kind has (the item is dropped when read). */
 export function kindOf(item) {
   if (item && Object.hasOwn(KINDS, item.kind)) return item.kind
@@ -135,7 +136,7 @@ export function kindOf(item) {
 
 export const laneOf = (item) => (KINDS[item.kind]?.lane === 'requests' ? 'requests' : `${item.kind}:${item.target}`)
 
-// S18 - WORK-HANDOFF-S3-FIX: one Stop kind for work and for an answer still being written; an answer's Stop item
+// One Stop kind for work and for an answer still being written; an answer's Stop item
 // targets `answer:<request id>` (it posts to the request's stop route, requestStream.js)
 export const ANSWER_STOP = 'answer:'
 export const answerOfStop = (target) => (typeof target === 'string' && target.startsWith(ANSWER_STOP)
@@ -169,11 +170,11 @@ const look = (anchor, line, buttons = [], extra = {}) => ({ anchor, line, button
 const failedLook = (anchor, line, item, extra = {}) => look(anchor, line, ['retry', 'remove'], { cause: item.reason, ...extra })
 const held = (item) => item.status === 'waiting' || item.status === 'sent'
 
-/** One item's look (P4A-SPEC 4 "What the person sees"): { anchor, line, buttons, askView, disabled, cause } or null
+/** One item's look : { anchor, line, buttons, askView, disabled, cause } or null
  *  (the stream draws the rest). Anchors: `outbox` (its own row at the end of the column), `row` (its request's row),
  *  `ask` (under the ask of its form), `work` (the work line), `approval` (the approval line). `cause`: why a failed
  *  item failed (`refused`, `unreachable`, `no_reply`). An ended Stop or decision marked `late` by the outbox (the
- *  stream has not shown its effect within OWNER_DEFAULTS.streamWaitMs) says so with a reload hint (B5-OUT2 L2).*/
+ *  stream has not shown its effect within OWNER_DEFAULTS.streamWaitMs) says so with a reload hint.*/
 export function lookOf(item, state) {
   if (!item) return null
   const shown = !!state?.requests?.[item.id]?.receivedSeq
@@ -181,7 +182,7 @@ export function lookOf(item, state) {
   const witnessed = !!item.witnessed || factsOf(item, state).witnessed
   const removed = item.status === 'removed'
   if (item.kind === 'stop' && answerOfStop(item.target)) {
-    // S18 - WORK-HANDOFF-S3-FIX: the Stop of an answer still being written: drawn disabled while on its way; once the
+    // The Stop of an answer still being written: drawn disabled while on its way; once the
     // record holds the answer ("Stopped." in its words) nothing of it is drawn
     const req = state?.requests?.[answerOfStop(item.target)]
     if (!req || movedOn(req)) return null
@@ -190,14 +191,14 @@ export function lookOf(item, state) {
     return item.status === 'failed' ? look('answer', 'stopFailed', ['stop'], { cause: item.reason }) : sent
   }
   if (item.kind === 'stop') {
-    // S18 - WORK-HANDOFF-S1-FIX (H1): a Stop on its way, or answered before the stream shows its flag, says no state
+    // A Stop on its way, or answered before the stream shows its flag, says no state
     // word of its own: its Stop is drawn disabled; "Stopping" comes only from the record (workState.js)
     const work = state?.work?.[item.target]
     if (!workStoppable(work)) return null
     const sent = look('work', null, ['stop'], { disabled: true })
     if (removed) {
       if (item.end === 'ended') return item.late ? look('work', 'stopUnseen') : sent
-      // F3: the route says the work cannot move (409 not_now): a plain line, never a Stop the outbox would refuse
+      // The route says the work cannot move (409 not_now): a plain line, never a Stop the outbox would refuse
       return ['already', 'gone'].includes(item.end) ? look('work', 'stopNotNow') : null
     }
     return item.status === 'failed' ? look('work', 'stopFailed', ['stop'], { cause: item.reason }) : sent
@@ -210,7 +211,7 @@ export function lookOf(item, state) {
         return item.late ? look('approval', 'decideUnseen') : look('approval', null, ['approve', 'reject'], { disabled: true })
       }
       if (item.end === 'already') return look('approval', OWNER_DEFAULTS.alreadyLine ? 'alreadyDecided' : 'decideGone')
-      return item.end === 'gone' ? look('approval', 'decideGone') : null      // F1: 409 expired, 404 not_found
+      return item.end === 'gone' ? look('approval', 'decideGone') : null      // 409 expired, 404 not_found
     }
     return item.status === 'failed' ? look('approval', 'decideFailed', ['approve', 'reject'], { cause: item.reason })
       : look('approval', null, ['approve', 'reject'], { disabled: true })
@@ -222,7 +223,7 @@ export function lookOf(item, state) {
     if (removed) {
       if (item.end === 'already') return look(ask, 'alreadyAnswered', [], { askView: 'answered' })
       if (item.end === 'gone') return look(ask, 'tapGone', [], { askView: 'answered' })
-      // F2: a 2xx writer null (the server has the tap, its request ended) says Sent until the stream answers the form
+      // A 2xx writer null (the server has the tap, its request ended) says Sent until the stream answers the form
       if (item.end === 'ended' && open) return shown ? look('row', null, [], { askView: 'tapped' }) : look(ask, 'choiceSent', [], { askView: 'tapped' })
       return item.end === 'person' && shown ? look('row', null) : null
     }
@@ -240,9 +241,9 @@ export function lookOf(item, state) {
     return failedLook(ask, item.confirmed ? 'noReply' : 'notSent', item, { askView: 'confirm' })
   }
   // a message or a retry
-  // a 2xx writer null (`ended`): the request ended; the stream draws it, or it is older than the replay (B3 row 13b)
+  // a 2xx writer null (`ended`): the request ended; the stream draws it, or it is older than the replay
   if (removed) return item.end === 'person' && shown ? look('row', null) : null
-  // B5-P3B-2: the ledger could not count it (503 usage_unavailable): nothing was stored or sent; its own plain line
+  // The ledger could not count it (503 usage_unavailable): nothing was stored or sent; its own plain line
   const unavailable = item.reason === 'usage_unavailable'
   if (witnessed && shown) {
     return item.status === 'failed' ? failedLook('row', unavailable ? 'usageUnavailable' : 'noReply', item)
@@ -264,8 +265,7 @@ export const liveRetryOf = (rid, live = []) => live.find(i => i.kind === 'retry'
 /** The id a tap of this form posts: the live tap item's, else a new one (no module map: a removed tap's id is gone). */
 export const tapIdOf = (formId, live, fresh) => tapOf(formId, live, [])?.id || fresh()
 
-// ------------------------------------------------------------------ the places that post (B5-OUT2)
-//
+// ------------------------------------------------------------------ the places that post
 // A control that posts (a choice, the stream's Retry, Stop, Approve, Reject) is drawn only from the look of its place:
 // the look of the place's item, else the place's idle look (its controls offered again) when the stream offers the
 // place and it has no item, or its item's look is none (an end the person or the stream decided). `out` is the
@@ -292,7 +292,7 @@ export function askLook(formId, state, out, offered) {
 }
 
 /** The stream's failed line of a request (`offered`: it failed, it is mine and has words): on a tap's request no
- *  button and no line of its own (its choices came back under the ask with their line, B5-P3B-2; the fallback "Reply
+ *  button and no line of its own (its choices came back under the ask with their line; the fallback "Reply
  *  in a message." only with OWNER_DEFAULTS.failedTapLook 'reply in a message'); while a live retry item names it,
  *  nothing (that item draws itself, one press one retry); else Retry, a NEW request of origin retry. */
 export function failedRowLook(req, out, offered) {

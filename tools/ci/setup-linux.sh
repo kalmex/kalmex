@@ -6,7 +6,7 @@
 #
 #   gitleaks   gitleaks 8.30.1                                   -> KALMEX_GITLEAKS
 #   postgres   PostgreSQL 16 with pgvector 0.8 (PGDG packages)  -> KALMEX_PG_BIN
-#   postgrest  PostgREST 16.3 (the version S01 tested with)     -> KALMEX_POSTGREST_BIN
+#   postgrest  PostgREST 16.3 (the version tested with)     -> KALMEX_POSTGREST_BIN
 #
 # The variables go to $GITHUB_ENV when it is set, otherwise they are printed as export lines.
 set -euo pipefail

@@ -1,4 +1,4 @@
-// The new orb states' particle values (chat-orb mock, CORE) and the light geometry (mock, frame()).
+// The new orb states' particle values and the light geometry.
 // The ring, the energy and the light's colour per state are CSS (packages/kalmex-ui/src/orb-phase.css, glass.css).
 export const PHASES = Object.freeze({
   writing: { radius: 1.05 },

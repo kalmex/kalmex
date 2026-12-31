@@ -1,10 +1,10 @@
-"""The lock order of a chat, checked from the migrations (CONTRACT 18.107, design report section 6 A).
+"""The lock order of a chat, checked from the migrations.
 
     python db/tools/lock_order.py                 # check; exit 1 on any violation
     python db/tools/lock_order.py --map NAME/N     # print the expanded locks of one function (NAME with schema)
     python db/tools/lock_order.py --entries        # list the chat-writing entry points and their paths
 
-The rule, "C-LAST" (design section 3): in one transaction the rows of a chat are locked in this order, and the chat's
+The rule: in one transaction the rows of a chat are locked in this order, and the chat's
 advisory lock comes after them:
   1. work items (class item);
   2. their requests, then the caller's own request (class request);
@@ -13,9 +13,9 @@ advisory lock comes after them:
      already holds that request; classed by the data a statement names: one turn by its id needs
      that request; a set of turns needs the requests of the set, locked first by one statement that takes its ids
      from the turns (`q.id in (select t.id from kalmex_chat_turns t ...)`), and a write of a set is limited to an
-     array the transaction filled with the turns it locked (`t.id = any(v_locked)`, CONTRACT 18.110); all the turns
+     array the transaction filled with the turns it locked (`t.id = any(v_locked)`); all the turns
      of a chat need all the requests of that chat (`q.conversation_id = p_chat`); a set the statement itself limits
-     to turns without a request (the old chat: `not exists (select 1 from kalmex_requests q where q.id = t.id)`)
+     to turns without a request (`not exists (select 1 from kalmex_requests q where q.id = t.id)`)
      needs none;
   4. then the chat's lock C (pg_advisory_xact_lock(hashtextextended(<chat>, 0))), one chat per transaction;
   5. holding C, the transaction waits for no row of class 1 to 3 again: it locked it before C (the same row, then
@@ -53,10 +53,9 @@ It fails when, for any entry point:
   - a second chat's lock is waited for in one transaction;
   - an event or number row is written without the chat's lock;
   - `for update` (not `for no key update`) locks kalmex_requests or kalmex_work_items in any function;
-  - an entry point writes a chat table and is missing from PATHS (the table of section 2: a new path is classed before
+  - an entry point writes a chat table and is missing from PATHS (a new path is classed before
     it merges), or PATHS names a function that writes no chat table any more.
-Exceptions only through EXCEPTIONS below, each with its reason and the race test that covers it. One entry, set by
-ruling 18.111 (the orchestrator's, not the builder's): the legacy chat delete, until the chat trash task replaces it.
+Exceptions only through EXCEPTIONS below, each with its reason and the race test that covers it. There is none.
 """
 from __future__ import annotations
 
@@ -86,7 +85,7 @@ TABLE_CLASS = {
 # tables whose writing makes a function a chat path (the ledger alone does not: it is the business's money)
 CHAT_TABLES = set(TABLE_CLASS) - {'kalmex_usage_ledger'}
 
-# The table of section 2 of the design report: every entry point that writes in a chat, by its path number there.
+# Every entry point that writes in a chat, by the number of its path.
 # A new function that writes a chat table is classed here (and gets a driver in db/tests/test_chat_lock_order_db.py)
 # before it merges.
 PATHS: dict[str, str] = {
@@ -95,84 +94,36 @@ PATHS: dict[str, str] = {
     'public.kalmex_mind_document/5': 'keep a document on its request',
     'public.kalmex_mind_keep/4': 'keep the private steps of a reply',
     'public.kalmex_mind_job_end/5': 'the end of a background job: a message Kalmex began, with its answer',
-    'public.kalmex_request_begin/6': '1 begin (B3, legacy route)',
+    'public.kalmex_request_begin/6': '1 begin (legacy route)',
     'public.kalmex_front_begin/10': '2 the trip',
     'public.kalmex_front_release/4': '3 front release',
     'public.kalmex_front_beat/4': '4 front beat',
     'public.kalmex_request_outcome/4': '6 leased outcome',
-    'public.kalmex_request_outcome_v2/4': '6 leased outcome (S10 - MODEL-SELECTOR-M3-FIX: it stamps the models of the work item)',
-    'public.kalmex_request_outcome_v3/5': '6 leased outcome (S10 - MODELS-DEFAULT-UNAVAILABLE)',
-    'public.kalmex_request_outcome_v4/5': '6 leased outcome (S10 - MODELS-FALLBACK-ALLOWANCE)',
+    'public.kalmex_request_outcome_v4/5': '6 leased outcome (with the fallback allowance)',
     'public.kalmex_request_fail/4': '7 leased fail',
     'public.kalmex_request_live/7': '8 leased live words',
-    'public.kalmex_front_tap_v2/5': '9 the tap',
     'public.kalmex_request_outcome/3': '10 legacy outcome',
     'public.kalmex_request_answer/3': '11 legacy answer',
     'public.kalmex_request_fail/3': '12 legacy fail',
     'public.kalmex_request_live/5': '13 legacy live words',
     'public.kalmex_request_routing_add/3': '13 routing add',
-    'public.kalmex_request_timing_add/3': '13 timing add',
-    'public.kalmex_request_event/5': '14 request event',
-    'public.kalmex_request_note/5': '14 request note (S18 - REGISTRY-SLICE-1: a slip record or a price mark, leased)',
-    'public.kalmex_request_event_v2/6': '14 request event that names its own id (S18.320)',
-    'public.kalmex_request_note_v2/6': '14 request note that names its own id (S18.320)',
+    'public.kalmex_request_event_v2/6': '14 request event that names its own id',
+    'public.kalmex_request_note_v2/6': '14 request note that names its own id',
     'public.kalmex_request_receipt_record/9': '14 receipt record',
-    'public.kalmex_request_output_add/3': '15 output add',
-    'public.kalmex_request_output_put/3': '15 output add with the stop rule (S18 - WORK-HANDOFF-S1-FIX)',
-    'public.kalmex_work_made_save/4': '15 a document a work made, under its lease (S18 - WORK-HANDOFF-S1-FIX)',
-    'public.kalmex_work_stop/2': '16 Stop',
-    'public.kalmex_work_stop_v2/2': '16 Stop',
-    'public.kalmex_work_model_access/8': '16 Stop when the leased work uses a forgotten source',
-    'public.kalmex_work_stop_if_forgotten/2': '16 Stop before the author approves a forgotten work',
-    'public.kalmex_work_forget_sweep/0': '23 sweep one forgotten item through Stop',
-    'public.kalmex_work_stop_ref/2': '16 Stop by reference',
-    'public.kalmex_work_steer/3': '17 steer',
-    'public.kalmex_work_steer/4': '17 steer (with the request of the note)',
+    'public.kalmex_request_output_put/3': '15 output add with the stop rule',
     'public.kalmex_research_keep/6': '15 the research of a request, written by the server',
-    'public.kalmex_work_wake/3': '17 wake',
     'public.kalmex_work_update/4': '18 engine update',
-    'public.kalmex_work_checkpoint_save/4': '18 stop-fenced checkpoint',
-    'public.kalmex_work_checkpoint_save_v2/5': '18 stop-fenced checkpoint with its save number (S18.320)',
-    'public.kalmex_work_step_reads/5': '18 stop-fenced reads of a step (S18 - LONG-WORK-STEP-READS)',
     'public.kalmex_work_plan_propose/4': '19 plan propose (four arguments, the live release)',
     'public.kalmex_work_plan_propose/5': '19 plan propose (previous release)',
     'public.kalmex_work_plan_propose_v2/5': '19 plan propose',
-    'public.kalmex_work_plan_decide/4': '19 plan decide',
-    'public.kalmex_work_plan_decide_v2/4': '19 plan decide',
-    'public.kalmex_work_plan_edit/3': '19 plan edit',
-    'public.kalmex_work_plan_keep/4': '19 plan keep',
-    'public.kalmex_work_info_answer/3': '19 info answer',
-    'public.kalmex_work_info_answer_v2/4': '19 info answer, naming the plan version it answers (S14 - PLAN-WAITING-STATES)',
-    'public.kalmex_work_pause/2': '19 pause',
-    'public.kalmex_work_resume/2': '19 resume',
-    'public.kalmex_work_resume_v2/2': '19 resume, clearing the pause reason (S18 - REGISTRY-SLICE-3-FIX)',
-    'public.kalmex_work_hold/3': '19 hold for Pause all, under the engine lease (S18 - REGISTRY-SLICE-3)',
-    'public.kalmex_work_resume_held/1': '19 one held item goes on after Resume all (S18 - REGISTRY-SLICE-3)',
-    'public.kalmex_work_answer/4': '20 engine answer',
-    'public.kalmex_work_answer_v2/4': '20 engine answer with settled cost',
-    'public.kalmex_work_reserve/5': '21 reserve (previous release)',
     'public.kalmex_work_reserve_v2/5': '21 reserve',
-    'public.kalmex_work_reserve/4': '21 reserve (four arguments)',
     'public.kalmex_work_settle/5': '21 settle (five arguments, the live release)',
     'public.kalmex_work_settle/6': '21 settle',
-    'public.kalmex_work_action_claim/5': '21 action claim',
-    'public.kalmex_work_action_claim_v2/5': '21 action claim, refused after a stop (S18 - WORK-HANDOFF-S1-FIX2)',
-    'public.kalmex_work_action_close/6': '21 action close',
-    'public.kalmex_lease_take/5': '22 lease take',
-    'public.kalmex_lease_beat/4': '22 lease beat',
-    'public.kalmex_lease_release/4': '22 lease release',
     'public.kalmex_work_sweep/0': '23 sweep',
     'public.kalmex_work_sweep/1': '23 sweep',
     'public.kalmex_work_sweep/2': '23 sweep',
     'public.kalmex_work_sweep_v2/2': '23 sweep with settled cost',
-    'public.kalmex_old_work_end/1': '23 the end of work an earlier version left waiting',
     'public.kalmex_chat_release_turns/2': '25 old chat release',
-    'public.kalmex_chat_delete/2': '26 legacy chat delete',
-    # the live forget and card signature stay untouched until the contract release
-    'public.kalmex_fact_forget/2': '31 a stated fact forgotten: its words leave the turns of the business (rows only)',
-    'public.kalmex_fact_forget_card/4': '31 a stated fact forgotten from its card (rows only)',
-    'public.kalmex_fact_forget_v2/2': '31 a stated fact forgotten from the Facts window',
-    'public.kalmex_fact_forget_card/2': '31 a stated fact forgotten from its approved card',
     'public.kalmex_fact_forget_finish/2': '31 finish a pending forget and append its chat events',
     'public.kalmex_fact_forget_soft/4': '31 a stated fact put aside, its marks on the turns that used it',
     'public.kalmex_fact_restore/4': '31 a stated fact taken back into use',
@@ -182,8 +133,7 @@ PATHS: dict[str, str] = {
     'public.kalmex_fact_correct/5': '31 a fact corrected on the Facts window',
     'public.kalmex_fact_confirm/2': '31 a waiting fact confirmed; it may replace one in force',
     'public.kalmex_fact_undo/2': '31 a remembered fact undone from the chat',
-    'public.kalmex_chat_reveal_put/5': '32 the single-use numbers of an answer the person may show',
-    # seen since Guard round 5: through a trigger on a table that is not a chat table, and through an
+    # seen through a trigger on a table that is not a chat table, and through an
     # unqualified call
     'public.kalmex_agent_receipt_record/7': '32 an agent receipt (server): its trigger opens an automatic action in its '
                                             'turn and closes stale claimed turns of the business',
@@ -198,40 +148,21 @@ PATHS: dict[str, str] = {
     'public.kalmex_outbox_claim/3': '35 outbox claim (server): its outbox row, then the lock of the chat that row names',
     'public.kalmex_research_save/5': '36 research record (server): its insert takes the chat lock in the late-write '
                                      'trigger, nothing locked after',
-    'public.commit_kalmex_work_context/8': '37 shared work record: its work row, then the chat lock in the late-write '
-                                           'trigger of its insert',
-    'public.commit_shared_work/10': '37 shared work commit: its work row and job, then the chat lock in the late-write '
-                                    'trigger of the record\'s insert',
-    'public.kalmex_chat_approval_propose/8': '39 a card asked by a work: the work item, then its new card (S18.343)',
-    'public.kalmex_chat_approval_propose_v2/8': '39 a card asked by a work: the work item, then its new card (S18.343)',
+    'public.kalmex_chat_approval_propose_v2/8': '39 a card asked by a work: the work item, then its new card',
     'public.settle_kalmex_usage/9': '38 a charge corrected once (server): the work item of a linked charge, then its '
-                                    'ledger row, as the work\'s own close takes them (S10.31)',
+                                    'ledger row, as the work\'s own close takes them',
 }
 
-# Exceptions: {entry point: (reason, the race test that covers it)}. Exactly one, set by ruling 18.111 (ruling 18.107
-# point 4 made the list empty; 18.111 overrules it for this entry only). db/tests/test_lock_order_static.py fails when a
-# second entry appears, and when this one is no longer needed (the function gone, or no longer deleting turns itself).
-EXCEPTIONS: dict[str, tuple[str, str]] = {
-    'public.kalmex_chat_delete/2': (
-        'physical delete of a whole chat cannot follow C-LAST with lock lines alone; replaced by the chat trash task; '
-        'CONTRACT 18.111. The three measured cycles (round 4d, the relock built and taken back):\n'
-        'A: the delete holds the chat list row (its first lock) and waits for the chat lock; an old chat begin holds '
-        'the chat lock and its turn trigger updates that list row.\n'
-        'B: the delete holds the chat requests FOR UPDATE and waits for the chat lock; a writer holding the chat lock '
-        'takes a foreign key share on one of them (an event, a begin); with FOR NO KEY UPDATE the cascade upgrades '
-        'after the chat lock and waits for an origin key share taken before it.\n'
-        'C: a fact forget has deleted the stated facts and waits for a chat request the delete holds; the delete '
-        'sets those facts\' source turn to null and waits for the forget.',
-        'db/tests/test_chat_lock_order_db.py::test_matrix_every_pair (KALMEX_LOCK_MATRIX_ONLY=kalmex_chat_delete; '
-        'its pairs carried, written down)'),
-}
+# Exceptions: {entry point: (reason, the race test that covers it)}. None: db/tests/test_lock_order_static.py fails when
+# one appears.
+EXCEPTIONS: dict[str, tuple[str, str]] = {}
 
 SKIP_CALLS = {'require_chat_access', 'require_workspace_access', 'event_text', 'require_ids_in_workspace',
               'require_ids_present', 'signed_in_person', 'work_state_data', 'lease_serves', 'work_check_inputs',
               'requested_workspace', 'my_workspaces', 'own_chats', 'flag_on', 'second_step_ok', 'my_role',
               'role_rank', 'require_role', 'trusted_caller', 'work_plan_data', 'work_money_keys', 'work_estimate',
               'work_closing', 'work_ceil05', 'work_call_amount', 'work_plan_steps', 'turn_session_ended',
-              'request_writer_gone', 'front_form_open', 'may_stop', 'work_charged', 'work_changed',
+              'request_writer_gone', 'front_form_open', 'work_charged', 'work_changed',
               'work_approval_pending', 'request_auto_ok'}
 
 
@@ -301,6 +232,7 @@ def _arg_names(args: str) -> list[str]:
 HEAD = re.compile(r'create\s+(?:or\s+replace\s+)?function\s+((?:public|kalmex_private)\.\w+)\s*\(', re.I)
 ALTER_SCHEMA = re.compile(r'alter\s+function\s+(public\.\w+)\s*\(', re.I)
 DROP_FN = re.compile(r'drop\s+function\s+(?:if\s+exists\s+)?((?:public|kalmex_private)\.\w+)\s*\(', re.I)
+NEXT_DROPPED = re.compile(r'\s*,\s*((?:public|kalmex_private)\.\w+)\s*\(', re.I)
 TRIGGER = re.compile(r'create\s+(?:or\s+replace\s+)?(?:constraint\s+)?trigger\s+(\w+)\s+(before|after)\s+(.*?)\s+on\s+'
                      r'(?:public\.|kalmex_private\.)?(\w+)\b(.*?)execute\s+(?:function|procedure)\s+'
                      r'((?:public|kalmex_private)\.\w+)\s*\(', re.I | re.S)
@@ -339,18 +271,14 @@ class Schema:
 
 def migration_files(folder: Path = MIGRATIONS) -> list[Path]:
     """The migrations of a folder and, beside it, the files waiting for review (`review/` next to `migrations/`), in
-    version order (S14 - CHAT-TRASH-MERGE: the chat trash's late-write triggers wait there, and they take the chat's
-    lock inside the inserts of other paths), and the next release's files the test clusters apply
-    (db/migrate.py NEXT_RELEASE_TESTED, S14 - CHAT-TRASH-LAND). A copy of the source without the oldest files has the
-    start file in their place: it holds the last definition of everything up to its version."""
+    version order. A copy of the source without the oldest files has the start file in their place: it holds
+    the last definition of everything up to its version."""
     review = folder.parent / 'review'
     files = list(folder.glob('*.sql')) + (list(review.glob('*.sql')) if review.is_dir() else [])
     start = sorted((ROOT / 'supabase' / 'baseline').glob('*.json'))[-1]
     covered, here = json.loads(start.read_text(encoding='utf-8'))['files'], {f.name for f in files}
     if covered[0] not in here and here & set(covered):
         files = [start.with_suffix('.sql')] + [f for f in files if f.name not in set(covered)]
-    from db.migrate import NEXT_RELEASE_TESTED      # the same next-release folders the test clusters apply
-    files += [p for d in NEXT_RELEASE_TESTED for p in (folder.parent.parent / d).glob('*.sql')]
     return sorted(files, key=lambda f: f.name)
 
 
@@ -364,6 +292,17 @@ def _plain_condition(when: str) -> str:
     while (shorter := COMPARED.sub(r'\1', cond[1:-1])) != cond[1:-1]:      # the outer brackets stay
         cond = cond[0] + shorter + cond[-1]
     return cond
+
+
+def _dropped(raw: str, first: re.Match) -> list[str]:
+    """Every function one `drop function a(...), b(...)` names, as the keys of Schema.fns."""
+    keys, m = [], first
+    while m:
+        end = _close_paren(raw, m.end() - 1)
+        args = raw[m.end():end]
+        keys.append(f'{m.group(1).lower()}/{len(_split_top(args)) if args.strip() else 0}')
+        m = NEXT_DROPPED.match(raw, end + 1)
+    return keys
 
 
 def read_schema(folder: Path = MIGRATIONS) -> Schema:
@@ -399,16 +338,17 @@ def read_schema(folder: Path = MIGRATIONS) -> Schema:
                              if x.strip().strip('\'"')) if sp else ('public',)
                 s.fns[key] = Fn(key, f.name, params, _strip_comments(raw[bstart:bend]).lower(),
                                 raw[m.start():bend + len(tag)], path)
-            elif kind in ('alter', 'drop'):
+            elif kind == 'drop':
+                for key in _dropped(raw, m):
+                    s.fns.pop(key, None)
+            elif kind == 'alter':
                 end = _close_paren(raw, m.end() - 1)
                 args = raw[m.end():end]
                 tail = raw[end:end + 80].lower()
                 nargs = len(_split_top(args)) if args.strip() else 0
                 name = m.group(1).lower()
                 key = f'{name}/{nargs}'
-                if kind == 'drop':
-                    s.fns.pop(key, None)
-                elif re.match(r'\)\s*set\s+schema\s+kalmex_private', tail) and key in s.fns:
+                if re.match(r'\)\s*set\s+schema\s+kalmex_private', tail) and key in s.fns:
                     fn = s.fns.pop(key)
                     newkey = 'kalmex_private.' + key.split('.', 1)[1]
                     fn.key = newkey
@@ -666,7 +606,7 @@ def identities(table: str, where: str, frame: Frame, own: str = '') -> set[str]:
         elif cls == OWNED and col in ('request_id', 'work_item_id', 'subject_id', 'id'):
             ids.add(f'{table}[{col}={val}]')
     if not ids and chats:
-        # no one row named: every row of the chat (CONTRACT 18.110: the chat delete locks all its items, requests and
+        # no one row named: every row of the chat (the chat delete locks all its items, requests and
         # turns); a set, so it is re-entrant only for a later lock of the same set
         tag = {ITEM: 'I', REQUEST: 'R'}.get(cls, table if table == TURNS else None)
         if tag:
@@ -764,16 +704,16 @@ def _old_chat_only(table: str, ids: set, text: str) -> set:
 
 
 def _turn_owner_held(ids: set, held: frozenset, text: str, write: bool) -> bool:
-    """Rule 3a: a turn of a request (the turn and its request share one id) is locked or
+    """A turn of a request (the turn and its request share one id) is locked or
     written only by a transaction that already holds that request, and a set of turns is written only as far as this
     transaction locked it. Classed by the data the statement names:
       - one turn by its id needs R[that id];
       - all the turns of a chat need all the requests of that chat (R[chat=...]);
       - a set the statement itself limits to turns without a request (`not exists (select 1 from kalmex_requests q
-        where q.id = t.id)`, the old chat) needs none;
+        where q.id = t.id)`) needs none;
       - any other set: a lock needs the turns limited to the requests this transaction locked and kept in an array
-        (`select ... into v_reqs from (select q.id ... for no key update of q) x`, then `t.id = any(v_reqs)`, CONTRACT
-        18.115): a turn that turns into one of the set after the requests were locked is not locked without its
+        (`select ... into v_reqs from (select q.id ... for no key update of q) x`, then `t.id = any(v_reqs)`): a turn
+        that turns into one of the set after the requests were locked is not locked without its
         request; a write needs the turns it writes limited to an array this transaction filled with locked turns
         (`t.id = any(v_locked)`)."""
     if NO_REQUEST.search(text):
@@ -885,7 +825,8 @@ CHAT_FROM_COLUMN = re.compile(r'(?:select\s+(?:\w+\.)?conversation_id\s+into\s+(
 DYNAMIC = re.compile(r"(?:return\s+query\s+)?execute\s+(?:format\s*\(\s*)?(?:'((?:[^']|'')*)')?", re.I)
 ADVISORY = re.compile(r'pg_(try_)?advisory_xact_lock\s*\(\s*hashtextextended\s*\(\s*(.*?)\s*,\s*0\s*\)\s*\)', re.I)
 CALL = re.compile(r'\b(kalmex_private|public)\.(\w+)\s*\(', re.I)
-NEW_CHAT = re.compile(r'(?<![\w.])(\w+)\s*:=\s*new\.(conversation_id|chat_id)\b', re.I)
+# `chat := new.conversation_id`, also as the variable's first value (`declare chat uuid := new.conversation_id`)
+NEW_CHAT = re.compile(r'(?<![\w.])(\w+)(?:\s+uuid)?\s*:=\s*new\.(conversation_id|chat_id)\b', re.I)
 INSERT_VALUES = re.compile(r'(?:\s+as\s+\w+)?\s*\(([^)]*)\)\s*values\s*\(', re.I)
 INSERT = re.compile(r'\binsert\s+into\s+' + TABLE_NAME, re.I)
 UPDATE = re.compile(r'(?<![\w.])update\s+' + TABLE_NAME + r'(?:\s+(?:as\s+)?(\w+))?\s+set\b', re.I)

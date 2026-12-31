@@ -85,7 +85,7 @@ function useLanes(track, entries, hours) {
 
 const percent = part => `${Math.round(part * 100000) / 1000}%`
 
-export function DayLine({ day, wait, now, narrow, onTask, onDay }) {
+export function DayLine({ day, wait, unread, now, narrow, onTask, onDay }) {
   const { t } = useTranslation()
   const track = useRef(null)
   const { timed, whole, minute } = useMemo(() => dayEntries(day, now), [day, now])
@@ -99,7 +99,7 @@ export function DayLine({ day, wait, now, narrow, onTask, onDay }) {
       <div data-day-rows="">
         {wait ? [0, 1, 2].map(i => <span key={i} data-day-wait=""><Skeleton data-wait-line="" /></span>)
           : rows.length ? rows.map(entry => <DayRow key={entry.kind + entry.id} entry={entry} onTask={onTask} onDay={onDay} />)
-            : <span data-day-none="">{whole.length ? <Data of="business">{whole[0].title}</Data> : t('deck.calendar.none')}</span>}
+            : <span data-day-none="">{whole.length ? <Data of="business">{whole[0].title}</Data> : t(unread ? 'deck.notRead' : 'deck.calendar.none')}</span>}
       </div>
     </section>)
   }

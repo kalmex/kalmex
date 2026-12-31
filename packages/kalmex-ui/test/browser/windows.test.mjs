@@ -1,4 +1,4 @@
-// Go / no-go 2. Windows: on the 7-window test screen, drag, resize, reload, reset and click each window.
+// Windows: on the 7-window test screen, drag, resize, reload, reset and click each window.
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { launch, openDemo, layoutOf, noOverlap, shot } from "./helpers.mjs";

@@ -1,4 +1,4 @@
-"""The live line's frame contract, read from its one source: docs/evidence/live/frames.schema.json.
+"""The live line's frame contract, read from its one source: frames.schema.json.
 Tests only: nothing here is imported by the app.
 
     problems(frame)   -> plain problems; [] means the frame is in the contract (a keepalive comment is not a frame)
@@ -10,7 +10,7 @@ import json
 import re
 from pathlib import Path
 
-SCHEMA_PATH = Path(__file__).resolve().parents[2] / 'docs' / 'evidence' / 'live' / 'frames.schema.json'
+SCHEMA_PATH = Path(__file__).resolve().parents[2] / 'docs' / 'contracts' / 'live' / 'frames.schema.json'
 SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding='utf-8'))
 FRAMES = SCHEMA['frames']
 UUID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')

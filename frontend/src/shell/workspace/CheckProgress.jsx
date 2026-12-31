@@ -1,4 +1,4 @@
-// The progress of the check of a model on the person's computer (S10.33 E8): a bar, the count and the time left worked out
+// The progress of the check of a model on the person's computer: a bar, the count and the time left worked out
 // from the cases so far. Shown in the AI models window and as a row of the Work window: one look, one component.
 import { useTranslation } from 'react-i18next'
 import { Hint, Stack } from '@kalmex/ui/react'

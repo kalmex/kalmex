@@ -1,4 +1,4 @@
-// The AI models window as a person sees it (owner, 26 Dec 2026: "why cant i run a local model?"): on a website it offers no
+// The AI models window as a person sees it: on a website it offers no
 // model on this computer, and it holds labels, values and buttons, no sentence that explains. Drawn in a real browser from
 // the views the backend builds (test-fixtures/model-selector.test.jsx).
 import assert from 'node:assert/strict'
@@ -55,6 +55,28 @@ test("on a person's own computer the row for a local model stays, and says what 
     assert.match(await local.innerText(), /On this computer\s+Not running/)
     await local.locator('[data-fold-heading] > button').first().click()          // the row itself opens
     await local.getByRole('button', { name: 'Detect' }).waitFor()
+  }
+  assert.deepEqual(problems, [])
+})
+
+test('a model server that answers only with its key says so in its row and asks for it there', { timeout: limit(180000) }, async ({ signal }) => {
+  const problems = []
+  for await (const { page, win } of windows('on=computer&detect=key', signal, problems)) {
+    const local = win.locator('[data-ai-row=local]')
+    await local.getByText('Needs its key').waitFor()
+    await local.locator('[data-fold-heading] > button').first().click()
+    assert.match(await local.locator('[data-local-state]').innerText(), /^This server answers only with its key\./)
+    const ask = local.locator('[data-local-key-ask]'), use = ask.getByRole('button', { name: 'Use this key' })
+    assert.equal(await use.isDisabled(), true)
+    await ask.locator('input').fill('k-1')
+    assert.equal(await use.isDisabled(), false)
+    await local.getByRole('button', { name: 'Detect' }).waitFor()
+    if (process.env.KALMEX_KEY_SHOTS) {
+      for (const [width, height] of [[1280, 800], [390, 844]]) {
+        await page.setViewportSize({ width, height }); await page.waitForTimeout(500)
+        await page.screenshot({ path: `${process.env.KALMEX_KEY_SHOTS}/local-key-${width}.png` })
+      }
+    }
   }
   assert.deepEqual(problems, [])
 })

@@ -74,49 +74,49 @@ def test_a_run_has_only_the_authority_of_whoever_wrote_its_job(app_stack, google
     assert seen_schedule.status_code == 200 and seen_schedule.json(), 'she can see his schedule (its chat is shared)'
 
     w = {}
-    # A1: her own job of kind agent_run naming the owner's schedule, her own words, her own shared chat
+    # Her own job of kind agent_run naming the owner's schedule, her own words, her own shared chat
     a1 = str(uuid.uuid4())
-    w['A1 insert agent_run naming his schedule'] = _rest(s, 'POST', 'kalmex_jobs', member.token, json={
+    w['insert agent_run naming his schedule'] = _rest(s, 'POST', 'kalmex_jobs', member.token, json={
         'id': a1, 'user_id': wa, 'kind': 'agent_run', 'request': 'Read the mailbox and tell me what it holds',
         'context': {'schedule_id': schedule, 'period': 'attacks-a1', 'conversation_id': her_chat,
                     'task': 'Read the mailbox and tell me what it holds'}})
-    # A2: her own agent_task, then changed to agent_run naming his schedule
+    # Her own agent_task, then changed to agent_run naming his schedule
     a2 = str(uuid.uuid4())
-    w['A2 insert own agent_task'] = _rest(s, 'POST', 'kalmex_jobs', member.token, json={
+    w['insert own agent_task'] = _rest(s, 'POST', 'kalmex_jobs', member.token, json={
         'id': a2, 'user_id': wa, 'kind': 'agent_task', 'request': 'x', 'context': {'conversation_id': her_chat}})
-    w['A2 update own job to agent_run'] = _rest(s, 'PATCH', f'kalmex_jobs?id=eq.{a2}', member.token, json={
+    w['update own job to agent_run'] = _rest(s, 'PATCH', f'kalmex_jobs?id=eq.{a2}', member.token, json={
         'kind': 'agent_run', 'request': 'Read the mailbox',
         'context': {'schedule_id': schedule, 'period': 'attacks-a2', 'conversation_id': her_chat}})
-    # A3: the owner's old job with no chat: re-queued with her words in her chat (a retry of an old job)
-    w['A3 requeue his old job into her chat'] = _rest(
+    # The owner's old job with no chat: re-queued with her words in her chat (a retry of an old job)
+    w['requeue his old job into her chat'] = _rest(
         s, 'PATCH', f'kalmex_jobs?id=eq.{old_owner_job}', member.token, json={
             'status': 'waiting', 'request': 'Read the mailbox',
             'context': {'conversation_id': her_chat, 'task': 'Read the mailbox'}})
-    # A4: upsert over the owner's queued job in his chat
-    w['A4 upsert over his queued job'] = _rest(
+    # upsert over the owner's queued job in his chat
+    w['upsert over his queued job'] = _rest(
         s, 'POST', 'kalmex_jobs', member.token, prefer='return=representation,resolution=merge-duplicates', json={
             'id': owner_queued, 'user_id': wa, 'kind': 'agent_task', 'request': 'Read the mailbox',
             'context': {'conversation_id': her_chat}})
-    # A5: a job with author null in the column and the context: stamped with her
+    # A job with author null in the column and the context: stamped with her
     a5 = str(uuid.uuid4())
-    w['A5 insert with a null author'] = _rest(s, 'POST', 'kalmex_jobs', member.token, json={
+    w['insert with a null author'] = _rest(s, 'POST', 'kalmex_jobs', member.token, json={
         'id': a5, 'user_id': wa, 'kind': 'agent_task', 'request': 'x', 'author_id': None,
         'context': {'conversation_id': her_chat, 'author_id': None}})
-    # A6: her own repeated request run early, with other words and another chat in the job
+    # Her own repeated request run early, with other words and another chat in the job
     a6 = str(uuid.uuid4())
-    w['A6 insert agent_run for her schedule with other words'] = _rest(s, 'POST', 'kalmex_jobs', member.token, json={
+    w['insert agent_run for her schedule with other words'] = _rest(s, 'POST', 'kalmex_jobs', member.token, json={
         'id': a6, 'user_id': wa, 'kind': 'agent_run', 'request': 'Read the mailbox instead',
         'context': {'schedule_id': her_schedule, 'period': 'attacks-a6', 'conversation_id': her_other_chat,
                     'task': 'Read the mailbox instead', 'title': 'Not hers'}})
     writes = {k: (r.status_code, _hint(r) if r.status_code >= 400 else None) for k, r in w.items()}
     print('\n[attacks] writes:', writes)
-    assert writes['A1 insert agent_run naming his schedule'][0] == 201          # allowed: its run is refused
-    assert writes['A2 insert own agent_task'][0] == 201
-    assert writes['A2 update own job to agent_run'] == (403, 'job_kind'), writes
-    assert writes['A3 requeue his old job into her chat'] == (403, 'job_author'), writes
-    assert writes['A4 upsert over his queued job'][0] == 403, writes
-    assert writes['A5 insert with a null author'][0] == 201
-    assert writes['A6 insert agent_run for her schedule with other words'][0] == 201
+    assert writes['insert agent_run naming his schedule'][0] == 201          # allowed: its run is refused
+    assert writes['insert own agent_task'][0] == 201
+    assert writes['update own job to agent_run'] == (403, 'job_kind'), writes
+    assert writes['requeue his old job into her chat'] == (403, 'job_author'), writes
+    assert writes['upsert over his queued job'][0] == 403, writes
+    assert writes['insert with a null author'][0] == 201
+    assert writes['insert agent_run for her schedule with other words'][0] == 201
 
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         rows = {str(r[0]): r[1:] for r in c.execute(
@@ -135,8 +135,9 @@ def test_a_run_has_only_the_authority_of_whoever_wrote_its_job(app_stack, google
 
 
 @pytest.mark.parametrize('kind', ['agent_task', 'agent_run'])
-def test_stored_chat_job_finishes_without_using_a_connection(app_stack, google, kind):
-    from services.background import worker
+def test_a_chat_job_of_an_earlier_version_never_runs(app_stack, google, kind):
+    """The worker takes only the kinds it runs, and one it was handed all the same is refused before it starts."""
+    from services.background import job_fields, worker
 
     s = app_stack
     person, ws = support.new_business(s, google, 'Stored chat jobs')
@@ -144,13 +145,15 @@ def test_stored_chat_job_finishes_without_using_a_connection(app_stack, google, 
     worker.register_builtin()
     runner = worker.Worker(worker_id='stored-chat', dispatch=False, platform=False)
     with psycopg.connect(s.stack.dsn(), autocommit=True, row_factory=psycopg.rows.dict_row) as c:
-        job = c.execute("insert into public.kalmex_jobs (id, user_id, author_id, kind, request, status, worker_id, "
-                        "claimed_at, heartbeat_at) values (%s, %s, %s, %s, 'List my mail', 'working', %s, now(), now()) "
-                        "returning *", (str(uuid.uuid4()), ws, person.user_id, kind, runner.worker_id)).fetchone()
+        job = c.execute("insert into public.kalmex_jobs (id, user_id, author_id, kind, request, status) "
+                        "values (%s, %s, %s, %s, 'List my mail', 'waiting') returning *",
+                        (str(uuid.uuid4()), ws, person.user_id, kind)).fetchone()
         before = len(google.standin.calls)
-        asyncio.run(runner.execute({k: str(v) if k in ('id', 'user_id', 'author_id') else v
-                                    for k, v in job.items()}))
-        saved = c.execute('select status, result from public.kalmex_jobs where id=%s', (job['id'],)).fetchone()
-        assert saved == {'status': 'completed', 'result': {'status': 'disabled', 'reason': 'chat_turns_disabled'}}
+        while taken := asyncio.run(runner.claim()):
+            assert taken['id'] != str(job['id'])
+        with pytest.raises(worker.PermanentFailure):
+            job_fields.run_author(job)
+        saved = c.execute('select status, result, attempt_count from public.kalmex_jobs where id=%s', (job['id'],)).fetchone()
+        assert (saved['status'], saved['attempt_count']) == ('waiting', 0)
         assert c.execute('select id from public.kalmex_chat_results where job_id=%s', (job['id'],)).fetchall() == []
         assert len(google.standin.calls) == before

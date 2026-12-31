@@ -1,7 +1,7 @@
-"""B3, the request record (CONTRACT sections 1 and 2): the rules the database itself holds, on a database built with
-the test site's grants (db/live/staging-grants-2026-11-13.json, applied as test_staging_grants does).
+"""The request record: the rules the database itself holds, on a database built with
+the test site's grants (applied as test_staging_grants does).
 
-  one answer      two workers racing kalmex_request_answer (and the conversation racing the work): exactly one answer
+  one answer      workers racing the work's answer (and two writers racing the conversation's): exactly one answer
                   row, one answer.committed event, one mirror; a planted second insert, update or delete fails
   replay          the same send again is the same request (one row, one turn, one request.received); another message
                   under that id is refused
@@ -11,16 +11,14 @@ the test site's grants (db/live/staging-grants-2026-11-13.json, applied as test_
   states          every arrow the state machine does not have is refused; done only with the answer; the ack, the
                   outcome and the routing are written once
   mirror          the turn row after every path: answer, delegate, work result, stop, fail before and after the ack
-  handle job      a worker item's job holds nothing (B4: not even its id): no chat id, no task text, unreadable by people
+  handle job      a worker item's job holds nothing (not even its id): no chat id, no task text, unreadable by people
   receipts        the new receipt function refuses answer text and is the server's only; reads are not streamed
-  approval        the plan versions are B4's (moved onto the migration path): test_request_record_plans.py,
-                  db/tests/test_b4_planner_db.py and the journeys of test_b4_planner_acceptance.py
-  B4              the engine's writes take its lease (`engine`, `work_answer`); work runs here as quick work, since
-                  long work runs only with an approved plan (DESIGN 3)
+  approval        the plan versions: db/tests/test_planner_db.py
+  work            Kalmex starts none of its own any more: what an earlier version's engine did is written by
+                  earlier_work.py; it runs here as quick work, since long work runs only with an approved plan
   rights          as owner, admin and member with the test site's grants: a member reads and changes 0 rows of the
                   owner's private chat in every new table, directly and through the data API, and 0 of another
-                  business; D3: the owner and an admin see a member's private work only as state, time and cost, and
-                  may stop it; a member may not
+                  business
 """
 from __future__ import annotations
 
@@ -34,6 +32,7 @@ import httpx
 import psycopg
 import pytest
 
+from db.tests import earlier_work
 from db.tests.test_staging_grants import apply_staging_rights
 
 NEW_TABLES = ('kalmex_requests', 'kalmex_request_answers', 'kalmex_work_items', 'kalmex_work_steps',
@@ -106,18 +105,17 @@ def lease_of(c, ws, wid, kind='starter') -> str:
     row = c.execute("select token from kalmex_private.leases where subject = 'work' and subject_id = %s", (wid,)).fetchone()
     if row is not None:
         return str(row[0])
-    with c.transaction():
-        return call(c, 'kalmex_lease_take', ws, 'work', wid, kind, 'b3-test')['token']
+    return earlier_work.hold(c, ws, 'work', wid, kind)
 
 
 def engine(c, ws, wid, change):
-    """A change the engine makes (B4: the server's, with its lease; DESIGN 2.3)."""
+    """A change the engine makes (the server's, with its lease)."""
     return call(c, 'kalmex_work_update', ws, wid, lease_of(c, ws, wid), change)
 
 
 def work_answer(c, ws, wid, answer):
-    """The work's own answer (B4: only the engine writes a work result, with its lease)."""
-    return call(c, 'kalmex_work_answer_v2', ws, wid, lease_of(c, ws, wid), answer)
+    """The work's own answer, as an earlier version's engine wrote it."""
+    return earlier_work.answer(c, ws, wid, **answer)
 
 
 def events(c, cid, rid=None):
@@ -140,15 +138,13 @@ def test_two_workers_racing_the_answer_store_and_stream_exactly_one(team):
         out = delegate(c, owner, ws, rid, 'Send the report at 1 am', kind='quick', executor='inline')
         wid = out['work_item_id']
         engine(c, ws, wid, {'state': 'running'})
-        token = lease_of(c, ws, wid)
     results, start = [], threading.Barrier(8)
 
     def worker(n):
         with db(s) as c:                     # each a worker of its own, bound to the business (trusted)
             start.wait()
             try:
-                results.append(('ok', call(c, 'kalmex_work_answer', ws, wid, token, {
-                    'kind': 'result', 'text': f'Answer number {n}.'})))
+                results.append(('ok', earlier_work.answer(c, ws, wid, 'result', f'Answer number {n}.')))
             except psycopg.Error as exc:
                 results.append(('refused', str(exc).splitlines()[0]))
     threads = [threading.Thread(target=worker, args=(n,)) for n in range(8)]
@@ -321,7 +317,7 @@ def test_every_arrow_the_state_machine_has_not_is_refused(team):
         with pytest.raises(psycopg.errors.CheckViolation):
             c.execute("update public.kalmex_work_items set state = 'done' where id = %s", (wid,))
         engine(c, ws, wid, {'state': 'running'})
-        # B4: the engine's function refuses a move that is not its own (55000) before the table's rule would (23514)
+        # the engine's function refuses a move that is not its own (55000) before the table's rule would (23514)
         with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
             engine(c, ws, wid, {'state': 'queued'})
         with pytest.raises(psycopg.errors.CheckViolation):
@@ -351,14 +347,11 @@ def test_the_turn_mirrors_the_request_after_every_path(team):
         st, _ = begin(c, owner, ws, cid, 'Mirror a stop')
         wid = delegate(c, owner, ws, st, kind='quick', executor='inline')['work_item_id']
         engine(c, ws, wid, {'state': 'running'})
-        with as_person(c, owner, ws):
-            assert call(c, 'kalmex_work_stop', ws, wid)['stopping'] is True
+        assert earlier_work.stop(c, ws, wid)['stopping'] is True
         engine(c, ws, wid, {'state': 'stopped', 'reason_code': 'stopped_by_person'})
         assert turn(c, st) == ('done', 'I am on it.')
-        # the work's stopped answer through the engine's own writer (S18 - TRUTH-SCOPE fix round 1: the B3 answer
-        # takes no work answer from a caller)
-        call(c, 'kalmex_work_answer', ws, wid, lease_of(c, ws, wid),
-             {'kind': 'stopped', 'text': 'Stopped after step 1.'})
+        # the work's stopped answer is the work's own (the request answer takes no work answer from a caller)
+        work_answer(c, ws, wid, {'kind': 'stopped', 'text': 'Stopped after step 1.'})
         assert turn(c, st) == ('done', 'I am on it.\n\nStopped after step 1.')
         f1, _ = begin(c, owner, ws, cid, 'Mirror a failure')
         call(c, 'kalmex_request_fail', ws, f1, {'code': 'provider_down', 'plain_key': 'failed',
@@ -384,11 +377,11 @@ def test_a_worker_items_job_is_only_a_handle(team):
         rid, _ = begin(c, owner, ws, cid, 'Research bread prices in Europe by country and write a short summary')
         out = delegate(c, owner, ws, rid, 'Bread prices in Europe', brief='A private task text nobody else may read')
         job = c.execute('select kind, request, context from public.kalmex_jobs where id = %s', (out['job_id'],)).fetchone()
-        # B4 (DESIGN 7): the handle holds nothing at all, not even the work item's id
+        # the handle holds nothing at all, not even the work item's id
         assert job == ('work_item', 'work item', {})
         c.execute("update public.kalmex_jobs set status = 'completed', finished_at = now() where id = %s", (out['job_id'],))
         assert c.execute('select count(*) from public.kalmex_chat_results where job_id = %s', (out['job_id'],)).fetchone()[0] == 0
-    # and nobody reads it with a person's token (B4: the restrictive rule on handle jobs)
+    # and nobody reads it with a person's token (the restrictive rule on handle jobs)
     seen = rest(s, member, ws, f"kalmex_jobs?id=eq.{out['job_id']}&select=*").json()
     assert seen == []
     assert rest(s, owner, ws, f"kalmex_jobs?id=eq.{out['job_id']}&select=*").json() == []
@@ -431,7 +424,7 @@ def test_the_new_receipt_function_refuses_answer_text_and_streams_all_but_reads(
 
 
 
-# ------------------------------------------------------------------ rights (T23) and D3
+# ------------------------------------------------------------------ rights and the work overview
 
 def test_a_member_reads_and_changes_nothing_of_the_owners_private_chat(team):
     s, ws, owner, member, admin = team['s'], team['ws'], team['owner'], team['member'], team['admin']
@@ -454,13 +447,12 @@ def test_a_member_reads_and_changes_nothing_of_the_owners_private_chat(team):
             for fn, args in (('kalmex_request_answer', (ws, rid, {'kind': 'answer', 'text': 'Forged.'})),
                              ('kalmex_request_fail', (ws, rid, {'code': 'x'})),
                              ('kalmex_request_live', (ws, rid, 'answer', 'Forged words', 'conversation')),
-                             ('kalmex_work_steer', (ws, out['work_item_id'], 'forged')),
                              ('kalmex_request_begin', (ws, cid, str(uuid.uuid4()), 'Forged', None, None)),
-                             ('kalmex_request_event', (ws, cid, None, 'notice', {'code': 'x'}))):
+                             ('kalmex_request_event_v2', (ws, cid, None, 'notice', {'code': 'x'}, str(uuid.uuid4())))):
                 with pytest.raises(psycopg.errors.InsufficientPrivilege, match=REFUSED):
                     with as_person(c, who, ws):
                         call(c, fn, *args)
-            # B4: the engine's update is the server's, with its lease: no person may call it at all
+            # the engine's update is the server's, with its lease: no person may call it at all
             for args in ((ws, out['work_item_id'], {'spent_usd': 99}),
                          (ws, out['work_item_id'], str(uuid.uuid4()), {'state': 'stopped'})):
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -479,40 +471,17 @@ def test_a_member_reads_and_changes_nothing_of_the_owners_private_chat(team):
                                (out['work_item_id'],)).fetchone()[0]) == 0
 
 
-def test_d3_the_owner_and_an_admin_see_blind_work_and_may_stop_it(team):
-    s, ws, owner, admin, member, mcid = (team['s'], team['ws'], team['owner'], team['admin'], team['member'],
-                                         team['member_chat'])
+def test_a_stop_ends_queued_work_at_once_and_asks_running_work(team):
+    s, ws, member = team['s'], team['ws'], team['member']
     with db(s) as c:
-        rid, _ = begin(c, member, ws, mcid, 'My private research on salaries')
-        out = delegate(c, member, ws, rid, 'Salary research', kind='quick', executor='inline')
-        wid = out['work_item_id']
+        rid, _ = begin(c, member, ws, team['member_chat'], 'My private research on salaries')
+        wid = delegate(c, member, ws, rid, 'Salary research', kind='quick', executor='inline')['work_item_id']
         engine(c, ws, wid, {'state': 'running'})
-        # B4: spent grows only by settled charges (kalmex_work_settle); the table's owner sets it as a settlement would
-        c.execute('update public.kalmex_work_items set spent_usd = 0.42 where id = %s', (wid,))
-        # B4 (DESIGN 7): the reference is the random stop token (work_secrets), named stop_token
-        token = c.execute('select stop_token from kalmex_private.work_secrets where work_item_id = %s', (wid,)).fetchone()[0]
-        assert len(token) == 64
-        item = {'stop_ref': token}
-        with pytest.raises(psycopg.errors.InsufficientPrivilege):     # nor the owner by its id (fix round 3)
-            with as_person(c, owner, ws):
-                call(c, 'kalmex_work_stop', ws, wid)
-        with pytest.raises(psycopg.errors.InsufficientPrivilege):     # a member may not stop it by its reference
-            with as_person(c, member, ws):
-                call(c, 'kalmex_work_stop_ref', ws, item['stop_ref'])
-        with pytest.raises(psycopg.errors.InsufficientPrivilege):     # nor another business's owner
-            with as_person(c, team['other'], team['other_ws']):
-                call(c, 'kalmex_work_stop_ref', team['other_ws'], item['stop_ref'])
-        with as_person(c, owner, ws):
-            stopped = call(c, 'kalmex_work_stop_ref', ws, item['stop_ref'])
-        assert stopped['stopping'] is True and stopped['state'] == 'running' and 'id' not in stopped
-        # another member may not stop it (here: the admin's own work, stopped by the member)
-        arid, _ = begin(c, admin, ws, new_chat(s, admin, ws), 'Admin work')
-        awid = delegate(c, admin, ws, arid, 'Admin work')['work_item_id']
-        with pytest.raises(psycopg.errors.InsufficientPrivilege):
-            with as_person(c, member, ws):
-                call(c, 'kalmex_work_stop', ws, awid)
-        with as_person(c, admin, ws):
-            assert call(c, 'kalmex_work_stop', ws, awid)['state'] == 'stopped'      # queued work ends at once
+        stopped = earlier_work.stop(c, ws, wid)
+        assert stopped['stopping'] is True and stopped['state'] == 'running'
+        arid, _ = begin(c, member, ws, new_chat(s, member, ws), 'More work')
+        awid = delegate(c, member, ws, arid, 'More work')['work_item_id']
+        assert earlier_work.stop(c, ws, awid)['state'] == 'stopped'      # queued work ends at once
 
 
 def test_a_request_whose_writer_is_gone_fails_and_never_blocks_the_chat(team):

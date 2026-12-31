@@ -9,8 +9,6 @@ import { updateText as t } from '../../shell/i18n/update.js'
 // The words live in the words files (update.* keys, shell/i18n/update.js); the direction is the language registry's.
 const WORDS = Object.fromEntries(REGISTRY.filter(l => l.messages['update.title']).map((l) => [l.code, l]))
 
-export const LANGUAGES = Object.keys(WORDS)
-
 // 'he-IL' -> 'he'; the first supported one of the candidates, else 'en'.
 export function pickLanguage(candidates = []) {
   for (const c of candidates) {

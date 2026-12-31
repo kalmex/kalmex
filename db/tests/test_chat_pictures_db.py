@@ -1,4 +1,4 @@
-"""S18.376 pictures of a chat on the real rules: a migration-built database behind PostgREST and the storage stand-in,
+"""Pictures of a chat on the real rules: a migration-built database behind PostgREST and the storage stand-in,
 every call made with a signed-in person's own token (never the service role): add, bind, listing, one, discard, add again,
 a retry, a member of the business who is not the author, a person of another business, and the deletion of the chat and
 of the business."""

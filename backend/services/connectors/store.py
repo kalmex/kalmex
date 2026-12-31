@@ -1,7 +1,7 @@
 """Connection rows and their tokens.
 
 The rows are in public.kalmex_connections (members read them with their own token); the tokens only in
-S08's vault (public.workspace_secrets), one pair per connection, encrypted by services/vault.py:
+the vault (public.workspace_secrets), one pair per connection, encrypted by services/vault.py:
 
     conn:<connection id>:refresh      the lasting grant
     conn:<connection id>:access       the short-lived access token (its expiry is the row's access_expires_at)
@@ -189,7 +189,7 @@ def version_of(workspace_id, connection_id, access: str) -> Optional[int]:
 
 def owner_look(workspace_id) -> bool:
     """One yes or no for the system check of a person who may not see every account: does any account of the business
-    stand in a state other than connected (server only; no id, label, address or reason, S18.323)."""
+    stand in a state other than connected (server only; no id, label, address or reason)."""
     return bool(rpc('kalmex_connections_owner_look', {'p_user': str(workspace_id)}))
 
 

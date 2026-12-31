@@ -31,11 +31,6 @@ export function hideWhileLost(canvas, { name = 'canvas', onLost, onRestored } = 
   }
 }
 
-/** A canvas that is already lost when its owner first looks (it mounted on a dead context): hide it now. */
-export function hideIfLost(canvas, gl) {
-  if (canvas && gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) canvas.style.visibility = 'hidden'
-}
-
 const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|software/i
 /** true where WebGL is drawn in software (no graphics card) or missing: the probe canvas is never shown and
  *  its context is released at once. */

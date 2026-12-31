@@ -1,7 +1,7 @@
-// Go / no-go 4. Speed: at least 50 frames a second while scrolling with the live, visible waves running;
+// Speed: at least 50 frames a second while scrolling with the live, visible waves running;
 // the background pauses when reduced motion is on. Each check takes the median of several runs.
 // The two extra checks slow the processor 4 times (a slower laptop, a phone-class processor) and use a
-// 45 fps floor; the go / no-go check itself keeps 50. Measured on this machine's graphics card; a real
+// 45 fps floor; the check itself keeps 50. Measured on this machine's graphics card; a real
 // phone is still to be measured.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";

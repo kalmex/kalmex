@@ -12,7 +12,7 @@ import { useKalmex } from '@kalmex/ui/react'
 import { useWorkspace } from './WorkspaceProvider.jsx'
 
 /** Whether the welcome is still due for this person (null while unknown), and how to record it as seen. It is
- *  due only while the person has not seen it and has no chat yet (S14 round 6: "Your workspace is ready. Talk to
+ *  due only while the person has not seen it and has no chat yet ("Your workspace is ready. Talk to
  *  Kalmex to begin." is never said after a chat); the first time it shows it is recorded as seen, so a reload, a
  *  new tab or another device never shows it again. */
 export function useWelcome() {

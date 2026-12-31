@@ -7,14 +7,13 @@ from datetime import datetime, timezone
 from services.agent import kinds
 from services.agent import receipts as receipts_mod
 
-# request_id and work_item_id: a receipt of a work item of the new flow names its request's tag as its cost
-# (receipts.cost_tags; B4 fix round 1: without them a work receipt read 'receipt:<id>', which holds nothing)
+# request_id and work_item_id: a receipt of a work item of the conversation names its request's tag as its cost
+# (receipts.cost_tags; without them a work receipt read 'receipt:<id>', which holds nothing)
 RECEIPT_FIELDS = ('id,conversation_id,turn_id,job_id,approval_id,outcome_key,part,action,kind,status,summary,detail,'
                   'created_at,updated_at,request_id,work_item_id')
 WORDS_PAGE = 1000
 RECEIPTS_SHOWN = 200    # the newest receipts of a thread that its card and the next turn's model are given
 SAME_ACTION_PAGE = 100  # earlier receipts of one action read at once (the repeat guard reads on until it knows)
-APPROVAL_HISTORY_LIMIT = 1000
 TURN_STATE_FIELDS = 'id,status,created_at,started_at,partial_at'
 
 
@@ -54,7 +53,7 @@ def _refused_start(exc: Exception) -> ActionNotStarted | None:
 
 def _opens_action(entry: dict, turn_id, job_id, approval_id) -> bool:
     """The opening of an automatic chat action: started, nothing answered yet (what the claim covers). Only the
-    gate writes one, marked `claim` (fix round 4): a card's or a job's receipt that loses its card or job is never
+    gate writes one, marked `claim`: a card's or a job's receipt that loses its card or job is never
     taken for one."""
     detail = entry.get('detail') or {}
     return (entry.get('status') == 'running' and bool(turn_id) and not job_id and not approval_id
@@ -108,8 +107,8 @@ class ChatRecords:
         return self.client.rpc(fn, params).execute().data
 
     def outside_rows(self) -> list[dict]:
-        """The rows of this conversation that keep the mark "outside text has entered" (S18 - HELD-ACTION-CARD fix 2,
-        read only by services/agent/outside.py `of_conversation`), the newest of each runtime: an older runtime turn
+        """The rows of this conversation that keep the mark "outside text has entered"
+        (read only by services/agent/outside.py `of_conversation`), the newest of each runtime: an older runtime turn
         (`kalmex_chat_turns.metrics.outside`) and a brain v2 request (`kalmex_requests.routing.outside`)."""
         turns = (self.client.table('kalmex_chat_turns').select('outside:metrics->outside')
                  .eq('user_id', self.workspace_id).eq('conversation_id', self.cid)
@@ -234,16 +233,6 @@ class ChatRecords:
             if len(page) < SAME_ACTION_PAGE or any(receipts_mod.happened(receipts_mod.told(v)) for v in views):
                 return list(reversed(found))
             start += SAME_ACTION_PAGE
-
-    def approved_tasks(self) -> list[dict]:
-        """Recent confirmed approvals by this person, scoped by the caller's database token."""
-        if not self.person_id:
-            return []
-        return (self.client.table('kalmex_agent_receipts').select('status,detail').eq('user_id', self.workspace_id)
-                .eq('status', 'done').eq('detail->allowed_by->>by', 'approval')
-                .eq('detail->allowed_by->>approved_by', str(self.person_id))
-                .in_('detail->>outcome', ['done', 'sent'])
-                .order('created_at', desc=True).limit(APPROVAL_HISTORY_LIMIT).execute().data or [])
 
     def left_running(self) -> list[dict]:
         """The chat actions of this thread still in flight on record whose turn no longer works (its reply failed,

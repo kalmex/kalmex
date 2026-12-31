@@ -2,10 +2,10 @@ import { useId } from 'react'
 import { newPhase } from './orbVisual.js'
 
 export { newPhase }
-// The mock's ring radius in pixels: every size of the new ring is the mock's pixels times ringUnit(R).
+// The drawing's ring radius in pixels: every size of the ring is the drawing's pixels times ringUnit(R).
 export const ringUnit = radius => radius / 121
 
-// The ring of reading, writing, needs you and done (chat-orb mock). It is always mounted, so a change of state
+// The ring of reading, writing, needs you and done. It is always mounted, so a change of state
 // eases (orb-phase.css); in standby it is hidden and today's ring shows instead.
 export function OrbPhaseRing({ phase, ticks, lit, radius }) {
   const id = useId().replace(/:/g, '')

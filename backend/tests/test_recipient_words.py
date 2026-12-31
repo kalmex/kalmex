@@ -1,4 +1,4 @@
-"""S18.339 part 3: a recipient counts as the person's own only when it stands whole, plain and in the person's own
+"""A recipient counts as the person's own only when it stands whole, plain and in the person's own
 lines (services/agent/recipient_words.py).
 
 Why it failed: an address inside a web address, a quoted or pasted email, or the middle of a word could be taken as

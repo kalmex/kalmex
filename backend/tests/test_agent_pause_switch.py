@@ -41,7 +41,7 @@ def test_resume_only_changes_the_business_pause():
 
 
 def test_a_pause_whose_answer_was_lost_is_asked_again(monkeypatch):
-    """14 Dec, dry run: the database gave no answer once, and "Pause everything" was lost while the person believed it."""
+    """Seen on 14 Dec: the database gave no answer once, and "Pause everything" was lost while the person believed it."""
     import httpx
 
     from services import db_retry

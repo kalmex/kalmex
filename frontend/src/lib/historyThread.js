@@ -4,7 +4,7 @@
 // - Pages arrive newest first; older pages are put in front. A message id appears once, however the
 //   pages overlap or repeat, and the order is the stored order.
 // - A reply that did not finish is never shown as an answer: it is the plain reason and, for its
-//   author, a Retry. Text streamed before a failure is dropped, not kept as a half answer.
+//   author, a Retry.
 // - The words of the screen live in the words files (history.* keys, shell/i18n/history.js); Hebrew turns the
 //   screen right to left.
 
@@ -60,24 +60,6 @@ export function mergeOlder(current = [], olderPage = []) {
   return [...older, ...current]
 }
 
-// The messages after the NEWEST page was read again (a refresh, or a reply that finished): messages
-// already on screen are replaced by their newer state, new ones are added at the end.
-export function mergeNewest(current = [], newestPage = []) {
-  const fresh = new Map(newestPage.map(m => [m.id, m]))
-  const kept = current.map(m => fresh.get(m.id) || m)
-  const known = new Set(kept.map(m => m.id))
-  // a reply that finished replaces nothing: it is new, placed right after its message
-  const out = [...kept]
-  for (const m of newestPage) {
-    if (known.has(m.id)) continue
-    const at = out.findIndex(x => x.turn_id === m.turn_id && x.role === 'user')
-    if (at >= 0 && m.role !== 'user') out.splice(at + 1, 0, m)
-    else out.push(m)
-    known.add(m.id)
-  }
-  return out
-}
-
 // What one message shows. kind: 'message' (the person's words), 'answer' (a finished reply),
 // 'writing' (a reply on its way), 'not-finished' (a reply that did not finish; retry for its author),
 // 'retried' (it was answered again later).
@@ -114,24 +96,6 @@ export function lines(messages = []) {
     }
   }
   return out
-}
-
-// While a reply streams, its text is shown as "writing"; when the stream ends with an error, the
-// streamed text is dropped (a half answer is never kept as complete).
-export function streamedReply(state, event) {
-  const now = state || { text: '', done: false, failed: false }
-  if (!event) return now
-  if (event.type === 'text') return { ...now, text: now.text + (event.text || '') }
-  if (event.type === 'done') return { text: event.result?.reply ?? now.text, done: true, failed: false }
-  if (event.type === 'error') return { text: '', done: false, failed: true, reason: event.message || '' }
-  return now
-}
-
-// A new message id for a retry (the server ties the old message to it, once).
-export function newId() {
-  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
-  const hex = () => Math.floor(Math.random() * 16).toString(16)
-  return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, hex)
 }
 
 /** A chat somebody opened and never wrote in: every press on New chat makes one, and no list has to show it. */

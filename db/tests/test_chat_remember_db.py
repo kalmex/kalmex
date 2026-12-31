@@ -1,4 +1,4 @@
-"""S18 - CHAT-REMEMBER (level A, private data): the new chat keeps, corrects and forgets facts through the one fact
+"""Private data: the chat keeps, corrects and forgets facts through the one fact
 store and its rights, on a database built with every migration, through the real backend, PostgREST and functions.
 Fakes only: no model (the tools are called as the conversation calls them, services/stated_facts/chat.py).
 
@@ -155,7 +155,7 @@ def test_k6_nobody_forgets_a_personal_fact_they_cannot_see(w):
 
 
 def test_k7_a_fact_with_an_amount_is_kept_and_a_retry_keeps_one(w):
-    """CHECK-REMEMBER RM1 on the store's side, and RL2: a price the person said is kept as said; the same request
+    """A price the person said is kept as said; the same request
     asked again keeps one fact."""
     from services.stated_facts import chat
     message = 'Remember that a bike wash costs 40 ILS.'
@@ -175,7 +175,7 @@ def test_k7_a_fact_with_an_amount_is_kept_and_a_retry_keeps_one(w):
 
 
 def test_k8_two_facts_with_one_amount_in_one_message_are_two_facts(w):
-    """CHECK-REMEMBER-FIX RM3: two facts with the same price in one message are both kept, each with its own id; the
+    """Two facts with the same price in one message are both kept, each with its own id; the
     same fact asked again in that request is still kept once."""
     from services.stated_facts import chat
     message = 'Remember that gift wrapping costs 40 ILS and the cleaning fee is 40 ILS too.'
@@ -200,11 +200,11 @@ def test_k8_two_facts_with_one_amount_in_one_message_are_two_facts(w):
 
 
 def test_k9_a_chat_style_change_is_confirmed_in_a_later_request_of_the_same_chat(w):
-    """S18 - CAUSE-G-SHORT-ANSWERS check 1 H2: in the chat, a new answer style that would replace a saved one is held
+    """In the chat, a new answer style that would replace a saved one is held
     and asked about; the request keeps what it asked as a note of its answer (provider.asked_metrics), which the
     person's own token reads; their yes in a later request of the same chat replaces the style, and its words come
-    from the request that stated it. Before, the confirmation was looked for in the old turns, which the person's
-    token cannot read, so the rule could never be ended in words."""
+    from the request that stated it. The confirmation is not looked for in the old turns, which the person's
+    token cannot read."""
     from db.tests.test_request_record import as_person, call
     from services.brain import answer_rules
     from services.stated_facts import chat as facts_chat

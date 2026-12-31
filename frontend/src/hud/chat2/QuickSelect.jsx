@@ -2,7 +2,7 @@
 // the reply model's name, opening a kit Popover above it (the composer is at the bottom). It lists, for each kind of
 // work a reader honours, only the models ready for it, of its class (light for replies, heavy for jobs) and allowed
 // to this person, each with its price per reply or job; picking one saves it at once for this chat and future chats (PUT
-// /models/chats/{cid}/{kind}). When switching would re-read a warm, long chat (warning W8) it asks first, with the
+// /models/chats/{cid}/{kind}). When switching would re-read a warm, long chat it asks first, with the
 // line and two buttons. While the chosen model can not be used it names it with the one that answers now, and offers to
 // keep that one. It draws only GET /models (services/ai/model_view.py; `view`, read by the chat) and keeps no list of its
 // own; the full menu (Settings, AI models) opens from "AI models". The button stays on screen and pressed while it is open.
@@ -21,7 +21,7 @@ import { DROPPED_REASONS } from './requestState.js'
 export { buttonWords }
 
 /** A row's note: its price for one reply or job when Kalmex measured it, else its provider (prices per million tokens
- *  are the full menu's; the quick select stays one short line per model, design 7.1). */
+ *  are the full menu's; the quick select stays one short line per model). */
 function unitCost(t, view, kind, model) {
   const row = rowOf(view, model)
   return row && row.cost && row.cost[kind] != null ? costText(t, view, kind, model) : providerName(view, row && row.provider)
@@ -63,11 +63,11 @@ export function QuickSelect({ backend, chat, view, onRead, instead = null, onAll
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState(null)
   const [done, setDone] = useState(false)             // a pick really saved: the done light shows in the menu
-  const [confirm, setConfirm] = useState(null)        // { kind, model, line }: W8 asks before switching
+  const [confirm, setConfirm] = useState(null)        // { kind, model, line }: it asks before switching
   const words = buttonWords(t, view, ai)
   const sections = quickSections(view)
   // The person's own model is a row like every other one, and the last choice counts wherever it was made: picking another model makes the
-  // own one a guide again, picking the own one gives it everything (owner, 27 Dec: Gemini had the tick and qwen went on answering)
+  // own one a guide again, picking the own one gives it everything, so the tick and the model that answers agree
   const mine = ai?.local?.model ? String(ai.local.model).replace(/^local:/, '') : null
   const mineOn = !!mine && ownModel(view, ai) === mine
   const mineIn = (s) => mineOn && (s.kind === 'conversation' || (!s.personal && !s.own))

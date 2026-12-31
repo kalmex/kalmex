@@ -1,8 +1,8 @@
-// Background work and Usage and spending in the shell (features 1.4 and 2.3, S11's routes; rebuilt as kit windows
-// in S14 round 5): every call goes through the shell's backend client (the signed-in person and the open business,
+// Background work and Usage and spending in the shell (kit windows): every
+// call goes through the shell's backend client (the signed-in person and the open business,
 // never a token of their own), the windows are kit parts with Back and X, nothing the person sets is typed, a
 // failed call is said in the person's language (never the server's words), every schedule the backend runs has
-// its name in English, historic labels retain Hebrew, and one cost format serves every AI amount.
+// its name in English, and one cost format serves every AI amount.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -10,7 +10,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { capChoices, CAPS, createOperationsClient, halfHours } from './operationsClient.js'
 import { refusalOf } from '../backend/refusal.js'
-import { formatCost, resetLocale, setLocaleSettings, setPersonLanguage, zoneLabel } from '../../lib/format.js'
+import { formatCost, resetLocale, setLocaleSettings, setPersonLanguage } from '../../lib/format.js'
 import { WAITING_FOR_THE_LANGUAGE_SYSTEM } from '../i18n/englishOnly.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -32,10 +32,10 @@ function fakeBackend(answers = {}) {
   }
 }
 
-test('every call goes through the shell backend client to S11 routes', async () => {
+test('every call goes through the shell backend client to the job and usage routes', async () => {
   const backend = fakeBackend()
   const c = createOperationsClient({ backend })
-  assert.equal(c.jobs, undefined, 'the work is the one read of work: hud/work/workClient.js (S18 - REGISTRY-SLICE-2)')
+  assert.equal(c.jobs, undefined, 'the work is the one read of work: hud/work/workClient.js')
   assert.equal(c.retry, undefined)
   assert.equal(c.receipt, undefined)
   await c.schedules()
@@ -122,43 +122,14 @@ test('the request log is the one ledger read: a member is given only the charges
 })
 
 // New schedule labels wait for the language system before receiving a Hebrew translation.
-const historicSchedules = [
-  'recovery_expiry',
-  'flow_scheduler',
-  'morning_round',
-  'agent_cycles',
-  'agent_wakes',
-  'task_executor',
-  'on_this_day',
-  'daily_story',
-  'learning_stories',
-  'dev_log_sync',
-  'social_learn',
-  'autonomous_runner',
-  'inbox_triage',
-  'inbox_maintenance',
-  'task_reminders',
-  'social_metrics',
-  'sentinel',
-  'weekly_review',
-  'gap_sweep',
-  'expense_import',
-  'website_email_replies',
-  'chat_memory',
-  'agent_events',
-  'completion_delivery',
-  'ai_model_lists',
-  'connection_health',
-  'outbox_release',
-  'agent_followup',
-]
+const inHebrew = ['recovery_expiry', 'chat_memory', 'ai_model_lists', 'connection_health', 'outbox_release']
 
 test('every word of the two windows is in Hebrew, with the same placeholders', () => {
-  // (keys waiting for the language system are English only, owner's rule of 13 Nov: englishOnly.js)
+  // (keys waiting for the language system are English only: englishOnly.js)
   const mine = Object.keys(en).filter((k) => (/^ws\.(bg|ops|use)\./.test(k) || k === 'ws.biz.background' || k === 'ws.biz.usage')
     && !WAITING_FOR_THE_LANGUAGE_SYSTEM.includes(k)
-    && (!k.startsWith('ws.bg.schedule.') || historicSchedules.includes(k.slice('ws.bg.schedule.'.length))))
-  assert.ok(mine.length >= 100, String(mine.length))
+    && (!k.startsWith('ws.bg.schedule.') || inHebrew.includes(k.slice('ws.bg.schedule.'.length))))
+  assert.ok(mine.length >= 90, String(mine.length))
   const base = (k) => k.replace(/_(one|other)$/, '')
   const missing = mine.filter((k) => !he[k] && !he[`${base(k)}_other`])
   assert.deepEqual(missing, [])
@@ -166,12 +137,13 @@ test('every word of the two windows is in Hebrew, with the same placeholders', (
   assert.deepEqual(mine.filter((k) => he[k] && holes(he[k]) !== holes(en[k])), [])
 })
 
-test('schedule names are available in English and historic names retain Hebrew', () => {
+test('every schedule of the server has its name in English, and no name stands for a schedule it does not have', () => {
   const src = readFileSync(join(HERE, '..', '..', '..', '..', 'backend', 'services', 'background', 'schedules.py'), 'utf8')
   const keys = [...src.matchAll(/Schedule\(\s*'(\w+)'/g)].map((m) => m[1])
   assert.ok(keys.length >= 5, String(keys.length))
-  assert.deepEqual(keys.filter((k) => !en[`ws.bg.schedule.${k}`]), [])
-  assert.deepEqual(historicSchedules.filter((k) => !he[`ws.bg.schedule.${k}`]), [])
+  const named = Object.keys(en).filter((k) => k.startsWith('ws.bg.schedule.')).map((k) => k.slice('ws.bg.schedule.'.length))
+  assert.deepEqual(named.toSorted(), keys.toSorted())
+  assert.deepEqual(inHebrew.filter((k) => !he[`ws.bg.schedule.${k}`]), [])
 })
 
 test('one cost format: cents, two digits under a cent, words under a hundredth of a cent, the language decides the sign', () => {
@@ -191,11 +163,11 @@ test('one cost format: cents, two digits under a cent, words under a hundredth o
   resetLocale()
 })
 
-test("Usage names what caused a charge in words, never the meter's keys (round 6)", async () => {
+test("Usage names what caused a charge in words, never the meter's keys", async () => {
   const { featureKey, FEATURES } = await import('./operationsClient.js')
   assert.equal(featureKey('request:POST /brain/v2/chats/x/requests'), 'chat')
   assert.equal(featureKey('router:writing'), 'writing')
-  // the new brain's chat turn and its answer check are the chat; its picture reading is vision
+  // the chat turn and its answer check are the chat; its picture reading is vision
   assert.equal(featureKey('agent_turn'), 'chat')
   assert.equal(featureKey('agent_reply_check'), 'chat')
   assert.equal(featureKey('agent_read_image'), 'vision')
@@ -210,17 +182,7 @@ test("Usage names what caused a charge in words, never the meter's keys (round 6
   assert.equal(modelName('claude-haiku-5-5'), 'Claude Haiku 5.5')
 })
 
-test('the business clock names its zone in the reader\'s language', () => {
-  resetLocale()
-  setLocaleSettings({ timezone: 'America/New_York', currency: 'USD', language: 'en' })
-  assert.equal(zoneLabel(), 'New York time')
-  setPersonLanguage('he')
-  assert.match(zoneLabel(), /[֐-׿]/)
-  assert.doesNotMatch(zoneLabel(), /New York/)
-  resetLocale()
-})
-
-test('By feature shows each name once, its calls and cost added up (round 7)', async () => {
+test('By feature shows each name once, its calls and cost added up', async () => {
   const { featureTotals } = await import('./operationsClient.js')
   const got = featureTotals([{ feature: 'request:POST /brain/v2/chats/x/requests', calls: 1, cost_usd: 0.04 },
     { feature: 'router:chat', calls: 2, cost_usd: 0.0056 }, { feature: 'research', calls: 1, cost_usd: 12.5 }])

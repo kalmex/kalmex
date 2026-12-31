@@ -70,7 +70,7 @@ test('states are kit chips: connected done, needs reconnecting needs, a problem 
   assert.equal(stateChip('anything else'), 'info')
 })
 
-test('Reconnect is offered only for lost access, in the window and in the chat (S23 follow-up)', async () => {
+test('Reconnect is offered only for lost access, in the window and in the chat', async () => {
   assert.equal(offersReconnect({ status: 'needs_reconnect', status_reason: 'revoked_or_expired' }), true)
   assert.equal(offersReconnect({ status: 'error', status_reason: 'rate_limited' }), false)
   assert.equal(offersReconnect({ status: 'error', status_reason: 'api_disabled' }), false)
@@ -132,7 +132,7 @@ test('the window and the return page are kit parts only: no styles, no classes, 
 })
 
 test('every word of the connections screens is in Hebrew, with the same placeholders', () => {
-  // a key waiting for the language system (englishOnly.js) has no Hebrew yet by the owner's rule of 13 Nov
+  // a key waiting for the language system (englishOnly.js) has no Hebrew yet
   const mine = Object.keys(en).filter((k) => (k.startsWith('ws.conn.') || k === 'ws.biz.connections')
     && !WAITING_FOR_THE_LANGUAGE_SYSTEM.includes(k))
   assert.ok(mine.length >= 45, String(mine.length))
@@ -218,7 +218,7 @@ test('every failure code the backend sends when finishing a sign-in has an Engli
   assert.ok(sent.has('not_configured') && sent.has('expired') && sent.has('other_account'), [...sent].join())
   assert.deepEqual([...sent].filter((c) => !knownFailure(c)), [])
   for (const code of FAILURE_CODES) {
-    // a key waiting for the language system (englishOnly.js) has no Hebrew yet (owner's rule of 13 Nov)
+    // a key waiting for the language system (englishOnly.js) has no Hebrew yet
     const waiting = WAITING_FOR_THE_LANGUAGE_SYSTEM.includes(`ws.conn.reason.${code}`)
     assert.ok(en[`ws.conn.reason.${code}`] && (he[`ws.conn.reason.${code}`] || waiting), code)
     assert.equal(refusalKey(code, 'connection'), `ws.conn.reason.${code}`)
@@ -262,7 +262,7 @@ test('Connect, Reconnect and the other controls say a refusal in a translated se
   assert.equal((win.match(/refusalOf\(t, e, /g) || []).length, 2)
 })
 
-// S23 - CONNECTIONS-LIST: the window is an explicit list of services, drawn from the connection table itself. The table
+// The window is an explicit list of services, drawn from the connection table itself. The table
 // is the abilities table (backend/services/brain/data/abilities.json): `connectable` names the provider whose connection
 // makes a tool live, `connection_services` its service. backend/tests/test_connections_list.py proves the backend sends
 // exactly these services and tools; here the screen side: the words of every row and the window's own source.
@@ -270,7 +270,7 @@ const BACKEND = join(HERE, '..', '..', '..', '..', 'backend')
 const table = JSON.parse(readFileSync(join(BACKEND, 'services', 'brain', 'data', 'abilities.json'), 'utf8'))
 const liveTools = (provider) => Object.keys(table.connectable).filter((tool) => table.connectable[tool] === provider)
 
-// owner's remark of 26 Dec 2026 ("you are using too much text explanations"): a word or two for an ability, never a sentence
+// No explaining texts on a screen: a word or two for an ability, never a sentence
 test('every live tool of a listed service has its word, no word names a tool that is not live, and none is a sentence', () => {
   // a tool is on a row when a connection makes it live (connectable) or extends it (connection_extends: drafts)
   const live = [...Object.keys(table.connectable), ...Object.keys(table.connection_extends || {})]
@@ -285,7 +285,7 @@ test('every live tool of a listed service has its word, no word names a tool tha
   assert.deepEqual(Object.keys(en).filter((k) => /^ws\.conn\.(try|never|servesOwner|writesElsewhere|toolOff)\./.test(k)), [], 'an explaining line is back')
   // every listed service has its name
   for (const service of new Set(Object.values(table.connection_services))) assert.ok(en[`ws.conn.service.${service}`]?.trim(), service)
-  // Gmail and Google Calendar have live tools (GMAIL-CALENDAR landed); drafts are part of the Gmail row
+  // Gmail and Google Calendar have live tools; drafts are part of the Gmail row
   assert.deepEqual([...new Set(liveTools('google').map((tool) => table.connection_services[tool]))].sort(), ['calendar', 'mail'])
   assert.equal(table.connection_services.draft_message, 'mail')
   assert.ok(!Object.values(table.connection_services).includes('drafts'), 'drafts listed as a service of their own')
@@ -299,7 +299,7 @@ test("the window draws every name from the words file by key, asks for no name, 
   // what a row says of a service comes from serviceWords (the backend's answer for this person), never drawn by itself
   assert.match(win, /serviceWords\(service, own, owner\)/)
   assert.doesNotMatch(win, /ws\.conn\.(tool|toolAuto|toolSecond|lost)\./, 'an ability drawn outside serviceWords')
-  // the tools read every connected account (fix 2), so another account can be added, asking what every row asks
+  // the tools read every connected account, so another account can be added, asking what every row asks
   assert.match(win, /start\(provider\.provider, providerAsks\(provider\)\)/)
   assert.match(win, /canBring \? providerAsks\(provider\) : service\.asks/)          // an own app is asked once, for everything
   // the account's address is personal data, the kit's way
@@ -330,7 +330,7 @@ test('one row per account of the provider, with the listed services it holds; wh
   assert.equal(serviceMark('other', 'mail'), 'other')
 })
 
-// S10 - GOOGLE-SCOPES-MERGE: one account, two services, one permission missing. Each service shows its own recorded
+// One account, two services, one permission missing. Each service shows its own recorded
 // state; the account's row shows the state that needs the person most, so its one button is the one that helps.
 test('a service shows the state the backend recorded for it, and the row the one that needs the person most', () => {
   const google = { provider: 'google', services: [{ key: 'mail', reads: ['a'] }, { key: 'calendar', reads: ['a'] }] }
@@ -353,7 +353,7 @@ test('a service shows the state the backend recorded for it, and the row the one
   for (const reason of LOST_ACCESS) assert.ok(en[`ws.conn.lost.${reason}`]?.trim(), reason)
 })
 
-// S23 - CONNECTIONS-LIST fix 1: the words never promise more than the tools do for this person and this account
+// The words never promise more than the tools do for this person and this account
 const mail = { key: 'mail', tools: ['search_email', 'read_email', 'draft_message', 'send_email'], serves: 'owner',
   reads: ['a', 'b'], writes: 'a', asks: ['mail', 'drafts'], modes: { send_email: 'ask' } }
 const calendar = { key: 'calendar', tools: ['get_calendar', 'get_free_busy', 'add_calendar_block'],
@@ -370,7 +370,7 @@ test('an account says what is done with it, and no more: not what goes to anothe
   assert.deepEqual(providerAsks({ services: [mail, calendar] }), ['mail', 'drafts', 'calendar'])
 })
 
-test("an acting tool's word follows the business's setting (L7): asked first, by itself, or not there", () => {
+test("an acting tool's word follows the business's setting: asked first, by itself, or not there", () => {
   const under = (mode) => words({ ...calendar, modes: { add_calendar_block: mode } }, 'a').slice(2)
   assert.deepEqual([under('ask'), under('auto'), under('off')], [['Add after your yes'], ['Add without asking'], []])
   assert.deepEqual(words({ ...mail, modes: { send_email: 'auto' } }, 'a').slice(3), ['Send after your yes'], 'sending is never automatic')
@@ -383,7 +383,7 @@ test('a service whose tools read only for the owners says so to whoever is not o
   assert.equal(serviceWords({ ...mail, serves: 'everyone' }, { id: 'a', status: 'connected' }, false).length, 4)
 })
 
-test('whoever may not see which accounts are connected gets one fixed line, the same whether or not one exists (S18.315 H2)', () => {
+test('whoever may not see which accounts are connected gets one fixed line, the same whether or not one exists', () => {
   const win = readFileSync(join(HERE, 'ConnectionsWindow.jsx'), 'utf8')
   assert.match(win, /view\.reason === 'owner_only'/)
   assert.match(win, /\{hidden \? <div data-line="ws\.conn\.ownerOnly"><Note>\{t\('ws\.conn\.ownerOnly'\)\}<\/Note><\/div>/)

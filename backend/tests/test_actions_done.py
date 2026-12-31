@@ -1,4 +1,4 @@
-"""S18.331 - ACTION-LOG: the registry read actions.done (services/registry/reads.py actions_done) over a fake of the
+"""The registry read actions.done (services/registry/reads.py actions_done) over a fake of the
 database function kalmex_actions_registry_v4. What the SQL decides (who reads which row, one row per action, the business
 day, cost) is proven on a real database in db/tests/test_actions_registry_db.py; here: what the Python reader decides.
 

@@ -1,15 +1,14 @@
-"""S18.322 WORK-CHANGE-REACHES: a change the person gives to running work really reaches it.
+"""A change the person gives to running work really reaches it.
 
 Why it failed: the work engine read the person's notes once, when it built its first message. A note sent later was
-saved, the chat said "Done. I passed that on to the work.", and none of the next model calls held it (run of 12 Dec:
-0 of 6). The class: a fact about running work that is read once at the start and changes while the work runs.
+saved, the chat said "Done. I passed that on to the work.", and none of the next model calls held it (0 of 6
+in a measured run). The class: a fact about running work that is read once at the start and changes while the work runs.
 
 The general feature: before every paid call the engine looks at what changed for this work since its last call (notes
 today), gives each change to the model exactly once, and the person is told only what is true.
 
 The engine, its loop, its checkpoint writer (sealed, the real vault codec), its answer and its truth scope are the
-real ones. The model's rounds are written here and every request the engine makes is kept (the real model and the real
-database are run in db/tests/test_work_change_reaches_db.py and by the orchestrator).
+real ones. The model's rounds are written here and every request the engine makes is kept.
 """
 from __future__ import annotations
 
@@ -78,18 +77,6 @@ def three_tool_rounds(final='The open day plan is ready.'):
     return [('', [('read_one', {})]), ('', [('read_two', {})]), ('', [('read_three', {})]), (final, [])]
 
 
-# ------------------------------------------------------------------ 1. a note reaches every later call, once
-
-
-# ------------------------------------------------------------------ 2. who may change a work
-
-
-# ------------------------------------------------------------------ 3. a note with the final answer
-
-
-# ------------------------------------------------------------------ 4. stop, pause, crash
-
-
 # ------------------------------------------------------------------ 5. what the card and the chat say
 
 
@@ -97,12 +84,3 @@ def test_the_chat_says_it_will_pass_it_on_and_never_that_it_did():
     line = words('chat.control.steered')
     assert line == "I'll pass it on."
     assert 'Done' not in line and 'passed' not in line
-
-
-# ------------------------------------------------------------------ 6. what the note can and cannot do
-
-
-# ------------------------------------------------------------------ 7. an approved action is asked again after a change
-
-
-# ------------------------------------------------------------------ 8. money

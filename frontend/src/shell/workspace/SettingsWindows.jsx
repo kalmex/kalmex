@@ -1,16 +1,15 @@
 import { countryChoices, IssueRow, PhoneField, useFieldIssue } from './FormFields.jsx'
-// The open business's Settings (feature 1.3, build S08; redesigned for feedback items 40-44): a compact
+// The open business's Settings: a compact
 // list of categories, each opening its own panel with only its fields and a Back arrow.
 //   Business profile   name, what the business does, industry (a searchable list), the postal address in its country's format, phone,
 //                      e-mail, website, legal name, tax id
 //   Region and money   location, the business's currency (totals and reports use it), the language Kalmex
 //                      writes to customers and reports in, the first day of the week
-//   Connections        one row per service (Gmail and Calendar, LinkedIn, Facebook, Instagram, phone and
-//                      messaging): a state and one Connect or Manage button; no raw token or id fields
+//   Connections        one row per service: a state and one Connect or Manage button; no raw token or id fields
 //   AI keys            one row per provider: name, state (Set ...1234 or Not set), Add key or Replace;
 //                      a key goes encrypted into this business's vault and is never shown again
-//   Advanced           only with the flag `advanced_settings` (off for customers): every raw connection
-//                      setting of the old owner setup (addresses, ids, tokens) and who receives the reports
+//   Advanced           only with the flag `advanced_settings` (off for customers): every connection
+//                      setting of the server by its name, and who receives the reports
 // Every panel is a form of kit form rows (a fixed label column, one control column); every choice is one
 // dropdown; one sticky Save bar per panel, shown only when something changed. Deleting a business is not
 // here: it lives beside the business in the Businesses window's switcher. Every member reads the settings;
@@ -63,7 +62,7 @@ export const INDUSTRIES = ['accounting', 'advertising', 'agriculture', 'architec
   'printing', 'warehousing', 'courier', 'moving', 'fishing', 'renewable_energy',
   'auto_repair', 'vehicle_rental', 'recycling',
   'other']
-// the services a customer connects (feedback item 42): the catalog groups each one holds
+// the services a customer connects: the catalog groups each one holds
 
 /** A stored key's last four characters (the backend sends them as "...a1b2"). */
 export const lastFour = (hint) => String(hint || '').replace(/^[.\s]+/, '')

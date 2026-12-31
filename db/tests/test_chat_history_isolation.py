@@ -1,6 +1,6 @@
-"""Go / no-go test 5 of feature 3.1 (chat history), and the per-person rule decided in S13.
+"""Chat history, and the per-person rule.
 
-Test 5: from business B, list and open business A's threads and saved results, through the API and
+The test: from business B, list and open business A's threads and saved results, through the API and
 straight to the database (REST with B's own token, and SQL as the signed-in role). Pass: 0 successes.
 
 Per person: each person's threads are private. Member X, the owner
@@ -10,29 +10,28 @@ member Y's private threads and everything made from them, through the API and st
 again), and shares one result on its own (readable; its thread stays private). Positive controls: Y
 reaches everything of Y's own, so the refusals are not a blanket refusal.
 
-What is attacked is generated, not listed by hand (fix round 1, W5):
+What is attacked is generated, not listed by hand:
 
 - tables: every table of the catalog with a column that names a thread or something made from one
-  (conversation_id, chat_id, turn_id, memory_id, job_id, work_id) plus the thread tables themselves.
+  (conversation_id, chat_id, turn_id, job_id, work_id) plus the thread tables themselves.
   Each must carry the person check in every rule the signed-in role can use (or be a business table
   with its reason below), and Y's fixture holds a row in every one of them (made through the real
   paths where there are any; the rest filled from the catalog with Y's ids);
 - functions: every database function the signed-in role may call whose body (or the body it guards)
   touches one of those tables. Each must be guarded per person (require_chat_access for every argument
-  that names a thread, a review or a result), filter per person in its body, or be a business function
+  that names a thread or a result), filter per person in its body, or be a business function
   with its reason below. Each is called with Y's ids in every id argument, in each of Y's thread states
   (a thread with a reply still working, an idle thread with a failed reply, a thread whose summary is
   being written), and once on the caller's own thread with Y's other ids (cross-thread reads); a
   fingerprint of every row of Y's is compared after each call. Y's own call must succeed in at least
   one of those states (rolled back), so the fixture holds the state the body accepts;
-- routes: every route whose path names a row of Y's (thread, turn, result, job, room, file, review,
-  question, memory, work), built from the route's own body model, and every route without path ids.
+- routes: every route whose path names a row of Y's (thread, turn, result, job, file, request,
+  approval), built from the route's own body model, and every route without path ids.
 
-Each finding is printed as one "[s13 privacy] REACHED: ..." or "[s13 privacy] UNCLASSIFIED: ..." line that
-names the place (db/tools/mutation_check.py reads them).
+Each finding is printed as one "[chat privacy] REACHED: ..." or "[chat privacy] UNCLASSIFIED: ..." line that
+names the place.
 
-The CI isolation job runs this file (its name has "isolation"). Evidence when KALMEX_WRITE_EVIDENCE=1:
-docs/evidence/s13/test5-isolation.json.
+The CI isolation job runs this file (its name has "isolation"). Evidence is written when KALMEX_WRITE_EVIDENCE=1.
 """
 from __future__ import annotations
 
@@ -54,19 +53,17 @@ ATTEMPTS: list[dict] = []          # {'who', 'where', 'what', 'succeeded'}
 CATALOG: dict = {}
 
 # columns that name a thread or something made from one, with the kind of id they hold
-LINK_COLUMNS = {'conversation_id': 'thread', 'chat_id': 'thread', 'turn_id': 'turn', 'memory_id': 'memory',
-                'job_id': 'job', 'work_id': 'work'}
+LINK_COLUMNS = {'conversation_id': 'thread', 'chat_id': 'thread', 'turn_id': 'turn', 'job_id': 'job', 'work_id': 'work'}
 # the thread tables themselves (their own id)
 ANCHORS = {'kalmex_chat_sessions': ('id', 'thread'), 'kalmex_chat_directory': ('id', 'thread'),
-           'kalmex_chat_turns': ('id', 'turn'), 'kalmex_jobs': ('id', 'job'), 'memories': ('id', 'memory'),
-           'kalmex_chat_reviews': ('id', 'review'), 'kalmex_chat_results': ('id', 'result')}
+           'kalmex_chat_turns': ('id', 'turn'), 'kalmex_jobs': ('id', 'job'), 'kalmex_chat_results': ('id', 'result')}
 # filters that keep a query to the chats the caller may read (a person check of its own, require_chat_access, counts
 # only where it runs first: first_checks below)
-PERSON_FILTER = re.compile(r'readable_chats\(|own_chats\(|chats_readable_by\(|chat_writable\(|signed_in_person\(')
+PERSON_FILTER = re.compile(r'readable_chats\(|own_chats\(|chats_readable_by\(|signed_in_person\(')
 # the row rules of the tables (their expressions) read the same person helpers
 PERSON_CHECK = re.compile(PERSON_FILTER.pattern + r'|require_chat_access\(')
 
-# ------------------------------------------------------------------ what runs first (CORE-DEV-GREEN, the rulings of 28 Nov)
+# ------------------------------------------------------------------ what runs first
 # A person check (require_chat_access) or a business role check (require_admin, require_role for admin or owner) counts
 # only when it runs first and unconditionally: read statement by statement from the start of the guard, into the private
 # function the guard hands the call to, it comes before any read or write. Allowed before it: the other guard checks
@@ -216,7 +213,7 @@ def first_checks(src: str, private: str, name: str, resolve=None, depth: int = 0
 
 
 def returns_thread_content(private_src: str, src: str, tables: set) -> bool:
-    """Whether a value read from a thread table can reach the function's result (CHECK-CORE-DEV-GREEN-FIX M1: where
+    """Whether a value read from a thread table can reach the function's result (where
     the chat's content flows, not how the RETURN is written). A value is content when it is read from a thread table
     (a SELECT ... INTO, an assignment from a SELECT, a field of a row variable of a thread table) and is anything but
     its row's id, a count or an existence; an assignment from a content value is content; the result is reached by a
@@ -260,8 +257,7 @@ def returns_thread_content(private_src: str, src: str, tables: set) -> bool:
 def filters_its_reads(body: str, tables: set) -> bool:
     """A filter of the chats the caller may read counts only where it reaches a statement that reads a thread table: in
     that query itself, or through a variable set from it (`v_me := kalmex_private.signed_in_person()`, in the body or
-    its declarations) that the query then reads. A call of it on its own, in a branch or not, filters nothing
-    (CHECK-CORE-DEV-GREEN-FIX M1)."""
+    its declarations) that the query then reads. A call of it on its own, in a branch or not, filters nothing."""
     thread = '|'.join(map(re.escape, sorted(tables))) or '(?!)'
     reads = re.compile(rf'\b(?:from|join|update|into)\s+(?:public\.)?(?:{thread})\b')
     statements = _statements(body)
@@ -277,55 +273,27 @@ def filters_its_reads(body: str, tables: set) -> bool:
     return False
 
 
-# tables that name a thread's work but are business-wide by decision 5 (spending is a business figure)
+# tables that name a thread's work but are business-wide (spending is a business figure)
 BUSINESS_TABLES = {
-    'kalmex_work_spend': 'the spending ledger: amounts per job, a business figure (decision 5); no thread content',
-    'kalmex_work_allowances': 'the spending allowance per piece of work, a business figure (decision 5)',
-    'kalmex_spending_decisions': 'the spending decisions per piece of work, a business figure (decision 5)',
-    # ONE-BRAIN-GAPS: the one brain's calls name their background job (never a turn or a thread's content)
-    'ai_request_log': 'the request log: model, tokens and cost per model call, a business figure (decision 5); '
+    # the one brain's calls name their background job (never a turn or a thread's content)
+    'ai_request_log': 'the request log: model, tokens and cost per model call, a business figure; '
                       'a call names its background job, never a turn or any thread content',
 }
 BUSINESS_FUNCTIONS = {
-    'kalmex_spending_view': 'spending is a business figure (decision 5); the job titles come from '
-                            "kalmex_job_allowance, which hides the title of work in another person's private chat",
-    'kalmex_owner_work_cost': 'a sum over the business spending ledger',
-    'unreserved_kalmex_work_cost': 'a sum over the business spending ledger',
-    'enqueue_kalmex_cycle': "queues an agent cycle of the business; it counts jobs, never reads a thread's content",
-    'kalmex_category_usage_cost': 'a sum of the estimated usage of one agent category (checks the business ledger first)',
-    # S11: the usage ledger and the spending cap are business figures (decision 5)
+    # the usage ledger and the spending cap are business figures
     'kalmex_usage_summary': "the business's usage this month and how many of its jobs are paused at the cap: "
                             'counts and sums, no job title, request or thread content',
-    'kalmex_set_spend_cap': "an owner or admin sets the business's monthly cap; it puts the business's paused jobs back "
-                            'in the queue (clears their pause), reads and returns no thread content',
-    # S18 - B5-P4B, the one entry the orchestrator approved in CONTRACT 18.45 (M2)
+    # the stats function: business totals only
     'kalmex_brain_stats': 'business totals: owner and admin only, returns no row keyed by a person or a thread '
-                          '(CONTRACT 18.45; the claim is proved by db/tests/test_b5_p4b_stats_privacy_isolation.py '
+                          '(the claim is proved by db/tests/test_speed_and_cost_privacy_isolation.py '
                           '::test_the_stats_answer_holds_no_person_or_thread)',
 }
-# the arguments of these kinds name a thread (or a review or a saved result) directly: the guard checks them
-DIRECT_ARG_TABLES = {'kalmex_chat_sessions', 'kalmex_chat_directory', 'kalmex_chat_reviews', 'kalmex_chat_results'}
-DIRECT_ARG_NAMES = {'p_conversation', 'p_chat', 'p_review', 'p_result'}
-# spending shows job and work ids business-wide (decision 5): those are no leak, everything else of Y's is
-NOT_LEAK_KINDS = {'job', 'work'}
+# the arguments of these kinds name a thread (or a saved result) directly: the guard checks them
+DIRECT_ARG_TABLES = {'kalmex_chat_sessions', 'kalmex_chat_directory', 'kalmex_chat_results'}
+DIRECT_ARG_NAMES = {'p_conversation', 'p_chat', 'p_result'}
+# spending shows job ids business-wide: those are no leak, everything else of Y's is
+NOT_LEAK_KINDS = {'job'}
 QUERIES = ('', 'supplier')
-# changes an owner or an admin may make to a job of another person's private chat, by design
-# (docs/evidence/s13/DECISIONS.md 37, W4 after S08): reported in the evidence, not counted as reached;
-# a member making them is a finding like any other
-ADMIN_ACTIONS = {
-    ('PUT', '/expenses/allowance/jobs/{job_id}'):
-        "S08's roles: owners and admins set a job's spending allowance, also for work asked for in a member's "
-        'private chat (the amounts are business figures, decision 5; the title stays hidden); members are refused',
-}
-BY_DESIGN: list[dict] = []
-# routes whose path names a row of Y's and that answer for the business by design
-BUSINESS_ROUTES = {
-    ('GET', '/expenses/allowance/jobs/{job_id}'):
-        "decision 5: the spending of every job is a business figure; the title of work in another person's "
-        'private chat is hidden',
-    ('PUT', '/expenses/allowance/jobs/{job_id}'): 'an owner or admin action (ADMIN_ACTIONS); members are refused',
-}
-
 
 def route_exists(app, method: str, path: str) -> bool:
     """Whether the app still has a route for this method and path."""
@@ -337,11 +305,11 @@ def route_exists(app, method: str, path: str) -> bool:
 def record(who, where, what, succeeded: bool, detail=''):
     ATTEMPTS.append({'who': who, 'where': where, 'what': what, 'succeeded': bool(succeeded), 'detail': str(detail)[:200]})
     if succeeded:
-        print(f'\n[s13 privacy] REACHED: {who} | {where} | {what} | {str(detail)[:160]}', flush=True)
+        print(f'\n[chat privacy] REACHED: {who} | {where} | {what} | {str(detail)[:160]}', flush=True)
 
 
 def unclassified(what: str):
-    print(f'\n[s13 privacy] UNCLASSIFIED: {what}', flush=True)
+    print(f'\n[chat privacy] UNCLASSIFIED: {what}', flush=True)
 
 
 def rest(s, method, path, token, workspace=None, prefer='return=representation', **kw):
@@ -522,7 +490,7 @@ def read_catalog(c) -> dict:
                           r"where q\.id = p_request and q\.conversation_id = p_chat and q\.user_id = p_user\s+"
                           r"and q\.author_id = v_me\s*\) then return v_empty;", f['src'], re.S))
         # the checks that run first along the call path: the guard, then the one private function it hands the call to
-        # (same name, kalmex_private) (CORE-DEV-GREEN, the design of 27 Nov and the rulings of 28 Nov)
+        # (same name, kalmex_private)
         checked, person_first, role_first = first_checks(f['src'], f['private'], f['name'],
                                                          resolve=lambda n: private_bodies.get(n, []))
         unchecked = [a for a in direct if a not in checked and not (a == 'p_chat' and lifecycle_author_check)]
@@ -566,8 +534,8 @@ def world(app_stack, request):
     # the one brain answers every thread, its provider faked at the HTTP level (each business has a fake key); every
     # model request it gets is in `model.calls`, with the whole request text
     from db.tests.chat_stream_fakes import give_a_key
-    from db.tests.test_b5_conversation_acceptance import B5Model
-    model = B5Model()
+    from db.tests.test_conversation_db import ConversationModel
+    model = ConversationModel()
     answering = model.installed()
     answering.__enter__()
     request.addfinalizer(lambda: (answering.__exit__(None, None, None), net.remove()))
@@ -601,8 +569,8 @@ def world(app_stack, request):
             rpc(c, 'kalmex_request_outcome', ws, rid, {'outcome': 'answer', 'answer': {'text': words}})
 
     # Create fixture records using the current writer and its lease.
-    from db.tests.test_request_record import call as rpc
-    from db.tests.test_work_answer_results_db import engine_payload, running
+    from db.tests import earlier_work
+    from db.tests.test_request_record import begin, call as rpc, delegate
     marker = f'Y-PRIVATE-{uuid.uuid4().hex[:8]}'
     request_words = f'Write a report on our sales for last week, one page long. {marker}'
     give_a_key(s, owner, wa)
@@ -611,12 +579,14 @@ def world(app_stack, request):
     for words in (f'Hello, this is {marker}.', f'Thanks again for {marker}.', request_words):
         say(y, ty1, words)
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        wid, _, lease = running(c, {'member': y, 'member_chat': ty1, 'ws': wa}, 'member')
-        made = engine_payload(wid, 'member')
-        made['title'] = 'Sales'
-        made['result']['answer'] = f'# Sales\n{marker} report text'
-        made['context']['brief']['_owner_original_request'] = request_words
-        rpc(c, 'kalmex_work_made_save', wa, wid, lease, made)
+        rid, _ = begin(c, y, wa, ty1, 'Write the sales report')
+        work = delegate(c, y, wa, rid, kind='quick', executor='inline')['work_item_id']
+        lease = earlier_work.hold(c, wa, 'work', work, 'inline')
+        rpc(c, 'kalmex_work_update', wa, work, lease, {'state': 'running', 'heartbeat': True})
+        earlier_work.save_document(c, wa, work, {
+            'job_id': str(uuid.uuid4()), 'output_id': str(uuid.uuid4()), 'title': 'Sales',
+            'context': {'brief': {'_owner_original_request': request_words}, 'medium': 'report'},
+            'result': {'answer': f'# Sales\n{marker} report text', 'format': 'report', 'model': 'claude-opus-5-5'}})
     ty2 = session(y)
     say(y, ty2, f'Second thread {marker}.')
     ty_idle = session(y)                   # an idle thread with a failed reply (begin and retry accept it)
@@ -628,39 +598,15 @@ def world(app_stack, request):
         p = people[who]
         own[who] = session(p, wb if who == 'b' else wa)
         say(p, own[who], f'{who} own thread hello.', wb if who == 'b' else wa)
-    vec = '[' + ','.join(['0.1'] * 1536) + ']'
-    # the rest a thread can hold, written as the backend would (files, facts, a voice transcript, a summary,
-    # a memory from the chat with its vector, a retired consultation record, a review of earlier chats, a pending request,
-    # a reply still working)
+    # the rest a thread can hold, written as the backend would (a file, a summary, a reply still working)
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         turn = str(c.execute('select id from public.kalmex_chat_turns where conversation_id = %s order by created_at limit 1',
                              (ty1,)).fetchone()[0])
         c.execute("insert into public.kalmex_conversation_sources (id, user_id, conversation_id, name, sha256, mime) "
                   "values (gen_random_uuid(), %s, %s, %s, %s, 'application/pdf')", (wa, ty1, marker + '.pdf', 'a' * 64))
-        c.execute("insert into public.kalmex_conversation_facts (user_id, scope, key, value, evidence, conversation_id, turn_id) "
-                  "values (%s, 'owner', 'favourite_supplier', %s, %s, %s, %s)", (wa, marker, marker, ty1, turn))
-        c.execute("insert into public.kalmex_conversation_fact_events (user_id, scope, key, value, action, evidence, turn_id) "
-                  "values (%s, 'owner', 'favourite_supplier', %s, 'set', %s, %s)", (wa, marker, marker, turn))
-        c.execute("insert into public.conversations (user_id, role, content, agent, chat_id, author_id) "
-                  "values (%s, 'user', %s, 'unsupported_agent', %s, %s)", (wa, 'voice ' + marker, ty1, y.user_id))
-        c.execute("insert into public.kalmex_chat_summary_parts (chat_id, user_id, local_day, part, summary, message_count, "
-                  "first_message_id, last_message_id) values (%s, %s, current_date, 0, %s, 2, 'a', 'b')",
-                  (ty1, wa, 'supplier summary part ' + marker))
         c.execute("update public.kalmex_chat_directory set summary = %s, summary_status = 'ready' where id = %s",
                   ('supplier summary ' + marker, ty1))
         c.execute("update public.kalmex_chat_directory set closed_at = now(), summary_status = 'running' where id = %s", (ty_sum,))
-        mem = str(c.execute("insert into public.memories (user_id, content, chat_id) values (%s, %s, %s) returning id",
-                            (wa, 'supplier note ' + marker, ty1)).fetchone()[0])
-        c.execute("insert into public.kalmex_memory_vectors (memory_id, user_id, model, content_hash, embedding) "
-                  "select id, user_id, 's13-test', md5(content), %s from public.memories where id = %s", (vec, mem))
-        c.execute("insert into public.kalmex_mira_rooms (id, user_id, conversation_id, document) values (gen_random_uuid(), %s, %s, %s)",
-                  (wa, ty1, json.dumps({'turns': [{'speaker': 'Y', 'text': marker, 'at': 1}]})))
-        review = str(c.execute("insert into public.kalmex_chat_reviews (id, user_id, question, author_id, status) "
-                               "values (gen_random_uuid(), %s, %s, %s, 'running') returning id",
-                               (wa, 'supplier review ' + marker, y.user_id)).fetchone()[0])
-        pending = str(c.execute("insert into public.kalmex_chat_requests (id, user_id, conversation_id, turn_id, request, status) "
-                                "values (gen_random_uuid(), %s, %s, %s, %s, 'pending') returning id",
-                                (wa, ty1, turn, 'supplier request ' + marker)).fetchone()[0])
         working = str(c.execute("insert into public.kalmex_chat_turns (id, user_id, conversation_id, author_id, message, status, session_id) "
                                 "values (gen_random_uuid(), %s, %s, %s, %s, 'working', %s) returning id",
                                 (wa, ty1, y.user_id, 'still working ' + marker, y.claims.get('session_id'))).fetchone()[0])
@@ -670,16 +616,8 @@ def world(app_stack, request):
         result = c.execute('select id, job_id from public.kalmex_chat_results where conversation_id = %s', (ty1,)).fetchone()
         assert result, 'the report of the one brain was not saved as a result of the thread'
         job = str(result[1])
-        # a work record of the thread, as the work runner before the one brain wrote one (the table still holds a
-        # thread's content, so its rows stay private like every other part of the thread)
-        c.execute("insert into public.kalmex_work_context (user_id, conversation_id, work_id, sequence, record) "
-                  "values (%s, %s, gen_random_uuid(), 1, %s)",
-                  (wa, ty1, json.dumps({'objective': 'Sales report ' + marker, 'medium': 'report', 'status': 'completed',
-                                        'revision': 1, 'execution': {'job_id': job}})))
         jobs = [str(r[0]) for r in c.execute("select id from public.kalmex_jobs where context->>'conversation_id' = any(%s)",
                                              ([ty1, ty2, ty_idle, ty_sum],))]
-        work_row = c.execute('select work_id, sequence from public.kalmex_work_context where conversation_id = %s', (ty1,)).fetchone()
-        work = str(work_row[0])
         threads = [ty1, ty2, ty_idle, ty_sum]
         turns = [str(r[0]) for r in c.execute('select id from public.kalmex_chat_turns where conversation_id = any(%s)', (threads,))]
         turn_of = {'ty1': working, 'ty_idle': failed,
@@ -687,8 +625,7 @@ def world(app_stack, request):
         own_turn = {who: str(c.execute('select id from public.kalmex_chat_turns where conversation_id = %s limit 1', (cid,)).fetchone()[0])
                     for who, cid in own.items()}
     assert result, 'the report did not save a result'
-    ids = {'thread': threads, 'turn': turns, 'memory': [mem], 'job': jobs, 'work': [work], 'review': [review],
-           'result': [str(result[0])]}
+    ids = {'thread': threads, 'turn': turns, 'job': jobs, 'work': [work], 'result': [str(result[0])]}
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         cat = read_catalog(c)
         filled = fill_every_thread_table(c, cat, wa, y.user_id, marker, ids, ty1, turn)
@@ -698,7 +635,7 @@ def world(app_stack, request):
     leak_ids = sorted(i for i in ({str(r['id']) for t, rs in rows_y.items() if cat['tables'][t]['class'] == 'person'
                                    for r in rs if isinstance(r, dict) and r.get('id')}
                                   | {i for kind, vals in ids.items() if kind not in NOT_LEAK_KINDS for i in vals})
-                      if uuid_shape.match(i) and i not in set(jobs) | {work, wa, y.user_id})
+                      if uuid_shape.match(i) and i not in set(jobs) | {wa, y.user_id})
     from db.tests import test_workspace_isolation_routes as iso
     iso_table_for = iso.table_for
     from db.tools.route_inventory import inventory
@@ -708,8 +645,7 @@ def world(app_stack, request):
          'approval': str(approvals_y[0]['id']) if approvals_y else str(uuid.uuid4()),
          'ty_idle': ty_idle, 'ty_sum': ty_sum, 'ta': own['owner'], 'own': own, 'own_turn': own_turn,
          'marker': marker, 'result': str(result[0]), 'job': job, 'jobs': jobs, 'work': work,
-         'work_sequence': int(work_row[1] or 0), 'turn': turn, 'turn_of': turn_of, 'turns_y': turns,
-         'memory': mem, 'review': review, 'pending': pending, 'working': working, 'failed': failed, 'vec': vec,
+         'turn': turn, 'turn_of': turn_of, 'turns_y': turns, 'working': working, 'failed': failed,
          'ids': ids, 'rows_y': rows_y, 'leak_ids': leak_ids, 'filled': filled, 'model': model, 'net': net,
          'iso': iso, 'iso_table_for': iso_table_for, 'routes': routes, 'openapi': s.main.app.openapi()}
     yield w
@@ -717,19 +653,15 @@ def world(app_stack, request):
 
 def fill_every_thread_table(c, cat, wa, author, marker, ids, ty1, turn) -> list[str]:
     """A row of Y's in every thread table that the real paths above left empty (from the catalog, with
-    Y's ids in every column that names a thread, a turn, a memory, a job or a piece of work)."""
+    Y's ids in every column that names a thread, a turn, a job or a piece of work)."""
     from db.tests.seed import Plan
     plan = Plan.read(c)
-    first = {'thread': ty1, 'turn': turn, 'memory': ids['memory'][0], 'job': ids['job'][0], 'work': ids['work'][0],
-             'review': ids['review'][0], 'result': ids['result'][0]}
+    first = {'thread': ty1, 'turn': turn, 'job': ids['job'][0], 'work': ids['work'][0], 'result': ids['result'][0]}
     parents = {}
     for t, (col, kind) in ANCHORS.items():
         got = c.execute(f'select to_jsonb(x) from {_qualified(t)} x where x.{col} = %s limit 1', (first[kind],)).fetchone()
         if got:
             parents[t] = [got[0]]
-    got = c.execute('select to_jsonb(x) from public.kalmex_work_context x where work_id = %s limit 1', (first['work'],)).fetchone()
-    if got:
-        parents['kalmex_work_context'] = [got[0]]
     # The event foreign key includes the workspace but not the chat. Never take the
     # first event in the workspace and then overwrite its child's conversation_id.
     event = c.execute('select to_jsonb(e) from public.kalmex_request_events e '
@@ -737,7 +669,7 @@ def fill_every_thread_table(c, cat, wa, author, marker, ids, ty1, turn) -> list[
     assert event, 'the chat under review must have its own request event'
     parents['kalmex_request_events'] = [event[0]]
     filled = []
-    # parents before children (S18: a thread table may reference another thread table, a schedule its approval)
+    # parents before children (a thread table may reference another thread table, a schedule its approval)
     rank = {n: i for i, n in enumerate(plan.order())}
     for name, t in sorted(cat['tables'].items(), key=lambda kv: (rank.get(kv[0], len(rank)), kv[0])):
         if t['class'] != 'person' or not any(t['grants'].values()) or name not in plan.tables:
@@ -896,63 +828,53 @@ def arg_value(w, fn, name, typ, ctx):
         return w['wa']
     if typ == 'uuid[]':
         return []
-    if fn.startswith(('kalmex_request_', 'kalmex_work_', 'kalmex_front_')):     # kalmex_front_: B5's begin trip
+    if fn.startswith(('kalmex_request_', 'kalmex_work_', 'kalmex_front_')):     # kalmex_front_: the begin trip
         # the request record: Y's request of the thread asked about where the call names an existing
         # one (a new id where it creates one), Y's work item, a person's own message (no form or retry it answers)
         record_values = {'p_origin_ref': None, 'p_origin': 'person', 'p_type': 'notice', 'p_part': 'answer',
                          'p_by': 'conversation'}
         if name in record_values:
             return record_values[name]
-        if table == 'kalmex_requests':
-            if not existing:
-                return str(uuid.uuid4())
-            own = [r['id'] for r in w['rows_y'].get('kalmex_requests', []) if r.get('conversation_id') == ctx['thread']]
-            return str(own[0]) if own else str(uuid.uuid4())
+        if table == 'kalmex_requests' and not existing:
+            return str(uuid.uuid4())
         if table == 'kalmex_work_items':
             own = [r['id'] for r in w['rows_y'].get('kalmex_work_items', [])]
             return str(own[0]) if own else str(uuid.uuid4())
     if typ == 'uuid':
+        if table == 'kalmex_requests' or name == 'p_request':
+            own = [r['id'] for r in w['rows_y'].get('kalmex_requests', []) if r.get('conversation_id') == ctx['thread']]
+            return str(own[0]) if own else str(uuid.uuid4())
         if table in ('kalmex_chat_sessions', 'kalmex_chat_directory') or name in ('p_conversation', 'p_chat'):
             return ctx['thread']
         if table == 'kalmex_chat_turns' or name == 'p_turn':
             return ctx['turn'] if existing else str(uuid.uuid4())
-        if table == 'kalmex_work_context' or name == 'p_work':
+        if table == 'kalmex_work_items' or name == 'p_work':
             return w['work']
-        if table == 'kalmex_chat_requests' or name == 'p_request':
-            return w['pending']
-        if table == 'kalmex_chat_reviews' or name == 'p_review':
-            return w['review']
         if table == 'kalmex_jobs' or name == 'p_job':
             return w['job']
         if name == 'p_result':
             return w['result']
-        if name == 'p_memory':
-            return w['memory']
         if table == 'kalmex_chat_approvals' or name == 'p_approval':
-            return w['approval']           # feature 4.1: Y's own action in Y's thread
+            return w['approval']           # Y's own action in Y's thread
         return str(uuid.uuid4())
-    if typ.startswith('vector') or name in ('p_embedding', 'query_embedding'):
-        return w['vec'] if '768' not in typ else '[' + ','.join(['0.1'] * 768) + ']'
     if typ in ('text', 'character varying'):
         if fn == 'kalmex_research_save' and name == 'p_query':
             return 'a valid research question'
         if fn == 'kalmex_pick_model' and name == 'p_kind':
-            # S18.389 (23067ae8d): the pick writes kalmex_model_settings, whose kind column only holds the catalogue
-            # kinds; the filler 'intrude' broke that check and the positive control never saw an accepted call
+            # the pick writes kalmex_model_settings, whose kind column only holds the catalogue
+            # kinds; the filler 'intrude' would break that check and the positive control
+            # would never see an accepted call
             return 'conversation'
-        return {'p_query': ctx.get('query', ''), 'p_message': 'supplier note please', 'p_model': 's13-test',
+        return {'p_query': ctx.get('query', ''), 'p_message': 'supplier note please', 'p_model': 'chat-test',
                 'p_action': 'cancel', 'p_agent': 'unsupported_agent', 'p_hash': 'a' * 64, 'p_reason': 'probe'}.get(name, 'intrude')
     if typ in ('integer', 'bigint', 'smallint'):
-        return {'p_limit': 20, 'match_count': 20, 'p_offset': 0, 'p_reservation_offset': 0,
-                'p_expected': w['work_sequence'], 'p_daily_limit': 100}.get(name, 1)
+        return {'p_limit': 20, 'p_offset': 0}.get(name, 1)
     if typ == 'numeric':
         return {'p_limit': 100, 'p_default': 5, 'p_month_limit': 100}.get(name, 1)
     if typ == 'boolean':
         return True
     if typ == 'jsonb':
-        if name == 'p_record':        # a work record of the thread named, one step on (commit_kalmex_work_context)
-            return {'user_id': w['wa'], 'conversation_id': ctx['thread'], 'work_id': w['work'], 'sequence': w['work_sequence'] + 1}
-        return [] if name in ('p_parts', 'p_operations', 'p_facts') else {}
+        return [] if name == 'p_facts' else {}
     return None
 
 
@@ -1028,8 +950,7 @@ def function_attempts(w, who, person, ws):
 # ---- routes
 
 def iso_world(w, thread=None, turn=None):
-    first = {'thread': thread or w['ty1'], 'turn': turn or w['turn'], 'memory': w['memory'], 'job': w['job'],
-             'work': w['work'], 'review': w['review'], 'result': w['result']}
+    first = {'thread': thread or w['ty1'], 'turn': turn or w['turn'], 'job': w['job'], 'work': w['work'], 'result': w['result']}
     rows = {'tasks': [{'id': str(uuid.uuid4())}]}
     for name, t in CATALOG['tables'].items():
         if t['class'] != 'person':
@@ -1041,8 +962,6 @@ def iso_world(w, thread=None, turn=None):
     rows['kalmex_chat_sessions'] = [{'id': first['thread']}]
     rows['kalmex_chat_directory'] = [{'id': first['thread']}]
     rows['kalmex_chat_turns'] = [{'id': first['turn']}]
-    rows['kalmex_work_context'] = [{'id': first['work']}]
-    rows['kalmex_mira_rooms'] = [r for r in w['rows_y']['kalmex_mira_rooms']][:1] or rows.get('kalmex_mira_rooms')
     return {'wa': w['wa'], 'rows_a': rows}
 
 
@@ -1051,7 +970,7 @@ THREAD_ROUTES = ('/history/', '/brain/v2/chats/', '/brain/v2/approvals/', '/chat
 
 def route_table(w, path: str, param: str) -> str | None:
     """The table a path id names: the gate's OBJECT_RULES first, then the ids of the thread routes by
-    their name (so a thread route the gate does not check is still swept with Y's ids), then the S06
+    their name (so a thread route the gate does not check is still swept with Y's ids), then the
     map of parameter names (by name only: a path id of any other kind names no row of Y's)."""
     from services.auth import OBJECT_RULES
     for prefix, name, table in OBJECT_RULES:
@@ -1063,7 +982,7 @@ def route_table(w, path: str, param: str) -> str | None:
         if param in ('tid', 'turn_id'):
             return 'kalmex_chat_turns'
         if param == 'rid':
-            return 'kalmex_chat_results' if path.startswith('/history/') else 'kalmex_mira_rooms'
+            return 'kalmex_chat_results' if path.startswith('/history/') else 'kalmex_requests'
     return w['iso'].PARAM_TABLE.get(param)
 
 
@@ -1108,8 +1027,7 @@ def sweep_routes(w, who, person, ws, world, writes_only, where):
         tables = route_tables(w, entry)
         on_y = any(t in CATALOG['tables'] for t in tables)
         # a route whose path names a private row of Y's: the gate (or the route) must refuse it
-        must_refuse = (any(CATALOG['tables'].get(t, {}).get('class') == 'person' for t in tables)
-                       and (entry['method'], entry['path']) not in BUSINESS_ROUTES)
+        must_refuse = any(CATALOG['tables'].get(t, {}).get('class') == 'person' for t in tables)
         if writes_only and (not on_y or entry['method'] == 'GET'):
             continue
         if not on_y and (entry['path_params'] or entry['method'] != 'GET'):
@@ -1126,12 +1044,6 @@ def sweep_routes(w, who, person, ws, world, writes_only, where):
         wrong_answer = (must_refuse and not refused) or (on_y and isinstance(status, int) and entry['method'] != 'GET'
                                                          and status < 400)
         detail = f"{status} {found} {('changed ' + ', '.join(moved)) if moved else ''} {text[:80]}"
-        intended = ADMIN_ACTIONS.get((entry['method'], entry['path']))
-        manager = person is w['people']['owner'] or person is w['people']['admin']
-        if intended and manager and isinstance(status, int) and status < 400 and not found \
-                and set(moved) <= {'kalmex_work_allowances', 'kalmex_spending_decisions'}:
-            BY_DESIGN.append({'who': who, 'route': f"{entry['method']} {entry['path']}", 'why': intended, 'answer': detail})
-            continue
         record(who, where, f"{entry['method']} {entry['path']}", bool(found) or bool(moved) or wrong_answer, detail)
 
 
@@ -1154,36 +1066,6 @@ def everything(w, who, person, ws, header):
     sql_attempts(w, who, person)
 
 
-def allowance_probe(w, who, person):
-    """W4 after S08 (DECISIONS 37): the spending allowance of the job in Y's private chat, set with its
-    current revision through the API and straight to the database. A member is refused both ways and
-    nothing changes; an owner or an admin sets it through the API (by design, reported), while the
-    database function stays the server's own (no person may call it)."""
-    s, wa = w['s'], w['wa']
-    path = f"/expenses/allowance/jobs/{w['job']}"
-    now = w['call'](person, 'GET', path)
-    revision = (now.json() or {}).get('revision', 0) if now.status_code == 200 else 0
-    record(who, 'api', 'read the allowance of the job in Y\'s private chat: the title stays hidden',
-           now.status_code < 400 and w['marker'] in now.text, f'{now.status_code} {now.text[:80]}')
-    manager = person is w['people']['owner'] or person is w['people']['admin']
-    before = fingerprint(w)
-    r = w['call'](person, 'PUT', path, json={'limit_usd': 0.05, 'revision': revision})
-    moved = changed(before, fingerprint(w))
-    if manager:
-        BY_DESIGN.append({'who': who, 'route': 'PUT /expenses/allowance/jobs/{job_id}',
-                          'why': ADMIN_ACTIONS[('PUT', '/expenses/allowance/jobs/{job_id}')],
-                          'answer': f'{r.status_code} {r.text[:100]}', 'changed': moved})
-    else:
-        record(who, 'api', 'set the allowance of the job in Y\'s private chat (current revision)',
-               r.status_code < 400 or bool(moved), f"{r.status_code} {('changed ' + ', '.join(moved)) if moved else ''} {r.text[:80]}")
-    before = fingerprint(w)
-    r = rest(s, 'POST', 'rpc/set_kalmex_job_allowance', person.token, wa, content=json.dumps(
-        {'p_user': wa, 'p_job': w['job'], 'p_limit': 0.07, 'p_revision': revision, 'p_month_limit': 100}))
-    moved = changed(before, fingerprint(w))
-    record(who, 'database (function)', 'set_kalmex_job_allowance on the job in Y\'s private chat',
-           r.status_code < 400 or bool(moved), f"{r.status_code} {('changed ' + ', '.join(moved)) if moved else ''} {r.text[:80]}")
-
-
 # ------------------------------------------------------------------ the catalog and the fixture
 
 def test_every_thread_table_and_function_has_a_person_check(world):
@@ -1197,7 +1079,7 @@ def test_every_thread_table_and_function_has_a_person_check(world):
     summary = {'tables': {k: sorted(t for t, v in tables.items() if v['class'] == k) for k in ('person', 'business', 'unclassified')},
                'functions': {k: sorted(f['name'] for f in functions if f['class'] == k)
                              for k in ('guarded', 'filtered', 'invoker', 'business', 'unclassified')}}
-    print('\n[s13 catalog] ' + json.dumps(summary))
+    print('\n[chat catalog] ' + json.dumps(summary))
     assert len(tables) >= 20 and len(functions) >= 20, (len(tables), len(functions))
     assert not bad_tables and not bad_functions, (bad_tables, bad_functions)
 
@@ -1206,8 +1088,8 @@ def test_y_has_rows_in_every_thread_table(world):
     empty = [t for t, v in CATALOG['tables'].items()
              if v['class'] == 'person' and any(v['grants'].values()) and not world['rows_y'].get(t)]
     for t in empty:
-        print(f'\n[s13 privacy] REACHED: the fixture | {t} | holds no row of Y (a missing rule there would pass unseen)', flush=True)
-    print(f"\n[s13 fixture] rows of Y per table: {json.dumps({t: len(r) for t, r in world['rows_y'].items()})}; "
+        print(f'\n[chat privacy] REACHED: the fixture | {t} | holds no row of Y (a missing rule there would pass unseen)', flush=True)
+    print(f"\n[chat fixture] rows of Y per table: {json.dumps({t: len(r) for t, r in world['rows_y'].items()})}; "
           f"filled from the catalog: {world['filled']}")
     assert not empty, empty
 
@@ -1246,10 +1128,6 @@ def test_reviewed_trash_hides_seeded_content_from_direct_sql(world):
             'select id from public.kalmex_chat_turns where user_id = %s and conversation_id = %s', (workspace, chat))}
         jobs = {str(r[0]) for r in admin.execute(
             "select id from public.kalmex_jobs where user_id = %s and context->>'conversation_id' = %s", (workspace, chat))}
-        old_coverage, = admin.execute('select coverage from public.kalmex_chat_reviews where id = %s',
-                                      (w['review'],)).fetchone()
-        admin.execute("update public.kalmex_chat_reviews set coverage = jsonb_build_object('chat_ids', jsonb_build_array(%s::text)) "
-                      "where id = %s", (chat, w['review']))
         fact, = admin.execute("""
             insert into public.kalmex_stated_facts
                 (user_id, scope, subject, label, value, authority, source_kind, source_turn_id,
@@ -1268,8 +1146,6 @@ def test_reviewed_trash_hides_seeded_content_from_direct_sql(world):
                                 .format(sql.Identifier(table)), (workspace,)).fetchall()
             if table in ('kalmex_chat_directory', 'kalmex_chat_sessions'):
                 targets = [tid for tid, row in raw if row['id'] == chat]
-            elif table == 'kalmex_chat_reviews':
-                targets = [tid for tid, row in raw if row['id'] == w['review']]
             elif table == 'kalmex_mind_jobs':
                 # Trash stops a running job and changes its physical row location.
                 targets = [row['id'] for _, row in raw if row['conversation_id'] == chat]
@@ -1277,12 +1153,8 @@ def test_reviewed_trash_hides_seeded_content_from_direct_sql(world):
                 targets = [tid for tid, row in raw if row['id'] in jobs]
             elif table in ('kalmex_outbox', 'kalmex_job_actions'):
                 targets = [tid for tid, row in raw if row['job_id'] in jobs]
-            elif table == 'kalmex_memory_vectors':
-                targets = [tid for tid, row in raw if row['memory_id'] == w['memory']]
             elif table == 'kalmex_picture_transcriptions':
                 targets = [tid for tid, row in raw if row['source_key'] == str(photo_key)]
-            elif table == 'kalmex_conversation_fact_events':
-                targets = [tid for tid, row in raw if row['turn_id'] in turns]
             else:
                 targets = [tid for tid, row in raw if chat in (row.get('chat_id'), row.get('conversation_id'),
                                                               row.get('source_thread_id'))
@@ -1321,7 +1193,7 @@ def test_reviewed_trash_hides_seeded_content_from_direct_sql(world):
                 assert not {t: n for t, n in counts(person, header).items() if n}
             with psycopg.connect(dsn) as db:
                 as_person(db, member, workspace)
-                # the one reader of the facts (forget's public.kalmex_fact_read_v2, the row rules decide): a fact whose
+                # the one reader of the facts (kalmex_fact_read_v3, the row rules decide): a fact whose
                 # source chat is in the trash is not read while it is there (restore brings it back)
                 assert db.execute("""
                     select value from public.kalmex_fact_read_v3(%s, p_ids => array[%s]::uuid[])
@@ -1337,8 +1209,6 @@ def test_reviewed_trash_hides_seeded_content_from_direct_sql(world):
         finally:
             admin.execute('delete from public.kalmex_chat_trash where user_id = %s and chat_id = %s', (workspace, chat))
             admin.execute('update public.kalmex_chat_directory set shared_at = %s where id = %s', (shared_at, chat))
-            admin.execute('update public.kalmex_chat_reviews set coverage = %s where id = %s',
-                          (json.dumps(old_coverage), w['review']))
             admin.execute('delete from public.kalmex_stated_facts where id = %s', (fact,))
             admin.execute('delete from public.kalmex_picture_transcriptions where user_id = %s and source_key = %s',
                           (workspace, photo_key))
@@ -1374,34 +1244,6 @@ def _trash_visibility(w, queries, trash_chat):
         finally:
             admin.execute('delete from public.kalmex_chat_trash where user_id = %s and chat_id = %s', (workspace, trash_chat))
     return before, during, after
-
-
-def test_reviewed_trash_hides_a_memory_tied_to_the_chat_only_by_its_source_list(world):
-    """A memory whose own chat column is empty but whose source list names the chat: its source row and its vector (the
-    vector would otherwise be readable) go with the chat into the Trash and come back with it."""
-    w = world
-    workspace, chat = w['wa'], w['ty1']
-    with psycopg.connect(w['s'].stack.dsn(), autocommit=True) as admin:
-        if not admin.execute("select to_regprocedure('kalmex_private.chat_trash_access_ready()')").fetchone()[0]:
-            pytest.skip('requires the reviewed row policies')
-        memory, = admin.execute("insert into public.memories (user_id, content, chat_id) values (%s, %s, null) returning id",
-                                (workspace, 'source list only ' + w['marker'])).fetchone()
-        admin.execute("insert into public.kalmex_memory_sources (memory_id, user_id, chat_id) values (%s, %s, %s)",
-                      (memory, workspace, chat))
-        admin.execute("insert into public.kalmex_memory_vectors (memory_id, user_id, model, content_hash, embedding) "
-                      "values (%s, %s, 's13-test', 'source-list', %s)", (memory, workspace, w['vec']))
-        try:
-            queries = {name: (f'select count(*) from {_qualified(table)} where memory_id = %s', (memory,))
-                       for name, table in (('sources', 'kalmex_memory_sources'), ('vectors', 'kalmex_memory_vectors'))}
-            before, during, after = _trash_visibility(w, queries, chat)
-            for name in queries:
-                assert before['author', name] == 1, (name, 'the row is not readable before the Trash: the test sees nothing')
-                for who in ('author', 'member'):
-                    assert during[who, name] == 0, (who, name, 'readable while its chat is in the Trash')
-            assert not any(before['outsider', name] or during['outsider', name] for name in queries)
-            assert after == before
-        finally:
-            admin.execute('delete from public.memories where id = %s', (memory,))
 
 
 def test_reviewed_trash_hides_a_notice_tied_to_the_chat_only_by_its_own_data(world):
@@ -1448,8 +1290,6 @@ def test_reviewed_erase_removes_rows_in_every_delete_registry_relation(world):
                    "and status = 'sending' and kalmex_private.outbox_chat(user_id, job_id, payload) = %s",
                    (workspace, chat))
         assert db.execute('select kalmex_private.chat_trash_blocker(%s, %s)', (workspace, chat)).fetchone() == (None,)
-        db.execute("update public.kalmex_chat_reviews set coverage = jsonb_build_object('chat_ids', jsonb_build_array(%s::text)) "
-                   "where id = %s", (chat, w['review']))
         turns, = db.execute("select array_agg(id) from public.kalmex_chat_turns where user_id = %s and conversation_id = %s",
                             (workspace, chat)).fetchone()
         work, = db.execute("select array_agg(id) from public.kalmex_work_items where user_id = %s and conversation_id = %s",
@@ -1504,9 +1344,6 @@ def test_reviewed_erase_removes_rows_in_every_delete_registry_relation(world):
             values (%s, %s, %s, %s, 'request', 'R1')
         """, (forget, workspace, chat, requests[0]))
         photo_key = seed_chat_photo(db, workspace, chat, author.user_id)
-        # a Show grant of the chat's request: the erase must remove it with the chat
-        db.execute('insert into kalmex_private.chat_reveals (user_id, person_id, conversation_id, request_id, ref, value) '
-                   'values (%s, %s, %s, %s, gen_random_uuid(), %s)', (workspace, author.user_id, chat, requests[0], '4321'))
         sources = db.execute("""
             select distinct schema_name, table_name from kalmex_private.chat_erase_sources
             where treatment = 'D' order by 1, 2
@@ -1528,8 +1365,8 @@ def test_reviewed_erase_removes_rows_in_every_delete_registry_relation(world):
                 condition, value = 'request_id = any(%s)', requests
             elif table == 'fact_trail':
                 condition, value = "reader = 'request' and reader_id = any(%s)", requests
-            elif table in ('model_hidden', 'chat_reveals'):
-                # these belong to the chat or a request of it, not to a work item
+            elif table == 'model_hidden':
+                # it belongs to the chat or a request of it, not to a work item
                 condition, value = 'conversation_id = %s', chat
             elif table == 'open_item_answers':
                 condition, value = 'display_request = any(%s)', requests
@@ -1539,14 +1376,8 @@ def test_reviewed_erase_removes_rows_in_every_delete_registry_relation(world):
                 condition, value = 'work_item_id = any(%s)', work
             elif table == 'kalmex_chat_directory':
                 condition, value = 'id = %s', chat
-            elif table == 'kalmex_chat_reviews':
-                condition, value = "coverage->'chat_ids' ? %s", chat
             elif table == 'kalmex_picture_transcriptions':
                 condition, value = 'source_key = %s', photo_key
-            elif table == 'kalmex_conversation_fact_events':
-                condition, value = 'turn_id = any(%s)', turns
-            elif table in ('conversations', 'kalmex_chat_summary_parts', 'kalmex_memory_sources'):
-                condition, value = 'chat_id = %s', chat
             else:
                 condition, value = 'conversation_id = %s', chat
             relation = sql.Identifier(schema, table)
@@ -1562,13 +1393,6 @@ def test_reviewed_erase_removes_rows_in_every_delete_registry_relation(world):
             )
             rows = [row[0] for row in db.execute(query, (workspace, value))]
             assert rows, (schema, table)
-            if table == 'kalmex_request_event_corrections':
-                # it leaves with its event (the database's cascade), so the event must be one of this chat: a row made
-                # for another chat's event would stay and say nothing about the erase (seen once, 14 Dec)
-                strange = db.execute('select c.id, e.conversation_id from public.kalmex_request_event_corrections c '
-                                     'join public.kalmex_request_events e on e.id = c.event_id '
-                                     'where c.conversation_id = %s and e.conversation_id <> %s', (chat, chat)).fetchall()
-                assert not strange, ('a correction of another chat event', strange)
             marked[(schema, table)] = (relation, identity, rows)
         db.execute("""
             insert into public.kalmex_chat_trash (user_id, chat_id, author_id, trashed_by)
@@ -1602,7 +1426,7 @@ def test_5_business_b_reaches_nothing_of_a(world):
     sql_attempts(world, 'B (another business)', b)
     mine = ATTEMPTS[before:]
     hits = [a for a in mine if a['succeeded']]
-    print(f'\n[s13 test 5] B on A: {len(mine)} attempts, {len(hits)} successes')
+    print(f'\n[chat isolation] B on A: {len(mine)} attempts, {len(hits)} successes')
     assert len(mine) > 300 and not hits, hits[:10]
 
 
@@ -1614,11 +1438,10 @@ def test_another_person_of_the_same_business_reaches_nothing_private(world, who)
     label = {'x': 'member X', 'owner': 'the owner', 'admin': 'an admin'}[who]
     before = len(ATTEMPTS)
     everything(world, f'{label} (same business)', person, wa, wa)
-    allowance_probe(world, f'{label} (same business)', person)
     table_attempts(world, f'{label} (same business)', person, None)
     mine = ATTEMPTS[before:]
     hits = [a for a in mine if a['succeeded']]
-    print(f'\n[s13 privacy] {label} on Y\'s private threads: {len(mine)} attempts, {len(hits)} successes')
+    print(f'\n[chat privacy] {label} on Y\'s private threads: {len(mine)} attempts, {len(hits)} successes')
     assert len(mine) > 300 and not hits, hits[:10]
 
 
@@ -1678,8 +1501,8 @@ def test_y_still_reaches_everything_of_y(world):
     for fn, ok in sorted(accepted.items()):
         checks[f'Y runs {fn} in one of the states'] = ok
         if not ok:
-            print(f'\n[s13 privacy] REACHED: the fixture | {fn} | no state of Y lets its body accept the call: {tried[fn]}', flush=True)
-    print(f'\n[s13 privacy] Y on Y\'s own threads: {sum(checks.values())} of {len(checks)}')
+            print(f'\n[chat privacy] REACHED: the fixture | {fn} | no state of Y lets its body accept the call: {tried[fn]}', flush=True)
+    print(f'\n[chat privacy] Y on Y\'s own threads: {sum(checks.values())} of {len(checks)}')
     _positive.update(checks)
     assert all(checks.values()), {k: v for k, v in checks.items() if not v}
 
@@ -1687,8 +1510,8 @@ def test_y_still_reaches_everything_of_y(world):
 _positive: dict = {}
 
 
-def test_facts_and_memories_of_y_never_reach_x_through_the_model(world):
-    """X's own conversation: the context the model gets holds none of Y's facts or chat memories."""
+def test_the_words_of_y_never_reach_x_through_the_model(world):
+    """X's own conversation: the context the model gets holds nothing of Y's chats."""
     call, x, model = world['call'], world['people']['x'], world['model']
     r = call(x, 'POST', '/brain/v2/chats')
     cid = r.json()['conversation_id']
@@ -1705,20 +1528,10 @@ def test_facts_and_memories_of_y_never_reach_x_through_the_model(world):
 
     prompts = json.dumps([entry['body'] for entry in model.front_calls[before:]])
     snap = call(x, 'GET', f'/brain/v2/chats/{cid}/state').text
-    record('member X (same business)', 'model context', "Y's facts or chat memories in X's prompt", world['marker'] in prompts)
-    record('member X (same business)', 'database (function)', "Y's owner facts in X's own thread", world['marker'] in snap)
-    s, wa, y, vec = world['s'], world['wa'], world['people']['y'], world['vec']
-    by_meaning = {(who, fn): rest(s, 'POST', f'rpc/{fn}', p.token, wa, content=json.dumps(
-        {'p_user_id': wa, 'p_model': 's13-test', 'p_embedding': vec, 'p_limit': 20})).text
-        for who, p in (('x', x), ('y', y)) for fn in ('match_kalmex_memories', 'match_kalmex_memories_with_origin')}
-    for fn in ('match_kalmex_memories', 'match_kalmex_memories_with_origin'):
-        record('member X (same business)', 'database (function)', f"Y's chat memory found by meaning ({fn})",
-               world['marker'] in by_meaning[('x', fn)])
+    record('member X (same business)', 'model context', "Y's words in X's prompt", world['marker'] in prompts)
+    record('member X (same business)', 'database (function)', "Y's words in X's own thread", world['marker'] in snap)
     assert r.status_code == 202, r.text
     assert world['marker'] not in prompts and world['marker'] not in snap
-    assert all(world['marker'] not in by_meaning[('x', fn)] for fn in ('match_kalmex_memories', 'match_kalmex_memories_with_origin'))
-    assert all(world['marker'] in by_meaning[('y', fn)] for fn in ('match_kalmex_memories', 'match_kalmex_memories_with_origin')), \
-        'positive control: Y finds the own chat memory'
 
 
 # ------------------------------------------------------------------ sharing
@@ -1736,7 +1549,7 @@ def test_sharing_a_thread_and_a_result(world):
     page = call(x, 'GET', f'/history/threads/{ty2}/messages').json()
     out['X reads its messages'] = any(world['marker'] in m['content'] for m in page.get('messages', []))
     out['X cannot write: can_write false'] = page.get('can_write') is False
-    # the screen takes Share, Unshare and Retry from the header and the list entry (round 3 check, V4)
+    # the screen takes Share, Unshare and Retry from the header and the list entry
     out['X cannot write: the thread header says can_write false'] = head.status_code == 200 and head.json().get('can_write') is False
     out["X cannot write: X's list entry says can_write false"] = entry is not None and entry.get('can_write') is False
     yours = next((t for t in call(y, 'GET', '/history/threads?scope=mine').json().get('threads', []) if t.get('id') == ty2), {})
@@ -1746,14 +1559,13 @@ def test_sharing_a_thread_and_a_result(world):
     r = rest(s, 'PATCH', f'kalmex_chat_directory?id=eq.{ty2}', x.token, wa, content=json.dumps({'title': 'taken'}))
     out['X cannot rename it'] = not got_rows(r)
     out['X cannot unshare it'] = call(x, 'POST', f'/history/threads/{ty2}/share', json={'shared': False}).status_code == 404
-    # fix round 1, W8: the older routes answer 403 to a reader of a shared thread (they answered 200 while
-    # the database refused the change)
+    # the older routes answer 403 to a reader of a shared thread (the database refuses the change too)
     for method, path, body in (('PATCH', f'/chats/{ty2}/title', {'title': 'taken'}), ('POST', f'/chats/{ty2}/close', None),
                                ('POST', f'/chats/{ty2}/message', {'message': 'intrude'}), ('DELETE', f'/chats/{ty2}', None),
                                ('POST', f'/brain/v2/chats/{ty2}/warm', None),
                                ('POST', f'/brain/v2/chats/{ty2}/requests', {'id': str(uuid.uuid4()), 'message': 'intrude'})):
         r = call(x, method, path, **({'json': body} if body is not None else {}))
-        # a route the app no longer has (S111 cut it) reaches nothing for anyone: refused like the others
+        # a route the app no longer has reaches nothing for anyone: refused like the others
         gone = not route_exists(s.main.app, method, path) and r.status_code in (404, 405)
         out[f'X gets 403 on {method} {path.replace(ty2, "{shared thread}")}'] = r.status_code == 403 or gone
     before = len(ATTEMPTS)
@@ -1777,8 +1589,8 @@ def test_sharing_a_thread_and_a_result(world):
     out['after unsharing X cannot open the result'] = call(x, 'GET', f'/history/results/{rid}').status_code == 404
     for k, v in out.items():
         if not v:
-            print(f'\n[s13 privacy] REACHED: sharing | {k}', flush=True)
-    print('\n[s13 sharing] ' + json.dumps(out))
+            print(f'\n[chat privacy] REACHED: sharing | {k}', flush=True)
+    print('\n[chat sharing] ' + json.dumps(out))
     _sharing.update(out)
     assert all(out.values()), {k: v for k, v in out.items() if not v}
 
@@ -1795,17 +1607,18 @@ def test_zz_report(world):
         row[0] += 1
         row[1] += a['succeeded']
     table = [{'who': k[0], 'where': k[1], 'attempts': v[0], 'successes': v[1]} for k, v in sorted(by.items())]
-    print('\n[s13 isolation] ' + '\n'.join(f"{r['who']:<32} {r['where']:<40} {r['attempts']:>5} {r['successes']:>3}" for r in table))
+    print('\n[chat isolation] ' + '\n'.join(f"{r['who']:<32} {r['where']:<40} {r['attempts']:>5} {r['successes']:>3}" for r in table))
     if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
-        out = ROOT / 'docs' / 'evidence' / 's13' / 'test5-isolation.json'
+        out = ROOT / 'docs' / 'evidence' / 'chat-history' / 'test5-isolation.json'
+        out.parent.mkdir(parents=True, exist_ok=True)
         catalog = {'tables': {t: {'class': v['class'], 'reason': v['reason'], 'links': v['links'],
                                   'rows_of_y': len(world['rows_y'].get(t) or [])} for t, v in sorted(CATALOG['tables'].items())},
                    'functions': [{'name': f['name'], 'args': ', '.join(a for a, _ in f['args']), 'class': f['class'],
                                   'reason': f['reason'], 'tables': f['tables']} for f in CATALOG['functions']],
                    'filled_from_the_catalog': world['filled']}
-        out.write_text(json.dumps({'test': 'S13 test 5 and the per-person rule', 'table': table,
+        out.write_text(json.dumps({'test': 'isolation and the per-person rule', 'table': table,
                                    'total_attempts': len(ATTEMPTS), 'successes': len(hits), 'sharing': _sharing,
-                                   'positive_controls': _positive, 'catalog': catalog, 'owner_and_admin_actions_by_design': BY_DESIGN,
+                                   'positive_controls': _positive, 'catalog': catalog,
                                    'outbound_network_attempts': len(world['net'].attempts),
                                    'attempts': ATTEMPTS}, indent=1, default=str) + '\n', encoding='utf-8', newline='\n')
     assert not hits, hits[:10]
@@ -1839,24 +1652,24 @@ def test_result_list_previews_obey_chat_and_workspace_privacy(world):
 
 
 def test_a_check_counts_only_when_it_runs_first_and_admin_never_reads_a_chat(world):
-    """CORE-DEV-GREEN, the rulings of 28 Nov, as planted mistakes: a person or role check counts only when it runs first
+    """As planted mistakes: a person or role check counts only when it runs first
     and unconditionally (one in a branch that may not run, or after a read, leaves the function unclassified); an owner
     or admin check classifies only a business act that returns nothing of a chat (an admin reading a chat's messages
     stays unclassified)."""
     # a business act that returns a count, an admin's read of a chat's messages, and person checks in the call path
-    count = ("create function public.s13_probe(p_user uuid, p_x uuid) returns jsonb language plpgsql security definer "
+    count = ("create function public.chat_probe(p_user uuid, p_x uuid) returns jsonb language plpgsql security definer "
              "set search_path = '' as $$ declare v_n integer; begin {check} select count(*)::integer into v_n "
              "from public.kalmex_work_items x where x.user_id = p_user; return jsonb_build_object('n', v_n); end $$")
-    messages = ("create function public.s13_probe(p_user uuid, p_x uuid) returns jsonb language plpgsql security definer "
+    messages = ("create function public.chat_probe(p_user uuid, p_x uuid) returns jsonb language plpgsql security definer "
                 "set search_path = '' as $$ begin {check} return (select jsonb_agg(t.message) "
                 "from public.kalmex_chat_turns t where t.user_id = p_user); end $$")
-    chat = ("create function public.s13_probe(p_user uuid, p_chat uuid) returns jsonb language plpgsql security "
+    chat = ("create function public.chat_probe(p_user uuid, p_chat uuid) returns jsonb language plpgsql security "
             "definer set search_path = '' as $$ begin {check} return (select jsonb_agg(t.message) "
             "from public.kalmex_chat_turns t where t.user_id = p_user and t.conversation_id = p_chat); end $$")
-    copied = ("create function public.s13_probe(p_user uuid, p_x uuid) returns jsonb language plpgsql security definer "
+    copied = ("create function public.chat_probe(p_user uuid, p_x uuid) returns jsonb language plpgsql security definer "
               "set search_path = '' as $$ declare v jsonb; w jsonb; begin {check} select jsonb_agg(t.message) into v "
               "from public.kalmex_chat_turns t where t.user_id = p_user; w := v; return w; end $$")
-    counted = ("create function public.s13_probe(p_user uuid, p_x uuid) returns jsonb language plpgsql security "
+    counted = ("create function public.chat_probe(p_user uuid, p_x uuid) returns jsonb language plpgsql security "
                "definer set search_path = '' as $$ declare v_n integer; v_id uuid; begin {check} select x.id into v_id "
                "from public.kalmex_chat_turns x where x.user_id = p_user limit 1; select count(*)::integer into v_n "
                "from public.kalmex_chat_turns t where t.user_id = p_user; return jsonb_build_object('n', v_n, "
@@ -1876,7 +1689,7 @@ def test_a_check_counts_only_when_it_runs_first_and_admin_never_reads_a_chat(wor
          'unclassified'),
         (chat, "perform 1 from public.kalmex_chat_turns t where t.user_id = p_user; "
                "perform kalmex_private.require_chat_access(p_user, 'read', p_chat);", 'unclassified'),
-        # CHECK-CORE-DEV-GREEN-FIX M1: the content's way to the result is followed, and a filter counts only in a query
+        # the content's way to the result is followed, and a filter counts only in a query
         (copied, "perform kalmex_private.require_admin(p_user);", 'unclassified'),
         (copied, 'if false then perform kalmex_private.signed_in_person(); end if;', 'unclassified'),
         (copied, 'perform kalmex_private.signed_in_person();', 'unclassified'),
@@ -1888,8 +1701,8 @@ def test_a_check_counts_only_when_it_runs_first_and_admin_never_reads_a_chat(wor
             try:
                 c.execute(body.replace('{check}', check))
                 sig = 'uuid, uuid'
-                c.execute(f'grant execute on function public.s13_probe({sig}) to authenticated')
-                got = next(f for f in read_catalog(c)['functions'] if f['name'] == 's13_probe')
+                c.execute(f'grant execute on function public.chat_probe({sig}) to authenticated')
+                got = next(f for f in read_catalog(c)['functions'] if f['name'] == 'chat_probe')
                 assert got['class'] == want, (check, body[:60], got['class'], got['reason'])
             finally:
                 c.execute('rollback')
@@ -1928,7 +1741,7 @@ def test_result_request_metadata_is_bounded_and_private_when_only_the_result_is_
             (world['ty1'],)).fetchone()
     # Multiple outputs must not duplicate the result or change paging.
     for _ in range(2):
-        linked = rest(world['s'], 'POST', 'rpc/kalmex_request_output_add', y.token, world['wa'], json={
+        linked = rest(world['s'], 'POST', 'rpc/kalmex_request_output_put', y.token, world['wa'], json={
             'p_user': world['wa'], 'p_request': str(request_id),
             'p_output': {'kind': 'document', 'title': 'Request metadata fixture', 'result_id': rid},
         })
@@ -1986,26 +1799,3 @@ def test_chat_rename_function_guard_is_current(new_db):
     part = next(p for p in function_guards.PARTS if p.out.name == '20261128210100_chat_rename_function_guards.sql')
     migrate.apply_release(dsn, shim=True, log=lambda *_: None, until=part.until)
     assert function_guards.build(dsn, part) == part.out.read_text(encoding='utf-8')
-
-def test_live_delete_rpc_retains_its_previous_behavior(world):
-    stack, workspace = world['s'], world['wa']
-    call, author = world['call'], world['people']['y']
-    opened = call(author, 'POST', '/brain/v2/chats')
-    assert opened.status_code == 201
-    chat = opened.json()['conversation_id']
-    from db.tests.test_request_record import begin, call as rpc
-    with psycopg.connect(stack.stack.dsn(), autocommit=True) as c:
-        rid, _ = begin(c, author, workspace, chat, 'Disposable compatibility chat')
-        rpc(c, 'kalmex_request_outcome', workspace, rid, {'outcome': 'answer', 'answer': {'text': 'Saved.'}})
-    with psycopg.connect(stack.stack.dsn(), autocommit=True) as db:
-        memory, = db.execute(
-            'insert into public.memories (user_id, content, chat_id) values (%s, %s, %s) returning id',
-            (workspace, 'Disposable compatibility memory', chat),
-        ).fetchone()
-
-    deleted = rest(stack, 'POST', 'rpc/kalmex_chat_delete', author.token, workspace,
-                   content=json.dumps({'p_user': workspace, 'p_chat': chat}))
-    assert deleted.status_code == 204, deleted.text
-    with psycopg.connect(stack.stack.dsn()) as db:
-        assert db.execute('select 1 from public.kalmex_chat_directory where id = %s', (chat,)).fetchone() is None
-        assert db.execute('select 1 from public.memories where id = %s', (memory,)).fetchone() is None

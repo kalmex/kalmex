@@ -1,8 +1,7 @@
-"""Feature 1.3: the generated guards of the settings and key vault functions are current.
+"""The generated guards of the settings and key vault functions are current.
 
-Part 2 of db/tools/function_guards.py guards every function the S08 migration creates and rewrites
-the guard of email_reply_set_mode with the admin role. Rebuilt from a database built up to that
-migration, it must equal the file in the repository (like part 1 in test_workspace_row_rules.py).
+Part 2 of db/tools/function_guards.py guards every function the settings migration creates. Rebuilt from a database
+built up to that migration, it must equal the file in the repository (like part 1 in test_workspace_row_rules.py).
 """
 import pytest
 

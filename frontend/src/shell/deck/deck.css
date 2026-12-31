@@ -187,6 +187,11 @@
 :where([data-deck-page]) [data-narrow] .k-win__bar > [data-k-back] + .k-win__handle > .k-dot { display: none; }
 [data-k-id="deck"][data-narrow] .k-win__handle .k-label { font-size: 0.6875rem; white-space: nowrap; }
 :where([data-deck-page]) [data-narrow] .k-win__bar > .k-win__tools { flex: none; gap: 8px; }
+/* on a phone there is no clock beside the name: the time of numbers that could not be read again stands under it */
+[data-k-id="deck"][data-narrow] > .k-in > .k-win__bar:has([data-as-of]) { position: relative; }
+:where([data-deck-page]) [data-narrow] [data-as-of] { position: absolute; inset-inline-start: 39px; inset-block-end: 7px; }
+[data-k-id="deck"][data-narrow] .k-win__bar:has([data-as-of]) > .k-win__handle { align-self: start; min-height: 0; height: 30px; }
+:where([data-deck-page]) [data-narrow] .k-win__bar:has(> [data-k-back]) [data-as-of] { inset-inline-start: 92px; }
 [data-k-id="deck"][data-narrow] .k-win__tools .k-btn > .k-in { min-height: var(--k-touch); font-size: var(--k-size-small); }
 [data-k-id="deck"][data-narrow] > .k-in > .k-win__body { flex: 1 0 auto; overflow: visible; }
 :where([data-deck-page]) [data-narrow] [data-board][data-open] { height: auto; }

@@ -20,7 +20,6 @@ import psycopg
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-NEXT = ROOT / 'docs' / 'evidence' / 'security-land' / 'next-release'
 STORAGE_CONTRACT = ROOT / 'supabase' / 'migrations' / '20270106120000_bounded_storage.sql'
 BEFORE = '20270106110000'          # the migration just before it
 # N is built from the files before the start file. A copy of the source without them has only N+1, the finished database.
@@ -38,7 +37,7 @@ def releases(cluster, app_stack):
     made = {}
     try:
         for release in ('N', 'N+1') if (ROOT / OLDEST).is_file() else ('N+1',):
-            name = 's87_storage_' + release.replace('+', 'p').lower() + '_' + uuid.uuid4().hex[:6]
+            name = 'storage_' + release.replace('+', 'p').lower() + '_' + uuid.uuid4().hex[:6]
             cluster.create_db(name)
             migrate.apply_release(cluster.dsn(name), shim=True, log=lambda *_: None,
                                   until=BEFORE if release == 'N' else None)
@@ -159,7 +158,7 @@ def test_closes_at_the_contract_release_wrong_type_too_large_and_outsiders(relea
                 url = f'{stack.url}/storage/v1/object/{bucket}/{folder}/{uuid.uuid4().hex[:8]}'
                 return HTTP.post(url, headers={'apikey': stack.anon_key, 'Authorization': 'Bearer ' + token,
                                                'X-Kalmex-Workspace': workspace, 'Content-Type': mime}, content=data)
-            # a business never writes into another's folder, on either release (core-dev's tenant rules)
+            # a business never writes into another's folder, on either release
             assert post(outsider, kind, b'x', other).json().get('error') == 'Unauthorized', bucket
             wrong, large = post(owner, 'application/x-forbidden', b'x'), post(owner, kind, b'x' * 9)
             if limited:
@@ -193,7 +192,7 @@ def test_storage_migration_preserves_recording_uploads(releases, release):
 @pytest.mark.needs_source('supabase/migrations/20260530000000_live_only_tables.sql')
 def test_a_missing_recordings_bucket_is_made_with_its_limits_in_release_n(cluster):
     from db import migrate
-    name = 's87_storage_missing_' + uuid.uuid4().hex[:6]
+    name = 'storage_missing_' + uuid.uuid4().hex[:6]
     cluster.create_db(name)
     try:
         migrate.apply_release(cluster.dsn(name), shim=True, until='20261116140500', log=lambda *_: None)
@@ -246,17 +245,10 @@ def test_the_contract_files_findings_are_exactly_these(cluster, monkeypatch):
     name = 'g_' + uuid.uuid4().hex[:10]
     cluster.create_db(name)
     try:
-        results = mg.check_sequence(cluster.dsn(name), files, [STORAGE_CONTRACT, *sorted(NEXT.glob('*.sql'))], log=lambda *a: None)
+        results = mg.check_sequence(cluster.dsn(name), files, [STORAGE_CONTRACT], log=lambda *a: None)
     finally:
         cluster.drop_db(name)
-    by_name = {r.name: r for r in results}
-    hook, storage = by_name['20261203120000_sign_in_one_count_contract.sql'], by_name[STORAGE_CONTRACT.name]
-    assert hook.contract and hook.ok
-    removed = sorted(p for p in hook.problems if p.startswith('removed function'))
-    assert removed == ['removed function kalmex_private.sign_in_attempt_hook(event jsonb)',
-                       'removed function public.kalmex_password_admit(p_proof uuid)',
-                       'removed function public.kalmex_password_attempt(p_account text, p_release uuid)'], hook.problems
-    assert all(p.startswith(('removed function', 'deleted or changed')) for p in hook.problems), hook.problems
+    storage = {r.name: r for r in results}[STORAGE_CONTRACT.name]
     assert storage.contract and storage.ok
     rows = [p for p in storage.problems if p.startswith('deleted or changed')]
     assert len(rows) == 1 and sorted(set(storage.problems) - set(rows)) == sorted([

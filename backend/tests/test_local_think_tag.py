@@ -1,4 +1,4 @@
-"""A local model's thinking never stands in an answer, also when only its end is marked (owner's test, 27 Dec 2026)."""
+"""A local model's thinking never stands in an answer, also when only its end is marked (seen in use, 27 Dec 2026)."""
 import pytest
 
 from services.ai.local_adapter import _Think

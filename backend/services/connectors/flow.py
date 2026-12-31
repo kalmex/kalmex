@@ -140,8 +140,8 @@ def _start(workspace_id: str, provider: str, label: str, services, reconnect: Op
 
 
 def unnamed(provider: str, state: str) -> str:
-    """The stand-in name of a connection started without one (the Connections window never asks for a name, S23 -
-    CONNECTIONS-LIST): derived from its sign-in's state, so only that sign-in's complete recognises it and renames the
+    """The stand-in name of a connection started without one (the Connections window never asks for a name):
+    derived from its sign-in's state, so only that sign-in's complete recognises it and renames the
     new connection after the account's own address. It is never typed by a person and never shown by the window."""
     return f'{provider}:{state_hash(state)[:16]}'
 
@@ -226,7 +226,7 @@ def complete(workspace_id: str, state: str, code: str = '', error: str = '') -> 
                 connection_id = detail
                 continue
             if problem == 'account_taken':
-                # the database refused: this account is somebody else's in the business (S18.323 repair)
+                # the database refused: this account is somebody else's in the business
                 raise ConnectFailed('account_taken', TAKEN, 409) from None
             if problem == 'other_account':
                 raise ConnectFailed('other_account', f'You signed in at {a.label} as {grant.account_name or "another account"}, '
@@ -259,7 +259,7 @@ def disconnect(workspace_id: str, connection_id: str, *, force: bool = False) ->
 
     Before anything is sent to the provider, the database checks that this person may change this connection
     (store.may_change, owners and admins, with the person's own token): a member's refused disconnect never
-    ends the business's grant, even if a route lost its own role checks (VERIFY.md W6)."""
+    ends the business's grant, even if a route lost its own role checks."""
     row = store.row(workspace_id, connection_id)
     if row is None:
         raise ConnectFailed('gone', 'This connection was removed', 404)

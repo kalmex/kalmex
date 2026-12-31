@@ -347,7 +347,7 @@ class _Think:
     """Takes the model's thinking out of its text: a <think> block that a model writes into the answer is never part
     of it (a piece may end inside a tag, so a partial tag waits for the next piece). A model whose template opened the block
     itself writes only the end of it: all that came before was thinking too, also what was given on already. `gone` says so,
-    and whoever kept those pieces throws them away (qwen3.5:9b, owner's test of 27 Dec 2026)."""
+    and whoever kept those pieces throws them away (qwen3.5:9b, seen in use, 27 Dec 2026)."""
 
     def __init__(self):
         self.inside, self.held, self.gone = False, '', False

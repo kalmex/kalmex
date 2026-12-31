@@ -15,7 +15,7 @@ import { ActionLines } from '../../hud/ActionLines.jsx'
 import { usePlaces } from '../places/Places.jsx'
 import { isPage, partsOf } from '../places/places.js'
 import { chatHref } from '../../lib/chatOutcome.js'
-import { formatDate, formatTime, localDay, localeSettings, subscribeLocale } from '../../lib/format.js'
+import { formatDate, formatRecent, formatTime, localDay, localeSettings, subscribeLocale } from '../../lib/format.js'
 import { useEntranceSystemCheck } from '../../hud/entrance/useEntranceSystemCheck.js'
 import { releaseOrbBridge } from '../../hud/entrance/orbBridge.js'
 import { AiLine } from '../../hud/HudLamp.jsx'
@@ -72,7 +72,7 @@ export default function DeckScreen({ computer = false, landing = false }) {
   // the window over the deck; an opened list is a place of the deck itself
   const people = place && !isPage(place.name) && partsOf(place.name)[0] !== 'deck' ? place.name : null
   const list = partsOf(path.findLast(p => p.name.startsWith('deck:'))?.name)[1]
-  const { store, today, mails, busy, later } = useDeck(backend, `${user?.id || ''}:${workspace.id}`)
+  const { store, today, mails, busy, later, asOf } = useDeck(backend, `${user?.id || ''}:${workspace.id}`)
   useEffect(() => { releaseOrbBridge() }, [])
   const entranceCheck = useEntranceSystemCheck({
     ready: landing, backend, personId: user?.id, workspaceId: workspace.id, people, open,
@@ -123,6 +123,7 @@ export default function DeckScreen({ computer = false, landing = false }) {
   const drafting = list === 'mails' && mails.rows.filter(row => !row.draft && !later.has(row.id)).length > 1
   const alone = narrow && list
   const wait = today.numbers.some(n => ['calendar', 'tasks'].includes(n.key) && n.state === 'reading') && !today.day.length
+  const unread = today.numbers.some(n => ['calendar', 'tasks'].includes(n.key) && n.state === 'unknown')
   const day = localDay(now)
   const chat = (<Button compact variant={drafting ? 'secondary' : 'main'} icon="chat" data-testid="deck-chat" onClick={() => openChat()}>{t('deck.chat')}</Button>)
   return <>
@@ -132,16 +133,17 @@ export default function DeckScreen({ computer = false, landing = false }) {
       <Window id="deck" title={t(alone ? (list === 'mails' ? 'deck.number.mails' : 'deck.today') : 'deck.title')} data-narrow={narrow || undefined}
         onBack={alone ? closeList : undefined} onClose={alone ? undefined : onClose}
         tools={<>
-          {!narrow && <><strong data-deck-name=""><Data of="business">{workspace.name}</Data></strong>
-            <span data-deck-now=""><Data of="business">{`${formatDate(day, { style: 'weekday' })} ${Number(day.slice(8))} ${formatDate(day, { style: 'month' })}, ${formatTime(now)}`}</Data></span></>}
+          {!narrow && <strong data-deck-name=""><Data of="business">{workspace.name}</Data></strong>}
+          {asOf ? <span data-deck-now="" data-as-of="" role="status">{t('deck.asOf', { time: formatRecent(asOf) })}</span>
+            : !narrow && <span data-deck-now=""><Data of="business">{`${formatDate(day, { style: 'weekday' })} ${Number(day.slice(8))} ${formatDate(day, { style: 'month' })}, ${formatTime(now)}`}</Data></span>}
           {!computer && !alone && <PhoneMenu open={open} workspace={workspace} />}
           {chat}
         </>}>
         <article data-board="" data-open={list || undefined}>
           {!alone && <Numbers numbers={today.numbers} day={today.day} open={list} onPress={press} />}
           {list === 'mails' ? <MailList {...{ store, mails, busy, later, narrow }} number={today.numbers.find(n => n.key === 'mails')} onClose={closeList} onOpenChat={openChat} />
-            : list ? <DayList day={today.day} now={now} narrow={narrow} onClose={closeList} onTask={openTask} />
-              : <><DayLine day={today.day} wait={wait} now={now} narrow={narrow} onTask={openTask} onDay={() => open('deck:day')} /><Lite /></>}
+            : list ? <DayList day={today.day} unread={unread} now={now} narrow={narrow} onClose={closeList} onTask={openTask} />
+              : <><DayLine day={today.day} wait={wait} unread={unread} now={now} narrow={narrow} onTask={openTask} onDay={() => open('deck:day')} /><Lite /></>}
         </article>
       </Window>
     </main>

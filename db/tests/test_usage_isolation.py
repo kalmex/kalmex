@@ -1,12 +1,10 @@
-"""Feature 2.3, test 6: one business's usage stays its own.
+"""One business's usage stays its own.
 
   -  a member of B tries to read, list, use or change A's ledger and cap: straight against the database
      (REST with B's token, naming A or not; SQL as the signed-in role with B's claims), through the backend's
      /usage routes (naming A: refused; in B with A's ids: nothing of A), and through the ledger functions
      (the summary and the cap for A; reserving or settling, which no person's token may call). 0 successes.
   -  A reaches its cap: A's optional work is refused; B's optional work, at the same moment, never pauses.
-
-Report: docs/evidence/s11/test-2.3-6-usage-isolation.json (with KALMEX_EVIDENCE_DIR).
 """
 from __future__ import annotations
 
@@ -18,8 +16,8 @@ import httpx
 import psycopg
 import pytest
 
-from db.tests.s11_evidence import write
-from db.tests.s11_fakes import FakeProvider
+from db.tests.job_reports import write
+from db.tests.job_worker_fakes import FakeProvider
 from db.tests.test_usage_ledger import body, in_job, new_job, post, set_cap
 
 pytestmark = pytest.mark.isolation

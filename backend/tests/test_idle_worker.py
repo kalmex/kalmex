@@ -1,4 +1,4 @@
-"""S18.345: the idle clock must never own a job's clock."""
+"""The idle clock must never own a job's clock."""
 import asyncio
 from types import SimpleNamespace
 
@@ -9,7 +9,7 @@ from services.background.backoff import Backoff
 
 
 def runner(monkeypatch, **kw):
-    monkeypatch.setattr(worker, 'HANDLERS', {'test': (None, False)})
+    monkeypatch.setattr(worker, 'HANDLERS', {'test': None})
     return worker.Worker(dispatch=False, platform=False, **kw)
 
 

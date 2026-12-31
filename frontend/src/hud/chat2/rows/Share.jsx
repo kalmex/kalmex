@@ -1,6 +1,6 @@
-// Share of an answer or of a document (S28 - CHAT-EXCHANGE-WINDOW, owner's picks of 6 Dec): PDF and JPG made in the
+// Share of an answer or of a document: PDF and JPG made in the
 // browser from the same document the card opens (shareFiles.js), and, for a saved document, a link that only people
-// signed in to the same business can open (owner: "Only my business"; no public link). The link is the History result
+// signed in to the same business can open (no public link). The link is the History result
 // view; the server checks every read of it (GET /history/results/{rid}). Copy link shares the result with the business
 // first (POST /history/results/{rid}/share, the author only), so it is offered only to its author or once it is shared.
 import { useContext, useRef, useState } from 'react'

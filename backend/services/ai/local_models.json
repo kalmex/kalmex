@@ -1,5 +1,5 @@
 {
-  "about": "Local models on a person's own computer (Core 0, design S118 LOCAL-MODELS-DESIGN section 5.1, step 1; owner rule 4: a computer serves only the person who set it up). Data, not code: the default address, the one short fixed test request, the rule that marks a cloud model, and the license table the picker reads. Rule (owner, 19 and 20 Nov): an entry is offered by default only when the publisher's model card states Apache 2.0 or MIT with no added terms (allowed_licenses). A model no entry matches is listed under other models on this computer with the plain line that its license was not checked. Every entry names its sources; 'verified' is true when the independent check of 19 Nov 2026 read the license from those pages (<home>\\Kalmex\\checks\\verify-local-model-basic\\VERIFY.md, section A); the screen shows the same either way.",
+  "about": "Local models on a person's own computer (Core 0; a computer serves only the person who set it up). Data, not code: the default address, the one short fixed test request, the rule that marks a cloud model, and the license table the picker reads. Rule: an entry is offered by default only when the publisher's model card states Apache 2.0 or MIT with no added terms (allowed_licenses). A model no entry matches is listed under other models on this computer with the plain line that its license was not checked. Every entry names its sources; 'verified' is true when the license was read from those pages a second time (19 Nov 2026); the screen shows the same either way.",
   "default_address": "http://127.0.0.1:11434/v1",
   "docker_address": "http://host.docker.internal:11434/v1",
   "allowed_licenses": [
@@ -179,7 +179,7 @@
     }
   ],
   "tested": {
-    "about": "What Kalmex measured for models on the person's own computer (S10.33 E6): measured, never guessed. A model has a list of RUNS of the 30 cases (a score each, with the machine and the date), never one score. A model reaches the bar only when every run reached labelled_min AND passed every hard rule: a count over the minimum can still fail a rule. The check is advice, never a lock. No model is named as the minimum while none reaches the bar reliably. Background work (planning, doing, closing, checks) is not measured yet.",
+    "about": "What Kalmex measured for models on the person's own computer: measured, never guessed. A model has a list of RUNS of the 30 cases (a score each, with the machine and the date), never one score. A model reaches the bar only when every run reached labelled_min AND passed every hard rule: a count over the minimum can still fail a rule. The check is advice, never a lock. No model is named as the minimum while none reaches the bar reliably. Background work (planning, doing, closing, checks) is not measured yet.",
     "check_version": 6,
     "bar": {
       "labelled_min": 27,

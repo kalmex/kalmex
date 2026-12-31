@@ -1,4 +1,4 @@
-"""S87 - SECURITY-LAND: one wrong-password count per account, and the pause on every password door (DECISIONS 10).
+"""One wrong-password count per account, and the pause on every password door.
 
 Two modes, as a deployment's auth service has its hooks (the `mode` fixture sets the auth stand-in and the backend):
   hook   the password verification hook (kalmex_private.sign_in_try_hook) counts every password the auth service
@@ -7,7 +7,7 @@ Two modes, as a deployment's auth service has its hooks (the `mode` fixture sets
          (kalmex_private.sign_in_token_hook) refuses a password token while paused, whichever door asked; wrong
          passwords sent straight to the auth service are under its own limits only (the weaker mode)
 Per address (the flood limit): services/security_rates.SIGN_IN, written by the password route only. The e-mail link
-and the token refresh are the owner's way back during a pause: neither counted nor refused.
+and the token refresh are the person's way back during a pause: neither counted nor refused.
 """
 import hashlib
 import re
@@ -177,16 +177,10 @@ def test_a_made_up_address_gets_the_same_numbers(app_stack, mode):
             401, {'error': 'invalid_credentials', 'tries_left': 9 - n, 'retry_after_seconds': 0})
 
 
-MIGRATION_FOLDERS = (ROOT / 'supabase' / 'migrations', ROOT / 'supabase' / 'review',
-                     ROOT / 'docs' / 'evidence' / 'security-land' / 'next-release')
-# every allowed writer of a sign-in count, in every migration: (file, function, verb)
+MIGRATION_FOLDERS = (ROOT / 'supabase' / 'migrations', ROOT / 'supabase' / 'review')
+# every allowed writer of a sign-in count: (the file that made it, function, verb)
 ALLOWED_WRITERS = {
     'kalmex_private.password_attempts': {
-        # the live release's reservation; dropped by the contract step (next-release/20261203120000_...)
-        ('20261116140500_security_password_lockout.sql', 'public.kalmex_password_attempt', 'insert'),
-        ('20261116140500_security_password_lockout.sql', 'public.kalmex_password_attempt', 'update'),
-        ('20261116140500_security_password_lockout.sql', 'public.kalmex_password_attempt', 'delete'),
-        ('20261116140500_security_password_lockout.sql', 'public.kalmex_password_admit', 'update'),
         # THE writer, and the clean-up of ended windows
         (ONE_COUNT.name, 'kalmex_private.password_try', 'insert'),
         (ONE_COUNT.name, 'public.kalmex_password_state', 'delete'),
@@ -195,6 +189,13 @@ ALLOWED_WRITERS = {
         (ONE_COUNT.name, 'public.kalmex_gate_try', 'insert'),
         (ONE_COUNT.name, 'public.kalmex_password_state', 'delete'),
     },
+}
+# the writers an earlier version had, in the file that made them; both functions have left the database
+LEFT_WRITERS = {
+    ('20261116140500_security_password_lockout.sql', 'public.kalmex_password_attempt', 'insert'),
+    ('20261116140500_security_password_lockout.sql', 'public.kalmex_password_attempt', 'update'),
+    ('20261116140500_security_password_lockout.sql', 'public.kalmex_password_attempt', 'delete'),
+    ('20261116140500_security_password_lockout.sql', 'public.kalmex_password_admit', 'update'),
 }
 
 
@@ -228,10 +229,12 @@ def test_only_the_listed_functions_write_a_sign_in_count():
 
 @pytest.mark.needs_source('supabase/migrations/20261126180000_sign_in_one_count.sql')
 def test_one_writer_of_the_password_count():
-    """Fix round 2 of the check (Low 1): SQL read as PostgreSQL's lexer reads it (quoted names, comments, function
-    bodies and EXECUTE strings) in every migration, the review folder and the contract steps: only the listed
+    """SQL is read as PostgreSQL's lexer reads it (quoted names, comments, function
+    bodies and EXECUTE strings) in every migration and the review folder: only the listed
     functions write a sign-in count; besides the hook and the state read nothing reaches password_try."""
-    assert all_writers() == ALLOWED_WRITERS
+    found = all_writers()
+    assert found.pop('kalmex_private.password_attempts') == ALLOWED_WRITERS['kalmex_private.password_attempts'] | LEFT_WRITERS
+    assert found == {t: w for t, w in ALLOWED_WRITERS.items() if t != 'kalmex_private.password_attempts'}
     from db.tools.sql_writers import tokens
     callers = set()
     for folder in MIGRATION_FOLDERS:
@@ -252,7 +255,7 @@ def test_one_writer_of_the_password_count():
     'create function public.sneaky() returns void language sql as $f$ insert into password_attempts values (1) $f$;',
     'merge into kalmex_private."password_attempts" a using x on true when matched then delete;',
     'truncate table only kalmex_private.password_attempts;',
-    # the delta check's Low 1: after an allowed writer in the same file, and in a procedure
+    # after an allowed writer in the same file, and in a procedure
     'create function kalmex_private.password_try() returns void language sql as $$ select 1 $$;\n'
     'insert into "kalmex_private"."password_attempts" values (1);',
     'create function public.kalmex_password_state() returns void language sql as $$ select 1 $$;\n'
@@ -278,24 +281,26 @@ def test_the_new_hooks_belong_to_the_auth_service_only(app_stack):
 
 
 def test_one_path_no_caller_of_the_old_hook_is_left():
-    # rule 5 and DESIGN-EXPAND: the old hook stays in the database for the live release only; no tracked file calls it
-    # except its own migration, the migration that replaces it, its S07 test, the docs and the contract tests;
-    # the baseline is the migrations joined in one generated file
+    # the old hook has left the database; no tracked file names it except its own migration, the migration that
+    # removes it, the docs and the contract tests
     import subprocess
+    from db.tools import final_schema
+    assert 'kalmex_private.sign_in_attempt_hook' not in final_schema.functions()
     names = subprocess.run(['git', 'grep', '-l', 'sign_in_attempt_hook', '--', '.'], cwd=ROOT, capture_output=True,
                            text=True).stdout.split()
-    allowed = {'supabase/migrations/20261027000000_account_security.sql', 'db/tests/test_sign_in_lock.py',
+    allowed = {'supabase/migrations/20261027000000_account_security.sql',
+               'supabase/migrations/20270108100000_the_older_product_leaves.sql',
                'docs/ACCOUNT-SECURITY.md', 'db/tests/test_sign_in_one_count.py',
-               'db/tests/test_security_storage_contract.py', 'db/tests/test_account_function_grants.py', 'tools/release/test_security_auth.py',
+               'db/tests/test_security_storage_contract.py', 'tools/release/test_security_auth.py',
                'db/tools/old_steps.json'}
-    left = [n for n in names if n not in allowed and not n.startswith(('docs/evidence/', 'supabase/baseline/'))]
+    left = [n for n in names if n not in allowed and not n.startswith('docs/evidence/')]
     assert left == []
 
 
-# ------------------------------------------------------------------ fix round 2 of the check (Medium 2 and 3)
+# ------------------------------------------------------------------ further cases of the one count
 
 def test_the_writer_is_one_statement_a_clean_up_cannot_split(app_stack):
-    """Medium 3: the row is created or renewed and the try decided in one SQL statement; prunes racing writers on a
+    """The row is created or renewed and the try decided in one SQL statement; prunes racing writers on a
     row whose window ended never lose a try and never report a success without a row."""
     from db.tools.sql_writers import tokens
     s = app_stack
@@ -329,7 +334,7 @@ def test_the_writer_is_one_statement_a_clean_up_cannot_split(app_stack):
 
 @pytest.mark.needs_source('backend/services/site_gate.py')
 def test_the_gate_count_is_shared_by_two_processes_and_kept_over_a_restart(app_stack, monkeypatch):
-    """Medium 2: the gate's count lives in the database: five tries in another backend process and five here pause
+    """The gate's count lives in the database: five tries in another backend process and five here pause
     the visitor for both, and a newly started process still finds the pause."""
     import hashlib
     import json
@@ -365,7 +370,7 @@ def test_the_gate_count_is_shared_by_two_processes_and_kept_over_a_restart(app_s
 
 
 def test_the_clean_up_keeps_every_live_window_and_removes_the_ended_ones(app_stack):
-    """The delta check's Low 2: one deterministic run for both counts."""
+    """One deterministic run for both counts."""
     s = app_stack
     live_pw, ended_pw = [uuid.uuid4().hex * 2 for _ in range(3)], [uuid.uuid4().hex * 2 for _ in range(3)]
     live_gate, ended_gate = [f'198.51.100.{n}' for n in range(1, 4)], [f'198.51.100.{n}' for n in range(11, 14)]
@@ -387,7 +392,7 @@ def test_the_clean_up_keeps_every_live_window_and_removes_the_ended_ones(app_sta
 
 
 def test_a_release_proof_spends_no_gate_try(app_stack):
-    """The delta check's Low 6: the right password reads the pause only."""
+    """The right password reads the pause only."""
     s = app_stack
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         for _ in range(12):

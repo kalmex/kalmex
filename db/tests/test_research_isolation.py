@@ -1,4 +1,4 @@
-"""S22: research stays in one business and private to its author, through SQL, REST and the API."""
+"""Research stays in one business and private to its author, through SQL, REST and the API."""
 import json
 from pathlib import Path
 import jwt
@@ -37,7 +37,7 @@ def world(app_stack):
 
 def test_owner_positive_and_others_cannot_read_list_write_or_use(world):
     s, a, wa, b, wb, m, cid, payload, rid = world
-    query = f'rpc/kalmex_chat_research_list?conversation_id=eq.{cid}'
+    query = f'rpc/kalmex_chat_research_for_model?conversation_id=eq.{cid}'
     mine = rest(s, 'POST', query, a.token, wa, json={'p_user': wa})
     assert mine.status_code == 200 and [row['id'] for row in mine.json()] == [rid]
     assert rest(s, 'GET', 'kalmex_research_records', a.token, wa).json()[0]['id'] == rid

@@ -1,8 +1,7 @@
-// The one hook every listening screen uses (S123 - LIVE-L3, live channel design 4.1): useLive(kinds, reread) calls the
+// The one hook every listening screen uses: useLive(kinds, reread) calls the
 // screen's own read again when a note of its kinds comes, with nothing in its hand; the screen shows only what its read
 // returned, never a value of the note. Rendered for real (react-test-renderer) on the real reader (liveChannel.js) over
 // a fake backend and a fake clock (liveFakes.mjs).
-//
 // Run:  node src/live/useLive.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

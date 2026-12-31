@@ -180,7 +180,7 @@ async def run_case(ready: Ready, case: dict, *, http=None, resolver=None) -> dic
         last = rounds >= LOOKUP_ROUNDS
         call = await _one_call(ready, request, last=last, http=http, resolver=resolver)
         if call.silent:
-            # E8: the first call with no word at all. Unload and load the model through the server's own interface and
+            # The first call with no word at all. Unload and load the model through the server's own interface and
             # repeat this case once from its start; silent again, the server is stuck: the run stops, with no score
             if unstuck:
                 raise local_models.ServerStuck(case['id'])
@@ -365,7 +365,7 @@ def stop(workspace_id: str, person: str) -> Run | None:
 async def _execute(run: Run, *, http=None, resolver=None) -> None:
     ready = run.ready
     try:
-        before = await asyncio.to_thread(local_models.facts, ready.setup.address, resolver=resolver, refresh=True)
+        before = await asyncio.to_thread(local_models.facts_of, ready.setup, ready.workspace_id, ready.person, resolver=resolver, refresh=True)
         digest = before.digest(ready.model)
         if not before.reachable or not digest:
             run.state, run.reason = 'failed', 'unreachable' if not before.reachable else 'model_missing'
@@ -377,7 +377,7 @@ async def _execute(run: Run, *, http=None, resolver=None) -> None:
             result = await run_case(ready, case, http=http, resolver=resolver)
             run.results.append(result)
             run.n += 1
-        after = await asyncio.to_thread(local_models.facts, ready.setup.address, resolver=resolver, refresh=True)
+        after = await asyncio.to_thread(local_models.facts_of, ready.setup, ready.workspace_id, ready.person, resolver=resolver, refresh=True)
         if not after.reachable or after.digest(ready.model) != digest:
             run.state, run.reason = 'failed', 'changed'
             return

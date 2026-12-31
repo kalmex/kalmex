@@ -139,10 +139,10 @@ class Request:
     provider: str = ''                        # optional; normally taken from the model catalog
     # seconds for one attempt, from request to last byte. None (the default): long enough for the whole
     # output limit at the model's slowest writing speed plus the thinking limit, never under 180 s
-    # (catalog.attempt_seconds; session S10: Opus writes about 71 tokens a second, so 180 s cut long answers)
+    # (catalog.attempt_seconds; Opus writes about 71 tokens a second, so 180 s cut long answers)
     timeout: float | None = None
     idle_timeout: float = 25.0                # seconds of silence tolerated while the answer is being written
-    # silence tolerated before the answer starts and while the model thinks (session S10: bounded, so a model
+    # silence tolerated before the answer starts and while the model thinks (bounded, so a model
     # that goes quiet is given up after this long instead of after the whole attempt; None: up to `timeout`)
     thinking_timeout: float | None = 120.0
     provider_options: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)  # {'anthropic': {...}} merged into that body
@@ -199,7 +199,7 @@ class Response:
     provider_data: Any = None   # what the provider sent beside the answer that is not part of the conversation (Google: groundingMetadata)
 
     def __post_init__(self):
-        # born sealed (design review 4): the model's text and every string leaf of its JSON output
+        # born sealed: the model's text and every string leaf of its JSON output
         object.__setattr__(self, 'text', _sealed(self.text))
         object.__setattr__(self, 'json', seal_tree(self.json))
 

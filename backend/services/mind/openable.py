@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 from services.agent import words
-from services.agent.trusted_links import PERSON, SEARCH, PersonMessage, address_of
+from services.agent.trusted_links import SEARCH, PersonMessage, address_of
 from services.mind import near
 from services.stated_facts import store, terms
 

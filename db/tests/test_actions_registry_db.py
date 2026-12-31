@@ -1,4 +1,4 @@
-"""S18.331 - ACTION-LOG on a database built with every migration in the real order, through the real backend and
+"""The action log on a database built with every migration in the real order, through the real backend and
 PostgREST. Fakes only: no provider, no model, no network. The one read of what Kalmex did (registry item actions.done:
 kalmex_actions_registry_v4, reads.actions_done) for the conversation's `look`, the Action log window (GET /background/actions)
 and the home screen's lines.

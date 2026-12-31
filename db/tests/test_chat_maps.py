@@ -6,7 +6,7 @@ import psycopg
 import pytest
 
 from db import migrate
-from db.tests.test_b5_p3b2_backfill_db import _chat
+from db.tests.test_item_number_backfill_db import _chat
 from db.tests.test_account_security_review import person as signed_in
 from db.tests.test_request_record import as_person, begin
 

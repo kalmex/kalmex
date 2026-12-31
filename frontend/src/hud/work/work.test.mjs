@@ -7,7 +7,7 @@
 //   case 1  the corner's count is the waiting list's count, read again on a note of work (never a number the screen
 //           writes); the list shows open and finished work, its step and its cost from the read
 //   case 6  no screen writes a count of its own (`count: 0` gone)
-// S4 2    the Work window and Background work share one jobs read, waiting counters share one waiting read;
+//   one read  the Work window and Background work share one jobs read, waiting counters share one waiting read;
 //           every row's state is workState.js stateOfItem of its own item, the word the chat's work line shows for the
 //           same record; the open states are the registry's `open` group
 import { NEW_PARTS, newParts } from '../chat2/kitFakes.mjs'
@@ -190,7 +190,7 @@ test('the corner and other chats share a waiting read separate from running work
   assert.equal(backend.calls.length, 4)
 })
 
-test('S4 2: every recorded state is drawn with the word the chat\'s work line shows for the same record', async () => {
+test('one read: every recorded state is drawn with the word the chat\'s work line shows for the same record', async () => {
   const x = load()
   for (const state of STATES) {
     for (const stopping of [false, true]) {
@@ -213,7 +213,7 @@ test('S4 2: every recorded state is drawn with the word the chat\'s work line sh
   }
 })
 
-test('S4 2: the open states are the registry\'s `open` group', () => {
+test('one read: the open states are the registry\'s `open` group', () => {
   const open = stores.items['work.items'].states.open
   const finished = stores.items['work.items'].states.finished
   assert.deepEqual(STATES.filter(s => stateOfItem({ state: s }).open), open)
@@ -226,7 +226,7 @@ test('S4 2: the open states are the registry\'s `open` group', () => {
   assert.equal(stateOfItem({ state: 'done', stopping: true }).stopping, false, 'a finished work is never Stopping')
 })
 
-test('S4 2: the rows of the one read are read-only: a screen cannot change a row or its state words', () => {
+test('one read: the rows of the one read are read-only: a screen cannot change a row or its state words', () => {
   const got = shownOf({ items: [RUNNING], running: 1 })
   assert.throws(() => { got.items[0].state = 'stopped' }, TypeError)
   assert.throws(() => { got.items[0].stateWord.word = 'hud.work.state.done' }, TypeError)
@@ -235,7 +235,7 @@ test('S4 2: the rows of the one read are read-only: a screen cannot change a row
   assert.equal(got.items[0].stateWord.word, 'hud.work.state.running')
 })
 
-test('S4 2: an answer of a read asked before a change of access is never drawn; the record clears at once', async () => {
+test('one read: an answer of a read asked before a change of access is never drawn; the record clears at once', async () => {
   const answers = []
   const client = { items: () => new Promise(resolve => answers.push(resolve)), decide: async () => ({}) }
   const record = createWorkRecord(client)

@@ -8,7 +8,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   armEntrance, entranceArmed, finishEntrance, holdGuestRedirect, guestRedirectHeld, subscribeHold,
-  TIMELINE, PARTS, HOLD, REDUCED_MS, entranceLetsThrough
+  TIMELINE, HOLD, entranceLetsThrough
 } from './entrance.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -37,13 +37,11 @@ test('blocked storage never stops the app', () => {
   assert.equal(entranceArmed(null), false)
 })
 
-test('the timeline runs in order, ends in three to five seconds, and the reduced version is a short fade', () => {
+test('the timeline runs in order and ends in three to five seconds', () => {
   const order = ['orb', 'core', 'frame', 'corners', 'bars', 'windows', 'verdict', 'end']
   for (let i = 1; i < order.length; i++) assert.ok(TIMELINE[order[i]] > TIMELINE[order[i - 1]], `${order[i]} after ${order[i - 1]}`)
   assert.ok(TIMELINE.end >= 3 && TIMELINE.end + HOLD.min / 1000 <= 5, 'about three to five seconds with the usual hold')
   assert.ok(TIMELINE.end + HOLD.max / 1000 <= 6, 'and under six on a slow first frame')
-  assert.ok(REDUCED_MS <= 500)
-  for (const p of PARTS) assert.ok(p in TIMELINE, p)
 })
 
 test('the fold holds the sign-in route only briefly, and always lets go', (t) => {

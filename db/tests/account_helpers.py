@@ -36,7 +36,7 @@ def auth(s, path, body=None, token=None, method='POST', params=None, ua=None, ip
 
 
 def log_in(s, email, password=PASSWORD, ua=CHROME_WINDOWS, ip=None) -> Person:
-    # S87 login lock: through the backend's sign-in route, as the web app signs in
+    # Through the backend's sign-in route, as the web app signs in
     r = s.call('POST', '/auth/password', json={'email': email, 'password': password},
                headers={'User-Agent': ua, **({'X-Real-IP': ip} if ip else {})})
     assert r.status_code == 200, r.text

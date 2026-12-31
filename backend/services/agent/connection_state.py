@@ -1,11 +1,11 @@
-"""The business's connected accounts as the one brain knows them (feature 5.1 on the agent runtime).
+"""The business's connected accounts as the one brain knows them.
 
 The brain's rule is that code never writes a reply, so a connection that needs attention reaches the turn as a fact
 and the model says it in its own words:
 
   - `facts(workspace_id)`: every connection of the business that is not connected (it needs reconnecting, or it
     shows a problem), read with the turn's other state and put in the turn's context block (`connections`), each
-    with the sentence of docs/evidence/s23/STATES.md (services/connectors/chat.py `sentence`) as its fact;
+    with its sentence (services/connectors/chat.py `sentence`) as its fact;
   - `problem(exc, workspace_id, service)`: a tool that met such a connection at use (services/agent/connectors.py,
     the mail tools): the same sentence as the tool's result, and the notice the chat shows with the reply
     (metrics.connection_notices: a Reconnect button for lost access only; a problem or an unreachable provider is

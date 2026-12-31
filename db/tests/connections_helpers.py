@@ -23,7 +23,7 @@ from urllib.parse import parse_qsl, urlsplit
 import httpx
 import psycopg
 
-EVIDENCE = Path(__file__).resolve().parents[2] / 'docs' / 'evidence' / 's23'
+EVIDENCE = Path(__file__).resolve().parents[2] / 'docs' / 'evidence' / 'connections'
 BACKEND_URL = 'http://testserver'          # the TestClient's own address: the redirect address points here
 APP_URL = 'http://localhost:5173'          # KALMEX_APP_URL of the app stack
 CLIENT_ID = 'kalmex-standin.apps.googleusercontent.com'
@@ -49,7 +49,7 @@ def enable(s, *workspaces):
     """The flag `connections` on for these businesses only (other tests of the run are not touched)."""
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         c.execute("insert into public.kalmex_feature_flags (key, description) values ('connections', "
-                  "'feature 5.1: connected accounts') on conflict (key) do nothing")
+                  "'connected accounts') on conflict (key) do nothing")
         for ws in workspaces:
             c.execute('insert into public.kalmex_flag_workspaces (flag_key, workspace_id, is_on) values '
                       "('connections', %s, true) on conflict (flag_key, workspace_id) do update set is_on = true", (ws,))
@@ -129,7 +129,7 @@ def provider_says_invalid(google, token: dict) -> bool:
 
 @contextmanager
 def as_job(ws, name='job:connection_health', author=None):
-    """Run code the way S11's worker runs a job of this business: its scope, the service key bound to the
+    """Run code the way the worker runs a job of this business: its scope, the service key bound to the
     business (services/background/job_client.py) and the business's context with the job's author, the role read
     now (services/background/worker.py, services/tenancy.run_as_author; no author: a job no person made)."""
     from services.supabase_client import bound_job
@@ -146,7 +146,7 @@ def flag_cache_forget():
 
 
 def evidence(name: str, data: dict):
-    """With KALMEX_WRITE_EVIDENCE=1: docs/evidence/s23/<name>."""
+    """With KALMEX_WRITE_EVIDENCE=1: the evidence folder, as <name>."""
     if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
         EVIDENCE.mkdir(parents=True, exist_ok=True)
         (EVIDENCE / name).write_text(json.dumps(data, indent=1, default=str) + '\n', encoding='utf-8', newline='\n')

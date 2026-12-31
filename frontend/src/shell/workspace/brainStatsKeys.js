@@ -1,6 +1,6 @@
 // The speed and cost page's closed figure list (Settings > Speed and cost): the keys in their order, the outcomes, the
 // flows and the targets. The same table lives in the backend (backend/services/brain/data/stats_keys.json, which checks
-// the database's answer against it); backend/tests/test_b5_p4b_stats_boundary.py keeps the two equal.
+// the database's answer against it); backend/tests/test_speed_and_cost_bounds.py keeps the two equal.
 //
 //   figureText(row, key, words, format)   what a figure's cell says: "Too few to show" for a small cell (count and
 //                                         cost excepted), "No data yet" for a missing or held-back figure, else the number

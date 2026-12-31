@@ -1,4 +1,4 @@
-"""N5 - fake transport, real URL guard, tool context and model envelope."""
+"""Pages a person links - fake transport, real URL guard, tool context and model envelope."""
 import asyncio
 import json
 import time
@@ -14,7 +14,7 @@ from services.agent.tool_context import ToolContext
 from services.agent.trusted_links import TrustedLinks
 from services.mind import pages, sources
 from services.mind.context import Ctx
-from tests.test_work_handoff_s2_fix import _ledger, _web
+from tests.test_work_refused_tools_and_redirects import _ledger, _web
 
 HOST = 'shop.example'
 HOME = 'https://shop.example/'

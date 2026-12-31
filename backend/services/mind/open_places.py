@@ -1,7 +1,7 @@
 """The open places of a mail ("[due date]", "[amount]"): where they are, and what Kalmex knows that can stand in one.
 
 A model leaves such a place where a fact was not given to it. On the draft each is a row with a list and a field, like the receiver and the
-name (owner, 28 Dec 2026: "options to all and a text box to fill"); the screen's own reading of the same places is
+name (options for all of them and a text box to fill); the screen's own reading of the same places is
 frontend/src/hud/chat2/clientText.js. Everything in a list is a fact of the business, a date counted by code, or what the person themself put into
 a place of the same name before: no model makes one up."""
 from __future__ import annotations

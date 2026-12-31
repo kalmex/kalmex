@@ -1,11 +1,11 @@
-"""FACTS-READ-FIX (13 Nov 2026): the test databases run with the rights the hosted database has, and no row rule needs
+"""The test databases run with the rights the hosted database has, and no row rule needs
 a right the signed-in role does not have there.
 
 On staging every read of the facts table failed with "permission denied for table workspace_members" (42501): its
 read rule asked workspace_members directly, and the hosted database grants the signed-in role no SELECT on it. Every
 local test passed, because the local stand-in for Supabase (db/shim/supabase_local.sql) granted every right on every
-public table. The rights of staging are kept in db/live/staging-grants-2026-11-13.json (read from its catalog,
-read-only).
+public table. The rights of staging are kept in a file read from its catalog
+(read-only).
 
   the same rights        a migration-built database gives anon and authenticated exactly staging's rights on every
                          public table and sequence, and the shim's default privileges are staging's
@@ -22,9 +22,7 @@ read-only).
   the whole path         with staging's rights the Facts window loads for the owner, an admin and a member, the memory
                          of a chat turn reads the facts (an admin's turn holds the shared fact of a member), and the
                          team's size and the business answer real values on the metrics (they answered "source
-                         failing" on staging on 13 Nov)
-
-Planted mistakes (db/tools/mutation_check.py): FRF-1 to FRF-16.
+                         failing" on staging)
 """
 from __future__ import annotations
 
@@ -55,6 +53,14 @@ def staging() -> dict:
     for table, rights in TAKEN_BACK.items():
         snap['tables'][table].update(rights)
     return snap
+
+
+def left_since() -> set:
+    """The tables and views a migration took away after the export was read."""
+    read_on = STAGING.stem[-10:].replace('-', '')
+    drops = [drop for path in (ROOT / 'supabase' / 'migrations').glob('*.sql') if path.name[:8] > read_on
+             for drop in re.findall(r'(?im)^\s*drop\s+(?:table|view)\s([^;]+);', path.read_text(encoding='utf-8'))]
+    return {name for drop in drops for name in re.findall(r'public\.(\w+)', drop)}
 
 
 def by_name(section: dict, names) -> dict:
@@ -161,7 +167,8 @@ def apply_staging_rights(c) -> None:
 # ------------------------------------------------------------------ the same rights
 
 def test_a_migration_built_database_has_the_rights_staging_has(new_db):
-    """The shim and the migrations together give the browser roles staging's rights, table by table."""
+    """The shim and the migrations together give the browser roles staging's rights, table by table; a table staging
+    had then may be missing here only when a migration took it away."""
     from db import migrate
     _, dsn = new_db
     migrate.apply_release(dsn, shim=True, log=lambda *_: None)
@@ -169,8 +176,10 @@ def test_a_migration_built_database_has_the_rights_staging_has(new_db):
     problems = []
     with psycopg.connect(dsn) as c:
         local, cols, seqs, defaults = table_rights(c), column_rights(c), sequence_rights(c), default_rights(c)
-    snap['tables'], snap['sequences'] = by_name(snap['tables'], local), by_name(snap['sequences'], seqs)
-    snap['columns'] = by_name(snap['columns'], local)
+    left = left_since() - set(local)
+    snap['tables'], snap['columns'] = ({t: v for t, v in by_name(snap[part], set(local) | left).items() if t not in left}
+                                       for part in ('tables', 'columns'))
+    snap['sequences'] = by_name(snap['sequences'], seqs)
     for t, rights in sorted(snap['tables'].items()):
         if t not in local:
             problems.append(f'{t}: on staging, not in the migration-built database')
@@ -243,26 +252,6 @@ def team(app_stack):
         'category': 'price', 'quote': 'a bike wash is 40 ILS'})
     return {'s': s, 'ws': ws, 'owner': owner, 'admin': admin, 'member': member, 'other': other,
             'shared': shared, 'business': business}
-
-
-def test_draft_restrictions_follow_the_readers_workspace(team):
-    s, ws = team['s'], team['ws']
-    stranger, other = s.owner_with_workspace('Separate draft checks')
-    with db(s) as c, c.transaction(force_rollback=True):
-        c.execute("update public.ai_router_policy set allowed_providers = array['google'], "
-                  "eu_only = true, no_retention = true where user_id = %s", (ws,))
-        assert not c.execute("select has_table_privilege('anon', 'public.ai_draft_restrictions', 'SELECT')").fetchone()[0]
-        assert not c.execute("select has_table_privilege('authenticated', 'public.ai_draft_restrictions', "
-                             "'INSERT, UPDATE, DELETE')").fetchone()[0]
-        c.execute('set local role authenticated')
-        for person, workspace, visible in [(team[role], ws, True) for role in ('owner', 'admin', 'member')] + [
-                (stranger, other, False), (stranger, ws, False), (team['owner'], other, False)]:
-            c.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps(person.claims),))
-            headers = json.dumps({'x-kalmex-workspace': workspace})
-            c.execute("select set_config('request.headers', %s, true)", (headers,))
-            rows = c.execute("select allowed_providers, eu_only, no_retention from public.ai_draft_restrictions "
-                             "where user_id = %s", (ws,)).fetchall()
-            assert rows == ([(['google'], True, True)] if visible else [])
 
 
 def readable_tables(c) -> list[str]:

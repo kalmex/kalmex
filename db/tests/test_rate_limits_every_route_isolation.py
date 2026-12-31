@@ -1,15 +1,13 @@
-"""Feature 12.1: every workspace route has the rate limit (generated from the route inventory).
+"""Every workspace route has the rate limit (generated from the route inventory).
 
-The independent check of S11 planted "a route skips the rate limit" and no test saw it (VERIFY.md, V3).
-This one does, without any timing: with the business limit at 3 requests a minute, the business uses up its
+A route that skips the rate limit must be seen by a test.
+This one sees it, without any timing: with the business limit at 3 requests a minute, the business uses up its
 minute, then sends one request to EVERY workspace route of the inventory (db/tools/route_inventory.py, built
 from the app itself, so a new route is in it the moment it exists), HTTP and WebSocket. Each must be refused
 with 429 (a socket: closed with 4429) before anything of the route runs; the limit runs before the object
 check, so an unknown path id still answers 429, not 404. If the one-minute window turns over during the
 sweep, the minute is used up again and the route asked once more: a route counts as missing the limit only
 when it answers something else twice, right after the limit was reached.
-
-Report: docs/evidence/s11/test-12.1-2b-every-route-limited.json (with KALMEX_EVIDENCE_DIR).
 """
 from __future__ import annotations
 
@@ -18,7 +16,7 @@ import uuid
 
 import pytest
 
-from db.tests.s11_evidence import write
+from db.tests.job_reports import write
 from db.tools.route_inventory import fill_path
 
 pytestmark = pytest.mark.isolation
@@ -79,12 +77,11 @@ def test_every_workspace_route_answers_429_over_the_limit(app_stack, monkeypatch
               'websockets': sum(1 for e in routes if e['method'] == 'WS'),
               'answered_429': sum(1 for v in answers.values() if v in (429, 4429)),
               'without_the_limit': missing, 'seconds': round(time.time() - t0, 1)}
-    # the model router's routes (S10; POST /ai/run went with the job types in S10 - MODEL-SELECTOR-M3)
+    # the model router's routes
     ai = {k: v for k, v in answers.items() if k.split(' ', 1)[1].startswith('/ai/')}
     report['model_router_routes'] = ai
     write('test-12.1-2b-every-route-limited.json', report)
-    # the inventory found the app's routes (S111: 126 workspace routes after the imported product's were cut; over
-    # 300 before), so the check below cannot pass on an empty list
+    # the inventory found the app's routes (126 workspace routes), so the check below cannot pass on an empty list
     assert len(routes) >= 119, report
     assert not missing, missing
     assert 'POST /ai/run' not in ai and len(ai) >= 7 and all(v == 429 for v in ai.values()), ai

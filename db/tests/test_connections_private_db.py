@@ -1,4 +1,4 @@
-"""S18.323 CONNECTIONS-PRIVATE: the database itself hides connected accounts from people who may not see them.
+"""The database itself hides connected accounts from people who may not see them.
 
 A real database, PostgREST (the REST address a person's own token reaches), the real routes and the Google stand-in.
 The rule of the product (services/connectors/store.visible): an owner reads every account of the business; an admin

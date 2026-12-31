@@ -1,6 +1,6 @@
 """From backend: python -m tools.measure_search OUTPUT.jsonl [--live].
 
-Offline unless explicitly enabled. The orchestrator supplies the key via the
+Offline unless explicitly enabled. The caller supplies the key via the
 process environment. No application database, key vault or retry loop.
 """
 import argparse

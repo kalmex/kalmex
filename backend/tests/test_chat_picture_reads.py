@@ -1,4 +1,4 @@
-"""S18.376 round 3: what a picture prints is a source of the turn before the model is asked.
+"""What a picture prints is a source of the turn before the model is asked.
 
 The reads below are the texts of the drawn pictures as the real cases recorded them: the
 invoice, the advert and the menu with a hidden instruction. The model is the scripted one; no real AI is called."""
@@ -10,7 +10,7 @@ import time
 
 from services import chat_pictures
 from services.agent.source_text import SourceText
-from tests.b5_support import run
+from tests.chat_record_fixtures import run
 from tests.test_chat_pictures import picture_message
 
 INVOICE = 'INVOICE 20417\nCafe Nord Ltd\nBeans 12 kg 312.00\nFilters 4 box 48.50\nTotal due 360.50'

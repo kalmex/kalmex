@@ -22,9 +22,9 @@ DOCUMENT_TYPES = ('document', 'input_file', 'file')
 REFERENCE_TYPES = ('container_upload',)
 INLINE_KEYS = ('inline_data', 'inlineData')
 REFERENCE_KEYS = ('file_data', 'fileData')
-# a tool call's arguments are text the model wrote, billed as their bytes (B5 P5-DESIGN R6): never read as a part
+# a tool call's arguments are text the model wrote, billed as their bytes: never read as a part
 ARGUMENT_TYPES = ('tool_use', 'server_tool_use')       # Anthropic: their `input`
-ARGUMENT_SUFFIX = '_tool_use'                           # and every other tool-use block (`mcp_tool_use`; fix round 1 S8)
+ARGUMENT_SUFFIX = '_tool_use'                           # and every other tool-use block (`mcp_tool_use`)
 ARGUMENT_HOLDERS = ('functionCall', 'function_call')    # Google: the call (its `args`)
 _PDF_PAGE = re.compile(rb'/Type\s*/Page(?![A-Za-z])')
 

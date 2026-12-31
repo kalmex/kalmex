@@ -1,12 +1,12 @@
-"""S14 - NEW-BUSINESS-SETTINGS: a new business is made with its starting settings in one step, or not at all.
+"""A new business is made with its starting settings in one step, or not at all.
 
-Before, POST /workspaces made the business and then wrote the starting settings (the browser's time zone, the
-sign-up country and its currency) in a second write with the person's token, logging and ignoring a refusal. The
-row rules refused it for an owner without two-step sign-in yet in a business that requires it (the sign-up of
-every new person wherever two_step_required is on, as on the test site), and for any business made while another
-one is open. The business then started with no place: UTC, USD, no country.
+A POST /workspaces that made the business and then wrote the starting settings (the browser's time zone, the
+sign-up country and its currency) in a second write with the person's token, logging and ignoring a refusal, fails: the
+row rules refuse it for an owner without two-step sign-in yet in a business that requires it (the sign-up of
+every new person wherever two_step_required is on), and for any business made while another
+one is open. The business would then start with no place: UTC, USD, no country.
 
-Now one database function (kalmex_create_workspace_with_settings, migration 20261118115800) makes both. Each
+One database function (kalmex_create_workspace_with_settings, migration 20261118115800) makes both. Each
 suggestion is judged on its own: a value the backend does not know is skipped (that setting keeps its default,
 the answer names it in `skipped`); only a malformed body is refused (422, nothing made). A write the database
 refuses rolls the business back and reaches the caller.
@@ -24,7 +24,7 @@ PLACE = {'timezone': 'Asia/Jerusalem', 'currency': 'ILS', 'country': 'IL'}
 
 @contextlib.contextmanager
 def two_step_for_everyone(s):
-    """two_step_required on for every business (as on the test site and in the browser journeys)."""
+    """two_step_required on for every business (as in the browser journeys)."""
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         had = c.execute("select enabled, everyone from public.kalmex_feature_flags where key = 'two_step_required'").fetchone()
         c.execute("insert into public.kalmex_feature_flags (key, enabled, everyone, description) values "
@@ -122,7 +122,7 @@ def test_a_business_made_while_another_is_open_starts_with_its_own_place(app_sta
 
 
 def test_an_unknown_zone_alone_is_skipped_and_the_business_is_made(app_stack):
-    """R1 ruling: a suggestion never blocks a sign-up. The zone keeps its default and the answer names it."""
+    """A suggestion never blocks a sign-up. The zone keeps its default and the answer names it."""
     s = app_stack
     person = s.sign_up()
     r = create(s, person, 'Unknown Zone', first=True, timezone='Etc/Unknown')

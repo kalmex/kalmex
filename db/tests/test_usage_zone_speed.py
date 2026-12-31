@@ -1,13 +1,10 @@
 """The business zone reader of the Usage reads (kalmex_private.business_zone), its zone list, and the speed of the
-real Usage route (S18 - USAGE-ZONE-SPEED, moved to the new functions by S18 - USAGE-ZONE-SPEED-EXPAND).
-
-The comparison with the old functions, which the contract release removes, lives in test_usage_twins_parity.py."""
+real Usage route."""
 
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
-import re
 from statistics import median
 import subprocess
 import sys
@@ -20,14 +17,12 @@ from db.migrate import known_versions
 
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / 'supabase' / 'migrations'
-# the functions of the new Usage path; none may read a zone catalogue or call a function the contract release removes
-NEW_PATH = ('kalmex_private.business_zone(uuid)', 'public.kalmex_usage_bounds(uuid, text, date, date)',
-            'public.kalmex_usage_business_figures_v2(uuid, text, date, date)',
-            'public.kalmex_usage_figures_v2(uuid, text, date, date)',
-            'public.kalmex_usage_open_charges(uuid, text, date, date)',
-            'public.kalmex_usage_account_total(text, date, date)')
-RETIRING = ('usage_zone', 'kalmex_usage_period_bounds', 'kalmex_usage_period', 'kalmex_usage_readable_period',
-            'kalmex_usage_period_open', 'kalmex_usage_all', 'kalmex_usage_business_figures', 'kalmex_usage_figures')
+# the functions of the Usage path; none may read a zone catalogue
+USAGE_PATH = ('kalmex_private.business_zone(uuid)', 'public.kalmex_usage_bounds(uuid, text, date, date)',
+              'public.kalmex_usage_business_figures_v2(uuid, text, date, date)',
+              'public.kalmex_usage_figures_v2(uuid, text, date, date)',
+              'public.kalmex_usage_open_charges(uuid, text, date, date)',
+              'public.kalmex_usage_account_total(text, date, date)')
 # the catalogue scan the reader replaced (a plant of this test: the reader put back on the scan)
 CATALOGUE_READER = """create or replace function kalmex_private.business_zone(p_user uuid) returns text
 language sql stable security invoker set search_path = '' as $$
@@ -41,10 +36,7 @@ $$;"""
 
 
 def assert_no_zone_catalogue(definition):
-    text = definition.lower()
-    assert 'pg_timezone' not in text, 'Usage reads a time zone catalogue'
-    called = sorted({name for name in RETIRING if re.search(rf'\b{name}\s*\(', text)})
-    assert not called, f'the new Usage path calls a retiring function: {called}'
+    assert 'pg_timezone' not in definition.lower(), 'Usage reads a time zone catalogue'
 
 
 def test_business_zone_settings_and_fallback(app_stack):
@@ -88,16 +80,14 @@ def test_business_zone_settings_and_fallback(app_stack):
         db.rollback()
 
 
-def test_the_new_usage_path_reads_no_zone_catalogue_and_no_retiring_function(app_stack):
+def test_the_usage_path_reads_no_zone_catalogue(app_stack):
     with psycopg.connect(app_stack.stack.dsn()) as db:
-        for signature in NEW_PATH:
+        for signature in USAGE_PATH:
             definition = db.execute('select prosrc from pg_proc where oid = %s::regprocedure', (signature,)).fetchone()[0]
             assert_no_zone_catalogue(definition)
-    # the checks themselves: the catalogue scan and a half switch are both refused
+    # the check itself: the catalogue scan is refused
     with pytest.raises(AssertionError, match='Usage reads a time zone catalogue'):
         assert_no_zone_catalogue(CATALOGUE_READER)
-    with pytest.raises(AssertionError, match='calls a retiring function'):
-        assert_no_zone_catalogue('timezone := kalmex_private.usage_zone(p_user);')
 
 
 @pytest.mark.needs_source('tools/release/providers.py')

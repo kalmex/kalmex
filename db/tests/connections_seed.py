@@ -1,9 +1,9 @@
 """Give a test workspace connections of its own, the way an owner stores them.
 
-Since feature 1.3 a workspace's accounts, addresses and tokens live in its own settings and key vault
-(backend/services/connections.py), not in the server environment. Tests that need "business A has
-its Instagram, its bot, its phone account ..." store them here, encrypted with the stack's vault key,
-through the backend's own code (a trusted job scope), and remove them afterwards.
+A workspace's keys and accounts live in its own settings and key vault (backend/services/connections.py),
+not in the server environment. Tests that need "business A has its AI key, its search key, its Google app"
+store them here, encrypted with the stack's vault key, through the backend's own code (a trusted job scope),
+and remove them afterwards.
 
     from db.tests.connections_seed import give_connections, take_connections
     values = give_connections(wa, marker)          # every catalog entry, each value carrying the marker
@@ -16,25 +16,9 @@ import secrets
 
 
 def values_for(marker: str) -> dict:
-    """A value for every connection setting: tokens carry the marker (so a leak shows in any response),
-    account ids and addresses are shaped like the real thing."""
-    from services.connections import CATALOG, RETIRED
-    out = {}
-    for name, f in CATALOG.items():
-        if name in RETIRED:              # S111: settings no business can set (Telegram)
-            continue
-        if f.secret:
-            out[name] = f'{marker}-{name}-{secrets.token_hex(8)}'
-        elif name in ('GMAIL_FROM', 'EMAIL_REPLY_TO', 'LEADS_REPLY_TO', 'WEBSITE_FORM_FROM', 'ORDERS_FROM',
-                      'ORDERS_TO', 'SIGNATURE_EMAIL', 'OWNER_EMAILS', 'INBOUND_ADDRESSES'):
-            out[name] = f'{marker.lower()}-{name.lower()}@example.test'
-        elif name == 'SITE_ORIGINS':
-            out[name] = f'https://{marker.lower()}.example.test'
-        elif name == 'TWILIO_ACCOUNT_SID':
-            out[name] = 'AC' + secrets.token_hex(16)
-        else:
-            out[name] = f'{marker}-{name}'
-    return out
+    """A value for every connection setting, each carrying the marker (so a leak shows in any response)."""
+    from services.connections import CATALOG
+    return {name: f'{marker}-{name}' + (f'-{secrets.token_hex(8)}' if f.secret else '') for name, f in CATALOG.items()}
 
 
 def give_connections(workspace: str, marker: str, values: dict | None = None) -> dict:

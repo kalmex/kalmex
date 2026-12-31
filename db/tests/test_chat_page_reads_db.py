@@ -1,16 +1,16 @@
-"""S18.317 - CHAT-LIST-SPEED (level A, who may read which chat): the new reads give the old answers, row by row.
+"""Who may read which chat: the reads give exactly the rows the rule allows, row by row.
 
-The old read is the one it replaces: kalmex_chat_list(p_user), filtered, sorted and cut by its caller exactly as
-services/chat_history.py did it until this task. The old row-rule sets are the bodies of the migration that wrote them
-(20261128210800), made again under another name. Both run for every reader: the owner, the admin, the member, the server, an outsider
-and the owner of an empty business.
+The rule is written once more here (ALLOWED), as a plain read of the tables by the database's owner: a person reads the
+chats they wrote and the shared ones, the server every chat, nobody a chat in the trash. The old row-rule sets are the
+bodies of the migration that wrote them (20261128210800), made again under another name. Both run for every reader: the
+owner, the admin, the member, the server, an outsider and the owner of an empty business.
 
     P1  one page: every scope, page size and offset (a page past the end too), all columns, in the same order
     P2  one chat by its id: every chat of the business and a chat of another business
     P3  the sets the row rules ask for (readable_chats, own_chats, chats_readable_by)
     P4  the page is cut in the database: the function itself gives no row more than the page
     P5  the screens' own functions: list_threads, a search word over several pages, thread, resume
-    P6  an outsider and nobody are refused as before
+    P6  an outsider and nobody are refused
 """
 from __future__ import annotations
 
@@ -27,7 +27,10 @@ from db.tests.test_registry_results_chats_rights import bare, client_of, look
 ROOT = Path(__file__).resolve().parents[2]
 SETS = '20261128210800_chat_trash_access.sql'
 NEW_SETS = '20261212120200_chat_access_sets.sql'
-OLD_PAGE = """select d.* from public.kalmex_chat_list(%(ws)s) d where d.user_id = %(ws)s and d.kind = 'shared' {}
+ALLOWED = """select d.* from public.kalmex_chat_directory d where d.user_id = %(ws)s
+              and (%(reader)s::uuid is null or d.author_id = %(reader)s or d.shared_at is not null)
+              and not exists (select 1 from public.kalmex_chat_trash t where t.user_id = d.user_id and t.chat_id = d.id)"""
+PAGE = ALLOWED + """ and d.kind = 'shared' {}
               order by d.last_message_at desc, d.id limit %(limit)s offset %(offset)s"""
 SCOPES = {'all': '', 'mine': 'and d.author_id = %(me)s', 'shared': 'and d.shared_at is not null and d.author_id <> %(me)s'}
 PAGES = [(21, 0), (1, 0), (3, 2), (5, 11), (21, 40), (21, 500)]
@@ -82,7 +85,12 @@ def rows_of(c, person, ws, query, args):
         return c.execute(query, args).fetchall()
 
 
-def test_p1_every_page_is_the_old_page(many):
+def allowed(c, person, query, args):
+    """What the rule gives this reader (the server when no person is named), read from the tables by their owner."""
+    return c.execute(query, {**args, 'reader': person.user_id if person else None}).fetchall()
+
+
+def test_p1_every_page_is_the_page_the_rule_gives(many):
     m, compared, shown = many, 0, {}
     with db(m['s']) as c:
         for name, person, ws in readers(m):
@@ -90,12 +98,12 @@ def test_p1_every_page_is_the_old_page(many):
             for scope, narrowed in SCOPES.items():
                 for limit, offset in PAGES:
                     args = {'ws': ws, 'me': me, 'limit': limit, 'offset': offset, 'scope': scope}
-                    old = rows_of(c, person, ws, OLD_PAGE.format(narrowed), args)
+                    want = allowed(c, person, PAGE.format(narrowed), args)
                     new = rows_of(c, person, ws, 'select * from public.kalmex_chat_page(%(ws)s, %(scope)s, %(me)s, '
                                                  '%(limit)s, %(offset)s)', args)
-                    assert new == old, (name, scope, limit, offset)
+                    assert new == want, (name, scope, limit, offset)
                     compared += 1
-                    shown[(name, scope)] = max(shown.get((name, scope), 0), len(old))
+                    shown[(name, scope)] = max(shown.get((name, scope), 0), len(want))
     print(f'\n[chat page] {compared} pages equal; most rows of one page: {shown}')
     # the comparison compared something: each person sees their own and the shared ones, the server all that is listed
     each = len([k for k in many['chats'] if k[0] == m['owner'].user_id and k[1] not in ('trash', 'shared trash', 'old kind')])
@@ -103,15 +111,14 @@ def test_p1_every_page_is_the_old_page(many):
     assert shown[('admin', 'all')] == each + 2 and shown[('server', 'all')] == 21 and shown[('empty business', 'all')] == 0
 
 
-def test_p2_every_chat_by_its_id_is_the_old_row(many):
+def test_p2_every_chat_by_its_id_is_the_row_the_rule_gives(many):
     m, found = many, {}
     with db(m['s']) as c:
         for name, person, ws in readers(m):
             for cid in [*m['chats'].values(), m['foreign'], str(uuid.uuid4())]:
-                old = rows_of(c, person, ws, 'select * from public.kalmex_chat_list(%s) where user_id = %s and id = %s',
-                              (ws, ws, cid))
-                assert rows_of(c, person, ws, 'select * from public.kalmex_chat_read(%s, %s)', (ws, cid)) == old, (name, cid)
-                found[name] = found.get(name, 0) + len(old)
+                want = allowed(c, person, ALLOWED + ' and d.id = %(chat)s', {'ws': ws, 'chat': cid})
+                assert rows_of(c, person, ws, 'select * from public.kalmex_chat_read(%s, %s)', (ws, cid)) == want, (name, cid)
+                found[name] = found.get(name, 0) + len(want)
     # of 39 chats: 11 own (two in the trash) and one shared by each of the two others; the server every one not in the trash
     assert found == {'owner': 13, 'admin': 13, 'member': 13, 'server': 33, 'empty business': 0}, found
 
@@ -184,20 +191,20 @@ def test_p5_the_screens_read_the_same_chats(many, monkeypatch):
             client = client_of(m, person)
             args = {'ws': m['ws'], 'me': person.user_id, 'limit': 100, 'offset': 0}
             for scope, narrowed in SCOPES.items():
-                old = [str(r[0]) for r in rows_of(c, person, m['ws'], OLD_PAGE.format(narrowed).replace('d.*', 'd.id'), args)]
+                want = [str(r[0]) for r in allowed(c, person, PAGE.format(narrowed).replace('d.*', 'd.id'), args)]
                 new, offset = [], 0
-                while offset is not None and len(new) <= len(old):
+                while offset is not None and len(new) <= len(want):
                     got = chat_history.list_threads(client, m['ws'], person.user_id, scope=scope, offset=offset, limit=4)
                     new, offset = new + [t['id'] for t in got['threads']], got['next_offset']
-                assert new == old, scope
+                assert new == want, scope
             # a search word, read over several pages
             monkeypatch.setattr(reads, 'PAGE_ROWS', 4)
-            titles = [r[0] for r in rows_of(c, person, m['ws'], OLD_PAGE.format("and d.title ilike '%%cake%%'")
+            titles = [r[0] for r in allowed(c, person, PAGE.format("and d.title ilike '%%cake%%'")
                                             .replace('d.*', 'd.title'), args)]
             words = look(m, person, {'item': 'chats.chats', 'op': 'list', 'filter': {'words': 'cake'}})
             assert titles and words['count'] == len(titles) and [r['title'] for r in words['rows']] == titles[:len(words['rows'])]
             # opening the chat: the newest own one, its head and its page as the two routes give them
-            newest = rows_of(c, person, m['ws'], OLD_PAGE.format(SCOPES['mine']), {**args, 'limit': 1})[0]
+            newest = allowed(c, person, PAGE.format(SCOPES['mine']), {**args, 'limit': 1})[0]
             opened = chat_history.resume(client, m['ws'], person.user_id)
             head = chat_history.thread(client, m['ws'], person.user_id, opened['thread']['id'])
             assert opened['thread'] == {k: head[k] for k in opened['thread']}
@@ -213,9 +220,9 @@ def test_p5_the_screens_read_the_same_chats(many, monkeypatch):
     assert bare(look({**m, 'ws': m['empty']}, m['other'], {'item': 'chats.chats', 'op': 'list'}))['recorded'] is False
 
 
-def test_p6_an_outsider_is_refused_as_before(many):
+def test_p6_an_outsider_is_refused(many):
     m = many
-    calls = ('select * from public.kalmex_chat_list(%(ws)s)', "select * from public.kalmex_chat_page(%(ws)s, 'all', null, 5, 0)",
+    calls = ("select * from public.kalmex_chat_page(%(ws)s, 'all', null, 5, 0)",
              'select * from public.kalmex_chat_read(%(ws)s, %(chat)s)')
     args = {'ws': m['ws'], 'chat': m['chats'][(m['owner'].user_id, 'shared')]}
     with db(m['s']) as c:
@@ -236,11 +243,11 @@ def test_p6_an_outsider_is_refused_as_before(many):
 
 
 def test_p7_naming_another_person_gives_none_of_their_private_chats(many):
-    """p_person only narrows: whoever it names, a person gets no chat the old list did not give them."""
+    """p_person only narrows: whoever it names, a person gets no chat the rule does not give them."""
     m = many
     with db(m['s']) as c:
         for person in m['people']:
-            mine = {r[0] for r in rows_of(c, person, m['ws'], 'select id from public.kalmex_chat_list(%s)', (m['ws'],))}
+            mine = {r[0] for r in allowed(c, person, ALLOWED.replace('d.*', 'd.id'), {'ws': m['ws']})}
             for other in m['people']:
                 for scope in SCOPES:
                     got = {r[0] for r in rows_of(c, person, m['ws'], 'select id from public.kalmex_chat_page(%s, %s, %s, 101, 0)',
@@ -258,7 +265,6 @@ def test_live_set_readers_return_the_same_rows(many):
     legacy = next(path for folder in ('review', 'migrations') for path in
                   (ROOT / 'supabase' / folder).glob('20261213050300_legacy_chat_read_sets.sql'))
     old_sessions = ROOT / 'supabase/migrations/20261128210600_chat_final_erase.sql'
-    old_search = ROOT / 'supabase/migrations' / SETS
     old_facts = ROOT / 'supabase/migrations/20261212100200_forget_f2_reader.sql'
 
     with psycopg.connect(m['s'].stack.dsn()) as c:
@@ -306,16 +312,9 @@ def test_live_set_readers_return_the_same_rows(many):
             for case in cases:
                 label, _, ws = case
                 rows[label, 'sessions'] = read(case, 'select * from public.kalmex_chat_session_list(%s) order by id', (ws,))
-                for search in ('', 'cake', 'shared', 'no match'):
-                    for day in (None, '2026-12-12'):
-                        args = (ws, search, day, 3, 1)
-                        rows[label, search, day] = read(
-                            case, 'select public.kalmex_chat_summaries_search(%s,%s,%s,%s,%s)', args,
-                        )
                 rows[label, 'outbox'] = read(case, 'select id,payload from public.kalmex_outbox order by id', ())
                 rows[label, 'facts'] = read(case, 'select id,subject from public.kalmex_fact_read_v3(%s)', (ws,))
-            for call in ('kalmex_chat_session_list(%s)', "kalmex_chat_summaries_search(%s,'cake')",
-                         'kalmex_fact_read_v3(%s)'):
+            for call in ('kalmex_chat_session_list(%s)', 'kalmex_fact_read_v3(%s)'):
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
                     read(('other business', m['other'], workspace), 'select public.' + call, (workspace,))
             return rows
@@ -323,8 +322,6 @@ def test_live_set_readers_return_the_same_rows(many):
         c.execute('drop index public.kalmex_outbox_workspace_created_at')
         body = re.search(r'create function kalmex_private\.kalmex_chat_session_list\(.*?\$\$;', old_sessions.read_text(), re.S)[0]
         c.execute(body.replace('create function', 'create or replace function', 1))
-        body = re.search(r'create or replace function kalmex_private\.kalmex_chat_summaries_search\(.*?\$function\$;', old_search.read_text(), re.S)[0]
-        c.execute(body)
         body = re.search(r'create or replace function public\.kalmex_fact_read_v3\(.*?\$\$;', old_facts.read_text(), re.S)[0]
         c.execute(body)
         before = snapshots()

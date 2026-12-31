@@ -22,71 +22,13 @@ from services.background.schedules import SCHEDULES, Schedule, kind_of
 logger = logging.getLogger(__name__)
 TICK_SECONDS = 20
 
-# Only the schedules of built features are queued (services/background/retired.py). Every other entry of
-# SCHEDULES is a routine of the imported older product (briefs, digests, posting, mailbox reading, reminders ...):
-# it is never queued here, and on the first tick whatever is left of it is cancelled.
-from services.background.retired import (KEPT_SCHEDULES, REMOVED_SCHEDULES, OPEN_STATES, RETIRED_CHILD_KINDS,  # noqa: E402
-                                         AGENT_CYCLE_PREFIX, job_retired)
-
-HELD_PAGE = 1000
-
-
-def kept(schedule: Schedule) -> bool:
-    return schedule.enabled and schedule.key in KEPT_SCHEDULES
-
 
 class Dispatcher:
     def __init__(self, schedules: list[Schedule] | None = None, now=clock.utcnow):
-        # an explicit list (tests, one schedule run by hand) is taken as given; the registry only its kept part
-        self.schedules = ([s for s in schedules if s.enabled] if schedules is not None
-                          else [s for s in SCHEDULES if kept(s)])
-        self.retire_pending = schedules is None
+        # an explicit list: tests, one schedule run by hand
+        self.schedules = [s for s in (SCHEDULES if schedules is None else schedules) if s.enabled]
         self.now = now
         self._queued: dict[tuple[str, str], str] = {}     # (business, schedule) -> last period queued here
-
-    async def retire(self) -> dict:
-        """Once per process: every job of a retired routine that has not ended (waiting, working, or waiting for
-        an answer; the schedule's own jobs and their child work) is cancelled, and every message such a job held
-        for the end of quiet hours is dropped. The worker refuses them too (services/background/worker.py)."""
-        from datetime import datetime, timezone
-        from services.supabase_client import get_supabase
-        retired = sorted(REMOVED_SCHEDULES | ({s.key for s in SCHEDULES} - KEPT_SCHEDULES))
-
-        def run():
-            db = get_supabase()
-            stamp = {'status': 'cancelled', 'updated_at': datetime.now(timezone.utc).isoformat()}
-            jobs = (db.table('kalmex_jobs').update(stamp).in_('schedule_key', retired)
-                    .in_('status', list(OPEN_STATES)).execute().data or [])
-            jobs += (db.table('kalmex_jobs').update(stamp).in_('kind', sorted(RETIRED_CHILD_KINDS))
-                     .in_('status', list(OPEN_STATES)).execute().data or [])
-            jobs += (db.table('kalmex_jobs').update(stamp).like('kind', AGENT_CYCLE_PREFIX + '%')
-                     .in_('status', list(OPEN_STATES)).execute().data or [])
-            dropped, last = [], None
-            while True:                      # every held message, a page at a time
-                q = db.table('kalmex_outbox').select('id,job_id').eq('status', 'held').not_.is_('job_id', 'null')
-                if last is not None:
-                    q = q.gt('id', last)
-                held = q.order('id').limit(HELD_PAGE).execute().data or []
-                if not held:
-                    break
-                last = held[-1]['id']
-                ids = sorted({str(r['job_id']) for r in held})
-                gone = set()
-                for start in range(0, len(ids), 200):
-                    rows = (db.table('kalmex_jobs').select('id,kind,schedule_key').in_('id', ids[start:start + 200])
-                            .execute().data or [])
-                    gone |= {str(r['id']) for r in rows if job_retired(r)}
-                dropped += [r['id'] for r in held if str(r['job_id']) in gone]
-                if len(held) < HELD_PAGE:
-                    break
-            for start in range(0, len(dropped), 200):
-                db.table('kalmex_outbox').update({'status': 'cancelled'}).in_('id', dropped[start:start + 200]) \
-                    .eq('status', 'held').execute()
-            return {'jobs_cancelled': len(jobs), 'messages_dropped': len(dropped)}
-        got = await asyncio.to_thread(run)
-        if got['jobs_cancelled'] or got['messages_dropped']:
-            logger.info('retired schedules: %s', got)
-        return got
 
     async def workspaces(self):
         from services.tenancy import active_workspaces
@@ -148,12 +90,6 @@ class Dispatcher:
 
     async def tick(self, now: datetime | None = None, *, inputs=None) -> dict:
         now = now or self.now()
-        if self.retire_pending:
-            try:
-                await self.retire()
-                self.retire_pending = False
-            except Exception as exc:  # noqa: BLE001 - tried again on the next tick
-                logger.warning('retiring old schedules failed: %s', type(exc).__name__)
         from services.tenancy import WorkspaceContext
         workspaces = (await self.workspaces() if inputs is None else
                       [WorkspaceContext(ws) for ws in inputs['members']])

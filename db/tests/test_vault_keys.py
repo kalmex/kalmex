@@ -1,18 +1,18 @@
-"""Feature 1.3 go / no-go tests 3 and 5: keys never leak; a lost or rotated master key.
+"""Keys never leak; a lost or rotated master key.
 
 Against the real backend, PostgREST and a migration-built database (db/tests/appstack.py):
 
-3. Keys never leak. A business stores unique canary keys through the settings API. Then the keys are
-   USED (an AI provider call with the business's own key, the bridge lookup), errors are triggered while
-   they are in use (the outbound network is closed and the provider refuses the call, so it fails and logs), a careless log line and an exception that carry a
-   key are written, every GET route of the backend is called as the owner, the error tracking ring
-   is read, and the raw key table and every table of the database are dumped. Pass: the canary text
-   appears 0 times in the captured logs (formatted the way the server formats them), the responses,
+- Keys never leak. A business stores unique canary keys through the settings API. Then the keys are
+   USED (an AI provider call with the business's own key), errors are triggered while
+   they are in use (the outbound network is closed and the provider refuses the call, so it fails and logs), a
+   careless log line and an exception that carry a key are written, every GET route of the backend is called as the
+   owner, the error tracking ring is read, and the raw key table and every table of the database are dumped. Pass:
+   the canary text appears 0 times in the captured logs (formatted the way the server formats them), the responses,
    the error reports, the PostgREST log, the raw key table and the whole database.
-5. Lost or rotated master key. The start-up step of the app runs with a WRONG master key: it does not
+- Lost or rotated master key. The start-up step of the app runs with a WRONG master key: it does not
    raise, and the business's keys are marked "needs_reentry" (they read as not set, nothing crashes,
    /health answers); with the right key back they open again. Then the master key is rotated on a
-   business holding 10 keys: 10 of 10 re-encrypted under the new key and 10 of 10 still decrypt to the
+   business holding every key it can: all are re-encrypted under the new key and all still decrypt to the
    same values afterwards, also once the old master key is removed from the server.
 """
 from __future__ import annotations
@@ -71,16 +71,15 @@ def test_3_a_canary_key_never_leaks(app_stack, closed_network, captured_logs):
     s = app_stack
     owner, ws = s.owner_with_workspace('Canary business')
     canary = f'kalmex-canary-{uuid.uuid4().hex}{uuid.uuid4().hex}'
-    bridge = f'kalmex-canary-bridge-{uuid.uuid4().hex}'
+    google = f'kalmex-canary-google-{uuid.uuid4().hex}'
     r = s.call('PUT', '/workspace/connections', owner.token, ws, json={'values': {
-        'TWILIO_AUTH_TOKEN': canary, 'SIGNATURE_NAME': '1001', 'LEADS_INGEST_TOKEN': bridge,
-        'INSTAGRAM_ACCESS_TOKEN': canary + '-ig', 'INSTAGRAM_ACCOUNT_ID': '17800000000000000',
+        'TAVILY_API_KEY': canary, 'GOOGLE_OAUTH_CLIENT_ID': '1001.example', 'GOOGLE_OAUTH_CLIENT_SECRET': google,
+        'PERPLEXITY_API_KEY': canary + '-search', 'WEB_SEARCH_PROVIDER': 'tavily',
         'ANTHROPIC_API_KEY': canary + '-ai'}})
     assert r.status_code == 200, r.text
     responses = [r.text]
     # the key is used: a model request of the AI router goes out with the business's own canary key and
-    # the provider refuses it (the router logs the failure; S111 retired the Telegram bot this leg used), the
-    # bridge token finds its business by its keyed hash
+    # the provider refuses it (the router logs the failure)
     from db.tests.ai_router_fakes import FakeProviders
     from services import connections, error_ring, vault
     from services.ai import ProviderError, router
@@ -94,7 +93,7 @@ def test_3_a_canary_key_never_leaks(app_stack, closed_network, captured_logs):
         assert r.status_code == 200, r.text
         responses.append(r.text)
         with service_scope('job:test-canary'), workspace_context(ws):
-            assert connections.connection('TWILIO_AUTH_TOKEN') == canary          # the server can use it
+            assert connections.connection('TAVILY_API_KEY') == canary          # the server can use it
             try:
                 asyncio.run(router.run('pictures', model='claude-sonnet-5-5', prompt='canary check', workspace_id=ws))
             except ProviderError:
@@ -105,7 +104,7 @@ def test_3_a_canary_key_never_leaks(app_stack, closed_network, captured_logs):
                  and q.method == 'POST']
     assert sent_keys and set(sent_keys) == {canary + '-ai'}, 'the provider call did not use the canary key'
     with service_scope('job:test-canary'), workspace_context(ws):
-        assert connections.workspace_for_secret('LEADS_INGEST_TOKEN', bridge) == ws
+        assert connections.connection('GOOGLE_OAUTH_CLIENT_SECRET') == google
         # a careless log line and an exception that carry the key
         logging.getLogger('services.careless').error('call failed with token %s', canary)
         try:
@@ -142,7 +141,7 @@ def test_3_a_canary_key_never_leaks(app_stack, closed_network, captured_logs):
             r = sweep.get(e['path'], headers=s.headers(owner.token, ws))
             responses.append(r.text)
         called += 1
-    # the bridge socket with the right token (accepted), the settings screens' reads
+    # the settings screens' reads
     for path in ('/workspace/connections', '/workspace/settings', '/me/preferences'):
         responses.append(s.call('GET', path, owner.token, ws).text)
     # a response that would carry the key is masked by the response guard (outermost layer)
@@ -181,17 +180,17 @@ def test_3_a_canary_key_never_leaks(app_stack, closed_network, captured_logs):
                 except psycopg.Error:
                     pass
     found = {
-        'responses': sum(x.count(canary[:40]) + x.count(bridge) for x in responses),
-        'logs': logs.count(canary[:40]) + logs.count(bridge),
+        'responses': sum(x.count(canary[:40]) + x.count(google) for x in responses),
+        'logs': logs.count(canary[:40]) + logs.count(google),
         'error reports': reports.count(canary[:40]),
-        'postgrest log': postgrest_log.count(canary[:40]) + postgrest_log.count(bridge),
-        'raw key table': raw.count(canary[:40]) + raw.count(bridge),
+        'postgrest log': postgrest_log.count(canary[:40]) + postgrest_log.count(google),
+        'raw key table': raw.count(canary[:40]) + raw.count(google),
         'whole database': len(in_database),
     }
     print(f'\n[canary] routes called: {called}; log lines: {len(logs.splitlines())}; error reports: '
           f'{len(json.loads(reports))}; key rows: {len(json.loads(raw))}; tables searched: {len(tables)}')
     print(f'[canary] canary found: {found}; masked response: {masked[:60]!r}')
-    # the sweep reached the app's read routes (S111: 47 after the imported product's were cut; over 100 before)
+    # the sweep reached the app's read routes (47 of them)
     assert called >= 40
     assert 'REDACTED' in logs or '[REDACTED]' in reports, 'the careless log line was not seen at all'
     assert masked.startswith('oops ') and canary not in masked
@@ -203,7 +202,7 @@ def test_5_a_wrong_master_key_and_a_rotation(app_stack, monkeypatch):
     owner, ws = s.owner_with_workspace('Rotation business')
     from services import connections, vault
     from services.supabase_client import service_scope
-    names = [n for n, f in connections.CATALOG.items() if f.secret and n not in connections.RETIRED][:10]
+    names = [n for n, f in connections.CATALOG.items() if f.secret]
     values = {n: f'value-{n}-{secrets.token_hex(12)}' for n in names}
     r = s.call('PUT', '/workspace/connections', owner.token, ws, json={'values': values})
     assert r.status_code == 200, r.text
@@ -225,7 +224,7 @@ def test_5_a_wrong_master_key_and_a_rotation(app_stack, monkeypatch):
     import main
     asyncio.run(main._vault_startup())                       # the lifespan's own start-up step
     st = statuses()
-    assert len(st) == 10 and set(st.values()) == {'needs_reentry'}, st
+    assert len(st) == len(names) and set(st.values()) == {'needs_reentry'}, st
     assert opened() == 0
     r = s.call('GET', '/workspace/connections', owner.token, ws)
     shown = {c['name']: c['status'] for c in r.json()['connections'] if c['secret'] and c['set']}
@@ -235,28 +234,28 @@ def test_5_a_wrong_master_key_and_a_rotation(app_stack, monkeypatch):
         from services.tenancy import workspace_context
         with workspace_context(ws):
             assert connections.connection(names[0]) is None    # reads as not set, never raises
-    print(f'\n[vault] wrong master key: app started, {len(st)} of 10 keys marked needs_reentry, /health 200')
+    print(f'\n[vault] wrong master key: app started, {len(st)} of {len(names)} keys marked needs_reentry, /health 200')
 
     # ---- the right key is back: they open again
     monkeypatch.setenv('KALMEX_VAULT_KEYS', right)
     asyncio.run(main._vault_startup())
-    assert set(statuses().values()) == {'ok'} and opened() == 10
+    assert set(statuses().values()) == {'ok'} and opened() == len(names)
 
     # ---- rotation: a new active key, the old one kept until the values are re-encrypted
     new = f'rotated-{secrets.token_hex(3)}:{_new_key()}'
     monkeypatch.setenv('KALMEX_VAULT_KEYS', f'{new},{right}')
     with service_scope('admin:POST /admin/vault/rotate'):
         counts = vault.rotate(ws)
-    assert counts['rotated'] == 10, counts
+    assert counts['rotated'] == len(names), counts
     with psycopg.connect(s.stack.dsn()) as c:
         ids = {r[0] for r in c.execute('select key_id from public.workspace_secrets where user_id = %s', (ws,)).fetchall()}
     assert ids == {new.split(':', 1)[0]}, ids
-    assert opened() == 10
-    # the old master key removed from the server: still 10 of 10
+    assert opened() == len(names)
+    # the old master key removed from the server: still all of them
     monkeypatch.setenv('KALMEX_VAULT_KEYS', new)
-    assert opened() == 10
+    assert opened() == len(names)
     assert set(statuses().values()) == {'ok'}
-    print(f'[vault] rotation: {counts["rotated"]} of 10 re-encrypted under the new key; 10 of 10 decrypt, '
+    print(f'[vault] rotation: {counts["rotated"]} of {len(names)} re-encrypted under the new key and all decrypt, '
           f'also without the old key')
     # back under the stack's own key for the tests that follow
     monkeypatch.setenv('KALMEX_VAULT_KEYS', f'{right},{new}')
@@ -268,13 +267,13 @@ def test_5_a_wrong_master_key_and_a_rotation(app_stack, monkeypatch):
 def test_5b_no_write_is_lost_while_a_rotation_runs(app_stack, monkeypatch):
     """A rolling deploy: while one server rotates to the new master key, another one, still on the
     OLD active key, stores a new value for the very row being rotated. The rotation must not write the
-    older value over it (S08 verification: 1 of 10 lost); the value written meanwhile is read again
+    older value over it (or a key is lost); the value written meanwhile is read again
     and rotated in the next pass."""
     s = app_stack
     owner, ws = s.owner_with_workspace('Rolling deploy business')
     from services import connections, vault
     from services.supabase_client import service_scope
-    names = [n for n, f in connections.CATALOG.items() if f.secret and n not in connections.RETIRED][:10]
+    names = [n for n, f in connections.CATALOG.items() if f.secret]
     values = {n: f'first-{n}-{secrets.token_hex(12)}' for n in names}
     r = s.call('PUT', '/workspace/connections', owner.token, ws, json={'values': values})
     assert r.status_code == 200, r.text
@@ -311,9 +310,9 @@ def test_5b_no_write_is_lost_while_a_rotation_runs(app_stack, monkeypatch):
     expected = {**values, **meanwhile}
     kept = sum(1 for n in names if got.get(n) == expected[n])
     print(f'\n[vault] rotation during a write by a server on the old key: {counts}; '
-          f'{kept} of 10 hold their latest value; key ids now {sorted(ids)}')
-    assert kept == 10, {n: (got.get(n) or '')[:9] for n in names}
-    assert counts['changed_meanwhile'] == 1 and counts['passes'] == 2 and counts['rotated'] == 10, counts
+          f'{kept} of {len(names)} hold their latest value; key ids now {sorted(ids)}')
+    assert kept == len(names), {n: (got.get(n) or '')[:9] for n in names}
+    assert counts['changed_meanwhile'] == 1 and counts['passes'] == 2 and counts['rotated'] == len(names), counts
     assert ids == {new.split(':', 1)[0]}, ids
     # back under the stack's own key for the tests that follow
     monkeypatch.setenv('KALMEX_VAULT_KEYS', f'{old},{new}')
@@ -322,32 +321,17 @@ def test_5b_no_write_is_lost_while_a_rotation_runs(app_stack, monkeypatch):
     vault.forget()
 
 
-def test_5c_a_malformed_master_key_is_named_and_the_import_keeps_stored_keys(app_stack, monkeypatch):
+def test_5c_a_malformed_master_key_is_named(app_stack, monkeypatch):
     """A malformed master key setting is reported as malformed (not as a missing key) and the stored
-    keys show as needing re-entry, not as unset; the operator's import from the server environment
-    never overwrites a key or setting the workspace already holds."""
+    keys show as needing re-entry, not as unset."""
     s = app_stack
-    owner, ws = s.owner_with_workspace('Import and malformed key business')
+    owner, ws = s.owner_with_workspace('Malformed key business')
     from services import connections, vault
-    from services.supabase_client import service_scope
-    secret_names = [n for n, f in connections.CATALOG.items() if f.secret and n not in connections.RETIRED]
-    held, fresh = secret_names[0], secret_names[1]
+    secret_names = [n for n, f in connections.CATALOG.items() if f.secret]
+    held, second = secret_names[0], secret_names[1]
     mine = f'mine-{secrets.token_hex(12)}'
-    r = s.call('PUT', '/workspace/connections', owner.token, ws, json={'values': {held: mine}})
+    r = s.call('PUT', '/workspace/connections', owner.token, ws, json={'values': {held: mine, second: 'second-' + mine}})
     assert r.status_code == 200, r.text
-    # ---- the import: the held key stays, the new one comes in
-    monkeypatch.setenv(held, f'environment-{secrets.token_hex(12)}')
-    monkeypatch.setenv(fresh, f'environment-{secrets.token_hex(12)}')
-    with service_scope('admin:POST /admin/connections/import'):
-        result = connections.import_from_environment(ws)
-    assert held in result['kept'] and held not in result['imported'] and fresh in result['imported'], result
-    vault.forget()
-    with service_scope('job:test-import'):
-        got = vault.load(ws, force=True)
-    assert got.get(held) == mine and got.get(fresh) == os.environ[fresh]
-    monkeypatch.delenv(held)
-    monkeypatch.delenv(fresh)
-    # ---- a malformed master key setting
     right = os.environ['KALMEX_VAULT_KEYS']
     monkeypatch.setenv('KALMEX_VAULT_KEYS', 'k1:not-base64-at-all!')
     problem = vault.ring_problem()
@@ -356,11 +340,11 @@ def test_5c_a_malformed_master_key_is_named_and_the_import_keeps_stored_keys(app
     asyncio.run(main._vault_startup())
     r = s.call('GET', '/workspace/connections', owner.token, ws)
     shown = {c['name']: (c['set'], c['status']) for c in r.json()['connections'] if c['secret']}
-    assert shown[held] == (True, 'needs_reentry') and shown[fresh] == (True, 'needs_reentry'), shown
+    assert shown[held] == (True, 'needs_reentry') and shown[second] == (True, 'needs_reentry'), shown
     r = s.call('PUT', '/workspace/connections', owner.token, ws, json={'values': {held: 'again-' + mine}})
-    # 1ef4d74b: the write answers the registered refusal code, the cause (malformed) stays in ring_problem above
+    # the write answers the registered refusal code, the cause (malformed) stays in ring_problem above
     assert r.status_code == 503 and r.json().get('code') == 'settings_keys_unavailable', r.text
-    print(f'\n[vault] import kept {result["kept"]} and imported {result["imported"]}; malformed key: "{problem}"')
+    print(f'\n[vault] malformed key: "{problem}"')
     monkeypatch.setenv('KALMEX_VAULT_KEYS', right)
     asyncio.run(main._vault_startup())
     vault.forget()

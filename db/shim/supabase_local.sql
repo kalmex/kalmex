@@ -83,7 +83,7 @@ create table if not exists auth.one_time_tokens (
 );
 
 -- Two-step sign-in factors, their challenges and the sign-in identities (Google, Apple ...), the same
--- tables Supabase Auth keeps (feature 1.11, build S07; enum columns are text here). The local auth
+-- tables Supabase Auth keeps (enum columns are text here). The local auth
 -- stand-in (db/smoke/stack.py) writes them through the same API Supabase Auth serves.
 alter table auth.sessions add column if not exists factor_id uuid;
 create table if not exists auth.mfa_factors (

@@ -1,16 +1,18 @@
-"""S18.343 - stop, stale decisions and the migration on real work and approval rows."""
+"""Stop, stale decisions and the migration on real work and approval rows."""
+import json
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import pytest
 
+from db.tests import earlier_work
 from db.tests.test_open_items_reminder_db import chat, read, work
 from db.tests.test_request_record import as_person, call, db, team  # noqa: F401
 
 
 @pytest.fixture
 def scene(team):
-    from db.tests.test_b4_fix1_db import starts_on_its_own
+    from db.tests.test_work_rules_db import starts_on_its_own
     with db(team['s']) as c, starts_on_its_own(c, team['ws']):
         yield c, team
 
@@ -30,9 +32,11 @@ def state(c, aid):
                         from public.kalmex_chat_approvals where id=%s""", (aid,)).fetchone()
 
 
-def stop(c, t, wid):
-    with as_person(c, t['member'], t['ws']):
-        return call(c, 'kalmex_work_stop_v2', t['ws'], wid)
+def stop(c, t, wid, who='member'):
+    """The work stopped by this person: the one function every stop goes through, which reads who asked."""
+    with c.transaction():
+        c.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps(t[who].claims),))
+        return earlier_work.stop(c, t['ws'], wid)
 
 
 def decide(c, t, cid, aid):
@@ -57,7 +61,7 @@ def test_stop_cards(scene):
     assert not {a, b, old, wid} & {r['id'] for r in read(c, t)}
     with as_person(c, t['member'], t['ws']):
         for model in (False, True):
-            rows = call(c, 'kalmex_actions_registry', t['ws'], None, None, 5000, {}, model)['items']
+            rows = call(c, 'kalmex_actions_registry_v4', t['ws'], None, None, 5000, {}, model, None, None)['items']
             assert [r['status'] for r in rows if r.get('id') in (a, b)] == ['expired'] * 2
     events = c.execute("""select data from public.kalmex_request_events
                           where conversation_id=%s and type='approval.decided'""", (cid,)).fetchall()
@@ -102,10 +106,9 @@ def test_blind_stop(scene, who):
     cid = chat(t)
     wid = work(c, t, cid)
     aid = card(c, t, cid, wid)
-    token, = c.execute('select stop_token from kalmex_private.work_secrets where work_item_id=%s', (wid,)).fetchone()
+    result = stop(c, t, wid, who)
+    assert 'Private words' not in str(result) and aid not in str(result)
     with as_person(c, t[who], t['ws']):
-        result = call(c, 'kalmex_work_stop_ref', t['ws'], token)
-        assert 'Private words' not in str(result) and aid not in str(result)
         assert not c.execute('select id from public.kalmex_chat_approvals where id=%s', (aid,)).fetchall()
     assert state(c, aid)[1] == 'stopped_by_' + who
 
@@ -194,15 +197,14 @@ def test_many_cards(scene):
 
 @pytest.mark.parametrize('end', ['paused', 'month_budget', 'timeout', 'done'])
 def test_work_end(scene, end):
-    from db.tests.test_b4_fix1_db import running_item
-    from db.tests.test_work_life_s1_db import work_answer
+    from db.tests.test_work_rules_db import running_item
+    from db.tests.test_work_stop_db import work_answer
     c, t = scene
     cid = chat(t)
     wid, rid, lease = running_item(c, t, person=t['member'], cid=cid)
     aid = card(c, t, cid, wid)
     if end == 'paused':
-        with as_person(c, t['member'], t['ws']):
-            call(c, 'kalmex_work_pause', t['ws'], wid)
+        earlier_work.ask_pause(c, wid)
         call(c, 'kalmex_work_update', t['ws'], wid, lease, {'state': 'paused'})
         assert state(c, aid)[0] == 'pending'
         stop(c, t, wid)

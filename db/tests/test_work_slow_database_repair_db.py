@@ -1,12 +1,11 @@
-"""S18.320 repair after the independent check (blocks 1 to 5 and the follow-ups): the checker's tests, turned into tests of
-the branch. Each one fails on 18fa16b1 (the head that was checked) and passes on the repaired branch.
+"""A slow database: how long each caller may wait.
 
-The cause behind blocks 1 and 2: how long one may wait was decided by a context that leaked to whoever called. The repair is
-one rule: the caller's kind is named at the one entry (services/db_retry.py `caller`): a web request has one end for all its
-database calls together, a page read a shorter one, only the worker's own engine loop is patient, and the event loop is
-never held by a database call. Real PostgreSQL and real PostgREST behind the slow proxy (db/tests/slow_proxy.py), the real
-backend, a faked model. The checker's timings are kept; only the length of the outage is shorter where it does not change
-what is shown.
+If how long one may wait is decided by a context, it can leak to whoever calls. So there is
+one rule: the caller's kind is named at the one entry (services/db_retry.py `caller`): a web request has one end for
+all its database calls together, a page read a shorter one, only the worker's own engine loop is patient, and the
+event loop is never held by a database call. Real PostgreSQL and real PostgREST behind the slow proxy
+(db/tests/slow_proxy.py), the real backend, a faked model. Only the length of the outage is shorter where it does not
+change what is shown.
 """
 from __future__ import annotations
 
@@ -24,7 +23,7 @@ import pytest
 from db.tests.planner_fakes import wait_for
 from db.tests.slow_proxy import SlowProxy
 from db.tests.chat_record_helpers import answers, api, db, events, headers, new_chat, request_row
-from db.tests.test_b5_conversation_acceptance import (db_quick_item, outcome_block, plain, post,  # noqa: F401
+from db.tests.test_conversation_db import (db_quick_item, outcome_block, plain, post,  # noqa: F401
                                                       world)
 
 
@@ -95,9 +94,6 @@ def pinging(w):
     finally:
         stop.set()
         th.join(400)
-
-
-# ------------------------------------------------------------------ block 1: the event loop
 
 
 # ------------------------------------------------------------------ block 2: a click and a page have their own end

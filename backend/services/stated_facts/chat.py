@@ -1,8 +1,8 @@
-"""Remember and forget in the conversation of the new runtime.
+"""Remember and forget in the conversation.
 
-Why it failed: the new chat had no way to keep a fact, so "Please remember ..." was answered "OK" while nothing
-was stored, a loss from the old engine. The general feature: the conversation keeps, corrects and
-forgets facts through the one fact store and its rights, the same writers the Facts window and the old engine use:
+Why it failed: the chat had no way to keep a fact, so "Please remember ..." was answered "OK" while nothing
+was stored. The general feature: the conversation keeps, corrects and
+forgets facts through the one fact store and its rights, the same writers the Facts window uses:
 
     remember(...)   services/stated_facts/provider.StatedFactsMemory.remember: the quote checked against THIS
                     message, then kalmex_fact_remember_v2 with the person's own token and the request's own chat turn
@@ -15,7 +15,7 @@ forgets facts through the one fact store and its rights, the same writers the Fa
                     default, asks IN THE CHAT: the first call removes nothing and hands the facts to the conversation,
                     which adds Kalmex's own question line under the answer and keeps a `forget_confirm` note with it;
                     the person's answer to the open question, tagged by the model and checked against the record,
-                    forgets exactly those facts, as they were when asked: S15.30)
+                    forgets exactly those facts, as they were when asked)
 
 Every result says plainly whether anything was kept or forgotten (`saved`, `forgotten`); a failure keeps or removes
 nothing and says so. Recall needs nothing here: the business block of every message carries the standing facts the
@@ -48,7 +48,7 @@ WORDS = {
     'failed': 'The forget could not be completed, so nothing was removed.',
     'limited': 'Too many forgets in the last hour, so nothing more was forgotten now. Try again later.',
     'not_theirs': 'Only the person who said it, or an owner or admin, can forget this; nothing was forgotten.',
-    # a held style in the chat: Kalmex itself adds the question as its own line under the reply (check 2 H1)
+    # a held style in the chat: Kalmex itself adds the question as its own line under the reply
     'held': ('Nothing was changed yet: this would replace a saved style (would_replace). Kalmex asks the person to '
              'confirm in its own line under your reply, so do not ask it yourself: say in one short line what would '
              'change. Use the confirmation tag on their later answer.'),
@@ -70,7 +70,7 @@ async def remember(client, workspace_id: str, person_id: str | None, request_id:
     store's own answer: true only when the fact was written and read back. A style that would replace a saved one is
     held: what the person is asked to confirm goes into `asked` (the request keeps it as a note of its answer through
     provider.asked_metrics), never into the model's result; their confirmation in a later request of `chat` then
-    replaces the style (S18 - CAUSE-G-SHORT-ANSWERS check 1 H2)."""
+    replaces the style."""
     from services.stated_facts.provider import StatedFactsMemory
     if not person_id or client is None:
         return json.dumps({'saved': False, 'note': WORDS['not_in_use']})
@@ -91,14 +91,14 @@ async def remember(client, workspace_id: str, person_id: str | None, request_id:
         await _line(client, workspace_id, person_id, request_id, out['id'], saved_into)
     if got.get('needs_confirmation') and isinstance(got.get('confirm'), dict) and asked is not None:
         # the conversation adds the question itself, with its committed answer (`old`: the person's own saved words it
-        # would replace, from the store's one rule, store.person_words; check 3 M2)
+        # would replace, from the store's one rule, store.person_words)
         asked.append(dict(got['confirm']))
         out['note'] = WORDS['held']
     return json.dumps(out, default=str)
 
 
 async def _line(client, workspace_id: str, person_id: str, request_id: str, short: str, saved_into: list | None) -> None:
-    """The saved line of a fact kept in this request (`fact.saved` note, S18.387): once per fact, read back from the
+    """The saved line of a fact kept in this request (`fact.saved` note): once per fact, read back from the
     store, so what the line says is what the store holds. A fact whose row cannot be read has no line."""
     if saved_into is None:
         return
@@ -264,7 +264,7 @@ async def forget(client, workspace_id: str, person_id: str | None, args: dict, *
         logger.warning('What Kalmex may do could not be read for a forget (%s)', type(exc).__name__)
         how = 'paused'
     if how not in ('paused', 'off'):
-        # the one pause reader of the engine too (it also counts the older background switch; fails closed: RL6)
+        # the one pause reader of the engine too (it also counts the older background switch; fails closed)
         from services.agent import autonomy
         try:
             if await autonomy.is_paused(str(workspace_id), client):

@@ -1,7 +1,6 @@
-// Background work and usage of the open business (features 1.4 and 2.3, S11's routes backend/routers/background.py
+// Background work and usage of the open business (backend/routers/background.py
 // and backend/routers/usage.py) through the shell's backend client: the signed-in person's token and the open
 // business on every request, the same client every other window uses. No token of its own.
-//
 //   createOperationsClient({ backend })
 //   client.schedules()                -> { schedules }
 //   client.settings()                 -> { quiet_enabled, quiet_start, quiet_end, quiet_now, quiet_until, default }
@@ -42,7 +41,7 @@ export function createOperationsClient({ backend }) {
   }
 }
 
-// What caused a charge (S11's meter, services/usage/tags.py): an explicit feature, a background job's kind,
+// What caused a charge (services/usage/tags.py): an explicit feature, a background job's kind,
 // "request:<METHOD> <path>" for a person's request, "router:<job type>" for a routed call, "platform[:label]".
 // Each becomes one of these keys (ws.use.feature.<key> in every language); anything else is "other".
 export const FEATURES = ['chat', 'writing', 'research', 'vision', 'speech', 'analysis', 'agent_report', 'weekly_report',

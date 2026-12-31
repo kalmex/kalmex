@@ -43,5 +43,3 @@ class Wakeup:
 
 
 jobs = Wakeup()
-email = Wakeup()
-agent_events = Wakeup()

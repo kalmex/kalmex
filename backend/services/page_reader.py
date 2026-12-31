@@ -1,4 +1,4 @@
-"""Page reading for the agent (BRAIN-ABILITIES): open one link and give back its readable text, with its address and
+"""Page reading for the agent: open one link and give back its readable text, with its address and
 the time it was read.
 
     page = await page_reader.read(ctx, 'https://example.org/hours', look_for='opening hours')
@@ -115,8 +115,8 @@ def opened(url: str):
 
 
 def same_site(origin: str, target: str) -> str | None:
-    """The one text of a redirect's target when it stays on the site of the address the read was asked for (S18 -
-    WORK-HANDOFF-S2-FIX): the same scheme (or http to https), the same port (80 to 443 with that change), and a host
+    """The one text of a redirect's target when it stays on the site of the address the read was asked for:
+    the same scheme (or http to https), the same port (80 to 443 with that change), and a host
     equal to the asked-for host or differing from it only by a leading `www.`. None for anything else: another host,
     a sub-domain, a lower scheme, another port. The target is chosen by the server, never by the model, so a hop inside
     the site carries no chat data; a hop to another host is refused as any address the ledger does not hold."""

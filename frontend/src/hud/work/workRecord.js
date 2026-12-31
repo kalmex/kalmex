@@ -1,14 +1,12 @@
-// The ONE read of work on the screen (S18 - WORK-HANDOFF-S4, design Part 3 (c); registry slice 2's work.items): the Work
+// The ONE read of work on the screen (work.items): the Work
 // window, Background work and WorkNews draw the same answer of GET /background/jobs (the registry's
 // read, services/registry/reads.py work_items `screen`), never a read each. One record per person and business,
 // provided by WorkspaceProvider, which listens for all of them: it is read when the first part shows it and again when a
 // note says that a job changed, one read at a time. A change of who may see it clears what is shown at once, before the
 // next answer, and an answer of an earlier read is never drawn after it.
-//
 // The row model of the windows: each row is the item as the read gave it, with `stateWord` = workState.js stateOfItem of
 // THAT item (the one table every screen draws a work's state from, the chat's work line included); the snapshot and its
 // rows are frozen. The corner counts waiting requests separately from the `running` jobs.
-//
 //   <WorkRecordProvider client={createWorkClient({ backend })}>...</WorkRecordProvider>
 //   const work = useWorkRecord()   -> { got, problem, reread, stop }
 //     got      null before the first answer (and after an access change), else { items, running, cut, scope }

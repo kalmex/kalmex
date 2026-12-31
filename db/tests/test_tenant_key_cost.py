@@ -1,24 +1,22 @@
-"""Feature 1.4: what the tenant-key trigger costs (S11 fix round 1, VERIFY.md item 7).
+"""What the tenant-key trigger costs.
 
 The trigger refuses an UPDATE that moves a row to another business. Its first version turned both whole rows
-into JSON on every update of every business table: 5,000 `memories` rows with 768-dimension vectors updated
-about 50% slower. Now the trigger's WHEN clause compares the one column, and its function runs only to
-refuse. Measured here on the same rows, alternating with and without the trigger (three times each, the
+into JSON on every update of every business table: 5,000 research records that each hold a list of 768 numbers
+updated nine times slower. Now the trigger's WHEN clause compares the one column, and its function runs only to
+refuse. Measured here on the same rows, alternating with and without the trigger (nine times each, the
 median), and the refusal still holds.
-
-Report: docs/evidence/s11/test-1.4-tenant-key-trigger-cost.json (with KALMEX_EVIDENCE_DIR).
 """
 from __future__ import annotations
 
+import json
 import random
 import statistics
 import time
 import uuid
 
 import psycopg
-import pytest
 
-from db.tests.s11_evidence import write
+from db.tests.job_reports import write
 
 ROWS = 5000
 
@@ -29,41 +27,40 @@ def test_the_tenant_key_trigger_costs_an_update_almost_nothing(new_db):
     migrate.apply_release(dsn, shim=True, log=lambda *_: None)
     rng = random.Random(11)
     with psycopg.connect(dsn, autocommit=True) as c:
-        if not c.execute("select 1 from pg_attribute where attrelid = 'public.memories'::regclass "
-                         "and attname = 'embedding'").fetchone():
-            pytest.skip('no vector column on memories (pgvector missing)')
-        ws, other = str(uuid.uuid4()), str(uuid.uuid4())
+        ws, other, chat = (str(uuid.uuid4()) for _ in range(3))
         for w in (ws, other):
             c.execute("insert into auth.users (id) values (%s) on conflict do nothing", (w,))
             c.execute("insert into public.workspaces (id, name) values (%s, 'cost') on conflict do nothing", (w,))
+        c.execute('insert into public.kalmex_chat_sessions (id, user_id, author_id) values (%s, %s, %s)', (chat, ws, ws))
         with c.cursor() as cur:
-            with cur.copy('copy public.memories (user_id, content, source, embedding) from stdin') as cp:
+            with cur.copy('copy public.kalmex_research_records (user_id, conversation_id, author_id, query, result) '
+                          'from stdin') as cp:
                 for i in range(ROWS):
-                    vec = '[' + ','.join(f'{rng.random():.5f}' for _ in range(768)) + ']'
-                    cp.write_row((ws, f'memory {i}', 'cost-test', vec))
-        c.execute('analyze public.memories')
-        trigger = c.execute("select pg_get_triggerdef(oid) from pg_trigger where tgrelid = 'public.memories'::regclass "
-                            "and tgname = 'kalmex_keep_tenant_key'").fetchone()[0]
+                    numbers = json.dumps({'numbers': [round(rng.random(), 5) for _ in range(768)]})
+                    cp.write_row((ws, chat, ws, f'question {i}', numbers))
+        c.execute('analyze public.kalmex_research_records')
+        trigger = c.execute("select pg_get_triggerdef(oid) from pg_trigger "
+                            "where tgrelid = 'public.kalmex_research_records'::regclass and tgname = 'kalmex_keep_tenant_key'").fetchone()[0]
 
         def one_update(n):
             t0 = time.perf_counter()
-            c.execute("update public.memories set content = content || %s where user_id = %s", (f' {n}', ws))
+            c.execute('update public.kalmex_research_records set answer = answer || %s where user_id = %s', (f' {n}', ws))
             return time.perf_counter() - t0
         with_trigger, without = [], []
         one_update(0)                                       # warm the cache
-        for n in range(3):
+        for n in range(9):
             with_trigger.append(one_update(n + 1))
-            c.execute('alter table public.memories disable trigger kalmex_keep_tenant_key')
-            without.append(one_update(n + 10))
-            c.execute('alter table public.memories enable trigger kalmex_keep_tenant_key')
+            c.execute('alter table public.kalmex_research_records disable trigger kalmex_keep_tenant_key')
+            without.append(one_update(n + 100))
+            c.execute('alter table public.kalmex_research_records enable trigger kalmex_keep_tenant_key')
         refused = False
         try:
-            c.execute("update public.memories set user_id = %s where id = (select id from public.memories "
-                      "where user_id = %s limit 1)", (other, ws))
+            c.execute('update public.kalmex_research_records set user_id = %s where id = '
+                      '(select id from public.kalmex_research_records where user_id = %s limit 1)', (other, ws))
         except psycopg.Error as exc:
             refused = 'cannot move to another business' in str(exc)
     med_with, med_without = statistics.median(with_trigger), statistics.median(without)
-    report = {'rows': ROWS, 'vector_dimensions': 768, 'trigger': trigger,
+    report = {'rows': ROWS, 'numbers_in_a_row': 768, 'trigger': trigger,
               'seconds_with_the_trigger': [round(x, 3) for x in with_trigger],
               'seconds_without': [round(x, 3) for x in without],
               'median_with': round(med_with, 3), 'median_without': round(med_without, 3),

@@ -1,5 +1,6 @@
-// S18.387: the saved line under an answer and its Undo. The line's words come from the answer's stored note and its state
-// from the fact store (the server's GET .../facts); the press asks the server (POST .../undo) and the line is read again.
+// The saved line under an answer and its Undo. The line's words come from the answer's stored note and its state
+// from the fact store (the server's GET .../facts); the press asks the server (POST .../undo) and the line is read
+// again.
 import test from 'node:test'
 import { newParts } from './kitFakes.mjs'
 import assert from 'node:assert/strict'

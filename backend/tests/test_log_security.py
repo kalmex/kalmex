@@ -174,8 +174,8 @@ def test_deployment_entrypoints_protected():
 
 
 def test_a_stored_key_of_any_length_is_redacted(monkeypatch):
-    """Keys the vault decrypts are redacted whatever their length (S08 verification: values under 8
-    characters were not); a short one only where it stands as a whole word, so the words that merely
+    """Keys the vault decrypts are redacted whatever their length (values under 8
+    characters included); a short one only where it stands as a whole word, so the words that merely
     contain it stay readable."""
     monkeypatch.setattr(privacy, '_registered', set())
     monkeypatch.setattr(privacy, '_env_snapshot', None)

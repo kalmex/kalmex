@@ -1,5 +1,5 @@
-// The orb's look (fix round 1 of DESIGN-BUILD): one word source for the ring word and the status line, the new
-// ring's values from the chat-orb mock, the light's values per state, and "needs you" clearing after a decision.
+// The orb's look: one word source for the ring word and the status line, the new
+// ring's values, the light's values per state, and "needs you" clearing after a decision.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -51,7 +51,7 @@ function rule(css, selector) {
   return Object.fromEntries(body.split(';').map(d => d.trim()).filter(Boolean).map(d => [d.slice(0, d.indexOf(':')).trim(), d.slice(d.indexOf(':') + 1).trim()]))
 }
 
-test('the light per state: the mock\'s energy, pulse top and colour (glass.css)', () => {
+test('the light per state: its energy, pulse top and colour (glass.css)', () => {
   const css = read(KIT + 'glass.css')
   const want = { idle: [.45, .45, 'cyan'], reading: [.7, .7],
     writing: [1.125, 1.25], waiting: [.9, 1.25, 'gold'], done: [.6, .6, 'green'] }
@@ -79,7 +79,7 @@ test('the voice flicker keyframes follow |sin(t / 130 ms) * sin(t / 370 ms)| ove
   for (const [ms, value] of frames) assert.ok(Math.abs(value - Math.abs(Math.sin(ms / 130) * Math.sin(ms / 370))) < .003, `${ms} ms`)
 })
 
-test('the new ring: the mock\'s values in reading, writing, needs you and done (orb-phase.css)', () => {
+test('the new ring: its values in reading, writing, needs you and done (orb-phase.css)', () => {
   const css = read(KIT + 'orb-phase.css')
   assert.equal(rule(css, '.k-orb-phase[data-phase="reading"]')['--k-orb-arc'], '.33')
   assert.equal(rule(css, '.k-orb-phase[data-phase="writing"]')['--k-orb-arc'], '.75')
@@ -103,10 +103,10 @@ function ringModule() {
   return module.exports
 }
 
-test('the new ring draws the mock\'s halos, gold ring and arc at the mock\'s pixels for the ring size', () => {
+test('the new ring draws its halos, gold ring and arc at the drawing\'s pixels for the ring size', () => {
   const { OrbPhaseRing, ringUnit } = ringModule()
   const R = 155, u = ringUnit(R)
-  assert.ok(Math.abs(R * .78 - 121) < 1, 'docked at scale .78 the ring is the mock\'s 121 px, so u is 1 on screen')
+  assert.ok(Math.abs(R * .78 - 121) < 1, 'docked at scale .78 the ring is the drawing\'s 121 px, so u is 1 on screen')
   const html = renderToStaticMarkup(createElement('svg', null, createElement(OrbPhaseRing, { phase: 'reading', ticks: 3, lit: 2, radius: R })))
   const circles = [...html.matchAll(/<circle([^>]*)>/g)].map(m => m[1])
   const r = cls => Number(circles.find(c => c.includes(`class="${cls}"`)).match(/ r="([\d.]+)"/)[1])

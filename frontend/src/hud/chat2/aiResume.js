@@ -1,4 +1,4 @@
-// The waiting message (S10.33 E3 point 4): when a message failed because no AI key could answer, and a key works now, the
+// The waiting message: when a message failed because no AI key could answer, and a key works now, the
 // screen ASKS the server to send it. The server decides "once": it sends the newest request of that chat only when it is the
 // waiting one, nothing came after it, and never twice (the same id comes out of the same waiting request, so a second tab or
 // a second ask finds it already sent). The screen never builds the message itself.

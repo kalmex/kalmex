@@ -9,13 +9,10 @@ or a currency code or sign only here and in test files.
 
 DEFAULTS     what a new workspace starts with until an owner or admin chooses (UTC, US dollars,
              English): neutral on purpose, so no business silently inherits another country.
-PRESETS      one-click starting points for the settings screen and for importing the single-business
-             era's configuration (`POST /admin/connections/import` with a preset). A preset only
-             fills the settings once; the workspace owns them afterwards.
+PRESETS      one-click starting points for the settings screen. A preset only fills the settings
+             once; the workspace owns them afterwards.
 CURRENCIES   per currency: its sign, how many decimals it shows, its spoken names, and other ways
              people write it (parsing "350 NIS" or "350 shekels" as an amount in that currency).
-RATE_SOURCES the official representative-rate source to use for payments in a currency, when one
-             exists (an authority's own rate beats a market feed for bookkeeping).
 """
 from __future__ import annotations
 
@@ -136,11 +133,6 @@ PRESETS = {
             'language': 'en'},
 }
 
-# The single-business era ran for one business with these settings (its owner counts money in
-# dollars while customers pay in the local currency). Used only by the one-time import of the
-# environment configuration (services/connections.import_from_environment), never as a default.
-SINGLE_BUSINESS_ERA = {'preset': 'IL', 'report_currency': 'USD'}
-
 CURRENCIES = {
     'USD': {'sign': '$', 'decimals': 2, 'names': {'en': ('dollar', 'dollars'), 'he': ('דולר', 'דולרים')},
             'aliases': ('US$', 'USD', 'DOLLAR', 'DOLLARS', 'דולר', 'דולרים')},
@@ -181,11 +173,6 @@ def money_tokens() -> tuple[list, list]:
 SIGN_OWNER = {'$': 'USD', '₪': 'ILS', '€': 'EUR', '£': 'GBP', '¥': 'JPY'}
 
 # Official representative rates for bookkeeping (payments converted on their own date).
-RATE_SOURCES = {
-    'ILS': {'name': 'Bank of Israel', 'kind': 'boi',
-            'url': 'https://edge.boi.gov.il/FusionEdgeServer/sdmx/v2/data/dataflow/BOI.STATISTICS/EXR/1.0/RER_USD_ILS',
-            'series': 'RER_USD_ILS'},
-}
 # Market feeds for display conversion between any two currencies (cached for half a day).
 MARKET_FEEDS = (
     'https://open.er-api.com/v6/latest/{base}',
@@ -217,8 +204,7 @@ CURRENCY_DECIMALS = {
 }
 
 # Every currency the browser's Intl knows (Intl.supportedValuesOf('currency') on Node 24): a starting setting
-# outside this list is a code nobody can format, so a new business keeps the default instead (S14 -
-# NEW-BUSINESS-SETTINGS).
+# outside this list is a code nobody can format, so a new business keeps the default instead.
 KNOWN_CURRENCIES = frozenset((
     'AED', 'AFN', 'ALL', 'AMD', 'ANG', 'AOA', 'ARS', 'AUD', 'AWG', 'AZN', 'BAM', 'BBD', 'BDT', 'BGN', 'BHD', 'BIF',
     'BMD', 'BND', 'BOB', 'BRL', 'BSD', 'BTN', 'BWP', 'BYN', 'BZD', 'CAD', 'CDF', 'CHF', 'CLP', 'CNY', 'COP', 'CRC',
@@ -243,17 +229,6 @@ def preset(name: str | None) -> dict | None:
     return PRESETS.get(str(name or ''))
 
 
-# ------------------------------------------------------------------ money conversion (services/currency.py)
-# An official source publishes units of its own currency per one unit of `per`, as a daily series (`url`,
-# payments converted on their own date) and as one latest value (`latest_url`, today's display rate).
-RATE_SOURCES['ILS'].setdefault('per', 'USD')
-RATE_SOURCES['ILS'].setdefault('latest_url', 'https://www.boi.org.il/PublicApi/GetExchangeRate?key=USD')
-# Market feeds with dates, for a pair no official source publishes: one day's rate (a payment converted
-# on its own date; a weekend or holiday answers with the last business day before it) and the latest one.
-HISTORICAL_FEED = {'name': 'European Central Bank reference rate (Frankfurter)',
-                   'url': 'https://api.frankfurter.dev/v1/{day}?base={base}&symbols={to}'}
-LATEST_FEED = {'name': 'European Central Bank reference rate (Frankfurter)',
-               'url': 'https://api.frankfurter.dev/v1/latest?base={base}&symbols={to}'}
 # AI providers, hosting and the tools Kalmex runs on bill in US dollars: their costs are counted in this
 # currency in every workspace (not a workspace setting, and never converted).
 PROVIDER_CURRENCY = 'USD'

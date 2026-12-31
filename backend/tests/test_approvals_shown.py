@@ -1,11 +1,11 @@
-"""MONEY-GATE-AFTER-LANDING fix round 1, rule 2: an approval amount (the most a work may spend) is its own kind,
+"""An approval amount (the most a work may spend) is its own kind,
 `approval:<currency>`, shown with the one round-up format wherever it is shown or handed to the model, never below the
 approval.
 
 The places are found from data, not kept here: every registry field read from a database column that holds an approval
-(services/brain/data/figures.json `approvals.columns`) must be declared the kind, and the model is handed each one
+(services/agent/evidence/data/figures.json `approvals.columns`) must be declared the kind, and the model is handed each one
 rounded up; every event field that carries one (`approvals.events`) is one the backend sends, and the chat screen walks
-the same list (frontend/src/hud/chat2/screen.test.mjs 12d). A new registry field on an approval column without the kind
+the same list (frontend/src/hud/chat2/screen.test.mjs). A new registry field on an approval column without the kind
 fails; a new place on the screen that shows a listed field below the approval fails there.
 
 Offline: no model, no database.
@@ -17,7 +17,7 @@ import re
 import pytest
 
 from services.agent import figures
-from services.brain import events
+from tests import record_events as events
 
 APPROVAL = 0.823716          # rounded half up $0.82 (below the approval), rounded up $0.83
 BELOW, SHOWN = '$0.82', '$0.83'

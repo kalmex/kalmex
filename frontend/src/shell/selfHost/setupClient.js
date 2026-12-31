@@ -1,12 +1,12 @@
 export const PROVIDERS = Object.freeze({ anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', google: 'GOOGLE_API_KEY' })
 
-// The first screen's choices, in the order they are drawn. A fourth entry ("A model on this computer", part E4) is a
+// The first screen's choices, in the order they are drawn. A fourth entry ("A model on this computer") is a
 // choice of its own kind (no key); the screen reads this list, so adding it is one row here.
 export const CHOICES = Object.freeze([
   { id: 'anthropic', kind: 'cloud' },
   { id: 'openai', kind: 'cloud' },
   { id: 'google', kind: 'cloud' },
-  { id: 'local', kind: 'local' }             // "A model on this computer" (part E4): no key; it looks by itself (LocalModelBlock)
+  { id: 'local', kind: 'local' }             // "A model on this computer": no key; it looks by itself (LocalModelBlock)
 ])
 
 // Where a person gets a key of each provider (the words on the screen say it is paid)
@@ -41,7 +41,7 @@ export function setupClient(backend, settings, { check = true } = {}) {
       if (status !== 'ok') return { status }       // rejected or unreachable: nothing is saved (unreachable offers "save anyway")
       return this.finish(provider, key)
     },
-    /** The key is saved, then tested by one real, smallest call (point 8g): `tested` is what the provider said of it
+    /** The key is saved, then tested by one real, smallest call: `tested` is what the provider said of it
      *  (ok, rejected, no_credit, not_allowed, unreachable); never green for saved alone. */
     async finish(provider, key) {
       await this.save(provider, key)

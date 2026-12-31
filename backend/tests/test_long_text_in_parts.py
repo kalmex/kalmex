@@ -1,4 +1,4 @@
-"""S10.33 fourth run, point 7: a long text is made from parts that each fit one call, and a cut answer is never a finished one.
+"""A long text is made from parts that each fit one call, and a cut answer is never a finished one.
 
 Why it failed: a work call may write 4,000 tokens at most. A 12-month marketing plan is about 3,400 tokens alone; a longer
 one is cut inside the create_document call, the adapter drops the incomplete call (finish_reason 'length') and the engine
@@ -23,7 +23,7 @@ from services.agent import connectors
 from services.agent.release import ReleasedText
 from services.ai import Message, Request, catalog, client
 from services.brain.words import words
-from tests.test_work_life_s1 import passes, response
+from tests.test_work_stop_engine import passes, response
 
 MODELS = {'anthropic': 'claude-sonnet-5-5', 'openai': 'gpt-6.2-sol', 'google': 'gemini-4-hydrogen'}
 CUT_WORDS = 'Month 1: launch the plan. Month 2: write the first posts and'
@@ -114,9 +114,6 @@ def test_the_tool_says_how_to_make_a_long_text_and_the_leaf_is_a_boolean():
     assert 'add_to_end' in spec.description and '1,500 words' in spec.description
     assert spec.params['properties']['add_to_end'] == {'type': 'boolean'}
     assert 'add_to_end' not in spec.params['required']
-
-
-# ------------------------------------------------------------------ c. the planner
 
 
 # ------------------------------------------------------------------ e. the log line

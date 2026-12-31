@@ -1,10 +1,10 @@
-"""FACTS-ID-GATE-CAP, the independent check's attacks (kept as regression tests; plants C1-C12 in its CHECK file).
+"""Attacks on the fact id gate and the list cap, kept as regression tests.
 
   K1  a person in two businesses, signed in to B, names A's facts (business and their own personal): nothing
       opens, corrects, forgets or confirms; the reader by id and by subject reads nothing
   K2  ids of another chat or turn named as a fact id: 404, never a row
   K3  B's token straight at the reader naming A as p_user: refused, not an empty success
-  K4  the old reader (v2) and the new one (v3) agree for every person, every status set and every id while under the cap
+  K4  the reader gives every person exactly the facts the rule gives them, for every status set and every id, under the cap
   K5  an old fact in force survives a cap filled with NEWER replaced values (list, store, the conversation's facts)
   K6  the cap boundary: exactly 5,000 rows is not cut, 5,001 is cut, the count is the number read
   K7  a member's own newest personal fact is in their list while another member holds 5,001 newer personal facts
@@ -94,52 +94,63 @@ def test_k3_the_reader_refuses_another_business_named_as_the_user(world):
             assert f['business'] not in r.text
 
 
-def test_k4_the_old_and_new_readers_agree_for_every_person_status_and_id(world):
+def _seen(row, person, role) -> bool:
+    """Who reads a fact: a business fact every member; a personal one its person, and the managers when it is shared; a
+    detail told of another person its teller and the managers."""
+    if row['reported']:
+        return row['stated_by'] == person or role != 'member'
+    return row['scope'] == 'business' or row['person_id'] == person or (row['shared'] and role != 'member')
+
+
+def test_k4_the_reader_gives_every_person_what_the_rule_gives_for_every_status_and_id(world):
     from services.stated_facts import store
     from services.supabase_client import RequestAccess
 
     w = world
-    s, wa, wb = w['s'], w['wa'], w['wb']
+    s, wa, wb, f = w['s'], w['wa'], w['wb'], w['f']
     # a corrected fact, so a replaced value is among the rows compared
     first = keep(s, w['a'], wa, 'Remember: we open at 9.', {
         'scope': 'business', 'subject': 'hours.open', 'label': 'Opening time', 'value': '9',
         'category': 'hours', 'quote': 'we open at 9'})
     assert s.call('POST', f'/facts/{first}/correct', w['a'].token, wa, json={'value': '10'}).status_code == 200
     with db(s) as c:
-        assert c.execute("select status from public.kalmex_stated_facts where id = %s", (first,)).fetchone()[0] \
-            == 'replaced'
-        every = [r[0] for r in c.execute('select id::text from public.kalmex_stated_facts where user_id in (%s, %s)',
-                                         (wa, wb)).fetchall()]
+        cur = c.execute("select id::text, user_id::text as ws, status, value, scope, person_id::text, stated_by::text, shared, "
+                        "coalesce(unconfirmed_reason, forgotten_reason) is not distinct from 'reported' as reported "
+                        'from public.kalmex_stated_facts where user_id in (%s, %s)', (wa, wb))
+        rows = [dict(zip([d.name for d in cur.description], x)) for x in cur.fetchall()]
         roles = dict(c.execute('select user_id::text, role from public.workspace_members where workspace_id = %s',
                                (wa,)).fetchall())
-    assert len(every) >= 4
+    assert {r['id']: r['status'] for r in rows}[first] == 'replaced' and len(rows) >= 4
+    named = {'a': {'business', 'shared', 'reported'}, 'd': {'business', 'shared', 'reported'}, 'x': {'business', 'reported'},
+             'y': {'business', 'private', 'shared'}, 'b': set()}
     mismatches = []
     for who in ('a', 'd', 'x', 'y', 'b'):
         person = w[who]
         ws = wb if who == 'b' else wa
+        role = roles.get(person.user_id, 'owner' if who in ('a', 'b') else 'member')
+        mine = [r for r in rows if r['ws'] == ws and _seen(r, person.user_id, role)]
         for statuses in STATUS_SETS:
             params = {} if statuses is None else {'p_statuses': statuses}
-            old = sorted(_reader_ids(s, person, ws, 'kalmex_fact_read_v2', params), key=lambda r: r['id'])
-            new = sorted(_reader_ids(s, person, ws, 'kalmex_fact_read_v3', params), key=lambda r: r['id'])
-            if old != new:
-                mismatches.append((who, statuses, 'list', [r['id'] for r in old], [r['id'] for r in new]))
-        seen = {r['id'] for r in _reader_ids(s, person, ws, 'kalmex_fact_read_v2', {})}
-        for fid in every:
+            want = sorted((r['id'], r['status'], r['value']) for r in mine if statuses is None or r['status'] in statuses)
+            got = sorted((r['id'], r['status'], r['value']) for r in _reader_ids(s, person, ws, 'kalmex_fact_read_v3', params))
+            if got != want:
+                mismatches.append((who, statuses, 'list', want, got))
+        seen = {r['id'] for r in mine}
+        if {name for name, fid in f.items() if fid in seen} != named[who]:
+            mismatches.append((who, 'the four named facts', seen))
+        # the store's answer for one id, and its list: the same facts, without the forgotten ones
+        viewer = store.Viewer(ws, person.user_id, role)
+        client = RequestAccess(person.token, ws, '/test').client()
+        listed_ids = {r['id'] for r in mine if r['status'] in store.STATUSES}
+        for fid in (r['id'] for r in rows):
             by_id = [r['id'] for r in _reader_ids(s, person, ws, 'kalmex_fact_read_v3', {'p_ids': [fid]})]
             if by_id != ([fid] if fid in seen else []):
                 mismatches.append((who, fid, 'by id', fid in seen, by_id))
-        # the store: the old route's answer (v2 list, may_see, find the id) against the new one (by_ids)
-        viewer = store.Viewer(ws, person.user_id, roles.get(person.user_id, 'owner' if who in ('a', 'b') else 'member'))
-        client = RequestAccess(person.token, ws, '/test').client()
-        old_rows = [r for r in client.rpc('kalmex_fact_read_v2', {'p_user': ws, 'p_statuses': list(store.STATUSES)})
-                    .execute().data if store.may_see(viewer, r)]
-        old_ids = {str(r['id']) for r in old_rows}
-        for fid in every:
             got = store.by_ids(client, viewer, [fid])
-            if (fid in old_ids) != bool(got):
-                mismatches.append((who, fid, 'store', fid in old_ids, [g['id'] for g in got]))
+            if (fid in listed_ids) != bool(got):
+                mismatches.append((who, fid, 'store', fid in listed_ids, [g['id'] for g in got]))
         listed = store.read(client, viewer)
-        if sorted(str(r['id']) for r in listed) != sorted(old_ids) or listed.cut:
+        if sorted(str(r['id']) for r in listed) != sorted(listed_ids) or listed.cut:
             mismatches.append((who, 'store list'))
     assert mismatches == []
 

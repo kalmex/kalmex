@@ -1,4 +1,4 @@
-"""Go / no-go test 7 of feature 1.2: several businesses, one login.
+"""Several businesses, one login.
 
 One person owns business A ("Padel Club") and is a member of business B ("Corner Bakery", owned by
 someone else). Each business has its own chat thread. The person switches ten times - five on screen (the

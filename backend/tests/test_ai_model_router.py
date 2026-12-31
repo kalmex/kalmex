@@ -1,12 +1,12 @@
-"""Feature 2.2: the model router's rules without a database (the database and API flows are
+"""The model router's rules without a database (the database and API flows are
 db/tests/test_ai_router.py and db/tests/test_ai_router_isolation.py).
 
-- the router never chooses (S10 - MODEL-SELECTOR-M3: the one setting does, services/ai/selection.py): what can run
+- the router never chooses (the one setting does, services/ai/selection.py): what can run
   here (a key, listed, not retired, priced, images only on a model that reads them) for the one reader and the
   picker; a model that cannot run is refused with its reason, never switched;
 - the daily model lists of the three providers normalised (recorded answers: Anthropic live, OpenAI and
   Google from their documented shapes), new and retiring models, non-text models left out;
-- the time limits (S09 and S17 notes): silence before the answer is bounded, a timeout is retried at most
+- the time limits: silence before the answer is bounded, a timeout is retried at most
   once and only when nothing was billed, and the attempt limit grows with the output limit;
 - Claude Haiku 5.5 accepts forced tool choice; the other Claude models are still refused locally;
 - what a failed request costs in the request log.

@@ -186,7 +186,7 @@ class Call:
             if 'web_search' in kind or 'google_search' in kind:
                 calls += int(tool.get('max_uses') or self.body.get('max_tool_calls')
                              or prices.defaults()['searches_per_tool'])
-            elif 'google_search' in tool:         # Google's tool has no type: its key is the tool (S10.33, switched off)
+            elif 'google_search' in tool:         # Google's tool has no type: its key is the tool (switched off)
                 calls += int(prices.defaults()['searches_per_tool'])
         rate = {'anthropic': 'anthropic:web_search', 'openai': 'openai:web_search',
                 'google': 'google:search_grounding'}.get(self.provider)
@@ -219,7 +219,7 @@ class Call:
         if expected := self.picture_expected():
             return expected
         if self.path == '/search' and self.provider in ('perplexity', 'tavily'):
-            # Published per-request PAYG ceilings, checked 2026-10-29 (docs/WEB-SEARCH.md): prices.json meter_defaults.
+            # Published per-request PAYG ceilings, checked 2026-10-29: prices.json meter_defaults.
             _credits, cost = prices.search_request(self.provider, self.body.get('search_depth'))
             return cost, cost
         if self.provider in ('anthropic', 'openai', 'google', 'perplexity'):
@@ -669,8 +669,8 @@ async def _metered_async(self, request: httpx.Request) -> httpx.Response:
         return await _original_async(self, request)
     from services.brain.paid_call import landed
     call = Call(provider, request)
-    # a cancel or a time limit waits for a write in flight (to landed's own limit), then the call is ended (CONTRACT
-    # 18.13 item 2); an end step past its limit is logged, never raised over an answer in hand
+    # a cancel or a time limit waits for a write in flight (to landed's own limit), then the call is ended
+    # an end step past its limit is logged, never raised over an answer in hand
     try:
         await landed(asyncio.to_thread(_reserve, call))
     except BaseException:

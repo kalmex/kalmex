@@ -5,7 +5,7 @@
     the pause      one switch (POST /agent/pause, /agent/resume): while it is on, nothing outward starts: no approved
                    action runs and background work waits. The older switch of the background loops
                    (the column user_settings.autonomy_paused) counts too, so either one pauses everything. Both are
-                   written by one database function (kalmex_business_pause, S18 - REGISTRY-SLICE-3), in one transaction.
+                   written by one database function (kalmex_business_pause), in one transaction.
     suggestions    from the track record (approvals that ran as shown, none rejected) Kalmex may suggest a higher mode
                    on the settings screen; only the owner's click changes it. Nothing in the agent writes the settings.
 """
@@ -47,8 +47,7 @@ def _read_settings(client, workspace_id: str) -> dict:
 
 async def is_paused(workspace_id: str, client=None) -> bool:
     """Is the business paused? Fails closed: a switch that cannot be read counts as on. The switch of What Kalmex may
-    do is read through the registry's one read (settings.permissions); the older background switch counts too (the
-    database's kalmex_private.business_paused is the same rule)."""
+    do is read through the registry's one read (settings.permissions); the older background switch counts too."""
     return await _pause_state(workspace_id, client)
 
 

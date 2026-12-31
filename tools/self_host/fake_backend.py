@@ -4,14 +4,14 @@ import os
 import socket
 import sys
 
-FAKE_KEY = 'fake-s29-key'
+FAKE_KEY = 'fake-offline-key'
 
 @contextmanager
 def provider():
     import httpx
     from db.tests.chat_stream_fakes import StreamingProvider
     from routers import self_host
-    from tools.journeys.b5_front_fake import install
+    from tools.journeys.chat_front_fake import install
 
     fake = StreamingProvider(pieces=4, delay=0.05, first_delay=0.05)
     install(fake)

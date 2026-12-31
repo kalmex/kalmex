@@ -1,5 +1,4 @@
-// The cards beside the chat and the sign of running work, measured on the drawn page (owner's remarks 3, 7 and 8 of 26 Dec
-// 2026): a card has the corners and the line of its message's box and reaches from its top to its bottom; a mail has
+// The cards beside the chat and the sign of running work, measured on the drawn page: a card has the corners and the line of its message's box and reaches from its top to its bottom; a mail has
 // the same small card whether it was written or waits to go out, and is read and sent only where it opens; running work is the line inside its own exchange, and no
 // word of its stage is on the screen. KALMEX_CARD_SHOTS (a folder) takes a picture of every scene.
 import assert from 'node:assert/strict'

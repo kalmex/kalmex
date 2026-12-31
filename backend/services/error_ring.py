@@ -1,14 +1,7 @@
-"""
-error_ring.py - Kalmex's nervous system (Trust Architecture Phase 4, 2026-07-19).
+"""The last errors of this server, kept in memory, for the health page and the check of a new release.
 
-Before this, Kalmex had ZERO view of its own runtime: "any errors today?" was answerable only by
-The owner opening Railway logs. A logging handler now keeps the last N ERROR records in an in-process
-ring, plus the deployed version and CI's test verdict for it - exposed to the brain via
-inspect_system(area='self').
-
-Deliberately in-memory: the ring resets on deploy, which is HONEST - "errors since this deploy
-(HH:MM)" is exactly the question being asked. Never a behavior guard (that's the fired_ledger's
-job) - this is observability only.
+A logging handler keeps the newest 50 ERROR records, with the running version and what the tests said about it.
+They are gone after a restart, on purpose: the question is what went wrong since this version started.
 """
 from __future__ import annotations
 
@@ -34,7 +27,7 @@ class _RingHandler(logging.Handler):
                 "at": datetime.now(timezone.utc).isoformat()[:19],
                 "logger": record.name,
                 "msg": redact(record.getMessage())[:300],
-                # Feature 1.2: the workspace the failing code worked for (None: platform-level), so a
+                # The workspace the failing code worked for (None: platform-level), so a
                 # business is only ever shown its own errors.
                 "workspace": _workspace(),
             }

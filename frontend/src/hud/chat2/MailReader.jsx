@@ -148,7 +148,7 @@ function Reader({ action, written, saved, editable, rid, asked = '', cid, backen
     finally { setBusy(false) }
   }
   const decide = decision => { settled.current = true; return posts.post(action, 'decide', { decision }) }
-  // What is typed here is the draft (owner's test, 28 Dec 2026: a picture was asked for, and the words they had typed were gone). When they leave the
+  // What is typed here is the draft (seen in use, 28 Dec 2026: a picture was asked for, and the words they had typed were gone). When they leave the
   // window it is kept as it stands; a card that waits is asked for anew with it. Somebody only suggested is nobody they chose.
   const leave = () => {
     const guess = !!client?.suggested

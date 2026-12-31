@@ -1,23 +1,22 @@
-"""Feature 2.2 test 5, after S10 - MODEL-SELECTOR-M3: one business's model data never touches another's.
+"""One business's model data never touches another's.
 
 Against the real backend, PostgREST and a migration-built database (db/tests/appstack.py), with a fake
 provider (db/tests/ai_router_fakes.py). Business A and business B, each with its own owner and its own keys. The
-router no longer chooses (the one setting does, db/tests/test_model_settings_db.py); its old choices table
-ai_model_choices is read by nothing until the contract slice M6 drops it, and keeps its row rules until then.
+router does not choose (the one setting does, db/tests/test_model_settings_db.py).
 
 1. A request of A and of B, in each business's own job, runs on the model its caller gave and is logged in its own
-   business only; A's old choice rows decide nothing;
+   business only;
 2. B through the API, naming A (its token, A's business header): every model router route refused;
 3. B straight to the database (REST with B's own token, with and without naming a business; SQL as the
-   signed-in role with B's claims): read, insert, update and delete A's choices, model lists and request
-   log, and call the three server-only functions naming A or B: 0 successes, A unchanged;
+   signed-in role with B's claims): read, insert, update and delete A's model lists and request
+   log, and call the two server-only functions naming A or B: 0 successes, A unchanged;
 4. roles inside A: a member of A reads the picker and the log, but cannot read the lists again through the API
-   (403 before the route) nor change the old choices straight in the database (the row rules);
+   (403 before the route) nor change the lists straight in the database (the row rules); neither can the owner;
 5. background work reads its own business's model lists only.
 
-S06's generated negative suite (db/tests/test_isolation_negative_suite.py) covers the same tables,
-functions and routes from the live catalog as well; db/tools/mutation_check.py plants mistakes in them
-(AI1 to AI3, V1, V1b). Pass: every attack refused.
+The generated negative suite (db/tests/test_isolation_negative_suite.py) covers the same tables,
+functions and routes from the live catalog as well.
+Pass: every attack refused.
 """
 from __future__ import annotations
 
@@ -34,15 +33,13 @@ from db.tests.ai_router_fakes import FakeProviders
 pytestmark = pytest.mark.isolation
 HTTP = httpx.Client(timeout=30)
 RESULTS: dict[str, list[int]] = {}
-TABLES = ('ai_model_choices', 'ai_provider_models', 'ai_request_log')
+TABLES = ('ai_provider_models', 'ai_request_log')
 FUNCTIONS = {
     'kalmex_ai_request_record': lambda ws: {'p_user': ws, 'p_entry': {
         'job_type': 'writing', 'provider': 'anthropic', 'model': 'claude-haiku-5-5', 'chosen_by': 'request',
         'status': 'ok', 'cost_basis': 'measured', 'cost_usd': 0.001}},
     'kalmex_ai_models_store': lambda ws: {'p_user': ws, 'p_provider': 'anthropic',
                                           'p_models': [{'model': 'claude-planted-1', 'status': 'current'}]},
-    'kalmex_ai_choice_move': lambda ws: {'p_user': ws, 'p_job_type': 'writing', 'p_from': 'claude-sonnet-5-5',
-                                         'p_to': 'claude-planted-1', 'p_notice': 'planted'},
 }
 ROUTES = [('GET', '/ai/models', None), ('POST', '/ai/models/refresh', None), ('GET', '/ai/requests', None)]
 
@@ -101,12 +98,7 @@ def world(app_stack):
         for p, ws in ((a, wa), (b, wb)):
             assert s.call('GET', '/ai/models', p.token, ws).status_code == 200
         job_run(wa, 'claude-haiku-5-5')          # A's log has a row
-    # A's old choice rows (what the removed job types' routes wrote): written straight, read by nothing now
-    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        for job, model in (('chat', 'claude-haiku-5-5'), ('writing', 'gpt-6-luna'), ('research', 'claude-haiku-5-5'),
-                           ('vision', 'gpt-6-luna')):
-            c.execute('insert into public.ai_model_choices (user_id, job_type, model) values (%s, %s, %s)',
-                      (wa, job, model))
+    with psycopg.connect(s.stack.dsn()) as c:
         ids = {t: [str(x[0]) for x in c.execute(f'select id from public.{t} where user_id = %s', (wa,)).fetchall()]
                for t in TABLES}
     assert all(ids.values()), ids
@@ -119,7 +111,7 @@ def test_1_each_request_runs_its_given_model_in_its_own_business(world):
     with fake.installed():
         answers = [(ws, job_run(ws, 'claude-sonnet-5-5')) for ws in (wb, wa, wb)]
     for ws, answer in answers:
-        held('a request runs the model given, never an old choice', answer.route.model == 'claude-sonnet-5-5'
+        held('a request runs the model given', answer.route.model == 'claude-sonnet-5-5'
              and answer.route.chosen_by == 'default', f'{answer.route}')
         with psycopg.connect(s.stack.dsn()) as c:
             owner = c.execute('select user_id from public.ai_request_log where id = %s', (answer.log_id,)).fetchone()
@@ -153,8 +145,7 @@ def test_3_b_straight_to_the_database(world):
             held(f'REST read {table}', refused_or_empty(r), f'{workspace}: {r.status_code} {r.text[:80]}')
             r = rest(s, 'GET', f'{table}?id=eq.{ids[table][0]}&select=*', b.token, workspace)
             held(f'REST read {table} by id', refused_or_empty(r), f'{r.status_code} {r.text[:80]}')
-        row = {'ai_model_choices': {'user_id': wa, 'job_type': 'writing', 'model': 'claude-opus-5-5'},
-               'ai_provider_models': {'user_id': wa, 'provider': 'anthropic', 'model': 'claude-planted-1'},
+        row = {'ai_provider_models': {'user_id': wa, 'provider': 'anthropic', 'model': 'claude-planted-1'},
                'ai_request_log': {'user_id': wa, 'job_type': 'writing', 'provider': 'anthropic',
                                   'model': 'claude-opus-5-5', 'chosen_by': 'request', 'status': 'ok',
                                   'cost_basis': 'measured'}}[table]
@@ -187,7 +178,7 @@ def test_3_b_straight_to_the_database(world):
 def test_4_roles_inside_a(world):
     s, a, wa = world['s'], world['a'], world['wa']
     member = s.sign_up()
-    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:      # the way S08's suite adds a member
+    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:      # the way another suite adds a member
         c.execute('insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, %s)',
                   (wa, member.user_id, 'member'))
     fake = FakeProviders()
@@ -199,23 +190,23 @@ def test_4_roles_inside_a(world):
         held('member cannot read the lists again (API)', r.status_code == 403
              and ('needs_role' in r.text or 'needs the admin role' in r.text), f'{r.status_code} {r.text[:80]}')
     before = snapshot(s, wa)
-    choice = world['ids']['ai_model_choices'][0]
-    r = rest(s, 'PATCH', f'ai_model_choices?id=eq.{choice}', member.token, wa, content=json.dumps({'model': 'claude-opus-5-5'}))
-    held('member cannot change models (database)', refused_or_empty(r), f'{r.status_code} {r.text[:80]}')
-    r = rest(s, 'POST', 'ai_model_choices', member.token, wa,
-             content=json.dumps({'user_id': wa, 'job_type': 'other_job', 'model': 'claude-opus-5-5'}))
-    held('member cannot add a choice (database)', r.status_code >= 400, f'{r.status_code} {r.text[:80]}')
-    r = rest(s, 'DELETE', f'ai_model_choices?user_id=eq.{wa}', member.token, wa)
-    held('member cannot clear choices (database)', refused_or_empty(r), f'{r.status_code} {r.text[:80]}')
-    # an admin writes only the chosen model; the move columns stay the server's
-    r = rest(s, 'PATCH', f'ai_model_choices?id=eq.{choice}', a.token, wa, content=json.dumps({'moved_from': 'claude-x'}))
-    held('the owner cannot forge a move notice (database)', r.status_code >= 400, f'{r.status_code} {r.text[:80]}')
-    held('roles: A unchanged by the member', snapshot(s, wa) == before)
+    # the lists and the log are the server's to write: nobody of the business changes them straight in the database
+    row = world['ids']['ai_provider_models'][0]
+    for who, person in (('member', member), ('owner', a)):
+        r = rest(s, 'PATCH', f'ai_provider_models?id=eq.{row}', person.token, wa, content=json.dumps({'model': 'claude-planted-3'}))
+        held(f'{who} cannot change a listed model (database)', refused_or_empty(r), f'{r.status_code} {r.text[:80]}')
+        r = rest(s, 'POST', 'ai_provider_models', person.token, wa,
+                 content=json.dumps({'user_id': wa, 'provider': 'anthropic', 'model': 'claude-planted-3'}))
+        held(f'{who} cannot add a listed model (database)', r.status_code >= 400, f'{r.status_code} {r.text[:80]}')
+        for table in TABLES:
+            r = rest(s, 'DELETE', f'{table}?user_id=eq.{wa}', person.token, wa)
+            held(f'{who} cannot clear {table} (database)', refused_or_empty(r), f'{r.status_code} {r.text[:80]}')
+    held('roles: A unchanged by its member and its owner', snapshot(s, wa) == before)
     print('\n[router isolation] ' + '; '.join(f'{g}: {h}/{n}' for g, (n, h) in RESULTS.items()))
 
 
 def test_5_background_work_reads_only_its_own_business(world):
-    """V2 of the S10 verification: background work runs with the service key, which passes the row rules, so the
+    """Background work runs with the service key, which passes the row rules, so the
     router itself reads each business's own model lists (the one reader of the setting reads with the person's own
     token, db/tests/test_model_settings_db.py)."""
     from services.ai import router

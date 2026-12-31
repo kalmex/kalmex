@@ -1,4 +1,4 @@
-// The one way a refusal reaches a screen (lines and rules slice 1 and its fix): the shared selection makes a value of
+// The one way a refusal reaches a screen: the shared selection makes a value of
 // its own kind, from a code or the site's own lines, never from an error's words; the display parts draw only that
 // value. Every screen's selection, for every way a request can fail, picks a registered line.
 import assert from 'node:assert/strict'
@@ -82,7 +82,7 @@ test('every registered code selects its local line without reading the error wor
   // a sign-in code keeps its own line where a server code has the same name
   assert.equal(refusalOf(t, { code: 'rate_limited' }, 'auth.error.unknown', { source: 'auth' }).key, 'auth.error.rate_limited')
   assert.equal(refusalOf(t, { code: 'rate_limited' }, 'refusal.fallback.workspaceLoad').key, 'refusal.code.rate_limited')
-  // a site's own lines for a code (every refusal carries one since fix round 2: no line by status), and the line's placeholders
+  // a site's own lines for a code (every refusal carries one: no line by status), and the line's placeholders
   assert.equal(refusalOf(t, { code: 'rate_limited' }, 'auth.error.unknown', { source: 'auth', codes: { rate_limited: 'auth.login.locked' } }).key, 'auth.login.locked')
   assert.equal(refusalOf(t, { status: 403, code: 'role_required' }, 'ws.ops.loadFailed', { codes: { role_required: 'ws.ops.notAllowed' } }).key, 'ws.ops.notAllowed')
   assert.equal(refusalOf(t, { status: 404 }, 'ws.ops.loadFailed', { codes: { role_required: 'ws.ops.notAllowed' } }).key, 'ws.ops.loadFailed')
@@ -104,8 +104,8 @@ test('a refusal is a value of its own kind: only the shared selection makes one,
   }
 })
 
-// CHECK-S1 Medium: after a refused recovery code the field kept the code in clear text. The field is masked while it
-// is typed and emptied on the refusal (the browser journey refusal_screens.mjs checks every refusal screen for it too).
+// After a refused recovery code the field kept the code in clear text. The field is masked while it
+// is typed and emptied on the refusal.
 test('a refused recovery code does not stay on the screen', () => {
   const screen = readFileSync(new URL('../screens/TwoStep.jsx', import.meta.url), 'utf8')
   const field = screen.split('\n').find((line) => line.includes('name="recovery-code"'))

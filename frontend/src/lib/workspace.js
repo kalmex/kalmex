@@ -1,8 +1,8 @@
 // The active business ("workspace") of this browser tab - ONE small store, no React, no Supabase.
 //
 // One person can belong to several businesses with one login. Every backend call names the business
-// it acts on (the X-Kalmex-Workspace header, or the kalmex.workspace.* WebSocket subprotocol), so the
-// choice lives here and api.js reads it on every request.
+// it acts on (the X-Kalmex-Workspace header), so the choice lives here and the backend client
+// (shell/backend/backendClient.js) reads it on every request.
 //
 // The choice is remembered per signed-in person in localStorage (kalmex_workspace:<person id>), so a
 // second person signing in on the same browser never inherits the first person's business. Every
@@ -54,7 +54,6 @@ export function getWorkspaceState() { return state }
 export function getWorkspace() { return state.active }
 export function getWorkspaceId() { return state.active?.id || null }
 export function getWorkspacePerson() { return state.personId }
-export function getWorkspaces() { return state.list }
 
 // The signed-in person changed (sign-in, sign-out, another account). Loads that person's remembered
 // business; a different person never sees the previous one's choice.
@@ -99,13 +98,6 @@ export function setWorkspaces(list) {
     }
   }
   emit()
-}
-
-// A browser-storage key for data that belongs to the active business (cached screens, the open
-// chat, drafts), so a switch never shows one business's saved data under another's name.
-export function scopedKey(key) {
-  const id = state.active?.id
-  return id ? `${key}@${id}` : key
 }
 
 export function subscribeWorkspace(fn) {

@@ -12,7 +12,7 @@
 The skip mark is one in-memory time per model, in this process only: two requests that race it both mark (the later
 time wins, never an earlier one), and a request that resolved just before the mark tries the model, meets the pause
 itself and hands over. When the mark runs out, the next request tries the chosen model again: the setting itself never
-changes. The rules are data (catalogue/rules.json, read through services/ai/catalog.py, guard GM2).
+changes. The rules are data (catalogue/rules.json, read through services/ai/catalog.py).
 """
 from __future__ import annotations
 

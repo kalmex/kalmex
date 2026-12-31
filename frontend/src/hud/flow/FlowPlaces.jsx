@@ -16,7 +16,7 @@ const STRIP = 136              // the top of the screen a notice of three lines 
 const place = () => 'kalmex.hud.flow.' + (getWorkspacePerson() || '')
 
 /** [on, set]: on where there is room for it beside the chat, off where it would cover the chat, until the person says
- *  otherwise (owner, 27 Dec: on a new Kalmex it never showed up).*/
+ *  otherwise, so it also shows on a new Kalmex.*/
 export function useFlowSwitch() {
   const room = useSideRoom()
   const [said, setOn] = useState(() => { try { return { 1: true, 0: false }[localStorage.getItem(place())] ?? null } catch { return null } })

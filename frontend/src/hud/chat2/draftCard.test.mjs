@@ -1,4 +1,4 @@
-// S18 - LINES-RULES-G1 on the chat screen: an answer whose record holds a draft note draws the draft as a card ("Draft
+// On the chat screen, an answer whose record holds a draft note draws the draft as a card ("Draft
 // for <for>. Nothing was sent." with Copy), the words around it as Kalmex's words, and the line under it that
 // names what the person did not give. The card is cut where code put it (UTF-16 units), never found by reading the words. The real screen over a
 // fake stream (deliveryFakes.mjs).

@@ -1,5 +1,4 @@
-"""S118 LOCAL-MODEL-BASIC: a model on the owner's own computer in Core 0 (design <home>\\Kalmex\\checks\\
-local-models-design\\DESIGN.md sections 1.2, 5.1, step 1 of section 8), against a fake OpenAI-compatible server
+"""A model on the owner's own computer in Core 0, against a fake OpenAI-compatible server
 (tests/local_model_fake.py, a real HTTP server on 127.0.0.1; no model, no download, nothing leaves the machine).
 
 Acceptance (the database and API parts, roles and the other business: db/tests/test_local_model_basic_db.py):
@@ -51,7 +50,7 @@ def avail(setup=None, keys=('anthropic',)):
 
 
 def given(monkeypatch, setup):
-    """The person's own local model as router.run reads it (its row, owner rule 4)."""
+    """The person's own local model as router.run reads it (its row)."""
     monkeypatch.setattr(router, '_read_local', lambda ws: setup)
 
 
@@ -105,8 +104,8 @@ def test_the_test_button_shows_the_reply_and_its_timings(self_hosted, ledger):
 # ------------------------------------------------------------------ calls: streaming, tools, the ledger
 
 def test_a_reply_request_on_the_local_model_streams(self_hosted, ledger, monkeypatch):
-    """A call on the local model through the one local road is streamed, with one ledger row at 0 (the router no longer
-    runs a local model: S118 LOCAL-MODEL-CHECK removed the chat and writing jobs)."""
+    """A call on the local model through the one local road is streamed, with one ledger row at 0 (the router runs no
+    local model)."""
     pieces = []
 
     async def on_text(piece):
@@ -279,8 +278,8 @@ def test_the_license_table_names_its_sources_and_offers_only_apache_or_mit():
 # ------------------------------------------------------------------ the jobs a local model takes
 
 def test_a_local_model_takes_replies_only_and_is_never_chosen(self_hosted):
-    """A person's own local model can take replies only (the kinds of work, S10 - MODEL-SELECTOR-M3); the one reader
-    never resolves it (the catalogue has no entry for it: local models design step 2), so nothing chooses it; it is
+    """A person's own local model can take replies only (the kinds of work); the one reader
+    never resolves it (the catalogue has no entry for it), so nothing chooses it; it is
     listed apart from the providers' models."""
     from services.ai import selection
     setup = local_models.Setup('http://127.0.0.1:11434/v1', 'local:qwen3:8b')
@@ -312,7 +311,7 @@ def test_a_local_call_is_free_in_the_catalog():
     assert catalog.model_info('local:qwen3:8b').provider == 'local'
 
 
-# ------------------------------------------------------------------ round 2: Docker's host name, local cards
+# ------------------------------------------------------------------ Docker's host name, local cards
 
 DOCKER = 'http://host.docker.internal:11434/v1'
 
@@ -401,7 +400,7 @@ def test_a_public_local_card_is_never_called(self_hosted, ledger):
 
 
 def test_the_router_runs_no_local_model(self_hosted, monkeypatch):
-    """S118 LOCAL-MODEL-CHECK (point 7): no kind of work runs on a local model through the router. The conversation's own
+    """No kind of work runs on a local model through the router. The conversation's own
     call (services/ai/local_models.stream, the writer) is the one road; its usage row is the log of the call."""
     with LocalModelFake() as fake, workspace_context(WS, environment_connections=True):
         given(monkeypatch, local_models.Setup(fake.base_url, 'local:qwen3:8b'))
@@ -412,7 +411,7 @@ def test_the_router_runs_no_local_model(self_hosted, monkeypatch):
     assert 'jobs' not in local_models.Setup.__dataclass_fields__
 
 
-# ------------------------------------------------------------------ fix round 3
+# ------------------------------------------------------------------ more addresses and refusals
 
 def _resolver_many(*addresses):
     def resolve(host, port, type=None):
@@ -421,7 +420,7 @@ def _resolver_many(*addresses):
 
 
 def test_rule4_another_persons_request_never_reaches_the_owners_model(self_hosted, monkeypatch):
-    """Owner rule 4: for anyone else the owner's local model is a model Kalmex does not know: a request naming it is
+    """For anyone else the owner's local model is a model Kalmex does not know: a request naming it is
     refused before anything is sent, with no hint of the address."""
     given(monkeypatch, None)                        # the asking person has no local model of their own
     with pytest.raises(router.ModelUnavailable) as caught:
@@ -472,7 +471,7 @@ def test_the_license_rule_of_round_3():
 
 
 def test_the_call_goes_to_the_checked_address_never_the_name(self_hosted, ledger):
-    """C1: the guard resolves the name once; the call connects to that checked address (no second lookup that a
+    """The guard resolves the name once; the call connects to that checked address (no second lookup that a
     name changing its answer could turn into a public or inside address)."""
     import httpx
     seen = []
@@ -494,7 +493,7 @@ def test_the_call_goes_to_the_checked_address_never_the_name(self_hosted, ledger
 
 
 def test_every_resolved_address_is_checked_not_only_the_first(self_hosted):
-    """C6: a name answering a private address first and a public one second is refused."""
+    """A name answering a private address first and a public one second is refused."""
     for name in ('http://models.lan:11434/v1', 'http://host.docker.internal:11434/v1'):
         with pytest.raises(local_models.Refused) as caught:
             local_models.check_address(name, resolver=_resolver_many('10.0.0.5', '8.8.8.8'))
@@ -503,7 +502,7 @@ def test_every_resolved_address_is_checked_not_only_the_first(self_hosted):
 
 
 def test_detect_never_follows_a_redirect(self_hosted):
-    """C4: a server answering with a redirect is 'nothing found'; the place it points to is never asked."""
+    """A server answering with a redirect is 'nothing found'; the place it points to is never asked."""
     with LocalModelFake() as second, LocalModelFake(redirect_to=f'http://127.0.0.1:{free_port()}') as first:
         first.redirect_to = second.base_url
         found = run(local_models.detect(first.base_url))
@@ -511,7 +510,7 @@ def test_detect_never_follows_a_redirect(self_hosted):
 
 
 def test_a_local_card_refuses_a_cloud_name(self_hosted, ledger):
-    """C7: a card on the business's own machine whose model the runtime marks as cloud is never called."""
+    """A card on the business's own machine whose model the runtime marks as cloud is never called."""
     from services.ai import compat
     from types import SimpleNamespace
     with LocalModelFake() as fake, workspace_context(WS):
@@ -527,7 +526,7 @@ def test_a_local_card_refuses_a_cloud_name(self_hosted, ledger):
 
 @pytest.mark.parametrize('hosted', [True, False])
 def test_loopback_is_never_allowed_for_a_public_card(hosted, monkeypatch):
-    """C10: an EU (public) card may never point at this computer, hosted or self-hosted."""
+    """An EU (public) card may never point at this computer, hosted or self-hosted."""
     from services import urlguard
     if hosted:
         monkeypatch.delenv('KALMEX_SELF_HOSTED_LOCAL_MODELS', raising=False)
@@ -539,16 +538,16 @@ def test_loopback_is_never_allowed_for_a_public_card(hosted, monkeypatch):
 
 
 def test_the_routes_refuse_a_member_at_the_first_layer():
-    """C11: the gate's role rule (ROLE_RULES) is the first layer; the route's own admin_only is the second."""
+    """The gate's role rule (ROLE_RULES) is the first layer; the route's own admin_only is the second."""
     from services.auth import ROLE_RULES, route_rule
     for route in ('PUT /ai/local', 'PUT /ai/local/key', 'POST /ai/local/detect', 'POST /ai/local/test'):
         method, path = route.split(' ')
         assert ROLE_RULES.get(route) == 'admin' and route_rule(method, path).get('role') == 'admin', route
 
 
-# ------------------------------------------------------------------ round 4
+# ------------------------------------------------------------------ the role on every request
 
-def test_round4_a_demoted_persons_row_serves_nothing(self_hosted, monkeypatch):
+def test_a_demoted_persons_row_serves_nothing(self_hosted, monkeypatch):
     """The role is checked on every request: the row stays, it serves nothing while its person may not set one up;
     promoted back, it works again."""
     from dataclasses import replace
@@ -565,7 +564,7 @@ def test_round4_a_demoted_persons_row_serves_nothing(self_hosted, monkeypatch):
     assert avail(replace(demoted, allowed=True)).can_run('local:qwen3:8b', 'conversation')[0]
 
 
-def test_round4_the_role_is_read_from_the_request(monkeypatch):
+def test_the_role_is_read_from_the_request(monkeypatch):
     from services import auth
 
     class Who:
@@ -582,27 +581,25 @@ def test_round4_the_role_is_read_from_the_request(monkeypatch):
     assert local_models.may_set_up() is False
 
 
-def test_round4_reading_and_removing_ones_own_is_every_members():
+def test_reading_and_removing_ones_own_is_every_members():
     from services.auth import ROLE_RULES
     for route in ('GET /ai/local', 'DELETE /ai/local', 'DELETE /ai/local/key'):
         assert route not in ROLE_RULES, route
     assert ROLE_RULES['PUT /ai/local/key'] == 'admin'
 
 
-def test_round4_the_key_is_refused_without_echo():
+def test_the_key_is_refused_without_echo():
     for value in (None, '', '   ', 12345, 'x' * (local_models.MAX_KEY + 1)):
         with pytest.raises(local_models.KeyRefused) as caught:
             local_models.set_key('ws', value, person_id='p-1')
         assert str(value)[:20] not in str(caught.value) or value in (None, '', '   ')
 
 
-# ------------------------------------------------------------------ round 5: model settings
-
-# ------------------------------------------------------------------ round 5: second layers get their own test
+# ------------------------------------------------------------------ Second layers get their own test
 
 class _Rows:
     """A stand-in for the database client that applies eq filters and limit like PostgREST would, but WITHOUT the
-    row rules: the backend's own person filter is the only thing that picks the right row (plant K03)."""
+    row rules: the backend's own person filter is the only thing that picks the right row."""
 
     def __init__(self, tables):
         self.tables = tables
@@ -628,8 +625,8 @@ class _Rows:
         return Q()
 
 
-def test_round5_the_backend_reads_only_the_persons_own_row(monkeypatch):
-    """K03: setup_of, key_set and the key read filter by the person themselves, not only by the row rules."""
+def test_the_backend_reads_only_the_persons_own_row(monkeypatch):
+    """Setup_of, key_set and the key read filter by the person themselves, not only by the row rules."""
     from services import supabase_client, vault
     other = {'user_id': WS, 'person_id': 'p-other', 'address': 'http://10.0.0.9:1/v1', 'model': 'mistral:latest',
              'ciphertext': 'c-other', 'nonce': 'n', 'key_id': 'k'}
@@ -650,8 +647,8 @@ def test_round5_the_backend_reads_only_the_persons_own_row(monkeypatch):
     assert local_models.key_set(WS) is False and local_models._key(WS) == ''
 
 
-def test_round5_the_admin_routes_carry_their_own_role_check():
-    """K08: each route that sets up, detects, tests or stores a key checks owner or admin itself, not only through
+def test_the_admin_routes_carry_their_own_role_check():
+    """Each route that sets up, detects, tests or stores a key checks owner or admin itself, not only through
     the gate's rule table (two layers, each tested)."""
     from routers import ai_models
     wanted = {('PUT', '/ai/local'), ('PUT', '/ai/local/key'), ('POST', '/ai/local/detect'), ('POST', '/ai/local/test')}
@@ -664,8 +661,8 @@ def test_round5_the_admin_routes_carry_their_own_role_check():
     assert found == wanted, wanted - found
 
 
-def test_round5_the_local_use_nat64_prefix_is_judged_by_its_ipv4():
-    """K10: 64:ff9b:1::/48 (RFC 8215) carries an IPv4 address and is judged by it, not by the reserved rule alone."""
+def test_the_local_use_nat64_prefix_is_judged_by_its_ipv4():
+    """64:ff9b:1::/48 (RFC 8215) carries an IPv4 address and is judged by it, not by the reserved rule alone."""
     import ipaddress
     from services import urlguard
     assert urlguard.embedded(ipaddress.ip_address('64:ff9b:1::808:808')) == [ipaddress.ip_address('8.8.8.8')]
@@ -673,8 +670,8 @@ def test_round5_the_local_use_nat64_prefix_is_judged_by_its_ipv4():
     assert urlguard.is_local('64:ff9b:1::a00:5') and not urlguard.is_local('64:ff9b:1::808:808')
 
 
-def test_round5_a_ledger_row_of_another_business_is_refused(self_hosted, monkeypatch):
-    """C2: the reserved ledger row must belong to the business of the call; a row of another business means nothing
+def test_a_ledger_row_of_another_business_is_refused(self_hosted, monkeypatch):
+    """The reserved ledger row must belong to the business of the call; a row of another business means nothing
     is sent."""
     class OtherBusiness(FakeLedger):
         def reserve(self, **kw):
@@ -690,8 +687,8 @@ def test_round5_a_ledger_row_of_another_business_is_refused(self_hosted, monkeyp
         assert fake.chats == []
 
 
-def test_round5_a_name_longer_than_kalmex_takes_is_listed_without_use():
-    """L-c: the model id holds 120 characters at every step (the job type choice, the request log, the usage
+def test_a_name_longer_than_kalmex_takes_is_listed_without_use():
+    """The model id holds 120 characters at every step (the job type choice, the request log, the usage
     ledger); a longer name is listed as not usable, and the save route takes no longer id."""
     from routers import ai_models
     ok = 'q' * (local_models.MODEL_ID_MAX - len('local:'))

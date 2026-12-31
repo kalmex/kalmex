@@ -1,5 +1,5 @@
 {
- "about": "A recorded run of journey J2 on today's chat (B1 fix round 3, D1), without it: every request of J2 answered (the first full run of fix round 3, the evidence run docs/evidence/b1/run-old.json). Only J2 is kept.",
+ "about": "A recorded run of journey J2 on today's chat without a dead end: every request of J2 answered (the first full run). Only J2 is kept.",
  "flow": "old",
  "delays": "on",
  "started": "2026-11-14T03:43:50.364Z",

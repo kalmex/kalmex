@@ -1,4 +1,4 @@
-// The one state of a business's AI, as the server says it (GET /ai/state, S10.33 part E3): works | no_key | key_rejected |
+// The one state of a business's AI, as the server says it (GET /ai/state): works | no_key | key_rejected |
 // no_credit | not_tried, whether this person may add a key, and what a local model does. Every screen reads this; none
 // works it out. The window holds it once, however many screens show it, with one read. It is read when the first of them
 // appears and again only when it changed: a note of the live line says that a key, what a call said of it, or the local
@@ -10,7 +10,7 @@ import { onAnyTab, tellTabs } from '../../lib/tabs.js'
 const CHANGED = 'kalmex-ai-changed'    // the person saved a key or a model, in this tab or another
 const NOTED = 'kalmex-ai-noted'        // the live line says so
 const FAILED_MS = 20000         // a state that could not be read is asked for again
-const CHECKING_MS = 3000        // while a model check runs, its progress is read this often (S10.33 E8)
+const CHECKING_MS = 3000        // while a model check runs, its progress is read this often
 
 export function watchAiChanges(read) {
   if (typeof window === 'undefined') return () => {}

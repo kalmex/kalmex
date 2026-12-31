@@ -8,20 +8,7 @@ import { createAuthClient, signInCodeAt } from './authClient.js'
 
 let server, url
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) } }
-// S87 login lock: password sign-in goes through the backend's /auth/password; here a stand-in passes it to the
-// auth stand-in and answers in the backend's shape ({ error })
-const gatewayFetch = async (target, init) => {
-  if (String(target).endsWith('/auth/password')) {
-    const response = await fetch(`${url}/auth/v1/token?grant_type=password`, init)
-    if (!response.ok) {
-      const problem = await response.json()
-      return new Response(JSON.stringify({ error: problem.error_code || problem.code || 'invalid_credentials' }), { status: response.status })
-    }
-    return response
-  }
-  return fetch(target, init)
-}
-const client = (opts = {}) => createAuthClient({ url, backendUrl: url, fetch: gatewayFetch, key: 'local-dev-anon-key', siteUrl: 'http://app.test', storage: memory(), ...opts })
+const client = (opts = {}) => createAuthClient({ url, backendUrl: url, key: 'local-dev-anon-key', siteUrl: 'http://app.test', storage: memory(), ...opts })
 const outbox = async (email) => (await (await fetch(`${url}/__dev/outbox?email=${encodeURIComponent(email)}`)).json())
 const tokenOf = (link) => new URL(link).searchParams.get('token_hash')
 let n = 0
@@ -88,7 +75,7 @@ test('wrong password: a clear code; right password: a session; log out clears it
 test('a sign-in ended elsewhere is over here at the first refused renewal; no answer, a limit and a proxy page end nothing', async () => {
   const who = email(), storage = memory()
   let renewal = null
-  const auth = client({ storage, fetch: (target, init) => (renewal && String(target).includes('grant_type=refresh_token') ? renewal() : gatewayFetch(target, init)) })
+  const auth = client({ storage, fetch: (target, init) => (renewal && String(target).includes('grant_type=refresh_token') ? renewal() : fetch(target, init)) })
   await auth.signUp({ email: who, password: 'correct horse 1', name: 'Dana', business: 'Dana Studio', country: 'IL', language: 'en' })
   const [mail] = await outbox(who)
   await auth.confirmCode({ email: who, code: mail.code })
@@ -112,7 +99,7 @@ test('a renewal without a clear no keeps the sign-in, also when the access token
   await Promise.all(answers.map(async (answer) => {
     const who = email(), storage = memory()
     let away = false
-    const auth = client({ storage, fetch: async (target, init) => (away && String(target).includes('grant_type=refresh_token') ? answer() : gatewayFetch(target, init)) })
+    const auth = client({ storage, fetch: async (target, init) => (away && String(target).includes('grant_type=refresh_token') ? answer() : fetch(target, init)) })
     await auth.signUp({ email: who, password: 'correct horse 1', name: 'Dana', business: 'Dana Studio', country: 'IL', language: 'en' })
     const [mail] = await outbox(who)
     await auth.confirmCode({ email: who, code: mail.code })

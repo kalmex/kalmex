@@ -1,4 +1,4 @@
-"""Remark 98, on the real database: the sign-in alert throttle function and the removed-mail context function.
+"""On the real database: the sign-in alert throttle function and the removed-mail context function.
 
   kalmex_alert_throttle_take   true (and marks now) when the mark was never taken or was taken over 24 hours ago, else false;
                                the worker's alone: a person who could take a mark could silence the alert about themselves

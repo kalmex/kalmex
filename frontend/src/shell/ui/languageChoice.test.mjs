@@ -1,4 +1,4 @@
-// Every language choice shows, even with one language (the owner wants to see where the language is chosen):
+// Every language choice shows, even with one language (a person sees where the language is chosen):
 // with one enabled language it is the current language with the globe, aria-disabled (focusable, never
 // opens). The app switch names the availability note. Business settings show just the value.
 // With two or more it works as before: a test registry turns Hebrew on and the same code offers both.

@@ -126,7 +126,7 @@ async def change_connections(change: ConnectionChange, workspace: str = Depends(
         raise Refused(422, 'settings_invalid', 'Settings invalid') from None
     from services.supabase_client import get_supabase
 
-    # a new key is a new word: what the old key's last call said about its provider is cleared (S10.33 E3)
+    # a new key is a new word: what the old key's last call said about its provider is cleared
     from services.ai import health, router as ai_router
     for provider, name in ai_router.KEY_NAMES.items():
         if change.values.get(name):
@@ -166,29 +166,8 @@ async def change_preferences(change: PreferenceChange, person: str = Depends(cur
 
 # ------------------------------------------------------------------ operator routes (X-Admin-Token)
 
-class ImportRequest(BaseModel):
-    workspace_id: str
-    preset: str | None = None
-
-
 class RotateRequest(BaseModel):
     workspace_id: str | None = None
-
-
-@router.post('/admin/connections/import')
-async def import_connections(req: ImportRequest):
-    """Once, by the operator: copy the single-business era's connections from the server environment
-    into one workspace (keys encrypted into its vault) and fill its settings from a preset. Returns
-    the names imported, never a value; then remove those values from the server environment."""
-    from services.auth import UUID_SHAPE
-    if not UUID_SHAPE.match(req.workspace_id or ''):
-        raise Refused(422, 'business_unavailable', 'workspace_id must be a workspace id')
-    if not vault.configured():
-        raise Refused(503, 'settings_keys_unavailable', 'Settings keys unavailable')
-    try:
-        return await asyncio.to_thread(connections.import_from_environment, req.workspace_id.lower(), req.preset)
-    except (connections.UnknownConnection, vault.VaultError, workspace_settings.SettingsError) as e:
-        raise Refused(422, 'settings_invalid', 'Settings invalid') from None
 
 
 @router.post('/admin/vault/rotate')

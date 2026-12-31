@@ -6,7 +6,7 @@ import { Data, Page, Section, Label, Hint, List, Button, Cluster, Choice, FormRo
 import { enabledLanguages, languageOf, saveLanguage } from '../i18n/index.js'
 import { entranceArmed } from '../../hud/entrance/entrance.js'
 
-/** Every language choice of the app, as one kit form row (the registry, feedback item 47). With two or more
+/** Every language choice of the app, as one kit form row (the registry). With two or more
  *  enabled languages it is the kit's Choice of them. With one it still shows, so people see where the
  *  language is chosen: the current language with the globe, in the kit's disabled look (aria-disabled: it
  *  never opens but stays focusable), and the note "More languages coming soon" under it, which the control
@@ -49,8 +49,8 @@ export function LanguageSwitch({ save }) {
 }
 
 /** The person's own language as a compact corner button (the desktop HUD, next to Log out): the globe and
- *  the language's code. With two or more enabled languages it opens a menu of them (the registry switch that
- *  replaces the old EN/HE toggle of feedback item 45). With one it is the kit's disabled look (aria-disabled,
+ *  the language's code. With two or more enabled languages it opens a menu of them
+ *  (the registry decides). With one it is the kit's disabled look (aria-disabled,
  *  still focusable) and, when focused or pressed, shows a small note "More languages coming soon" in a kit
  *  popover on its own row, before it (in the empty top bar, never over a window; visible text, not a hover
  *  tooltip; Escape or a click outside closes it). */

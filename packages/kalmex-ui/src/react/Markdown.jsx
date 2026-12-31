@@ -31,7 +31,7 @@ function Words({ text }) {
   return out.length ? <>{out}{text.slice(last)}</> : text
 }
 
-/** Light markdown in kit parts (feature 2.4: the phone chat shows the agent's replies as the HUD does): bold,
+/** Light markdown in kit parts (the phone chat shows the agent's replies as the HUD does): bold,
  *  italics, code, links; headings, quotes, short lists and paragraphs. Longer lists and tables are their own cards. */
 export function inlineMarkdown(str) {
   return inlineTokens(str).map((t, k) => {
@@ -44,7 +44,7 @@ export function inlineMarkdown(str) {
   })
 }
 
-// S28 - CHAT-EXCHANGE-WINDOW fix 2: a block the kit may draw with a look of its own inside an exchange window (a code
+// A block the kit may draw with a look of its own inside an exchange window (a code
 // block, a quote, a table) says so by `data-k-inner` (its role); the chat's browser test reads the role, never a class.
 // of: whose text it is ("model" for an answer, "person" for a person's own words): the text is drawn through Data
 // dir: the direction of the whole answer this text is a part of; without it the text finds its own. Each paragraph

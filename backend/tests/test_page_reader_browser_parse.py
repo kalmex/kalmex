@@ -1,4 +1,4 @@
-"""S18 - PAGE-READER-BROWSER-PARSE: the page reader reads a page the way a browser does.
+"""The page reader reads a page the way a browser does.
 
 Why it failed: a cafe's menu page came back with its title and no text. A comment in its head was closed with a long dash, so it ran on to a later end of comment and swallowed the end of the head and the
 body tag; the hand-written reader stayed in "head" for the rest of the page. A browser opens the body by itself.
@@ -20,7 +20,7 @@ from services import page_reader, tenancy
 from services.agent import connectors, work_read
 from services.agent.tools import BY_NAME
 from tests import invented_pages
-from tests.test_work_handoff_s2_fix import _ledger, _read, _web
+from tests.test_work_refused_tools_and_redirects import _ledger, _read, _web
 
 DASH = invented_pages.DASH              # the long dash the page closed its comment with
 

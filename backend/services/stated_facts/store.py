@@ -256,8 +256,7 @@ COMMON_SHARE, COMMON_MIN = 0.2, 5      # a word in a fifth of the facts, and in 
 def person_words(r: dict) -> str | None:
     """The person's own words of one fact, or None: a fact said in chat gives its quote (found word for word in their
     message), a value typed in the Facts window gives that value; the model's label and value of a chat fact, and
-    pasted or reported text, are never the person's words. The one rule owner_words and the chat's confirm line read
-    (S18 - FIX-ANSWER-RULE-CONFIRM M2)."""
+    pasted or reported text, are never the person's words. The one rule owner_words and the chat's confirm line read"""
     kind = r.get('source_kind')
     words = r.get('source_quote') if kind == 'chat' else r.get('value') if kind == 'screen' else None
     return str(words) if words else None

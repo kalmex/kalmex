@@ -1,7 +1,7 @@
-"""S18.323 repair: acting on a connection by its id. A person acts only on an account they may manage (an owner every
+"""Acting on a connection by its id. A person acts only on an account they may manage (an owner every
 one, an admin the ones they connected); the vault refuses a person's own token to delete the token rows of an account.
 
-Every attack of the independent check is a test here, over the database's REST address with a person's own token, the
+Every attack is a test here, over the database's REST address with a person's own token, the
 way a person who does not use the window would do it. With the database file
 20261213030000_connections_private_acting.sql taken away they fail. A real database, PostgREST, the real routes and the Google stand-in. Nothing here uses a real model."""
 from __future__ import annotations

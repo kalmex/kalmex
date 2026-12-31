@@ -1,15 +1,14 @@
-// THE CHAT SCREEN (chat screen slice 1, DESIGN 4.1): the approved chat design (the transparent transcript between the
+// THE CHAT SCREEN: the chat design (the transparent transcript between the
 // lamp and the docked orb, Kalmex's name dot and words, the person's lines on the far side,
 // the drag overlay and the composer under it), fed only by the agent runtime: its rows come from one hook,
 // useChatRuntime.js (the stream's state and the outbox), and are drawn by hud/chat2/rows. The same screen on the
 // computer (HudScreen) and on the phone (PhoneChat, `phone`). There is one conversation path and no switch.
-//
 // The screen keeps UI state only: the draft, the attached text files, the opened result, the drag
 // overlay. What a person is doing (the draft, the attached files, the opened result, the place read in the transcript)
-// lives in the chat's one store outside both layouts (chatKeep.js, S28 - CHAT-PANEL-NARROW fix 2), so the switch between
+// lives in the chat's one store outside both layouts (chatKeep.js), so the switch between
 // the HUD and the phone page keeps it. Controls are drawn only when something reads them: attach, the quick
-// select (QuickSelect.jsx: this chat's model, read by the one setting's reader on every request, S10 -
-// MODEL-SELECTOR-M4), send, close; the camera and the folder are not drawn until they have a live reader.
+// select (QuickSelect.jsx: this chat's model, read by the one setting's reader on every request), send, close; the
+// camera and the folder are not drawn until they have a live reader.
 import { Refusal } from '../../shell/ui/refusal.jsx'
 import { canRetryRead } from '../../shell/backend/readJson.js'
 import { refusal, refusalOf } from '../../shell/backend/refusal.js'
@@ -150,8 +149,8 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
   }, [kitFrames])
   const { rows, outboxRows, checking, latestId, status, oldChat, readOnly, sendable, gone } = rt
   // the composer takes words whenever the runtime's one readiness value is not 'no'; a Send pressed while it is
-  // 'wait' is held here (the words stay in the box) and goes out once, when it turns 'yes' (C1). The hold carries what
-  // was pressed: the message as it was then and the chat it was pressed in (S18 lows, item 1)
+  // 'wait' is held here (the words stay in the box) and goes out once, when it turns 'yes'. The hold carries what
+  // was pressed: the message as it was then and the chat it was pressed in
   const canSend = sendable !== 'no'
   const repairs = useRepairs({ rt, backend, workspaceRole, settingsWindow, cloudKey, ai, connectionView })
   const aloneOf = useSites(backend, settingsWindow === 'connections')
@@ -584,7 +583,7 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
           bottom: 0, insetInline: 0, zIndex: 30,
           display: 'flex', flexDirection: 'column', background: 'transparent', paddingBottom: 'env(safe-area-inset-bottom, 0px)',
         } : {
-          // beside the docked orb: the room the HUD's fixed parts leave (hud.css --hud-chat-*, S28 - CHAT-PANEL-NARROW)
+          // beside the docked orb: the room the HUD's fixed parts leave (hud.css --hud-chat-*)
           bottom: 'var(--chat-bottom)', '--chat-bottom': orbRight ? 'var(--hud-chat-bottom)' : '24px',
           ...(orbRight ? { insetInlineStart: 'var(--hud-chat-start)', insetInlineEnd: 'var(--hud-chat-end)',
             maxHeight: 'var(--hud-chat-max)' }
@@ -611,8 +610,8 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
               overflowY: 'auto', overflowX: 'hidden', padding: '12px 0 8px', marginInline: phone ? 10 : 0,
               overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', display: 'flex', flexDirection: 'column', gap: '12px',
               scrollbarWidth: 'thin', scrollbarColor: `${a(ACCENT, 0.35)} transparent`,
-              // the top edge fades, so a line scrolled under it is never cut in half (F7); the bottom edge fades too while
-              // the person reads above the newest line (S18 lows, item 3)
+              // the top edge fades, so a line scrolled under it is never cut in half; the bottom edge fades too while
+              // the person reads above the newest line
               maskImage: fadeEnd ? FADE_BOTH : FADE_TOP,
               WebkitMaskImage: fadeEnd ? FADE_BOTH : FADE_TOP,
             }}>

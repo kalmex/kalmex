@@ -56,13 +56,9 @@ Optional overrides use the product default when absent. An optional feature with
 | KALMEX_SIGN_IN_ALERTS | web, background | Optional override | Mail delivery policy | Keep the built-in default or set an override. |
 | KALMEX_SIGN_IN_CHECK_SECONDS | web, background | Optional override | Mail delivery policy | Keep the built-in default or set an override. |
 | KALMEX_SIGN_IN_SETTLE_SECONDS | web, background | Optional override | Mail delivery policy | Keep the built-in default or set an override. |
-| GMAIL_FROM | web, background | Optional override | Mail delivery policy | Keep the built-in default or set an override. |
-| INBOUND_ADDRESSES | web, background | Optional override | Mail delivery policy | Keep the built-in default or set an override. |
-| LEADS_DIGEST_TO | web, background | Optional override | Mail delivery policy | Keep the built-in default or set an override. |
 | KALMEX_APP_UPDATE_URL | web | Optional override | Client version policy | Keep the built-in default or set an override. |
 | KALMEX_MIN_APP_VERSION | web | Optional override | Client version policy | Keep the built-in default or set an override. |
 | KALMEX_LATEST_APP_VERSION | web | Optional override | Client version policy | Keep the built-in default or set an override. |
-| KALMEX_MOBILE_APP_PLAN | web | Optional override | Client version policy | Keep the built-in default or set an override. |
 | KALMEX_MIN_APP_VERSION_WEB | web | Optional override | Client version policy | Keep the built-in default or set an override. |
 | KALMEX_MIN_APP_VERSION_IOS | web | Optional override | Client version policy | Keep the built-in default or set an override. |
 | KALMEX_MIN_APP_VERSION_ANDROID | web | Optional override | Client version policy | Keep the built-in default or set an override. |
@@ -78,8 +74,6 @@ Optional overrides use the product default when absent. An optional feature with
 | SITE_ORIGINS | web | Optional override | Server access and security policy | Keep the built-in default or set an override. |
 | KALMEX_TRUST_PROXY | web | Optional override | Server access and security policy | Keep the built-in default or set an override. |
 | ADMIN_TOKEN | web | Optional override | Server access and security policy | Keep the built-in default or set an override. |
-| KALMEX_GATE_SECRET | web | Optional override | Server access and security policy | Keep the built-in default or set an override. |
-| KALMEX_STAGING_GATE_TOKEN | web | Optional override | Server access and security policy | Keep the built-in default or set an override. |
 | KALMEX_RATE_PLAN | web | Optional override | Server access and security policy | Keep the built-in default or set an override. |
 | KALMEX_RATE_LIMITS | web | Optional override | Server access and security policy | Keep the built-in default or set an override. |
 | KALMEX_BACKUP_INTERVAL_HOURS | web | Optional override | Server access and security policy | Keep the built-in default or set an override. |
@@ -110,8 +104,6 @@ Optional overrides use the product default when absent. An optional feature with
 | KALMEX_SELF_HOSTED_LOCAL_MODELS | web, background | Optional override | Runtime and logging | Keep the built-in default or set an override. |
 | KALMEX_FIGURE_SECRET | web, background | Optional override | Signing with a separate key | Keep the built-in default or set an override. |
 | KALMEX_LINK_SECRET | web, background | Optional override | Signing with a separate key | Keep the built-in default or set an override. |
-| KALMEX_AGENT_TURN_MAX_CALLS | web, background | Optional override | Usage and cost policy | Keep the built-in default or set an override. |
-| KALMEX_CONVERSATION_TURN_BUDGET_USD | web, background | Optional override | Usage and cost policy | Keep the built-in default or set an override. |
 | KALMEX_MONTHLY_AI_BUDGET_USD | web, background | Optional override | Usage and cost policy | Keep the built-in default or set an override. |
 | KALMEX_USAGE_METER | web, background | Optional override | Usage and cost policy | Keep the built-in default or set an override. |
 | KALMEX_USAGE_PROVIDER_HOSTS | web, background | Optional override | Usage and cost policy | Keep the built-in default or set an override. |

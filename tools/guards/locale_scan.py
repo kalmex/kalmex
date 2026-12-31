@@ -67,10 +67,10 @@ PATTERNS = {
     'hebrew_month': re.compile('(?<![א-ת])(?:' + '|'.join(HEBREW_MONTHS) + ')(?![א-ת])'),
 }
 DEFAULTS_TABLE = {'backend/services/locale_defaults.py': 'the defaults table',
-                  'frontend/src/shell/workspace/regions.js': "the app shell's country table (build S03): the locale, currency "
+                  'frontend/src/shell/workspace/regions.js': "the app shell's country table: the locale, currency "
                                                              'and zone a sign-up country suggests, and the zones that guess it',
-                  'frontend/src/shell/i18n/locales/en.json': 'the city names of every zone in the country table (zone.<zone> keys, feedback item 25)',
-                  'frontend/src/shell/i18n/locales/he.json': 'the city names of every zone in the country table (zone.<zone> keys, feedback item 25)',
+                  'frontend/src/shell/i18n/locales/en.json': 'the city names of every zone in the country table (zone.<zone> keys)',
+                  'frontend/src/shell/i18n/locales/he.json': 'the city names of every zone in the country table (zone.<zone> keys)',
                   'backend/services/agent/source_transcription.json': 'the shape of a price with any currency sign',
                   'backend/services/brain/data/answer_rules_en.json': 'the words for units an answer rule may name',
                   'backend/services/brain/data/commitments_en.json': 'the words for money of every currency Kalmex reads',
@@ -164,7 +164,7 @@ def scan():
     return hits
 
 
-# planted examples: each must be found (the basics and the variants the S08 verification found missed),
+# planted examples: each must be found (the basics and variants that are easy to miss),
 # and the clean lines must not be
 PLANTED = {
     'basic zone': ('backend/services/x.py', "TZ = ZoneInfo('Asia/Jerusalem')"),
@@ -185,7 +185,7 @@ PLANTED = {
     'fallback market': ('frontend/src/x.jsx', "const geo = c.geo || 'Israel'"),
     'fallback language': ('backend/services/x.py', '"language": (c.get("language") or "Hebrew")'),
     'NIS in Markdown': ('backend/capabilities.md', '- the price is 50 NIS'),
-    # the second verification's five (VERIFY-2.md, item 3)
+    # the second verification's five
     'a fixed zone in minutes': ('backend/services/x.py', 'TZ = timezone(timedelta(minutes=180))'),
     'a lowercase code as Stripe writes it': ('backend/services/x.py', "price = {'currency': 'ils', 'amount': 990}"),
     'the escaped shekel sign': ('frontend/src/x.js', "const sign = '" + chr(92) + "u20aa'"),

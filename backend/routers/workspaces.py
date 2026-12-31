@@ -3,7 +3,7 @@
 One workspace per business. A person may belong to several with one login and switch between them
 on screen (POST /workspaces/switch, or the X-Kalmex-Workspace header on every call) or by a spoken
 or typed command (POST /workspaces/command). Every change goes through a database function that
-checks the caller's role with the caller's own token (supabase/migrations/20261023000000_workspaces.sql).
+checks the caller's role with the caller's own token.
 
     GET    /account/me                                   who I am, my businesses, the active one
     GET    /workspaces                                   my businesses with my role in each
@@ -50,10 +50,10 @@ class NameBody(BaseModel):
 
 
 class CreateBody(NameBody):
-    # the business named at sign-up: made once, however many tabs or retries ask (feedback item 21)
+    # the business named at sign-up: made once, however many tabs or retries ask
     first: bool = False
     """A new business, with the starting settings the web app suggests (the browser's time zone and
-    language; feature 1.3). Anything left out, or a value the backend does not know, is the neutral default
+    language). Anything left out, or a value the backend does not know, is the neutral default
     (named in the answer's `skipped`); the owner changes it later. A malformed body (a value that is not text,
     or too long) is refused with 422."""
     timezone: str | None = Field(default=None, max_length=64)
@@ -160,7 +160,7 @@ async def deleted_workspaces(who: Principal = Depends(current_principal)):
 @router.delete('/workspaces/{workspace_id}')
 async def delete_workspace(workspace_id: UUID, body: NameBody, who: Principal = Depends(current_principal)):
     """The owner deletes a business of theirs, the open one or another (the name typed as confirmation;
-    feedback item 44: deleting lives in the business switcher's list). The database checks that the
+    Deleting lives in the business switcher's list). The database checks that the
     signed-in person owns THAT business and that the name matches; every member loses the business at
     once (their sockets close on the next check)."""
     if str(workspace_id) == who.workspace_id and not who.has_role('owner'):

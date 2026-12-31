@@ -20,14 +20,11 @@ const bundle = await build({
   bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic', loader: { '.css': 'empty' },
   external: ['react', 'react/jsx-runtime', 'react-i18next'],   // the outcome words (components/ChatOutcome.jsx): keys here
   plugins: [{ name: 'fakes', setup(b) {
-    b.onResolve({ filter: /^react-dom$|^react-i18next$|\/(supabase|api|backend)$/ }, a => ({ path: a.path.split('/').pop(), namespace: 'fake' }))
+    b.onResolve({ filter: /^react-dom$|^react-i18next$/ }, a => ({ path: a.path.split('/').pop(), namespace: 'fake' }))
     b.onLoad({ filter: /.*/, namespace: 'fake' }, a => ({ contents: {
       'react-dom': 'export const createPortal = node => node',
       // the shell's words, as the app's translation function gives them
       'react-i18next': `const en = ${JSON.stringify(en)}; const t = (key, vars) => String(en[key] ?? key).replace(/{{(\\w+)}}/g, (m, k) => vars?.[k] ?? m); export const useTranslation = () => ({ t, i18n: { language: "en" } }); export const initReactI18next = { type: "3rdParty", init() {} }`,
-      supabase: 'export const supabase = {}',
-      backend: "export const BACKEND = 'https://api.kalmex.test'; export const WS_URL = 'wss://api.kalmex.test/ws/chat'",
-      api: 'export const backendJson = async () => { throw new Error("use the fake api prop") }; export const authFetch = backendJson',
     }[a.path] }))
   } }],
 })
@@ -98,7 +95,7 @@ test('a chat opens with its newest page, loads the older one, and a reply that d
   assert.match(text, /Question 2/); assert.match(text, /Answer 2/)
   assert.match(text, /This reply did not finish/)
   assert.doesNotMatch(text, new RegExp(HALF), 'the half reply is not shown at all')
-  assert.equal(buttons(ui, 'Retry').length, 0, 'History is read only: no Retry (it is retried in the chat, B1)')
+  assert.equal(buttons(ui, 'Retry').length, 0, 'History is read only: no Retry (it is retried in the chat)')
   // the older page goes in front
   await act(async () => buttons(ui, 'Load earlier messages')[0].props.onClick())
   await flush()
@@ -200,7 +197,7 @@ test('twenty result rows use one list request and no detail requests', async () 
   } finally { if (ui) await act(async () => ui.unmount()) }
 })
 
-// S18 - WORK-HANDOFF-S1-FIX2 (check CHECK-S1-FIX.md M-A): a saved result shows its request's settled ledger total as
+// A saved result shows its request's settled ledger total as
 // the server reads it (services/chat_history.py _cost_of, ledger.request_cost); with no charge recorded, or one still
 // open, it shows no amount, never "$0.00 (no cost recorded)"
 for (const [basis, line] of [['none', 'no cost recorded'], ['open', 'not settled yet']]) {
@@ -243,7 +240,7 @@ test("a saved result made by a request shows that request's ledger total as the 
   } finally { if (ui) await act(async () => ui.unmount()) }
 })
 
-// S14 - CHAT-TRASH-LAND-FIX (check M2): History opens a chat through the one outcome (lib/chatOutcome.js) and draws a
+// History opens a chat through the one outcome (lib/chatOutcome.js) and draws a
 // gone chat only with ChatOutcome: in my trash with Restore (Restore opens it), or not found with no Restore
 for (const [state, restorable] of [['trashed', true], ['not_found', false]]) {
   test(`a chat that cannot be opened (${state}) shows the one outcome line${restorable ? ' with Restore' : ''}`, async () => {
@@ -274,7 +271,7 @@ for (const [state, restorable] of [['trashed', true], ['not_found', false]]) {
   })
 }
 
-// S14 - CHAT-TRASH-LAND-FIX (check M3): a saved Result that cannot be given (its chat in the trash, another business,
+// A saved Result that cannot be given (its chat in the trash, another business,
 // no such Result) shows the one outcome line, the same for everyone, with a way to the Trash; never the server's words
 test('a saved Result that cannot be given shows the one unavailable line with Open Trash', async () => {
   const { HistoryScreen } = load('?tab=results')
@@ -299,7 +296,7 @@ test('a saved Result that cannot be given shows the one unavailable line with Op
   assert.equal(trash, 1)
 })
 
-// CHECK-S1 High 3: the lists computed the shared refusal line and then drew "Could not load. Try again." instead.
+// The lists computed the shared refusal line and then drew "Could not load. Try again." instead.
 // Every way a list request can fail draws the line the shared selection chose, with its Try again.
 const RAW = 'raw-server-words@example.test'
 const transports = {

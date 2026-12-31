@@ -1,5 +1,5 @@
 {
-  "about": "The words of the business context (services/business_context.py) the model reads: English only until the language system (owner, 13 Nov).",
+  "about": "The words of the business context (services/business_context.py) the model reads: English only until the language system.",
   "unavailable": "The business's settings could not be read for this request: its country, currency, city and the rest are unknown, not defaults.",
   "zone_unread": "a stand-in clock: the business's settings could not be read",
   "zone_not_set": "a stand-in clock: the business never set its region; offer to set it in Settings, Region",

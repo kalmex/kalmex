@@ -213,7 +213,7 @@ class Writer:
             return
         if (self.origin == 'person' and not self.regenerate and can.asks_google_search(self.message)
                 and await asyncio.to_thread(can.google_alone, self.ctx.workspace_id)):
-            # Google's rules, in Kalmex's own words: a model told them as if Kalmex could not do it (owner's test, 27 Dec 2026)
+            # Google's rules, in Kalmex's own words: a model told them as if Kalmex could not do it (seen in use, 27 Dec 2026)
             ctx = self.ctx
             ctx.link(can.GOOGLE_TERMS, "Google's terms for its search")
             if not await self._commit(words('search.google.why')):
@@ -341,7 +341,7 @@ class Writer:
             return None
         if self.ctx.thinks_with == 'local' or shows_picture(self.ctx):
             # A later message can still change work that goes on. A picture that is made is done, and a small model answers the
-            # later message here as well: "wow" got a reply under the picture and one of its own (owner's test, 27 Dec 2026)
+            # later message here as well: "wow" got a reply under the picture and one of its own (seen in use, 27 Dec 2026)
             return None
         self.newer = False
         try:

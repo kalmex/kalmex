@@ -1,5 +1,5 @@
 @import "./glass-voice.css";
-/* Approved rounded glass (chat-orb mock, rules .lit and .lit::before). Used explicitly by chat surfaces only.
+/* Approved rounded glass. Used explicitly by chat surfaces only.
    Colours, blur and radii come from tokens.css; this file only arranges them.
 
    The light from the orb. The HUD root carries the orb's state once per change (data-k-light); each panel

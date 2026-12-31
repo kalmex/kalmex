@@ -10,7 +10,7 @@
 import { refusal } from '../shell/backend/refusal.js'
 import { toastRefusal } from '../shell/ui/refusal.jsx'
 import './hud.css'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { usePlaces } from '../shell/places/Places.jsx'
@@ -28,6 +28,7 @@ import { c, a } from './tokens.js'
 import { useActivity, setActivity, resetActivity, pillState } from './activity.js'
 import { FRONT_DESIGN_DEFAULTS } from './orb/frontDesign.js'
 import KalmexOrb from './orb/KalmexOrb.jsx'
+import OrbCore from './orb/OrbCore.jsx'
 import { useOrbPhase } from './orb/useOrbPhase.js'
 import { useOrbLight } from './orb/useOrbLight.js'
 import { orbWord, ringWord } from './orb/orbWords.js'
@@ -35,7 +36,7 @@ import OrbStatusBar from './orb/OrbStatusBar.jsx'
 import HudLamp, { ICON } from './HudLamp.jsx'
 import HudCorner, { HudTopCorner } from './HudCorner.jsx'
 import ThinkingIndicator from './ThinkingIndicator.jsx'
-// the one chat screen (chat screen slice 1): the approved design, fed only by the agent runtime; no switch
+// the one chat screen: the approved design, fed only by the agent runtime; no switch
 import { ChatScreen } from './chat2/ChatScreen.jsx'
 import { useChatRuntime } from './chat2/useChatRuntime.js'
 import { columnRows } from './chat2/requestState.js'
@@ -54,9 +55,6 @@ import EntranceSequence from './entrance/EntranceSequence.jsx'
 import { entranceArmed } from './entrance/entrance.js'
 import { releaseOrbBridge } from './entrance/orbBridge.js'
 import { useEntranceSystemCheck } from './entrance/useEntranceSystemCheck.js'
-
-// three.js and the bloom load with the orb, after the rest of the screen
-const KalmexCore3D = lazy(() => import('./orb/KalmexCore3D.jsx'))
 
 // The full-screen 3D glow is decoration on its own layer. It mounts once the page is idle, so the first
 // clicks on the screen's controls are never held up by its loading and first frame, and not at all where
@@ -153,7 +151,7 @@ export default function HudScreen({ chat = false }) {
     onStatus: chatOpen ? undefined : setCheckStatus,
     ready: !entrance, backend, personId: user?.id, workspaceId: workspace?.id, people, open,
   })
-  // the quiet line names the model a new chat's replies run on (GET /models, the one setting's reader; S10 - M4)
+  // the quiet line names the model a new chat's replies run on (GET /models, the one setting's reader)
   // (read here: the shared hook reads only for an open chat, and a new chat has none yet)
   const [modelView, setModelView] = useState(null)
   const [modelStamp, setModelStamp] = useState(0)      // bumped at once by every change of model, key or state (kalmex-ai-changed)
@@ -177,7 +175,7 @@ export default function HudScreen({ chat = false }) {
   useOrbLight(orbPhase.phase)
   const glow = useGlowWhenIdle(entrance === 'hold')
   const aiKey = lineKey(aiState)
-  // the check of the person's model (S10.33 E8): its result is a notice with a button that opens it, until it was opened
+  // the check of the person's model: its result is a notice with a button that opens it, until it was opened
   const [seenCheck, setSeenCheck] = useState(readSeen)
   const check = aiState && aiState.check ? aiState.check : null
   const checkNews = !!check && (check.phase === 'running' || unseen(check, seenCheck))
@@ -227,7 +225,7 @@ export default function HudScreen({ chat = false }) {
   }
   const newChat = async () => { if (await startChat() && (!chatOpen || people)) leaveTo('/chat') }
   const openChat = (cid, rid) => { rt.actions.openChat(cid, rid); leaveTo('/chat') }
-  // Name this chat: a small dialog (S14 round 8; it used to answer "not connected")
+  // Name this chat: a small dialog
   const [naming, setNaming] = useState(false)
   const [named, setNamed] = useState(false)          // the chat's name really saved: the done light shows for a few seconds
   useEffect(() => { if (!named) return undefined; const id = setTimeout(() => setNamed(false), 6000); return () => clearTimeout(id) }, [named])
@@ -297,12 +295,9 @@ export default function HudScreen({ chat = false }) {
 
       {/* KALMEX CORE - cyan particles, always full-screen; the ball moves to the ring in 3D */}
       {glow ? (
-        <Suspense fallback={null}>
-          <div aria-hidden="true" data-entrance-part="core" style={{ position: 'fixed', inset: 0, zIndex: 15, pointerEvents: 'none' }}>
-            <KalmexCore3D state={orbPhase.phase} docked={chatOpen} still={reduceMotion}
-              boil={entrance === 'run'} />
-          </div>
-        </Suspense>
+        <div aria-hidden="true" data-entrance-part="core" style={{ position: 'fixed', inset: 0, zIndex: 15, pointerEvents: 'none' }}>
+          <OrbCore state={orbPhase.phase} docked={chatOpen} still={reduceMotion} boil={entrance === 'run'} />
+        </div>
       ) : null}
 
       {/* Status bar - main mode only */}

@@ -127,6 +127,3 @@ def test_an_internal_name_stays_and_is_only_recorded():
     got = ladder.check_reply('I used search_email for that.', ladder.Scope())
     assert got.said == ['I used search_email for that.'] and got.step.lines == []
     assert {'kind': 'internal', 'code': 'internal_name'} in got.step.notes
-
-
-# ------------------------------------------------------------------ what goes into a work or a record is no reply

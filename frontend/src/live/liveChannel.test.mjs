@@ -1,19 +1,19 @@
-// The web reader of the live channel (S123 - LIVE-L3, live channel design Part 6, L3, acceptance 5 to 8): one line per
+// The web reader of the live channel: one line per
 // browser for a person in a business, the cursor per person and business, reads folded per screen, the visibility and
 // network rules, and one line shared by the tabs of a browser. Fakes only (liveFakes.mjs): no backend, no browser.
-//
 // Run:  node src/live/liveChannel.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createLiveReader, cursorOf, GATHER_MS, HIDDEN_MS, LEADER_QUIET_MS, SPACING_MS, LIVE_PATH } from './liveChannel.js'
+import { createLiveReader, cursorKey, GATHER_MS, HIDDEN_MS, LEADER_QUIET_MS, SPACING_MS, LIVE_PATH } from './liveChannel.js'
 import { fakeBackend, fakeBrowser, fakeClock, fakePage, flush } from './liveFakes.mjs'
 
 const PERSON = '00000000-0000-4000-8000-0000000000a1'
 const BIZ_A = '00000000-0000-4000-8000-0000000000b1'
 const BIZ_B = '00000000-0000-4000-8000-0000000000b2'
+const cursorOf = (person, business, store) => store.get(cursorKey(person, business))
 
 function setup({ person = PERSON, business = BIZ_A, cursors = new Map(), page = fakePage(), clock = fakeClock(), backend = fakeBackend(), browser = null } = {}) {
   const env = { document: page.document, target: page.target, navigator: { ...(browser ? { locks: browser.locks } : {}), get onLine() { return page.navigator.onLine } },
@@ -73,7 +73,7 @@ test('frames: ready sets the cursor of a line without one, and every mounted scr
   reader.stop()
 })
 
-test('L3 case 8: 50 notes of one kind in 1 s give at most 4 reads of a screen, and the last note is read', async () => {
+test('50 notes of one kind in 1 s give at most 4 reads of a screen, and the last note is read', async () => {
   const { reader, backend, clock } = setup()
   const s = screen(clock, 40)
   const times = []
@@ -96,7 +96,7 @@ test('L3 case 8: 50 notes of one kind in 1 s give at most 4 reads of a screen, a
   reader.stop()
 })
 
-test('L3 case 8: a note during a read gives exactly one more read after it', async () => {
+test('a note during a read gives exactly one more read after it', async () => {
   const { reader, backend, clock } = setup()
   const s = screen(clock, 500)
   reader.subscribe(['costs.charges'], s.read)
@@ -115,7 +115,7 @@ test('L3 case 8: a note during a read gives exactly one more read after it', asy
   reader.stop()
 })
 
-test('L3 case 7: the cursor is per person and business; another business connects from now, never with the first one\'s cursor', async () => {
+test('the cursor is per person and business; another business connects from now, never with the first one\'s cursor', async () => {
   const cursors = new Map()
   const clock = fakeClock()
   const a = setup({ cursors, clock })
@@ -146,7 +146,7 @@ test('L3 case 7: the cursor is per person and business; another business connect
   back.reader.stop()
 })
 
-test('L3 case 7: once stopped (a business switch, a sign-out), the line is closed and no screen reads again', async () => {
+test('once stopped (a business switch, a sign-out), the line is closed and no screen reads again', async () => {
   const { reader, backend, clock } = setup()
   const s = screen(clock)
   reader.subscribe(['chats.chats'], s.read)
@@ -162,7 +162,7 @@ test('L3 case 7: once stopped (a business switch, a sign-out), the line is close
   assert.equal(reader.status().stopped, true)
 })
 
-test('L3 case 5: hidden 5 minutes the line closes; visible again, one reconnect from the cursor and only what changed is read', async () => {
+test('hidden 5 minutes the line closes; visible again, one reconnect from the cursor and only what changed is read', async () => {
   const { reader, backend, clock, page } = setup()
   const chats = screen(clock), usage = screen(clock), agent = screen(clock)
   reader.subscribe(['chats.chats'], chats.read)
@@ -192,7 +192,7 @@ test('L3 case 5: hidden 5 minutes the line closes; visible again, one reconnect 
   reader.stop()
 })
 
-test('L3 case 5: a phone back from a short sleep on a silent line connects again at once', async () => {
+test('a phone back from a short sleep on a silent line connects again at once', async () => {
   const { reader, backend, clock, page } = setup()
   await clock.advance(0)
   latest(backend).send({ type: 'ready', after: 1 })
@@ -206,7 +206,7 @@ test('L3 case 5: a phone back from a short sleep on a silent line connects again
   reader.stop()
 })
 
-test('L3 case 6: offline nothing is tried; online one reconnect from the cursor; a reset makes every subscriber read once', async () => {
+test('offline the server is tried and the line waits when it is gone; online one reconnect from the cursor; a reset makes every subscriber read once', async () => {
   const { reader, backend, clock, page } = setup()
   const chats = screen(clock), usage = screen(clock)
   reader.subscribe(['chats.chats'], chats.read)
@@ -215,11 +215,15 @@ test('L3 case 6: offline nothing is tried; online one reconnect from the cursor;
   latest(backend).send({ type: 'ready', after: 20 })
   await clock.advance(SPACING_MS)
   chats.reads = usage.reads = 0                    // the first line had no cursor: each read once at its ready
+  backend.gone = true
   page.offline()
   await clock.advance(10)
   assert.equal(backend.open().length, 0, 'offline: the line is closed')
+  assert.equal(backend.tries, 2, 'and the server is tried at once')
   await clock.advance(2 * 60 * 1000)
-  assert.equal(backend.lines.length, 1, 'nothing tried while offline')
+  assert.ok(backend.tries > 3 && backend.tries < 12, `it is tried again with the back-off (${backend.tries})`)
+  assert.equal(backend.lines.length, 1)
+  backend.gone = false
   page.online()
   await clock.advance(10)
   assert.equal(backend.lines.length, 2, 'online: one reconnect at once')
@@ -229,8 +233,10 @@ test('L3 case 6: offline nothing is tried; online one reconnect from the cursor;
   await clock.advance(SPACING_MS * 4)
   assert.deepEqual([chats.reads, usage.reads], [1, 0], 'a short gap replays: the chat list catches up, nothing else reads')
   // 70 minutes away: the notes behind the cursor are gone, the server answers reset
+  backend.gone = true
   page.offline()
   await clock.advance(70 * 60 * 1000)
+  backend.gone = false
   page.online()
   await clock.advance(10)
   assert.equal(backend.lines.length, 3)
@@ -238,6 +244,27 @@ test('L3 case 6: offline nothing is tried; online one reconnect from the cursor;
   latest(backend).send({ type: 'reset', after: 40 })
   await clock.advance(SPACING_MS * 4)
   assert.deepEqual([chats.reads, usage.reads], [2, 1], 'reset: every mounted subscriber reads once')
+  reader.stop()
+})
+
+test('the browser says offline and the server answers, as one on this computer does: the line goes on and brings the next change', async () => {
+  const { reader, backend, clock, page } = setup()
+  const chats = screen(clock)
+  reader.subscribe(['chats.chats'], chats.read)
+  await clock.advance(0)
+  latest(backend).send({ type: 'ready', after: 20 })
+  await clock.advance(SPACING_MS)
+  chats.reads = 0
+  page.offline()
+  await clock.advance(10)
+  assert.equal(backend.open().length, 1, 'connected again without the internet')
+  assert.equal(latest(backend).path, `${LIVE_PATH}?after=20`)
+  latest(backend).send({ type: 'ready', after: 21 })
+  latest(backend).send({ type: 'note', seq: 21, kind: 'chats.chats', ref: null, chat: null })
+  await clock.advance(SPACING_MS * 2)
+  assert.equal(chats.reads, 1)
+  await alive(clock, backend, 60000)
+  assert.equal(backend.lines.length, 2, 'and it stays that one line')
   reader.stop()
 })
 
@@ -323,7 +350,7 @@ test('one line per browser: the tabs elect one leader, the others hear its frame
   assert.equal(backend.open().length, 0)
 })
 
-test('L3 case 5: two tabs hidden 5 minutes close the browser\'s line; both visible again, one reconnect and each reads what changed', async () => {
+test('two tabs hidden 5 minutes close the browser\'s line; both visible again, one reconnect and each reads what changed', async () => {
   const browser = fakeBrowser()
   const clock = fakeClock()
   const backend = fakeBackend()
@@ -382,11 +409,11 @@ test('a tab that slept while another kept the line reads everything once if note
   two.reader.stop()
 })
 
-// ------------------------------------------------------------------ S123 - LIVE-L3-FIX: the cursor carried as one value
-// The check of L3 (CHECK.md M1) found two ways to lose notes with no `reset`; its demonstration (demo_cursor.mjs D1, D2)
-// is these tests. The cursor moves only when a note, a reset or an `again` was applied; every new line starts from it.
+// ------------------------------------------------------------------ the cursor carried as one value
+// Two ways to lose notes with no `reset` are tested here. The cursor moves only when a note, a reset
+// or an `again` was applied; every new line starts from it.
 
-test('L3-FIX M1a: a reconnect keeps the cursor it sent until the replay is applied; a drop between ready and the replay connects again from the same cursor', async () => {
+test('a reconnect keeps the cursor it sent until the replay is applied; a drop between ready and the replay connects again from the same cursor', async () => {
   const { reader, backend, clock, cursors } = setup()
   const s = screen(clock)
   reader.subscribe(['chats.chats'], s.read)
@@ -423,7 +450,7 @@ test('L3-FIX M1a: a reconnect keeps the cursor it sent until the replay is appli
   reader.stop()
 })
 
-test('L3-FIX M1b: a tab that joins asks the leader for its cursor and takes the line over from it; a note of the hand-over gap is read', async () => {
+test('a tab that joins asks the leader for its cursor and takes the line over from it; a note of the hand-over gap is read', async () => {
   const browser = fakeBrowser(), clock = fakeClock(), backend = fakeBackend()
   const one = setup({ browser, clock, backend, cursors: new Map() })
   await clock.advance(0)
@@ -446,7 +473,7 @@ test('L3-FIX M1b: a tab that joins asks the leader for its cursor and takes the 
   two.reader.stop()
 })
 
-test('L3-FIX M1b: a tab that becomes leader with no cursor reads every mounted screen once, then follows the line', async () => {
+test('a tab that becomes leader with no cursor reads every mounted screen once, then follows the line', async () => {
   const browser = fakeBrowser(), clock = fakeClock(), backend = fakeBackend()
   const one = setup({ browser, clock, backend, cursors: new Map() })
   await clock.advance(0)
@@ -472,7 +499,7 @@ test('L3-FIX M1b: a tab that becomes leader with no cursor reads every mounted s
   two.reader.stop()
 })
 
-test('L3-FIX L1: the lock and the channel are named per person and business (kalmex-live:<person>:<business>): two people in one browser never share a line', async () => {
+test('the lock and the channel are named per person and business (kalmex-live:<person>:<business>): two people in one browser never share a line', async () => {
   const browser = fakeBrowser(), clock = fakeClock()
   const OTHER = '00000000-0000-4000-8000-0000000000a2'
   const one = setup({ browser, clock, cursors: new Map() })
@@ -494,7 +521,7 @@ test('L3-FIX L1: the lock and the channel are named per person and business (kal
   two.reader.stop()
 })
 
-test('L3-FIX L2: a leader that relays nothing for a keepalive and a margin (frozen) is taken over by a visible tab; the old leader follows', async () => {
+test('a leader that relays nothing for a keepalive and a margin (frozen) is taken over by a visible tab; the old leader follows', async () => {
   const browser = fakeBrowser(), clock = fakeClock(), backend = fakeBackend()
   const one = setup({ browser, clock, backend, cursors: new Map() })
   const two = setup({ browser, clock, backend, cursors: new Map() })

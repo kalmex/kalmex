@@ -1,9 +1,9 @@
-// The one reply dot (chat screen slice 1, DESIGN Part 3): the approved price dot (hud/chat/chat.css .chat-cost-dot)
+// The one reply dot: the price dot (hud/chat/chat.css .chat-cost-dot)
 // under a reply, drawn when the stream gives a reason (why this model), a cost or a lookup. Inside its popover:
 // the models that answered and what the request cost, from the ledger: `costOf` (requestState.js), the SETTLED LEDGER
-// TOTAL of the whole request, the conversation's charges and its work's (S18 - WORK-HANDOFF-S1-FIX M1), read through
+// TOTAL of the whole request, the conversation's charges and its work's, read through
 // the registry's costs.charges (`request.charged`, or the same read once a work answered: the same read the
-// conversation's `look` uses, so the screen and the conversation cannot disagree; S18 - REGISTRY-SLICE-1). Never a part
+// conversation's `look` uses, so the screen and the conversation cannot disagree). Never a part
 // of it: while the work runs, or a charge is open, it says not settled yet. A click, a tap or Enter opens its popover
 // with the Why words, the models, the cost and what the reply looked up ("Looked up: Costs > charges, your last
 // reply"); Escape or a click elsewhere closes it. Nothing recorded shows no cost, never $0.
@@ -31,10 +31,11 @@ export const hasDropped = (req, state) => {
 export const hasDot = (req) => !!(whyOf(req) || costOf(req) || lookupsOf(req).length || droppedOf(req).length ||
   handoverOf(req))
 
-/** A choice the reply could not use, said under it in plain words (S10 - MODEL-SELECTOR-M2-FIX; the owner's ruling of
- *  25 Nov: answer with the next model and name it under the reply): the chosen model, why, and the model that
+/** A choice the reply could not use, said under it in plain words (the next model answers and is named under the
+reply): the chosen model, why, and the model that
  *  answered, from the recorded routing. Said under the first answer it concerns, and again only when it changes
- *  (requestState.js newModelNote). `instead`: the chosen model that can not be used now, with the one press that keeps the
+ *  (requestState.js newModelNote). `instead`: the chosen model that can not be used now, with the one press that keeps
+ *  the
  *  one that answers (ChatScreen.jsx); under the person's own answers. The model names are the business's data. */
 export function DroppedLines({ req, state, instead = null }) {
   const { t } = useTranslation()
@@ -110,7 +111,7 @@ export function ReplyDot({ req, rt, backend, mine }) {
   const sources = [...new Set(looked.filter(x => x.recorded && x.item.startsWith('source.') && !x.asked?.evidence?.length).map(x => lookedUpLine(t, x)))]
   return (
     <div data-hud="reply-dot" className="hud-kit" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--k-gap-row)' }}>
-      {/* the dot is the kit's Dot (a state mark the kit declares: S28 - CHAT-EXCHANGE-WINDOW fix 2), the button is plain*/}
+      {/* the dot is the kit's Dot (a state mark the kit declares), the button is plain*/}
       <button type="button" ref={dot} className="chat-cost-dot" data-testid="chat2-why" data-reason={reason || undefined}
         data-chosen={req.routing?.chosen ?? undefined} aria-label={label} title={label} aria-expanded={open ? 'true' : 'false'}
         aria-haspopup="dialog" data-dot="kit" onClick={() => (open ? close() : setOpen(true))}><Dot tone="cyan" /></button>

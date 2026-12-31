@@ -358,8 +358,9 @@ async def closed_by_word(ctx, client) -> dict:
 
 
 async def draft_changed(ctx, draft_id: str, but: str = '') -> None:
-    """A mail was written anew: a card that still waits with its old words is closed, so nobody says yes to those (owner, 28 Dec 2026: "close the old
-    draft and open the new one"). `but`: the tool that is about to ask with the new ones, which takes the place of its own card."""
+    """A mail was written anew: a card that still waits with its old words is closed,
+    so nobody says yes to those (the old
+    draft is closed and the new one opened). `but`: the tool that is about to ask with the new ones, which takes the place of its own card."""
     for row in list(getattr(ctx, 'actions', {}).values()):
         payload = row.get('payload') or {}
         if state_of(row) == 'waiting' and payload.get('tool') != but and (payload.get('content') or {}).get('draft_id') == draft_id:
@@ -539,7 +540,7 @@ async def _create_task(ctx, content, key):
     kept = await task_fields.checked(ctx, content, content)                    # the yes may come long after the card
     content = {k: v for k, v in content.items() if k not in task_fields.FIELDS} | kept
     row = {'id': _task_id(key), 'user_id': ctx.workspace_id, 'title': str(content['title'])[:200], 'status': 'proposed',
-           'created_by': ctx.person_id, 'agent': 'kalmex', 'description': str(content.get('note') or '')[:2000],
+           'created_by': ctx.person_id, 'description': str(content.get('note') or '')[:2000],
            **_due(content, ctx.timezone)}
     try:
         await asyncio.to_thread(lambda: ctx.client.table('tasks').insert(row).execute())

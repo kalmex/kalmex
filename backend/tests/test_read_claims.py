@@ -2,7 +2,7 @@
 import pytest
 
 from services.agent.evidence import ladder, origins
-from tests.b5_fakes import tool
+from tests.chat_provider_fakes import tool
 
 URL = 'https://netray.co/chart'
 SEARCH = {'results': [{'title': 'Chart', 'url': URL, 'snippet': 'Medium: 15 %'}]}

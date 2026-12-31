@@ -1,6 +1,6 @@
 import keys from './refusalKeys.json' with { type: 'json' }
 
-// The one way a refusal reaches a screen (lines and rules slice 1). A refusal is a value of its own kind, made only
+// The one way a refusal reaches a screen. A refusal is a value of its own kind, made only
 // here: the site's own line for the error's code, else the code's line (from the catalogue refusalKeys.json), else
 // the site's own fallback line. It never reads an error's message or a server's words.
 // The display parts (shell/ui/pieces.jsx: Problems, Refusal, RefusalText, toastRefusal) draw only these values; a

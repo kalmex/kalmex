@@ -1,17 +1,16 @@
-// The B5 chat stream contract, read from its one source: docs/evidence/b5/frames.schema.json.
+// The chat stream contract, read from its one source: the frame schema.
 // A tiny validator for the schema's own small language (its `language` key); the server's twin is
-// backend/tests/b5_frames.py. Tests only: nothing here is built into the app (the app keeps its own list,
+// backend/tests/chat_frames.py. Tests only: nothing here is built into the app (the app keeps its own list,
 // requestState.js FRAME_KINDS, and a test holds the two equal).
-//
 //   kindOf(frame)                     the kind name ('text.conversation', 'drop', 'request.outcome', ...) or null
 //   problems(frame, mode)             plain problems; [] means the frame is in the contract ('sender' or 'receiver')
 //   messageKind(method, path, body)   the screen message a call is, or null
-import schema from '../../../../docs/evidence/b5/frames.schema.json' with { type: 'json' }
+import schema from '../../../../docs/contracts/chat/frames.schema.json' with { type: 'json' }
 
 export const SCHEMA = schema
 
 /** Misuses of the schema's own language: a `receiver_enum` on a field with no `enum` would widen nothing and hide a
- *  mistake, so the reader refuses to load such a schema (fix round 2). */
+ *  mistake, so the reader refuses to load such a schema. */
 export function languageProblems(node, where = 'schema') {
   if (Array.isArray(node)) return node.flatMap((item, i) => languageProblems(item, `${where}[${i}]`))
   if (!node || typeof node !== 'object') return []
@@ -26,13 +25,12 @@ export const DURABLE = SCHEMA.durable_events
 export const MESSAGES = SCHEMA.screen_messages
 export const KINDS = Object.freeze([...Object.keys(SERVER), ...Object.keys(DURABLE)])
 export const VIEWS = Object.freeze([...SCHEMA.screen_views])
-export const ORDER_RULES = Object.freeze([...SCHEMA.order_rules])
 
-// ------------------------------------------------------------------ the routes' answers (B5-OUT1, `screen_answers`)
+// ------------------------------------------------------------------ the routes' answers (`screen_answers`)
 
 const SHAPES = ['writer started', 'writer alive', 'writer null', 'object', 'other']
 
-/** Plain problems of a `screen_answers` section; the reader refuses to load a schema with any (B5-OUT1).*/
+/** Plain problems of a `screen_answers` section; the reader refuses to load a schema with any.*/
 export function answerProblems(section, messages = MESSAGES) {
   const out = []
   if (!section || typeof section !== 'object') return ['screen_answers: missing']

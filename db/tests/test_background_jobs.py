@@ -1,4 +1,4 @@
-"""Feature 1.4, the background job engine: go/no-go tests 1 to 4 on the real database, the real job
+"""The background job engine: tests on the real database, the real job
 worker process (backend/worker.py) and a fake outside provider that counts every call.
 
   1 kill mid-job       50 jobs, each with one outside action; the worker is hard-killed at random moments
@@ -13,7 +13,7 @@ worker process (backend/worker.py) and a fake outside provider that counts every
                        "failed" with the reason. A schedule due every minute while the worker is stopped
                        for 10 minutes: the missed job runs once, not 10 times.
 
-Reports: docs/evidence/s11/test-1.4-*.json (with KALMEX_EVIDENCE_DIR).
+Reports go to KALMEX_EVIDENCE_DIR when set.
 """
 from __future__ import annotations
 
@@ -28,8 +28,8 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from db.tests.s11_evidence import write
-from db.tests.s11_fakes import FakeProvider, WorkerProcess
+from db.tests.job_reports import write
+from db.tests.job_worker_fakes import FakeProvider, WorkerProcess
 
 
 @pytest.fixture(scope='module')
@@ -176,7 +176,7 @@ ZONES = ('Asia/Tokyo', 'America/New_York', 'Asia/Kolkata')
 
 def set_zone(app_stack, person, ws, name):
     """A business's own time zone, set the way the product does: its owner saves it in the workspace
-    settings (feature 1.3, PUT /workspace/settings); nothing pinned in this process."""
+    settings (PUT /workspace/settings); nothing pinned in this process."""
     r = app_stack.call('PUT', '/workspace/settings', person.token, ws, json={'timezone': name})
     assert r.status_code == 200, r.text
     from services import workspace_settings
@@ -373,7 +373,7 @@ def test_3b_quiet_hours_on_the_real_worker_in_three_time_zones(app_stack, provid
         businesses[name] = {'ws': ws, 'start': start, 'end': end, 'until': shown['quiet_until']}
         queue(conn, ws, 'test:notify', 2, context={'messages': 3})
     w = WorkerProcess(log=tmp_path / 'worker.log', KALMEX_FAKE_PROVIDER_URL=provider.url, KALMEX_WORKER_POLL_SECONDS=0.5)
-    w.args = ['--plugin', 'db.tests.s11_worker_kinds']           # every built-in kind and the dispatcher
+    w.args = ['--plugin', 'db.tests.job_worker_kinds']           # every built-in kind and the dispatcher
     workspaces = [business['ws'] for business in businesses.values()]
 
     def deliveries_committed():

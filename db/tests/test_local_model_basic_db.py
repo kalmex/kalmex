@@ -1,11 +1,10 @@
-"""S118 LOCAL-MODEL-BASIC against the real backend, PostgREST and a migration-built database (db/tests/appstack.py),
+"""The basic local model against the real backend, PostgREST and a migration-built database (db/tests/appstack.py),
 with a fake OpenAI-compatible server on 127.0.0.1 (backend/tests/local_model_fake.py) in place of a model on the
 owner's computer. Nothing is downloaded and nothing leaves the machine.
 
 1. an owner detects the server, saves the address and a model and tests it, streamed; the call is one row of the
-   real usage ledger: provider 'local', the model, the feature, units, cost 0, basis measured. Since S10 -
-   MODEL-SELECTOR-M3 no kind of work runs on a local model through a job type (the job types and POST /ai/run are
-   gone; replies on a local model wait for Kalmex's format check, local models design step 2), so Test is the one
+   real usage ledger: provider 'local', the model, the feature, units, cost 0, basis measured. No kind of work runs
+   on a local model through a job type (replies on a local model wait for Kalmex's format check), so Test is the one
    call a local model gets;
 2. the ledger down (its reservation function refused): nothing is sent to the server;
 3. without KALMEX_SELF_HOSTED_LOCAL_MODELS every local address is refused (detect, save, test, run) and the
@@ -14,7 +13,7 @@ owner's computer. Nothing is downloaded and nothing leaves the machine.
    and the picker shows them no address;
 5. another business: B's owner changing B's local model leaves A's settings untouched, and B naming A through the
    API is refused.
-Fix round 3 (owner rule 4, a computer serves only the person who set it up): 9. every other role, through the API
+A computer serves only the person who set it up: 9. every other role, through the API
 and straight on the database with their own token, cannot read, test, change or use the owner's local model, and
 their requests run on the normal route as if no local model existed; 10. the new table's migration under the guard.
 """
@@ -28,7 +27,7 @@ def LocalModelFake(**kw):
     return Fake(**kw)
 
 pytestmark = pytest.mark.isolation
-# the routes only owners and admins reach (round 4: reading and removing one's own is every member's)
+# the routes only owners and admins reach (reading and removing one's own is every member's)
 LOCAL_ROUTES = [('PUT', '/ai/local/key', {'key': 'k'}), ('PUT', '/ai/local', {'address': 'http://127.0.0.1:9/v1'}),
                 ('POST', '/ai/local/detect', {'address': 'http://127.0.0.1:9/v1'}),
                 ('POST', '/ai/local/test', None)]
@@ -196,13 +195,13 @@ def test_5_another_business_is_untouched(world, self_hosted):
     assert a_view['model'] == 'local:qwen3:8b'
 
 
-# ------------------------------------------------------------------ round 2
+# ------------------------------------------------------------------ model settings and the card
 
 @pytest.mark.needs_source('tools/release/migration_guard.py')
 @pytest.mark.parametrize('released', [False, True])
 def test_8_the_migration_guard_on_the_request_log_widening(cluster, monkeypatch, released):
     """Before the first release: an advisory baseline finding. After it: a review-kind finding ("only adds allowed
-    text choices"), held for the owner because docs/RELEASES.md lists the file; the repository check passes it, a
+    text choices"), held for the owner because the list of releases names the file; the repository check passes it, a
     deploy refuses it until the file carries its reviewed mark."""
     import uuid
     from pathlib import Path
@@ -228,7 +227,7 @@ def test_8_the_migration_guard_on_the_request_log_widening(cluster, monkeypatch,
     assert any('BASELINE' in line for line in lines) is (not released)
 
 
-# ------------------------------------------------------------------ fix round 3: owner rule 4
+# ------------------------------------------------------------------ a computer serves only the person who set it up
 
 def rest(s, method, path, token=None, **kw):
     """PostgREST straight, with a person's own token (or none: signed out)."""
@@ -240,7 +239,7 @@ def rest(s, method, path, token=None, **kw):
 
 
 def test_9_only_the_person_who_set_it_up(world, self_hosted):
-    """Owner rule 4 for every other role: the second admin, a member, the owner of another business, a person of no
+    """The rule for every other role: the second admin, a member, the owner of another business, a person of no
     business and a signed-out caller. Through the API and straight on the database with their own token."""
     from db.tests.ai_router_fakes import FakeProviders
     s, owner, ws = world['s'], world['a'], world['wa']
@@ -346,7 +345,7 @@ def test_10_the_migration_guard_on_the_new_table(cluster, monkeypatch, released)
     assert guard.report(results, log=lambda *_: None, held_ok=False)
 
 
-# ------------------------------------------------------------------ round 4: the role on every request, the key
+# ------------------------------------------------------------------ The role on every request, the key
 
 def set_role(s, ws, person, role):
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
@@ -355,7 +354,7 @@ def set_role(s, ws, person, role):
 
 
 def test_11_a_demoted_person_keeps_the_row_and_it_serves_nothing(world, self_hosted):
-    """Owner rule 4, round 4: the role is checked on every request where the local route is decided."""
+    """The role is checked on every request where the local route is decided."""
     from db.tests.ai_router_fakes import FakeProviders
     s, ws, admin2 = world['s'], world['wa'], world['admin2']
     with LocalModelFake() as fake, FakeProviders().installed():
@@ -499,10 +498,10 @@ def test_13_the_migration_guard_on_the_key_table(cluster, monkeypatch, released)
     assert guard.report(results, log=lambda *_: None, held_ok=False)
 
 
-# ------------------------------------------------------------------ round 5: the rows go with their person and model
+# ------------------------------------------------------------------ The rows go with their person and model
 
 def new_admin(world):
-    """A fresh admin of business A (each round 5 test its own person, so no test leans on another's rows)."""
+    """A fresh admin of business A (each test below its own person, so no test leans on another's rows)."""
     s, ws = world['s'], world['wa']
     who = s.sign_up()
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
@@ -525,7 +524,7 @@ def set_up_with_key(s, ws, who, fake, key):
 
 
 def test_14_a_person_who_leaves_the_business_loses_the_row_and_the_key(world, self_hosted):
-    """K11: the local model row hangs on the membership; leaving the business takes the row and its key."""
+    """The local model row hangs on the membership; leaving the business takes the row and its key."""
     s, ws = world['s'], world['wa']
     who = new_admin(world)
     with LocalModelFake() as fake:
@@ -538,7 +537,7 @@ def test_14_a_person_who_leaves_the_business_loses_the_row_and_the_key(world, se
 
 
 def test_15_removing_the_model_removes_its_key(world, self_hosted):
-    """K12: Remove takes the key with the model (no key row left behind)."""
+    """Remove takes the key with the model (no key row left behind)."""
     s, ws = world['s'], world['wa']
     who = new_admin(world)
     with LocalModelFake() as fake:
@@ -549,8 +548,49 @@ def test_15_removing_the_model_removes_its_key(world, self_hosted):
     assert key_rows(s, ws, who.user_id) == []
 
 
+def test_15b_another_address_never_gets_the_key_of_the_first_and_only_a_server_that_wants_one_asks(world, self_hosted):
+    """A key was given for one server. With another address it is gone before the first call goes there: not when the models are
+    looked up, not at Test, not later. A server that wants its own key says so, and gets that one alone."""
+    from services.ai import local_models
+    s, ws, who = world['s'], world['wa'], new_admin(world)
+    first_key, second_key = 'kx-first-server-7d1e', 'kx-second-server-9a40'
+
+    def call(method, path, **body):
+        r = s.call(method, path, who.token, ws, **({'json': body} if body else {}))
+        assert first_key not in r.text and second_key not in r.text, r.text
+        return r
+    with LocalModelFake(key=first_key) as first, LocalModelFake() as open_one, LocalModelFake(key=second_key, lists_openly=False, ollama=False) as locked:
+        # the first server lists its models to everybody and answers nobody without its key: Test says so
+        call('PUT', '/ai/local', address=first.base_url, model='local:qwen3:8b')
+        assert (r := call('POST', '/ai/local/test')).status_code == 409 and r.json()['code'] == 'key_wanted', r.text
+        assert call('PUT', '/ai/local/key', key=first_key).json()['key_set'] is True
+        assert call('POST', '/ai/local/test').status_code == 200
+        # the same address again keeps it
+        assert call('PUT', '/ai/local', address=first.base_url, model='local:mistral:latest').json()['key_set'] is True
+
+        assert call('POST', '/ai/local/detect', address=open_one.base_url).json()['state'] == 'found'
+        r = call('PUT', '/ai/local', address=open_one.base_url, model='local:qwen3:8b')
+        assert r.status_code == 200 and r.json()['key_set'] is False and key_rows(s, ws, who.user_id) == [], r.text
+        assert call('POST', '/ai/local/test').status_code == 200 and open_one.chats and open_one.keys == []
+
+        # a server that does not even list its models: "found nothing" was said of it, though it answers
+        assert call('POST', '/ai/local/detect', address=locked.base_url).json()['code'] == 'key_wanted'
+        assert call('PUT', '/ai/local', address=locked.base_url, model='local:qwen3:8b').json()['code'] == 'key_wanted'
+        assert call('POST', '/ai/local/detect', address=locked.base_url, key='wrong').json()['code'] == 'key_wrong'
+        assert call('GET', '/ai/local').json()['address'] == open_one.base_url                # nothing was changed until it opened
+        assert call('POST', '/ai/local/detect', address=locked.base_url, key=second_key).json()['state'] == 'found'
+        r = call('PUT', '/ai/local', address=locked.base_url, model='local:qwen3:8b', key=second_key)
+        assert r.status_code == 200 and r.json()['key_set'] is True, r.text
+        local_models.forget_facts()
+        assert call('POST', '/ai/local/test').status_code == 200 and call('PUT', '/ai/local/switch', chat_on=True).status_code == 200
+        assert first_key not in str(open_one.keys + locked.keys) and second_key not in str(first.keys + open_one.keys)
+        # back to the first: its key is asked for again
+        assert call('PUT', '/ai/local', address=first.base_url, model='local:qwen3:8b').json()['key_set'] is False
+        assert call('POST', '/ai/local/test').json()['code'] == 'key_wanted' and second_key not in str(first.keys)
+
+
 def test_16_a_sealed_key_opens_only_for_its_own_person(world, self_hosted):
-    """K06: the sealed key is bound to its person: a copy of one person's sealed row under another person of the same
+    """The sealed key is bound to its person: a copy of one person's sealed row under another person of the same
     business does not open, so the second person's call never carries the first person's key."""
     s, ws = world['s'], world['wa']
     first, second = new_admin(world), new_admin(world)
@@ -573,7 +613,7 @@ def test_16_a_sealed_key_opens_only_for_its_own_person(world, self_hosted):
 
 
 def test_17_only_owners_and_admins_may_write_a_key_row(world, self_hosted):
-    """K05: the key insert rule is not open to every member. A demoted person keeps their model row, and the
+    """The key insert rule is not open to every member. A demoted person keeps their model row, and the
     database still refuses them a new key row (straight on PostgREST with their own token)."""
     s, ws = world['s'], world['wa']
     who = new_admin(world)
@@ -595,7 +635,7 @@ def test_17_only_owners_and_admins_may_write_a_key_row(world, self_hosted):
 
 
 def test_11_the_running_check_column_is_the_persons_own_and_only_a_small_object(world):
-    """S10.33 E8 (migration 20261215230000): check_run says which check is running. Only the owner of the row writes it,
+    """Migration 20261215230000: check_run says which check is running. Only the owner of the row writes it,
     and only a small JSON object; nobody else reads or changes it, and signed out nothing."""
     s, ws, owner = world['s'], world['wa'], world['a']
     mine = f'kalmex_local_models?user_id=eq.{ws}&person_id=eq.{owner.user_id}'

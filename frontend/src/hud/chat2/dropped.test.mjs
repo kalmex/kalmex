@@ -1,4 +1,4 @@
-// S10 - MODEL-SELECTOR-M2-FIX: a pick that was not used is said under the reply. The conversation records every
+// A pick that was not used is said under the reply. The conversation records every
 // choice it skipped (`routing.dropped`: the layer, the model, why); the one chat screen says each under the reply in
 // plain words (models.line.dropped with the reason's own line and the model that answered), read from the recorded
 // routing only. Each reason has its test; a screen that stops drawing the line turns them red.

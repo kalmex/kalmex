@@ -72,39 +72,28 @@ def test_400_requests_read_in_order_from_database(team):
         print(f"400 requests through DbRecord and PostgREST, median {median:.2f} ms, n={len(timings)}")
         assert median <= 150
 
-def summary_op(conn, workspace, chat, op, ticket, **data):
-    return call(conn, "kalmex_chat_summary_write", workspace, chat, op, str(ticket), data)
+def saved_summary(conn, chat, seq, notes, quote):
+    """The summary an earlier version of Kalmex saved for this chat up to `seq`, as its row holds it."""
+    conn.execute("""
+        update public.kalmex_chat_directory set summary = %s, summary_status = 'ready', summary_upto_seq = %s,
+          summary_figures = jsonb_build_array(jsonb_build_object('seq', %s::bigint, 'quote', %s::text)),
+          summary_model = 'test', summarized_at = now()
+        where id = %s
+    """, (f"{notes}\n{quote} [#{seq}]", seq, seq, quote, chat))
 
 
-
-
-def test_summary_claim_is_exclusive_and_forget_invalidates_in_flight_save(team):
-    stack, workspace, owner = team["s"], team["ws"], team["owner"]
-    chat = new_chat(stack, owner, workspace)
-    with db(stack) as conn:
-        first, _ = begin(conn, owner, workspace, chat, "The wedding cake is 450")
-        with as_person(conn, owner, workspace):
-            call(conn, "kalmex_request_answer", workspace, first, {"kind": "answer", "text": "Saved"})
-            one, two = uuid.uuid4(), uuid.uuid4()
-            assert summary_op(conn, workspace, chat, "claim", one, upto=1, tokens=32000, growth=4000)
-            assert not summary_op(conn, workspace, chat, "claim", two, upto=1, tokens=32000, growth=4000)
-            assert summary_op(conn, workspace, chat, "attempt", one)
-        forget = uuid.uuid4()
-        conn.execute("""
-            insert into kalmex_private.forgets (id, user_id, person_id, roots, facts, first_stated_at)
-            values (%s, %s, %s, '{}', '{}', now())
-        """, (forget, workspace, owner.user_id))
-        conn.execute("""
-            insert into kalmex_private.model_hidden (forget_id, user_id, conversation_id, reader_id, reader, rule)
-            values (%s, %s, %s, %s, 'request', 'R1')
-        """, (forget, workspace, chat, first))
-        conn.execute("update kalmex_private.forgets set state='done' where id=%s", (forget,))
-        with as_person(conn, owner, workspace):
-            assert not summary_op(conn, workspace, chat, "save", one, notes="Cake discussed",
-                                  figures=[{"seq": 1, "quote": "The wedding cake is 450"}], model="test")
-            context = call(conn, "kalmex_chat_context", workspace, chat)
-            assert context.get("summary") is None and context["summarizing"] is False
-            assert not summary_op(conn, workspace, chat, "attempt", one)
+def forget_request(conn, team, chat, rid):
+    """A forget that hides this request from the model, begun and not yet done."""
+    forget = uuid.uuid4()
+    conn.execute("""
+        insert into kalmex_private.forgets (id, user_id, person_id, roots, facts, first_stated_at)
+        values (%s, %s, %s, '{}', '{}', now())
+    """, (forget, team["ws"], team["owner"].user_id))
+    conn.execute("""
+        insert into kalmex_private.model_hidden (forget_id, user_id, conversation_id, reader_id, reader, rule)
+        values (%s, %s, %s, %s, 'request', 'R1')
+    """, (forget, team["ws"], chat, rid))
+    return forget
 
 
 def finished_exchange(conn, team, chat, message):
@@ -114,19 +103,30 @@ def finished_exchange(conn, team, chat, message):
     return rid, begun["seq"]
 
 
+def test_forget_ends_a_summary_in_flight(team):
+    stack, workspace, owner = team["s"], team["ws"], team["owner"]
+    chat = new_chat(stack, owner, workspace)
+    with db(stack) as conn:
+        first, seq = finished_exchange(conn, team, chat, "The wedding cake is 450")
+        conn.execute("update public.kalmex_chat_directory set summary_ticket = %s, summary_pending_upto = %s, "
+                     "summary_expires_at = now() + interval '10 minutes' where id = %s", (uuid.uuid4(), seq, chat))
+        with as_person(conn, owner, workspace):
+            assert call(conn, "kalmex_chat_context", workspace, chat)["summarizing"] is True
+        conn.execute("update kalmex_private.forgets set state='done' where id=%s",
+                     (forget_request(conn, team, chat, first),))
+        with as_person(conn, owner, workspace):
+            context = call(conn, "kalmex_chat_context", workspace, chat)
+            assert context.get("summary") is None and context["summarizing"] is False
+        assert conn.execute("select summary_ticket, summary_pending_upto from public.kalmex_chat_directory where id=%s",
+                            (chat,)).fetchone() == (None, None)
+
+
 def test_saved_summary_is_shared_read_only_and_hidden_atomically_on_forget(team):
     stack, workspace, owner, member = (team[k] for k in ("s", "ws", "owner", "member"))
     chat = new_chat(stack, owner, workspace)
     with db(stack) as conn:
         rid, seq = finished_exchange(conn, team, chat, "The wedding cake is 450")
-        with as_person(conn, owner, workspace):
-            ticket = uuid.uuid4()
-            assert summary_op(conn, workspace, chat, "claim", ticket, upto=seq, tokens=32000, growth=4000)
-            assert summary_op(conn, workspace, chat, "attempt", ticket)
-            assert not summary_op(conn, workspace, chat, "save", ticket, notes="Cake discussed",
-                                  figures=[{"seq": seq, "quote": "The birthday cake is 450"}], model="test")
-            assert summary_op(conn, workspace, chat, "save", ticket, notes="Cake discussed",
-                              figures=[{"seq": seq, "quote": "The wedding cake is 450"}], model="test")
+        saved_summary(conn, chat, seq, "Cake discussed", "The wedding cake is 450")
         with pytest.raises(psycopg.errors.InsufficientPrivilege), as_person(conn, member, workspace):
             call(conn, "kalmex_chat_context", workspace, chat)
         with as_person(conn, owner, workspace):
@@ -134,7 +134,6 @@ def test_saved_summary_is_shared_read_only_and_hidden_atomically_on_forget(team)
         with as_person(conn, member, workspace):
             context = call(conn, "kalmex_chat_context", workspace, chat)
             assert context["summarized_upto_seq"] == seq and "450" in context["summary"]
-            assert not summary_op(conn, workspace, chat, "claim", uuid.uuid4(), upto=100, tokens=32000, growth=4000)
         conn.execute(
             "insert into public.kalmex_feature_flags (key, enabled, everyone, description) "
             "values ('chat_trash', true, true, 'Local summary test') "
@@ -147,15 +146,7 @@ def test_saved_summary_is_shared_read_only_and_hidden_atomically_on_forget(team)
                 call(conn, "kalmex_chat_context", workspace, chat)
         with as_person(conn, owner, workspace):
             assert call(conn, "kalmex_chat_restore", workspace, chat)["outcome"] == "restored"
-        forget = uuid.uuid4()
-        conn.execute("""
-            insert into kalmex_private.forgets (id, user_id, person_id, roots, facts, first_stated_at)
-            values (%s,%s,%s,'{}','{}',now())
-        """, (forget, workspace, owner.user_id))
-        conn.execute("""
-            insert into kalmex_private.model_hidden (forget_id, user_id, conversation_id, reader_id, reader, rule)
-            values (%s,%s,%s,%s,'request','R1')
-        """, (forget, workspace, chat, rid))
+        forget = forget_request(conn, team, chat, rid)
         with conn.transaction():
             conn.execute("update kalmex_private.forgets set state='done' where id=%s", (forget,))
             with as_person(conn, member, workspace):
@@ -166,61 +157,19 @@ def test_saved_summary_is_shared_read_only_and_hidden_atomically_on_forget(team)
         ).fetchone() == (None, None)
 
 
-def test_summary_crash_recovers_and_exhausted_attempts_wait_until_growth(team):
-    stack, workspace, owner = (team[k] for k in ("s", "ws", "owner"))
-    chat = new_chat(stack, owner, workspace)
-    with db(stack) as conn:
-        _, seq = finished_exchange(conn, team, chat, "Keep this note")
-        first, second = uuid.uuid4(), uuid.uuid4()
-        with as_person(conn, owner, workspace):
-            assert summary_op(conn, workspace, chat, "claim", first, upto=seq, tokens=32000, growth=4000)
-            assert summary_op(conn, workspace, chat, "attempt", first)
-        conn.execute("update public.kalmex_chat_directory set summary_expires_at=now()-interval '1 sec' where id=%s",
-                     (chat,))
-        with as_person(conn, owner, workspace):
-            assert summary_op(conn, workspace, chat, "claim", second, upto=seq, tokens=32000, growth=4000)
-            assert not summary_op(conn, workspace, chat, "attempt", first)
-            assert summary_op(conn, workspace, chat, "attempt", second)
-            assert not summary_op(conn, workspace, chat, "attempt", second)
-            assert summary_op(conn, workspace, chat, "fail", second)
-            assert not summary_op(conn, workspace, chat, "claim", uuid.uuid4(), upto=seq, tokens=35999, growth=4000)
-            assert summary_op(conn, workspace, chat, "claim", uuid.uuid4(), upto=seq, tokens=36000, growth=4000)
-
-
-def test_member_removed_during_summary_cannot_finish_it(team):
-    stack, workspace = team["s"], team["ws"]
-    member = stack.sign_up()
-    with db(stack) as conn:
-        conn.execute("insert into public.workspace_members (workspace_id,user_id,role) values (%s,%s,'member')",
-                     (workspace, member.user_id))
-        chat = new_chat(stack, member, workspace)
-        _, seq = finished_exchange(conn, {**team, "owner": member}, chat, "Author's private note")
-        ticket = uuid.uuid4()
-        with as_person(conn, member, workspace):
-            assert summary_op(conn, workspace, chat, "claim", ticket, upto=seq, tokens=32000, growth=4000)
-            assert summary_op(conn, workspace, chat, "attempt", ticket)
-        conn.execute("delete from public.workspace_members where workspace_id=%s and user_id=%s",
-                     (workspace, member.user_id))
-        with pytest.raises(psycopg.errors.InsufficientPrivilege), as_person(conn, member, workspace):
-            summary_op(conn, workspace, chat, "save", ticket, notes="Private note", figures=[], model="test")
-        assert conn.execute("select summary_upto_seq from public.kalmex_chat_directory where id=%s", (chat,)).fetchone() == (None,)
-
-
 def test_correcting_saved_fact_clears_summary_without_rewriting_origins(team):
     stack, workspace, owner = (team[k] for k in ("s", "ws", "owner"))
     chat = new_chat(stack, owner, workspace)
     with db(stack) as conn:
         rid, seq = finished_exchange(conn, team, chat, "Wedding cake is 450")
-        ticket = uuid.uuid4()
         with as_person(conn, owner, workspace):
             fact = call(conn, "kalmex_fact_remember", workspace, rid, [
                 {"scope": "business", "subject": "wedding.cake", "label": "Wedding cake",
                  "value": "450", "quote": "Wedding cake is 450"},
             ])[0]["id"]
-            assert summary_op(conn, workspace, chat, "claim", ticket, upto=seq, tokens=32000, growth=4000)
-            assert summary_op(conn, workspace, chat, "attempt", ticket)
-            assert summary_op(conn, workspace, chat, "save", ticket, notes="Cake discussed",
-                              figures=[{"seq": seq, "quote": "Wedding cake is 450"}], model="test")
+        saved_summary(conn, chat, seq, "Cake discussed", "Wedding cake is 450")
+        with as_person(conn, owner, workspace):
+            assert "450" in call(conn, "kalmex_chat_context", workspace, chat)["summary"]
             call(conn, "kalmex_fact_correct", workspace, fact, "475", None, None)
             context = call(conn, "kalmex_chat_context", workspace, chat)
             assert "summary" not in context and "figures" not in context

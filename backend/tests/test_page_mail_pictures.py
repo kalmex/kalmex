@@ -1,4 +1,4 @@
-"""S18.376 parts B and C: the pictures of a web page (listed, never read by themselves) and of an e-mail (listed with
+"""The pictures of a web page (listed, never read by themselves) and of an e-mail (listed with
 the text; remote ones fetched only when one mail is read, never for a search or a list)."""
 from __future__ import annotations
 

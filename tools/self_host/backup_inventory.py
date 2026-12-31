@@ -6,6 +6,7 @@ import re
 from psycopg import sql
 
 from db.migrate import known_versions, missing_files
+from tools.recovery.backup import LEFT_OUT
 from tools.self_host import restore_messages as messages
 
 INVENTORY = 'database-inventory.json'
@@ -30,8 +31,12 @@ def tables(conn):
 
 
 def read(conn):
+    """The rows a backup holds of every table: none of one whose rows it leaves out, however many stand in it now."""
     counts = {}
     for table in sorted(tables(conn)):
+        if table in LEFT_OUT:
+            counts[table] = 0
+            continue
         query = sql.SQL('select count(*) from only {}').format(sql.Identifier(*table))
         counts[table] = conn.execute(query).fetchone()[0]
     return schemas(conn), counts
@@ -66,7 +71,7 @@ def write(path, conn):
     schema_names, counts = read(conn)
     path.write_text(json.dumps({'version': 1, 'schemas': sorted(schema_names),
                                 'tables': [[*table, count] for table, count in counts.items()],
-                                'keys': [[*table, key_digest(conn, table)] for table in counts]}),
+                                'keys': [[*table, key_digest(conn, table)] for table in counts if table not in LEFT_OUT]}),
                     encoding='utf-8')
 
 
@@ -88,7 +93,8 @@ def load(folder, manifest):
                     or not isinstance(table, str) or not table or type(count) is not int or count < 0
                     or (schema, table) in counts):
                 raise ValueError
-            counts[schema, table] = count
+            # a backup made by an earlier version counted these rows, although its archive never held them
+            counts[schema, table] = 0 if (schema, table) in LEFT_OUT else count
     except (OSError, ValueError, TypeError, KeyError):
         raise messages.BackupRefusal(messages.MANIFEST) from None
     return set(schema_names), counts

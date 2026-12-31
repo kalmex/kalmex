@@ -1,5 +1,5 @@
-"""S18.376 PICTURES, part A: the chat. Acceptance lines 1 to 5 and 7 of codex/PICTURES.md (the plumbing, the hard cases,
-the figure gate, the isolation). Not proven here: that the real models understand the pictures.
+"""Pictures in the chat: the plumbing, the hard cases,
+the figure gate, the isolation. Not proven here: that the real models understand the pictures.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def add(db, data, name='photo.jpg', ws=WS, chat=CHAT):
     return chat_pictures.add(db, ws, chat, name, data)
 
 
-# ------------------------------------------------------------------ hard cases of the upload (acceptance 2)
+# ------------------------------------------------------------------ hard cases of the upload
 
 def test_a_large_picture_is_made_smaller_and_loses_its_place_and_turns_upright():
     data = jpeg((3000, 1500), exif_orientation=6, gps=True)
@@ -119,7 +119,7 @@ def test_an_unsent_upload_can_be_taken_out_and_a_sent_one_cannot():
     assert chat_pictures.one(db, WS, CHAT, one['id']) is None and chat_pictures.one(db, WS, CHAT, two['id'])
 
 
-# ------------------------------------------------------------------ nothing crosses (acceptance 4)
+# ------------------------------------------------------------------ nothing crosses
 
 def test_a_picture_of_another_chat_or_business_cannot_be_named_or_read():
     db = FakeDb()
@@ -164,10 +164,7 @@ def test_a_stored_file_that_changed_is_never_given_out():
     assert row['id']
 
 
-# ------------------------------------------------------------------ the picture in the request (acceptance 1)
-
-
-# ------------------------------------------------------------------ the answer's figures (acceptance 3)
+# ------------------------------------------------------------------ the answer's figures
 
 def gate(agreed, own=('I bought this for my shop',), current=True, given=()):
     async def read_all():
@@ -301,7 +298,7 @@ def test_a_figure_given_elsewhere_in_the_turn_waits_for_no_read():
     assert says_in_loop(g, loop, 'You paid 360.50.') is None and calls == []
 
 
-# ------------------------------------------------------------------ through the real writer (acceptance 1, 2, 3)
+# ------------------------------------------------------------------ through the real writer
 
 
 def picture_message(w, name='card.jpg', color=(200, 30, 30), words='what is on this card?', rid=None):

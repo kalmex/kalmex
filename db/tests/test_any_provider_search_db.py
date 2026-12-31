@@ -1,4 +1,4 @@
-"""S10.33 ANY-PROVIDER (search and money): the negative suite of `kalmex_private.provider_prefixes` and
+"""Search and money for any provider: the negative suite of `kalmex_private.provider_prefixes` and
 `kalmex_private.usage_reserve_own`, and the proof that every writer of the usage ledger names the provider of the MODEL
 (migrations 20261215210000 and 20261215210100). The real database functions; no provider, no model, no network.
 
@@ -18,12 +18,12 @@ import uuid
 import psycopg
 import pytest
 
-from db.tests.test_b4_fix1_db import CALL
-from db.tests.test_b4_fix2_db import running_with
-from db.tests.test_b4_fix4_db import set_budget
-from db.tests.test_b4_planner_db import inputs
-from db.tests.test_b5_p3a_db import as_server
-from db.tests.test_b5_p5_carried_db import close_call, open_call
+from db.tests.test_work_rules_db import CALL
+from db.tests.test_work_search_reserve_db import running_with
+from db.tests.test_work_spend_ledger_db import set_budget
+from db.tests.test_planner_db import inputs
+from db.tests.test_begin_trip_db import as_server
+from db.tests.test_paid_call_work_db import close_call, open_call
 from db.tests.test_request_record import as_person, call, db, rest, team  # noqa: F401
 
 ROLES = ('anon', 'authenticated', 'service_role', 'authenticator')
@@ -208,7 +208,7 @@ def test_the_ledger_trigger_is_the_one_rule_and_names_nothing_but_the_catalogues
 @pytest.mark.parametrize('model,provider', [m for m in MODELS if not m[0].startswith('claude')])
 @pytest.mark.parametrize('usage_has_provider', [True, False])
 def test_the_work_open_names_the_models_provider_even_when_the_caller_leaves_it_out(team, model, provider, usage_has_provider):
-    """The work's own open (`kalmex_work_reserve`): the usage the caller names holds no provider, or 'anthropic'; the row of a
+    """The work's own open (`kalmex_work_reserve_v2`): the usage the caller names holds no provider, or 'anthropic'; the row of a
     work call (plan, work, closing, check, search) names the model's."""
     t = team
     with db(t['s']) as c:

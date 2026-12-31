@@ -1,4 +1,4 @@
-"""A message sent while an answer is made gets its own answer, and only that one (owner's test, 27 Dec 2026)."""
+"""A message sent while an answer is made gets its own answer, and only that one (seen in use, 27 Dec 2026)."""
 import asyncio
 from types import SimpleNamespace
 

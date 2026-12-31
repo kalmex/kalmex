@@ -1,4 +1,4 @@
-"""The one ledger of the owner's word (BRAIN-TRUST), built like the ledger of links (services/agent/trusted_links.py).
+"""The one ledger of the owner's word, built like the ledger of links (services/agent/trusted_links.py).
 
 What a draft for someone else says is compared with what the people of the business said themselves
 (services/brain/commitments.py: what is not theirs is named under the draft). Their word is this ledger and nothing else.
@@ -19,8 +19,7 @@ page, a mail or a file, a summary, a text part of a checkpoint. The ledger never
 is the owner's: a text is the owner's only when it arrives through one of the three typed ways in.
 
 What asks it, and only it:
-  recipients   the old flow's gate refuses a recipient that neither the records nor the ledger hold (allows_recipient,
-               the base reading of f14c6f3f, unchanged until chat slice 3 deletes that gate); the words reader
+  recipients   allows_recipient answers whether the records or the ledger hold a recipient; the words reader
                (recipient_from_words) only finds candidates for the approval card's recipient list.
   drafts       commitments.review reads the entries that count today (a stated fact only while it is in force): a value
                or an offer of a draft that stands in none of them is named in the line under it
@@ -120,22 +119,6 @@ class OwnerWord:
         return self._add(STATED, statement.words, statement.by, statement.at, statement.ref,
                          in_force=statement.in_force)
 
-    def add_profile(self, business) -> bool:
-        """The business's own profile as the people of the business set it (services/business_context.py
-        BusinessContext: its about and what it sells), written here by code from that record only (S18 -
-        DRAFTS-NO-PROMISE, DESIGN-DRAFTS-SOURCES 1 (c)): never a text a model wrote."""
-        from services.business_context import BusinessContext
-        if not isinstance(business, BusinessContext) or business.unavailable:
-            return False
-        parts = [str(business.about or '').strip()]
-        for item in business.sells or ():
-            if isinstance(item, dict) and str(item.get('name') or '').strip():
-                parts.append(' - '.join(x for x in (str(item.get('name') or '').strip(),
-                                                    str(item.get('description') or '').strip(),
-                                                    *_terms(item)) if x))
-        text = '\n'.join(p for p in parts if p)
-        return self._add(PROFILE, text, '', '', 'business_profile') if text else False
-
     def add_record_result(self, call, result, rows) -> int:
         """The rows of a records reader that a person wrote. `call` is the ToolCall the model made, `result` the
         ToolResult that answers it (the same id) and `rows` what the connection says a person wrote among the rows it
@@ -168,7 +151,7 @@ class OwnerWord:
         return recipients_mod.matches(recipient, self._known, ascii_only=True)
 
     def recipient_from_words(self, recipient: str) -> str | None:
-        """The words reader (S18 - B6-P2, a candidate finder since the ruling of 24 Nov): the exact address, number
+        """The words reader, a candidate finder: the exact address, number
         or name this recipient is, when the ledger holds it written plainly; else None. The plain reading of
         services/agent/recipients.py: an allowlist over the raw text, whole words, a line read in one order. A
         person's message and a stated fact are read raw, never decoded as JSON; a record row (JSON the connection
@@ -176,7 +159,7 @@ class OwnerWord:
 
         Only the approval card's recipient list asks it (services/agent/card_recipients.py): what it finds is a
         label on a choice the person sees drawn byte for byte, never an allowance. No automatic send reads it (a
-        guard in tests/test_b6_p2_redesign.py)."""
+        guard in the tests)."""
         if not isinstance(recipient, str):
             return None
         if self._plain is None:
@@ -212,8 +195,8 @@ class OwnerWord:
 
 
 def person_messages(rows, author, up_to_seq=None) -> list[str]:
-    """The one reading of "the person's own messages in this chat" for the chat and the work (S18 - LINES-RULES-G1,
-    CHECK-G1 L3 and M6): the rows the person wrote himself (origin person, never a form tap, a retry or a schedule),
+    """The one reading of "the person's own messages in this chat" for the chat and the work:
+    the rows the person wrote himself (origin person, never a form tap, a retry or a schedule),
     by this author only (another member's message is not his word), up to the request's own place."""
     out = []
     for r in rows or ():

@@ -2,35 +2,35 @@
 model runs one request of one kind of work, for one person in one chat.
 
     resolve(kind, *, client, workspace, chat=None) -> Choice      every request, where the decision is made
-    decide(kind, inputs) -> Choice                                pure: the order of 5.2 over what the database gave
-    refusal(kind, model, level, inputs) -> str | None             the same checks for a write (the routes, 5.5)
+    decide(kind, inputs) -> Choice                                pure: the resolve order over what the database gave
+    refusal(kind, model, level, inputs) -> str | None             the same checks for a write (the routes)
     current(kind, chat=...) -> Choice                             one search: the item's inside
-                                                                  work, else resolved now (M3)
+                                                                  work, else resolved now
     handover(choice, failed) -> Choice                            the model a request hands over to when its
-                                                                  model paused (M5, design Part 8)
+                                                                  model paused
 
-The order (design 5.2), for one request of kind K by person P in chat C:
-  1. this chat's quick pick (level chat), only C's author's own, if allowed for P (5.3)
+The order, for one request of kind K by person P in chat C:
+  1. this chat's quick pick (level chat), only C's author's own, if allowed for P
   2. P's own default (level person), if allowed
   3. the business default (level business): always allowed, the managers set it
   4. Kalmex's recommendation: the first of the catalogue's `recommended[K]` (catalogue/ratings.json, provider order)
      that can run here and is ready for K (catalog.readiness); a company that last refused its key or had no credit comes
      after the others. When none of them can run here, the first other model of the kind's own class that can
 At every level the candidate must also be able to do K (catalog.cannot) and run now (router.Availability.can_run: a key
-held, listed, not retired, priced); for the conversation also be a model its begin trip accepts (the database's list,
-until the contract slice M6 removes it). A candidate that fails is skipped and the skip is kept (`dropped`: its layer,
+held, listed, not retired, priced); for the conversation also be a model its begin trip accepts (the database's list).
+A candidate that fails is skipped and the skip is kept (`dropped`: its layer,
 model and reason), so the reply can name it.
 
-When the provider pauses (S10 - MODEL-SELECTOR-M5, design Part 8; services/ai/pauses.py): a model that paused is
+When the provider pauses (services/ai/pauses.py): a model that paused is
 skipped for a minute in this process (`paused`, reason `paused`) for the kinds that hand over (rules.json
 `pauses.handover_kinds`), unless skipping it leaves no model at all (then it is tried anyway: a skip that only fails
 the request helps nobody). A request whose model pauses while it runs hands over (`handover`): the same order again
 over the same one read, without the models that paused, to a model of the same class as the one that paused (a reply
 never hands over to a heavy model), within the person's allowance, Kalmex's recommendation of another provider first.
 
-How members are limited (5.3), checked when the request runs, never only when the pick was saved: owners and admins
+How members are limited, checked when the request runs, never only when the pick was saved: owners and admins
 are not limited; a member's pick must pass the business's allowance for K:
-`only_default` (also the rule while the business set none, the owner's ruling of 25 Nov 2026) nothing but what the
+`only_default` (also the rule while the business set none) nothing but what the
 business default gives, `default_or_cheaper` a model whose typical cost for K is not higher than the reference's (an
 unknown cost is never cheaper), `any` every model that can run, `list` the ticked models. The role is the database's
 answer for the signed-in person (kalmex_private.my_role), never a field of a request.
@@ -51,9 +51,8 @@ from typing import Any, Callable, Mapping, Sequence
 from services.ai import catalog
 
 LEVELS = ('chat', 'person', 'business')
-LAYERS = LEVELS + ('kalmex', 'allowance')
 MODES = ('only_default', 'default_or_cheaper', 'any', 'list')
-NO_ALLOWANCE = 'only_default'          # the owner's ruling of 25 Nov 2026: before he sets anything
+NO_ALLOWANCE = 'only_default'          # before an owner or admin sets anything
 MANAGERS = ('owner', 'admin')
 # the routing record's `chosen`: who chose the model that ran
 CHOSEN = {'chat': 'chosen_by_person', 'person': 'chosen_by_person', 'business': 'chosen_by_business', 'kalmex': None}
@@ -94,7 +93,7 @@ class Inputs:
     key_names: frozenset = frozenset()
     listed: frozenset = frozenset()                     # providers whose list was read at least once
     lists: dict = field(default_factory=dict)           # provider -> {model: status}
-    answer_models: tuple | None = None                  # the conversation's begin trip's list (until M6)
+    answer_models: tuple | None = None                  # the conversation's begin trip's list
     refused: frozenset = frozenset()                    # providers whose last word was that the key or the account is no good
 
     @classmethod
@@ -155,7 +154,7 @@ def why_not(model: str, kind: str, inputs: Inputs, *, cat: catalog.Catalogue | N
             avail=None, paused: frozenset = frozenset()) -> str | None:
     """Why `model` cannot run `kind` here now (None: it can): cannot_do (the catalogue says it cannot do the kind, or
     does not know it), the router's reason (no_key, retired, not_listed, unpriced, unknown), not_answering (the
-    conversation's begin trip does not accept it, until M6), paused (it paused a moment ago: the skip mark, M5)."""
+    conversation's begin trip does not accept it), paused (it paused a moment ago: the skip mark)."""
     cat = cat or catalog.default()
     if cat.entry(model) is None or cat.cannot(model, kind) is not None:
         return 'cannot_do'
@@ -182,7 +181,7 @@ def effort(model: str, kind: str, cat: catalog.Catalogue | None = None) -> str |
 def recommendation(kind: str, inputs: Inputs, *, cat: catalog.Catalogue | None = None, on: date | None = None,
                    avail=None, paused: frozenset = frozenset(), handover_from: str | None = None,
                    allow: Callable[[str], bool] | None = None) -> tuple[str | None, list]:
-    """Kalmex's recommendation (design Part 4): the first recommended model, in the catalogue's provider order, that
+    """Kalmex's recommendation: the first recommended model, in the catalogue's provider order, that
     can run here and is ready for the kind; and the recommended models skipped, with why. In a handover (design
     Part 8) another provider's recommendation comes before the paused model's own provider's, and only a model of
     the paused model's class can take over. `allow`: whether this person may run a candidate (the
@@ -251,8 +250,8 @@ def allowed(model: str, kind: str, inputs: Inputs, reference: str | None, *, cat
 
 def same_class(model: str, handover_from: str | None, *, cat: catalog.Catalogue | None = None,
                on: date | None = None) -> bool:
-    """Outside a handover every class may run; in one, only the class of the model that paused (design Part 8: a reply
-    never hands over to a heavy model). A class is computed from figures (design 3.3), never from a name."""
+    """Outside a handover every class may run; in one, only the class of the model that paused (a reply
+    never hands over to a heavy model). A class is computed from figures, never from a name."""
     if not handover_from:
         return True
     cat = cat or catalog.default()
@@ -264,8 +263,8 @@ OWN = 'local:'                     # a pick that means the person's own model on
 
 def decide(kind: str, inputs: Inputs | Mapping, *, cat: catalog.Catalogue | None = None,
            on: date | None = None, paused: frozenset = frozenset(), handover_from: str | None = None) -> Choice:
-    """The order of 5.2 over the read's inputs (pure: no database, nothing read). `paused`: models skipped as paused
-    (M5); `handover_from`: the model that paused in this request (only its class may take over, M5)."""
+    """The order of the choices over the read's inputs (pure: no database, nothing read). `paused`: models skipped as paused;
+    `handover_from`: the model that paused in this request (only its class may take over)."""
     cat = cat or catalog.default()
     inputs = inputs if isinstance(inputs, Inputs) else Inputs.of(inputs)
     paused = frozenset(paused or ())
@@ -357,14 +356,14 @@ def resolve(kind: str, *, client=None, workspace: str | None = None, chat: str |
             on: date | None = None, paused: frozenset | None = None,
             local: Callable[[Inputs], Any] | None = None) -> Choice:
     """The model this request of `kind` runs on: one read (`read(kind, chat, models)`, else the database function with
-    `client`), then the order of 5.2 around the models that paused a moment ago (the skip mark, for the kinds that
+    `client`), then the resolve order around the models that paused a moment ago (the skip mark, for the kinds that
     hand over; a test may name them in `paused`).
 
-    `local` (S118 LOCAL-MODEL-CHECK, the kinds conversation and, with Everything on, jobs, asked by the writer on a self-hosted install only): the
+    `local` (the kinds conversation and, with Everything on, jobs, asked by the writer on a self-hosted install only): the
     person's own model on their computer, over the same read. It answers a Choice (their model, layer person: it
     passed the check on this computer and they switched it on), (model, reason) when their switch is on but the check no
     longer stands (the normal choice is made and the reply names the skipped model, `dropped`), or None (nothing
-    changes: the order of 5.2 as before). It is never asked for the search kind: a web search never runs on it."""
+    changes: the resolve order as before). It is never asked for the search kind: a web search never runs on it."""
     from services.ai import pauses
     cat = cat or catalog.default()
     cat.kind(kind)                                      # an unknown kind is refused before anything is read
@@ -396,7 +395,7 @@ def resolve(kind: str, *, client=None, workspace: str | None = None, chat: str |
 
 
 def handover(choice: Choice, failed=(), *, cat: catalog.Catalogue | None = None, on: date | None = None) -> Choice:
-    """The model a request hands over to when its model (`choice.model`) paused while it ran (design Part 8): the same
+    """The model a request hands over to when its model (`choice.model`) paused while it ran: the same
     order again over the request's own read (no second read), without `failed` (every model that paused in this
     request) and the models the skip mark holds; only a model of the paused model's class; at the chat and person
     levels only what the person may use (the allowance, as for any request). No model: a Choice without one, and the

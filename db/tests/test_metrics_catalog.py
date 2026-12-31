@@ -1,4 +1,4 @@
-"""S27 acceptance against the authenticated API and independent SQL counts."""
+"""Acceptance against the authenticated API and independent SQL counts."""
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -13,7 +13,7 @@ from db.tests import deck_helpers as decks
 
 def report(name, data):
     if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
-        path = Path(__file__).resolve().parents[2] / 'docs/evidence/s27' / name
+        path = Path(__file__).resolve().parents[2] / 'docs/evidence/metrics' / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
 
@@ -45,7 +45,7 @@ def test_accuracy(app_stack):
             value = response.json()
             assert value['state'] == 'value', (metric, value)
             if table == 'work.items':
-                # S18 - REGISTRY-SLICE-2: the deck's work counts are the runtime's work items by state group
+                # the deck's work counts are the runtime's work items by state group
                 from services.registry.look import items
                 states = items()['work.items']['states'][filters['state']]
                 expected = c.execute('select count(*) from public.kalmex_work_items where user_id=%s and state=any(%s)',
@@ -98,7 +98,7 @@ def test_count_only_role_privacy(app_stack):
     from services import metrics_catalog as m
     from routers import metrics as route
     from unittest.mock import patch
-    # the deck's jobs.* read the runtime's work items since S18 - REGISTRY-SLICE-2 (db/tests/test_registry_work_db.py):
+    # the deck's jobs.* read the runtime's work items (db/tests/test_registry_work_db.py):
     # the old jobs below are no runtime work, so the route counts none; the old count function's own privacy is still
     # proven here and below on its rows
     for person in (owner, admin, member):
@@ -241,7 +241,6 @@ def test_unknown_metrics(app_stack):
         r = s.call('GET', '/metrics/' + metric, a.token, ws)
         assert r.status_code == 404 and r.json()['detail'] == 'unknown_metric'
 
-@pytest.mark.skipif(decks.needs_home_review(), reason="deck home migration awaits review")
 def test_unknown_metric_binding_can_be_saved(app_stack):
     s = app_stack
     a, ws = s.owner_with_workspace('Unknown metric binding')

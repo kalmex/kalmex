@@ -231,9 +231,9 @@ def parse_snapshot(data, loaded_at: float | None = None) -> Snapshot:
 
 @contextmanager
 def _job_scope():
-    """The reviewed service-key scope of feature 1.2 (workspaces, session S06) for the background read:
-    a 'job' scope, named literally so S06's audit of every scope can read it. Before S06 is merged the
-    client module has no scopes and every server-side read already uses the service key."""
+    """The reviewed service-key scope for the background read:
+    a 'job' scope, named literally so the audit of every scope can read it. In a
+    client module without scopes every server-side read already uses the service key."""
     from services import supabase_client
     service_scope = getattr(supabase_client, 'service_scope', None)
     if service_scope is None:
@@ -336,7 +336,7 @@ class FlagStore:
             self._refreshing = True
             self._attempted_at = now
         # A new thread starts with an empty context: never inside a person's request, so the service
-        # key scope of feature 1.2 is allowed there.
+        # key scope is allowed there.
         threading.Thread(target=self._refresh, name='kalmex-feature-flags', daemon=True).start()
         return True
 
@@ -406,7 +406,3 @@ def known() -> bool:
 def flag_on(key: str, workspace_id) -> bool:
     """True only when the flag is on for this workspace. Never raises; off when in doubt."""
     return store.state(key, workspace_id) == ON
-
-
-def flags_for(workspace_id) -> dict:
-    return store.for_workspace(workspace_id)

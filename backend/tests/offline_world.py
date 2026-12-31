@@ -1,13 +1,13 @@
 """The offline test world of the backend tests: a read copy of the flags with no flag switched on.
 
-The agent runtime's switch (services/agent/chat.py) refuses a reply when the flags cannot be read at all, and the
+The chat's switch refuses a reply when the flags cannot be read at all, and the
 backend tests have no flag database, so every older chat and voice test would meet that refusal instead of the older
 lane it covers. With this copy installed every flag reads "off" at once. Tests that check flag behaviour set their own
 store and override it.
 
     pytest files: tests/conftest.py installs it for every test.
     script-style files (plain python, see tests/guard_commands.py): tools/check.py runs them through this file:
-        python tests/offline_world.py tests/test_x.py
+        python tests/offline_world.py tests/<file>.py
 """
 import runpy
 import sys
@@ -30,9 +30,9 @@ def socketpair_with_a_time_limit():
     """Windows only, for the test process (never product code). Every new event loop makes a socket pair through a
     local listening socket. In a long run the local ports wrap around the dynamic range, a connect from its first
     ports (49152, 49153) fails without an error, and the pair's accept() then waits for ever: a test file hangs with
-    no output (seen in the planted-mistake runs, MERGE-BRAIN-WAVE VERIFY-3). The same pair as the standard library
+    no output (seen in the planted-mistake runs). The same pair as the standard library
     makes, with a 10 s limit on the accept and up to five tries on a new port each; other kinds of pair go to the
-    original. The database tests have had the same limit since S13 (db/tests/conftest.py)."""
+    original. The database tests have the same limit (db/tests/conftest.py)."""
     import os
     import socket as sockets
     if os.name != 'nt' or getattr(sockets.socketpair, 'kalmex_time_limit', False):

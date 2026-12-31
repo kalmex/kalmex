@@ -83,8 +83,8 @@ function valueOf(action, ...keys) {
   return action.fields.find(f => keys.includes(f.key))?.value
 }
 
-/** A mail beside the chat, written or waiting to go out, each the same small card (owner, 28 Dec: "always a card, without the internal context of
- *  the draft, with edit option that opens it in the chat"): what it is, whom it goes to, Edit. It is read, changed and sent only where the whole of it stands. */
+/** A mail beside the chat, written or waiting to go out, each the same small card (always a card, without the draft's internal
+ *  context, with an edit option that opens it in the chat): what it is, whom it goes to, Edit. It is read, changed and sent only where the whole of it stands. */
 function MailCard({ id, message, subject, to, look = 'waiting', status, first, disabled, busy, failed, onEdit, onAway, none }) {
   const { mail, ids } = useContext(RequestContext)
   const { t } = useTranslation()
@@ -186,8 +186,8 @@ export function openDrafts(requests, all, away) {
   return newest.filter(({ note }) => !away.includes(note.draft_id) && !cardOf(all, note.draft_id))
 }
 
-/** What the person's last message made of a mail that was there before it: written anew, or asked to be sent. It opens in the chat by itself, once
- *  (owner, 28 Dec: "after i ask for an update of the draft, close the old draft and open the new one").*/
+/** What the person's last message made of a mail that was there before it: written anew, or asked to be sent. It opens in the chat by itself, once,
+ *  so that after an update the old draft closes and the new one opens.*/
 export function changedMail(requests) {
   const last = requests.at(-1), before = requests.slice(0, -1)
   const known = [...notesOf(before).map(w => w.note.draft_id), ...before.flatMap(r => (r.actions || []).map(a => a.draft))].filter(Boolean)

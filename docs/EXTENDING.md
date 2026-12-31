@@ -189,7 +189,7 @@ Use a connector, not a tool, when each business connects its own account with si
    - `frontend/src/shell/i18n/locales/en.json`: the words of the window (the keys that begin with `ws.conn`).
 8. `backend/services/private_account_access.py`: if only owners may use it, add the service there and check it in your module. The Google tools have their own table for this in `backend/services/connectors/google_tools.py`.
 
-Three tests tell you what is still missing: test_mind_words.py, test_connections_list.py and test_b5_p2_abilities.py in `backend/tests`. The last two hold lists of the tools and abilities that you extend with yours.
+Three tests tell you what is still missing: test_mind_words.py, test_connections_list.py and test_ability_list_and_board.py in `backend/tests`. The last two hold lists of the tools and abilities that you extend with yours.
 
 The sign-in flow, the encrypted tokens, the health check and the Connections window then work without more code. How a tool gets a token and which errors to raise: the first lines of `backend/services/connectors/use.py` and `backend/services/connectors/base.py`, with `backend/services/connectors/gmail.py` as the worked example.
 

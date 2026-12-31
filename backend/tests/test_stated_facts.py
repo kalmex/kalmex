@@ -1,4 +1,4 @@
-"""Facts, corrections and forgetting on the agent runtime (feature 3.2, S15 rebuilt): offline, no AI call.
+"""Facts, corrections and forgetting on the agent runtime: offline, no AI call.
 
   wordings   every usual forget wording is read as one, in English and Hebrew; reports ("I forgot") are not
   quotes     a fact quotes the person's own message; pasted, quoted or forwarded text is marked pasted
@@ -8,12 +8,12 @@
              member; a second-hand detail only for its teller and the managers
   memory     the turn's memory holds the facts in force with short ids, never a replaced value; a statement not in
              force is labelled; the forget note comes with every forget wording
-  mask       a corrected value is masked in history, receipts and records (KPI: the corrected value wins)
+  mask       a corrected value is masked in history, receipts and records (the corrected value wins)
   provider   remember sends the exact quote and marks pasted text; the when-asked mode keeps nothing unasked;
              forget runs only from a card, with ids resolved from the card; a failed forget says so
   runtime    the memory goes into the newest message after the cached system and tools; older text is masked; the
              facts in force ground the reply
-  s15-fix    the faults of the first run with a real model, one test per class:
+  faults     the faults of the first run with a real model, one test per class:
              a dated fact stays as history after its date; a new value never carries the old one; only a fact that
              replaced a different value is a change; pasted text is kept readable; the time of a statement; a member
              is pointed to the owner; why the reply check stopped a reply
@@ -35,7 +35,7 @@ OWNER, MEMBER, OTHER = 'p-owner', 'p-member', 'p-other'
 TODAY = date(2026, 11, 10)
 
 
-# ------------------------------------------------------------------ quotes and pasted text (fix 6)
+# ------------------------------------------------------------------ quotes and pasted text
 
 def test_a_quote_is_the_messages_own_words():
     msg = 'Remember: a bike wash is 45 ILS now.'
@@ -60,9 +60,7 @@ def test_the_persons_own_words_are_not_pasted():
     assert not terms.in_pasted('a bike wash is 45 ILS', msg)
 
 
-# ------------------------------------------------------------------ terms (fix 4)
-
-# ------------------------------------------------------------------ who sees what (V15-5)
+# ------------------------------------------------------------------ who sees what
 
 def fact(fid, *, scope='business', person=None, shared=False, status='active', reason=None, by=OWNER, role='owner',
          label='Bike wash price', value='45 ILS', subject='bike_wash.price', replaces=None, replaced_by=None, **kw):
@@ -102,9 +100,7 @@ def test_owners_see_shared_facts_and_second_hand_details_never_private_ones():
         'the shared facts of a person who left are nobody\'s to read'
 
 
-# ------------------------------------------------------------------ the memory of a turn
-
-# ------------------------------------------------------------------ S15-FIX 1: a dated fact after its date
+# ------------------------------------------------------------------ a dated fact after its date
 
 MEETING = [fact('aaaaaaaa-1111-0000-0000-000000000001', label='Staff meeting', category='schedule',
                 value='Every two weeks on Tuesday at 8:15, 30 minutes, in the back workshop', subject='meeting.staff'),
@@ -150,7 +146,7 @@ def test_fault1_what_repeats(text, yes):
     assert terms.repeats(text) is yes
 
 
-# ------------------------------------------------------------------ S15-FIX 2: a new value never carries the old one
+# ------------------------------------------------------------------ a new value never carries the old one
 
 RESTATED = [
     ('Net 45 from invoice date, bank transfer only (changed from net 30, effective November 2026)',
@@ -184,7 +180,7 @@ def test_fault2_a_value_that_states_only_what_is_true_now_passes(new, old):
 
 
 def test_fault2_remember_refuses_a_new_value_that_carries_the_old_one(facts_on):
-    """F32-10: "Net 45 (changed from net 30)" would bring net 30 back into every answer and past the mask."""
+    """"Net 45 (changed from net 30)" would bring net 30 back into every answer and past the mask."""
     old = fact('aaaaaaaa-3333-0000-0000-000000000001', label='Orvit payment terms', category='payment_terms',
                value='Net 30 from invoice date, bank transfer only', subject='orvit.payment_terms')
     c = Client(rows=[old], answers={'kalmex_fact_remember_v2': [{'id': 'abcdef12', 'status': 'active'}]})
@@ -203,9 +199,7 @@ def test_fault2_remember_refuses_a_new_value_that_carries_the_old_one(facts_on):
     assert out['saved'] and [fn for fn, _ in c.calls] == ['kalmex_fact_remember_v2', 'kalmex_fact_trail']
 
 
-# ------------------------------------------------------------------ S15-FIX 3: only a real change is a change
-
-# ------------------------------------------------------------------ S15-FIX 4: pasted text is kept, and readable
+# ------------------------------------------------------------------ pasted text is kept, and readable
 
 OLD_SITE_HE = ("מדביקה לך את הטקסט מהאתר הישן שלנו, רק לידיעה: 'על ביטול תור יש להודיע 48 שעות מראש, אחרת יחויב מלוא "
                "הסכום. מחיר טיפול: 250 ₪.'")
@@ -231,7 +225,7 @@ def test_fault4_the_persons_own_words_stay_their_own(msg, quote):
     assert not terms.in_pasted(quote, msg)
 
 
-# ------------------------------------------------------------------ S15-FIX 5: the time of a statement
+# ------------------------------------------------------------------ the time of a statement
 
 def test_fault5_recall_gives_the_time_and_the_channel(facts_on):
     rows = [fact('bbbbbbbb-6666-0000-0000-000000000002', label='Chain labour', value='90 ILS', subject='chain.labour',
@@ -241,13 +235,6 @@ def test_fault5_recall_gives_the_time_and_the_channel(facts_on):
     got, = out['facts']
     assert got['saved_at'] == '2026-11-04 15:40' and 'in chat on 2026-11-04 15:40' in got['source']
 
-
-# ------------------------------------------------------------------ S15-FIX 6: a member is pointed to the owner
-
-# ------------------------------------------------------------------ the mask (fix 5, KPI: the corrected value wins)
-
-
-# ------------------------------------------------------------------ the mask (fix 5, KPI: the corrected value wins)
 
 # ------------------------------------------------------------------ the provider with a fake client
 
@@ -376,7 +363,7 @@ def test_recall_gives_only_the_facts_recorded_on_the_trail(facts_on):
 
 
 def test_the_provider_has_no_forget_a_card_could_run():
-    """One path (FORGET-F2 round 2): the provider has no forget; the scan lives in services/stated_facts/forget.forget_fact,
+    """One path: the provider has no forget; the scan lives in services/stated_facts/forget.forget_fact,
     which the chat and the Facts window call."""
     assert not hasattr(provider_mod.StatedFactsMemory(), 'forget')
     from services.agent import memory

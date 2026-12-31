@@ -1,12 +1,10 @@
-// B3 fix round 5: the outbox loop is bounded, proved by walking it, not by examples (docs/evidence/b3/DELIVERY-DESIGN.md,
-// "The life of an outbox item").
-//
+// The outbox loop is bounded, proved by walking it, not by examples.
 // 1. The table LIFE is complete: every state answers every event (a row or, on purpose, nothing), every held state
 //    has an exit to removed and to failed, failed has Retry and Remove, removed has no way out.
 // 2. The walk: the real outbox (createOutbox, with a clock the test moves, a server the walk answers, this browser's
 //    storage, the stream's state and reloads) is driven through EVERY sequence of symbols from the full alphabet, from
 //    four starts (a new message; a request another tab sent that the stream shows; a kept message of a request older
-//    than the stream's replay, the check's Y4; a kept message not confirmed yet), with a small budget so the walk ends,
+//    than the stream's replay; a kept message not confirmed yet), with a small budget so the walk ends,
 //    to a depth beyond the budget. The alphabet: every answer a post can get (202 started, alive, null writer; a 200
 //    that is not the route's answer; 422, 409, 404 final; 429 with and without Retry-After; 503 pending; 500; a network
 //    error; a post that never answers) and every other thing that can happen (the stream shows the request moved on,
@@ -19,7 +17,8 @@
 //    end within BUDGET.lifeMs.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ANSWERS, BUDGET, EVENTS, LIFE, advance, createOutbox, itemActions } from './requestStream.js'
+import { ANSWERS, BUDGET, EVENTS, LIFE, advance, createOutbox } from './requestStream.js'
+import { lookOf } from './outgoing.js'
 import { OUTBOX_PREFIX } from '../../lib/keptOutbox.js'
 import { memoryStorage, routeAnswer, testClock } from './deliveryFakes.mjs'
 
@@ -53,7 +52,7 @@ test('the table: every state answers every event, every held state can end both 
   assert.equal(advance({ ...out, posts: 0, spentMs: BUDGET.lifeMs }, 'due', { now: 0 }).action, 'spent')
   assert.equal(advance({ ...out, posts: 0, confirmed: true, takeovers: BUDGET.takeovers }, 'due', { now: 0 }).action, 'dead')
   assert.equal(advance({ ...out, posts: 0 }, 'due', { now: 0 }).action, 'post')
-  // a take-over counts whatever the item's state was when it came (the check's Y5)
+  // a take-over counts whatever the item's state was when it came
   for (const status of HELD) {
     assert.equal(advance({ status, confirmed: true, takeovers: 0, mark: 0 }, 'started', { now: 0 }).item.takeovers, 1, status)
   }
@@ -248,10 +247,10 @@ function check(w, path) {
   }
   assert.ok(['waiting', 'sent', 'failed'].includes(item.status), `${item.status}: ${at}`)
   if (item.status === 'failed') {
-    assert.deepEqual(itemActions(item), ['retry', 'remove'], `failed without Retry and Remove: ${at}`)
+    assert.deepEqual(lookOf(item).buttons, ['retry', 'remove'], `failed without Retry and Remove: ${at}`)
     assert.ok(['refused', 'unreachable', 'no_reply'].includes(item.reason), `a failed item says why: ${at}`)
   } else {
-    assert.ok(itemActions(item).includes('remove'), `held without Remove: ${at}`)
+    assert.ok(lookOf(item).buttons.includes('remove'), `held without Remove: ${at}`)
     assert.ok(w.since <= BOUND, `held for more than ${BOUND} symbols: ${at}`)
   }
 }
@@ -366,7 +365,7 @@ test('the real budget: every answer and every pair of answers, for ever, ends wi
       assert.ok(at <= BUDGET.lifeMs + BUDGET.postMs, `${what}: ended at ${at} ms`)
       if (item) {
         assert.equal(item.status, 'failed', `${what}: ends failed or removed`)
-        assert.deepEqual(itemActions(item), ['retry', 'remove'])
+        assert.deepEqual(lookOf(item).buttons, ['retry', 'remove'])
       } else {
         assert.equal(kept, null, `${what}: nothing kept`)
       }
@@ -376,10 +375,10 @@ test('the real budget: every answer and every pair of answers, for ever, ends wi
   assert.equal(runs, 13 * 14)
 })
 
-// ------------------------------------------------------------------ 4. time counts in every held state (B3 check 5)
+// ------------------------------------------------------------------ 4. time counts in every held state
 
 test('the time budget counts a sent item too: words every 10 s for longer than BUDGET.lifeMs end it', () => {
-  // the fifth check's plant M5 (only `waiting` time counted) got through every test above: in the walk, nudges end a
+  // a budget that counted only `waiting` time would pass every test above: in the walk, nudges end a
   // `sent` item by its posts before its time runs out. Here words keep coming every 10 s, so the item is never nudged
   // and never posted again: only its time can end it, and it must, within BUDGET.lifeMs of the time it is held.
   let now = 0
@@ -397,5 +396,5 @@ test('the time budget counts a sent item too: words every 10 s for longer than B
   assert.equal(item.reason, 'no_reply')
   assert.equal(item.posts, posts, 'never posted again while words came')
   assert.ok(now >= BUDGET.lifeMs && now <= BUDGET.lifeMs + 10000, `ended at ${now} ms`)
-  assert.deepEqual(itemActions(item).sort(), ['remove', 'retry'])
+  assert.deepEqual(lookOf(item).buttons.sort(), ['remove', 'retry'])
 })

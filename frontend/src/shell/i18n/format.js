@@ -1,9 +1,8 @@
 // Dates, numbers and money follow the workspace's country; the words around them follow the person's
 // language. Built only on the browser's Intl, so every country's conventions come from the standard
 // data (CLDR) instead of hand-written rules. Inside an open business whose settings are loaded,
-// businessFormats() feeds them with the business's own time zone, currency and country (feature 1.3,
-// lib/format.js holds the settings).
-//
+// businessFormats() feeds them with the business's own time zone, currency and country (lib/format.js
+// holds the settings).
 //   numbers, money, numeric dates   the country's own locale    (Germany: 1.234,56 / 1.234,56 EUR sign / 22.10.2026)
 //   clock and weekday + date words  the language in that country when the browser knows it (en-DE: 13:06, Thu 22 Oct)
 
@@ -81,10 +80,6 @@ export function createFormats({ language = 'en', country, currency, timeZone, co
   }
 }
 
-// direction marks (LRM, RLM, ALM) and the narrow spaces (no-break, narrow no-break) Intl puts in numbers
-const MARKS = new RegExp('[' + String.fromCharCode(0x200e, 0x200f, 0x061c) + ']', 'g')
-const SPACES = new RegExp('[' + String.fromCharCode(0x00a0, 0x202f) + ']', 'g')
-
 /** The formatters the app uses: createFormats, with the test languages' words marked. */
 export function createAppFormats(options = {}) {
   return createFormats({ ...options, words: testLocales[options.language]?.words })
@@ -111,9 +106,4 @@ export function formatsFor({ language, workspace = null, locale = null, localeFo
   const country = workspace?.country || guessCountry(browserHints())
   if (localeFor && workspace && localeFor === workspace.id) return businessFormats({ language, settings: locale })
   return createAppFormats({ language, country, currency: workspace?.currency })
-}
-
-/** Remove the invisible direction marks and narrow spaces Intl adds, for comparing in tests. */
-export function plain(s) {
-  return String(s).replace(MARKS, '').replace(SPACES, ' ').trim()
 }

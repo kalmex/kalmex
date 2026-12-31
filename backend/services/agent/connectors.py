@@ -17,7 +17,7 @@ have answers `NotConnected`, which the agent says plainly; it never pretends. Th
 operator's off switch for real web search; page reading (services/page_reader.py) needs it and its own switch
 `agent_page_reading`.
 
-Tests and the request check install fake sets (services/agent/fakes.py) per business with `install`.
+Tests and the request check install fake sets per business with `install`.
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ class ConnectionProblem(ToolFailed):
         self.notice = notice
 
 
-# What an outward action came to, as the provider's own answer shows it (RECEIPT-TRUTH). The receipt keeps this word
+# What an outward action came to, as the provider's own answer shows it. The receipt keeps this word
 # (services/agent/receipts.py `seal`); nothing later turns `unknown` into `done`.
 OUTCOMES = ('sent', 'done', 'waiting', 'failed', 'unknown')
 SENDS = ('send', 'pay')                  # kinds whose action is a message that leaves: confirmed, it is `sent`
@@ -204,7 +204,7 @@ class LiveConnectors(Connectors):
             from services.agent import maps
             return await maps.lookup(ctx, args)
         if tool == 'web_search':
-            # the gate: a switched-off search stops here, before any dispatch (G9)
+            # the gate: a switched-off search stops here, before any dispatch
             if not _web_search_on(ctx.workspace_id):
                 raise NotConnected(SEARCH_OFF)
             from services import web_search
@@ -445,7 +445,7 @@ async def _google_call(tool: str, args: dict, ctx: ToolContext) -> dict:
             if got.get('content_in_pictures'):
                 message['content_in_pictures'] = got['content_in_pictures']
             if got.get('pictures'):
-                # S18.376: one mail the person asked about: its pictures are read now (remote ones fetched only here)
+                # One mail the person asked about: its pictures are read now (remote ones fetched only here)
                 message['pictures'] = await gmail.read_pictures(ctx, mid, got)
                 if any('not_read' in p for p in message['pictures']):
                     message['pictures_note'] = gmail.PICTURES['not_read']
@@ -515,8 +515,8 @@ def _document_state(doc: dict, status: str) -> dict:
 
 
 def _profile(ctx: ToolContext, *, registered: bool = False) -> dict:
-    """get_business_profile: the business's own facts from the tool context's business context (S18 -
-    BUSINESS-READ-DESIGN 3.2), the same read the conversation and the work were given. A fact never set is None and
+    """get_business_profile: the business's own facts from the tool context's business context,
+    the same read the conversation and the work were given. A fact never set is None and
     named in `not_set`; a context that could not be read is said so (`unavailable`), never the defaults."""
     b = ctx.business
     if b is None or b.unavailable or (registered and b.registered is None):
@@ -610,7 +610,7 @@ def _create_task(ctx: ToolContext, title: ReleasedText, description: ReleasedTex
     if not ctx.person_id:
         raise ToolFailed(words('work.saved.person_required'))
     row = {'user_id': ctx.workspace_id, 'title': title, 'status': 'proposed',
-           'created_by': ctx.person_id, 'agent': 'kalmex', 'description': description}
+           'created_by': ctx.person_id, 'description': description}
     if due:
         row['due_date'] = str(due)[:10]
         if len(str(due)) > 10:

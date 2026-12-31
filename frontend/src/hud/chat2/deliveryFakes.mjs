@@ -12,6 +12,9 @@ import { act, create } from 'react-test-renderer'
 import { initialState, reduce } from './requestState.js'
 import { TEST_PERSON } from './eventFakes.mjs'
 import { HTTP_ANSWERS } from './outgoing.js'
+import { REACH_PATH } from '../../lib/serverReach.js'
+
+const HERE_I_AM = { ok: true, status: 200 }          // the fake server answers also while the driven browser says offline
 
 /** A clock the test moves. `sleep(ms, signal)` waits until the clock has passed ms (an aborted wait is dropped);
  *  `pass(ms)` moves the clock, waking every wait in time order; `next()` wakes the earliest wait. */
@@ -72,6 +75,7 @@ export function server(answer) {
   return {
     posts,
     request: async (path, init = {}) => {
+      if (path === REACH_PATH) return HERE_I_AM
       const body = init.body ? JSON.parse(init.body) : null
       posts.push({ path, body })
       const got = answer(posts.length, body, path)
@@ -85,7 +89,7 @@ export function server(answer) {
   }
 }
 
-// the events come from the one contract-valid fake (fix round 1): it refuses an event the screen would ignore
+// the events come from the one contract-valid fake: it refuses an event the screen would ignore
 export { ev, received } from './eventFakes.mjs'
 export const fold = (frames, s = initialState()) => frames.reduce((x, f) => reduce(x, f).state, s)
 
@@ -93,7 +97,7 @@ export const fold = (frames, s = initialState()) => frames.reduce((x, f) => redu
 
 const require = createRequire(import.meta.url)
 const root = fileURLToPath(new URL('../../..', import.meta.url))
-// the shell's words and, once P4a adds it (P4A-SPEC.md 2), the column's own text file
+// the shell's words and the column's own text file, when there is one
 const OWN_WORDS = new URL('./locales/en.json', import.meta.url)
 const en = { ...JSON.parse(readFileSync(new URL('../../shell/i18n/locales/en.json', import.meta.url), 'utf8')),
   ...(existsSync(OWN_WORDS) ? JSON.parse(readFileSync(OWN_WORDS, 'utf8')) : {}) }
@@ -134,7 +138,7 @@ export async function loadBackendClient() {
 }
 
 /** The real chat screen (ChatScreen.jsx with its own runtime), built for node with fake translations and kit parts. */
-/** The browser a screen reads, driven by the test (S18 - WORK-HANDOFF-S1-FIX4, the state-word property test): online
+/** The browser a screen reads, driven by the test (for the state-word property test): online
  *  or offline (`navigator.onLine` and the window's online and offline events), the viewport (`innerWidth`,
  *  `innerHeight`, `matchMedia`, resize), tab visibility (`document.hidden`, `visibilityState`, visibilitychange), the
  *  pointer and wheel (window and document events, the selection). Each setter changes the value and sends the event. */
@@ -240,9 +244,10 @@ export function screenBackend({ post, stop = () => 200, stream = feed(), shared 
   const backend = {
     json: async (path) => (path === '/history/resume?compact=true' ? { thread: { id: 'c1' } } : {}),
     request: async (path, init = {}) => {
+      if (path === REACH_PATH) return HERE_I_AM
       if (path.includes('/stream')) return stream.response(init.signal)
       if (path.endsWith('/warm')) return { status: 204 }
-      // the quick select's read of the model setting (GET /models, S10 - MODEL-SELECTOR-M4) is not a message post
+      // the quick select's read of the model setting (GET /models) is not a message post
       if (/^\/models(\?|$)/.test(path) && !init.method) return { status: 200, ok: true, headers: { get: () => null }, json: async () => EMPTY_MODELS }
       // the chat's pictures, read when it opens, are not a message post either
       if (path.endsWith('/pictures') && !init.method) return { status: 200, ok: true, headers: { get: () => null }, json: async () => [] }
@@ -284,7 +289,7 @@ export const click = async (ui, testid, clock, at = 0) => {
 export const pass = (clock, ms) => act(async () => clock.pass(ms))
 export const settle = (clock) => act(async () => clock.settle())
 
-// ------------------------------------------------------------------ one screen of the new chat (B5-OUT1)
+// ------------------------------------------------------------------ one screen of the new chat
 
 /** A route's error answer: `reply(409, 'already_answered')`; `code` for the decide route. */
 export const reply = (status, reason, { code = false, retryAfter } = {}) =>
@@ -298,7 +303,7 @@ export async function chatScreen({ onPost = () => 202, onStop = () => ({ status:
   stream = feed(), calls = [], me = TEST_PERSON, clock = testClock(), ready = true, formats, harness = false, reader = null,
   clockedDate = false, onCreate = null, browser = null, phone, workspaceRole, onConnections, globals = {} } = {}) {
   // `clockedDate`: the screen's own Date (Date.now(), new Date()) reads the test's clock, so a timer in a component
-  // and the outbox's waits move together (S18 - WORK-HANDOFF-S1-FIX3, the state-word property test)
+  // and the outbox's waits move together (for the state-word property test)
   const date = clockedDate ? class ClockDate extends Date {
     constructor (...a) { if (a.length) super(...a); else super(clock.now()) }
     static now () { return clock.now() }
@@ -312,7 +317,7 @@ export async function chatScreen({ onPost = () => 202, onStop = () => ({ status:
       json: async () => (out !== undefined ? out : status >= 200 && status < 300 ? routeAnswer(body && body.id) : {}) }
   }
   const backend = {
-    // S18 - WORK-HANDOFF-S1-FIX: the one read of a request's charge (GET /brain/v2/requests/{rid}/charge), counted
+    // The one read of a request's charge (GET /brain/v2/requests/{rid}/charge), counted
     json: async (path) => {
       if (path === '/history/resume?compact=true') return { thread: { id: 'c1' } }
       if (head && path === '/history/threads/c1?compact=true') return head
@@ -321,6 +326,7 @@ export async function chatScreen({ onPost = () => 202, onStop = () => ({ status:
       return {}
     },
     request: async (path, init = {}) => {
+      if (path === REACH_PATH) return HERE_I_AM
       if (path.includes('/stream')) return stream.response(init.signal)
       if (path.endsWith('/warm')) return { status: 204, headers: { get: () => null }, json: async () => null }
       const body = init.body ? JSON.parse(init.body) : null

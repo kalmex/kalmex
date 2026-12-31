@@ -9,7 +9,6 @@
   "not_offered": "This tool is not available in this version or for this work. Use only the tools this work was given.",
   "file_not_attached": "this file is not attached to this conversation",
   "work_access_lost": "This work stopped because access to the business or chat could not be confirmed.",
-  "work_queued_before_author": "This work was queued before a safety update, so it was not run. Ask again to run it.",
   "work_fact_in_chat": "If a fact is missing from the business context, tell the person they can check it in the chat.",
   "work_forget_in_chat": "Work does not forget facts. Tell the person to ask Kalmex to forget it in the chat, or to use Forget in What Kalmex knows."
 }

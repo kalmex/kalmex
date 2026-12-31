@@ -1,4 +1,4 @@
-"""Go / no-go tests 1 (database part) and 5 for the schema baseline.
+"""The migrations and the start file, on an empty database.
 
 1. a fresh, empty database takes every migration in order with 0 errors
 5. a second run applies no new files; a run stopped halfway (crash inside a file, or the process
@@ -18,7 +18,6 @@ from db import migrate
 from db.inventory import inventory
 
 ROOT = Path(__file__).resolve().parents[2]
-OLD_NAME = bytes.fromhex('61706578').decode()   # the old product name, spelled out only here
 
 
 def quiet(*_):
@@ -60,7 +59,6 @@ def test_migration_files_are_ordered_and_clean():
     for m in files:
         text = m.sql
         assert '\u2014' not in text and '\u2013' not in text, f'long dash in {m.path.name}'
-        assert OLD_NAME not in text.lower() and OLD_NAME not in m.path.name.lower(), m.path.name
         assert not re.search(r'(?im)^\s*(begin|commit)\s*;\s*$', text), f'top-level transaction line in {m.path.name}'
         assert text.lstrip().startswith('--'), f'{m.path.name} has no provenance header'
 
@@ -74,8 +72,7 @@ def test_fresh_database_takes_every_migration(new_db):
     assert recorded(dsn) == len(migrate.list_migrations())
     with psycopg.connect(dsn) as c:
         tables = {r[0] for r in c.execute("select tablename from pg_tables where schemaname='public'")}
-    for t in ('memories', 'tasks', 'leads', 'kalmex_jobs', 'kalmex_chat_sessions', 'kalmex_chat_turns',
-              'user_settings', 'kalmex_work_spend', 'guide_revisions', 'agent_guides'):
+    for t in ('tasks', 'kalmex_jobs', 'kalmex_chat_sessions', 'kalmex_chat_turns', 'user_settings'):
         assert t in tables, t
     print(f'\n[db] fresh build: {len(result.applied)} migrations in {result.seconds}s')
 

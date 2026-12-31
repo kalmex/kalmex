@@ -1,6 +1,6 @@
-"""S10 - MODEL-SELECTOR-M2-FIX: the chat screen's test of a pick that was not used (frontend/src/hud/chat2/dropped.test.mjs),
-run here so each of its cases has its own name (the planted mistakes of db/tools/model_settings_mutations.py name
-them). Needs node; no network, no model."""
+"""The chat screen's test of a pick that was not used (frontend/src/hud/chat2/dropped.test.mjs),
+run here so each of its cases has its own name. Needs
+node; no network, no model."""
 from __future__ import annotations
 
 import re

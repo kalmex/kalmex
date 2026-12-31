@@ -1,4 +1,4 @@
-"""S34 operator backup schedule, shared by recovery settings and diagnostics."""
+"""Operator backup schedule, shared by recovery settings and diagnostics."""
 import math
 import os
 

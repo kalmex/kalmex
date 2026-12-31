@@ -1,5 +1,5 @@
-// What a screen shows instead of a chat or a chat item that cannot be opened (S14 - CHAT-TRASH-LAND-FIX, checks M2 and
-// M3): the outcome of lib/chatOutcome.js in its one set of words. A chat in my trash: Restore. A chat item (a Result,
+// What a screen shows instead of a chat or a chat item that cannot be opened: the outcome of lib/chatOutcome.js in
+// its one set of words. A chat in my trash: Restore. A chat item (a Result,
 // a receipt) that cannot be given: the same line for everyone, with a way to the Trash. Every screen that opens one
 // draws a gone one only with this part (lib/chatOutcome.test.mjs holds them to it). Kit parts only.
 import { useTranslation } from 'react-i18next'

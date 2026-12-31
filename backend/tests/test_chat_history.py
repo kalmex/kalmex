@@ -61,13 +61,7 @@ class MessagesTests(unittest.TestCase):
         self.assertTrue(out[0]['can_retry'])
         self.assertEqual(len(out), 1, 'no reply message: the stored count stays turns + ended turns')
 
-    def test_this_process_knows_a_failure_it_could_not_save_and_a_reply_it_is_writing(self):
-        t = turn('working')
-        history.note_unsaved_failure(t['id'])
-        try:
-            self.assertEqual(history.turn_state(t), 'stopped')
-        finally:
-            history._unsaved_failures.pop(t['id'], None)
+    def test_this_process_knows_a_reply_it_is_writing(self):
         old = turn('working', age=history.STALE_SECONDS + 60)
         with history.answering(old['id']):
             self.assertEqual(history.turn_state(old), 'working')
@@ -105,7 +99,7 @@ class PageTests(unittest.TestCase):
 
 
 def test_a_cut_title_ends_at_a_word_with_dots():
-    """S14 round 6: the database cuts a chat's title at 90 letters, inside a word; the lists end it at a word."""
+    """The database cuts a chat's title at 90 letters, inside a word; the lists end it at a word."""
     from services.chat_history import shown_title
     long = 'Which tile collections sold best this autumn compared with the spring, and which ones should we sol'
     assert len(long[:90]) == 90
@@ -114,7 +108,7 @@ def test_a_cut_title_ends_at_a_word_with_dots():
     assert got[:-3] == long[:90].rsplit(' ', 1)[0]
     assert shown_title('How did sales go?') == 'How did sales go?'
     assert shown_title('') == ''
-    # round 7: only a title the database cut; a named title or one of another length stays whole
+    # Only a title the database cut; a named title or one of another length stays whole
     assert shown_title(long[:90], True) == long[:90]
     assert shown_title(long[:89]) == long[:89]
     assert shown_title(long[:95]) == long[:95]

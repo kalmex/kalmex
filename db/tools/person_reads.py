@@ -1,12 +1,11 @@
-"""Every backend read with a person's database client of a table the signed-in role may not read (FACTS-READ-FIX,
-fix round 1).
+"""Every backend read with a person's database client of a table the signed-in role may not read.
 
 Inside a person's request the backend's database client carries the person's own token (services/supabase_client.py:
 get_supabase() is RequestAccess.client(), a ScopedClient), so the database answers with the signed-in role's rights.
 On the hosted database that role may not read workspace_members, workspaces, workspace_invites, the flag tables and
 some others at all, and two tables only in some columns. A read of one of them with a person's client fails there
-(42501) and, swallowed, turns into a wrong answer (the metrics of 13 Nov answered "source failing"). The first guard
-covered two named functions; this one reads the whole backend (every file outside tests/ and scripts/, like the
+(42501) and, swallowed, turns into a wrong answer (such as metrics answering "source failing").
+This guard reads the whole backend (every file outside tests/ and scripts/, like the
 service key audit) with Python's own parser.
 
 A read is a call `<client>.table(<name>)` or `.from_(<name>)` (not a storage bucket). Its table is the literal, the
@@ -43,7 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SERVICE_SCOPES = {'service_scope', 'bound_job', 'worker_calls'}
-SERVICE_CLIENTS = {'service_client', 'lookup_client', '_service_client'}
+SERVICE_CLIENTS = {'service_client', '_service_client'}
 BOUND_CLIENTS = {'WorkspaceBoundClient'}      # services/background/job_client.py: built from the service key only
 READS = ('table', 'from_')
 WRITES = {'insert', 'upsert', 'update'}

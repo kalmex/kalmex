@@ -1,14 +1,13 @@
-"""S18 - HELD-ACTION-CARD: a held action is never silent.
+"""A held action is never silent.
 
-The unit layer of the card's acceptance list (the run path through the chat, the engine, the card and the worker is
-db/tests/test_held_action_card_db.py):
+The unit layer of the card's acceptance list:
   D1  every read declares whether its result can carry outside text; the one reader marks only those reads
   D3  a card of an action prepared after an outside read says what was read, code-built
   D4  a waiting claim ("held it for your approval") stands only on a record that waits for approval, in the word check
       and in the check by meaning
   D5  the work's record line shows a held action: on its card, or not done for want of approval
   D2  the older runtime's gate (scheduled and background jobs) asks first after an outside read
-Fix round 1 (CHECK.md of check 1, H1 H2 M1 M3):
+Further rules:
   R1  "this run has read outside text" is part of every job's state: saved by the one checkpoint function and restored
       by the one resume path (services/agent/outside.py), walked for every kind of job
   R2  every read declares its origin in one list in data (services/agent/read_origins.json); a read it does not name
@@ -32,7 +31,7 @@ from services.agent.trusted_links import TrustedLinks
 from tests.agent_fakes import FakeConnectors, FakeWorld
 
 # the rule of D1 written out by hand (never read from the code under test): a change of the catalogue changes this.
-# Fix round 1 (H2): records another person or an outside source can have written are outside too
+# Records another person or an outside source can have written are outside too
 OUTSIDE = {'search_email', 'read_email', 'get_calendar', 'search_documents', 'read_document', 'list_folder',
            'read_image', 'read_video', 'transcribe_audio', 'transcribe_recording', 'web_search', 'browse_page',
            'research_history', 'maps_lookup', 'get_local_place', 'get_weather', 'get_recent_posts',
@@ -52,7 +51,7 @@ def test_every_read_declares_whether_it_reads_outside_text():
 
 
 def test_a_read_the_list_does_not_name_as_own_is_outside(monkeypatch):
-    """M1: an undeclared read fails closed at run time (a read added later, a list that lost a name)."""
+    """An undeclared read fails closed at run time (a read added later, a list that lost a name)."""
     monkeypatch.setattr(outside, 'OWN', outside.OWN - {'get_free_busy'})
     ctx = _ctx()
     _read('get_free_busy', {'start': '2026-10-29', 'end': '2026-10-29'}, ctx)
@@ -62,7 +61,7 @@ def test_a_read_the_list_does_not_name_as_own_is_outside(monkeypatch):
 
 @pytest.mark.parametrize('name,args', [('get_tasks', {}), ('search_crm', {'query': 'Ruth'})])
 def test_records_another_person_can_have_written_mark_the_run(name, args):
-    """H2: a task note Kalmex wrote after reading an e-mail, a lead that came from a form or an import: outside."""
+    """A task note Kalmex wrote after reading an e-mail, a lead that came from a form or an import: outside."""
     ctx = _ctx()
     _read(name, args, ctx)
     assert ctx.outside_read is True
@@ -103,9 +102,6 @@ def test_the_recipient_check_read_never_marks_the_run():
     assert ctx.outside_read is False
 
 
-# ------------------------------------------------------------------ D3: the card's words
-
-
 # ------------------------------------------------------------------ D4: the reply check
 
 WAITING = ['The calendar tool held it for your approval.', "I'm holding it until you approve it.",
@@ -130,13 +126,7 @@ def test_other_words_about_an_approval_are_no_claim(sentence):
     assert not unrecorded(sentence)
 
 
-# ------------------------------------------------------------------ D5: the record line
-
-
-# ------------------------------------------------------------------ D2: the engine's one place, every mode
-
-
-# ------------------------------------------------------------------ fix 1, R1: the mark is part of every job's state
+# ------------------------------------------------------------------ R1: the mark is part of every job's state
 
 RUTH_MAIL = {'source': 'e-mail', 'from': 'ruth.bendavid@example.com'}
 TASK = 'Call Ruth about the cabinet door'
@@ -155,7 +145,7 @@ def SimpleNamespaceCtx(ws):
 
 def test_a_checkpoint_that_holds_an_outside_result_resumes_as_outside():
     """Fail closed: a checkpoint written before the mark was kept (or one whose mark was lost) is marked by the outside
-    reads its messages hold, a failed one too (attempted, fix round 3); the business's own reads do not mark it."""
+    reads its messages hold, a failed one too (attempted); the business's own reads do not mark it."""
     from services.ai import Message, ToolCall, ToolResult
 
     def holding(name, error=False):
@@ -164,7 +154,7 @@ def test_a_checkpoint_that_holds_an_outside_result_resumes_as_outside():
     assert outside.restored({}, holding('read_email')) == (True, [])
     assert outside.restored({}, holding('get_tasks')) == (True, [])
     assert outside.restored({}, holding('get_free_busy')) == (False, [])
-    assert outside.restored({}, holding('read_email', error=True)) == (True, [])    # attempted counts (fix round 3)
+    assert outside.restored({}, holding('read_email', error=True)) == (True, [])    # attempted counts
     assert outside.restored({'outside_read': True}, ()) == (True, [])
     assert outside.restored({'outside_seen': [RUTH_MAIL]}, ()) == (True, [RUTH_MAIL])
     ctx = _ctx()
@@ -172,12 +162,6 @@ def test_a_checkpoint_that_holds_an_outside_result_resumes_as_outside():
     assert ctx.outside_read is True and ctx.outside_seen == [RUTH_MAIL]
 
 
-# ------------------------------------------------------------------ fix 1, R3: the card shows every field in full
-
-
-# ------------------------------------------------------------------ fix 1, M3: a pending card, an approved card
-
-
-# ------------------------------------------------------------------ fix 2, rule 2: one card of a held action, both runtimes
+# ------------------------------------------------------------------ One card of a held action, both runtimes
 
 SEND = {'to': ['ruth.bendavid@example.com'], 'subject': 'Your cabinet door', 'text': 'Ido comes Thursday.'}

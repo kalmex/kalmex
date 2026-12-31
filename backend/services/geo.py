@@ -1,4 +1,4 @@
-"""The country of an IP address, and nothing finer (feature 1.11: sign-in sessions and alerts show only a
+"""The country of an IP address, and nothing finer (sign-in sessions and alerts show only a
 coarse place).
 
     from services.geo import country_of, client_ip

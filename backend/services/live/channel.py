@@ -1,9 +1,9 @@
-"""One live line (S123 - LIVE-L2, live channel design 2.6 and 2.7): GET /brain/v2/live?after=<cursor>.
+"""One live line: GET /brain/v2/live?after=<cursor>.
 
 The line belongs to one tab of one person in one business (the business from X-Kalmex-Workspace, the person from the
 token). It carries only "this changed": a kind (a registry item key), the id of what changed and its chat, never a word,
 a title, an amount or a state. Every screen then reads its own figures again through its own read, with the person's
-rights (L3). Frames, a closed list:
+rights. Frames, a closed list:
 
     ready    {after}                    first: the newest note number this person can read here (0: none)
     note     {seq, kind, ref, chat}     a note above the cursor; notes are folded per (kind, ref) in each flush, the
@@ -34,8 +34,6 @@ FOLD = 0.3                # seconds: at most one flush of notes per this long, e
 PAGE = 100                # notes per read
 REPLAY_PAGES = 20         # a replay longer than this many pages is a reset (every screen reads once instead)
 COLUMNS = 'seq,kind,ref,chat'
-FRAME_FIELDS = {'ready': ('after',), 'note': ('seq', 'kind', 'ref', 'chat'), 'reset': ('after',),
-                'again': ('seq',), 'closed': ('code',)}
 
 
 class SignInRefused(Exception):
@@ -43,7 +41,7 @@ class SignInRefused(Exception):
 
 
 def note_frame(row: dict) -> dict:
-    """A note as the line sends it: the four fields of the note and nothing else (G16, frame contract)."""
+    """A note as the line sends it: the four fields of the note and nothing else (frame contract)."""
     return {'type': 'note', 'seq': int(row['seq']), 'kind': str(row['kind']),
             'ref': str(row['ref']) if row.get('ref') else None, 'chat': str(row['chat']) if row.get('chat') else None}
 

@@ -1,4 +1,4 @@
-"""S10.33 point 8g: a saved key is tested by one real, smallest call; green means tested. Stand-in providers (the recorded and
+"""A saved key is tested by one real, smallest call; green means tested. Stand-in providers (the recorded and
 documented answer shapes of Anthropic, OpenAI and Google over a mock transport); no real AI, no key value anywhere."""
 from __future__ import annotations
 

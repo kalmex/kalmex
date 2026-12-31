@@ -1,4 +1,4 @@
-// S28 - CHAT-EXCHANGE-WINDOW fix 2: the real chat screen (hud/chat2/ChatScreen.jsx with its own runtime and stream
+// The real chat screen (hud/chat2/ChatScreen.jsx with its own runtime and stream
 // reader) in the HUD's chat mode or on the phone page, drawn from one case of src/hud/chat2/exchangeCaseFakes.mjs. The
 // browser test (src/hud/chat2/exchangeBrowser.mjs) calls `window.__show({ frames, setup, phone })`; only
 // the backend's answers are fixed here. No backend, provider or network call. Not part of the build.
@@ -52,7 +52,7 @@ function Screen({ shown }) {
 
 /** As the app draws its workspace (shell/App.jsx): the phone page or the HUD by the app's one switch (PHONE), asked
  *  live, each its own screen with its own runtime (a crossing draws the other afresh), under the chat's one store of
- *  what the person is doing (chatKeep.js, as App.jsx's ChatKeepScope). S28 - CHAT-PANEL-NARROW fix 2.*/
+ *  what the person is doing (chatKeep.js, as App.jsx's ChatKeepScope).*/
 const onSwitch = (fn) => { const m = matchMedia(PHONE); m.addEventListener('change', fn); return () => m.removeEventListener('change', fn) }
 function Follow({ shown }) {
   const phone = useSyncExternalStore(onSwitch, () => matchMedia(PHONE).matches)

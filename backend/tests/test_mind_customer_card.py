@@ -1,4 +1,4 @@
-"""A customer's card is shown only with what can be saved, and never with a model's fillers (owner's test, 27 Dec 2026)."""
+"""A customer's card is shown only with what can be saved, and never with a model's fillers (seen in use, 27 Dec 2026)."""
 from types import SimpleNamespace
 
 import pytest

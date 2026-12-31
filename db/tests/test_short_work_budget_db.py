@@ -1,4 +1,4 @@
-"""S10.33 fourth run: the fixed money amount of short work follows the model's price (migration 20261215240100), and the
+"""The fixed money amount of short work follows the model's price (migration 20261215240100), and the
 planning floor is what estimate.json says (migration 20261215240000). The real database functions, no model, no network.
 
 kalmex_request_outcome_v4 keeps the budget a delegate asks for between the fixed amount of its kind (think 0.30, quick

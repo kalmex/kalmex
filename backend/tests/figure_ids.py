@@ -1,4 +1,4 @@
-"""Figure ids in tests (S18 - FIGURE-IDS-KEYED, checks/registry-2-20-left/DESIGN-N1.md option A).
+"""Figure ids in tests (keyed ids).
 
 An id is keyed on its chat and its figure, so no literal can name one. A test names a figure the way the model does:
 it reads the id from what it was given. A test that holds the table reads `table.ids(letter)` (writing order); a fake

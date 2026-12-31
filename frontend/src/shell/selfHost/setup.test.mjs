@@ -37,7 +37,7 @@ test('Save key checks first: a rejected or unreachable key is never saved, "save
   const saved = []
   const answer = { status: 'ok', state: 'ok' }      // the free check says `status`, the test call of the saved key says `state`
   const client = setupClient({ json: async () => answer }, { saveConnections: async (v) => { saved.push(v); return {} } })
-  assert.deepEqual(CHOICES.map((c) => c.id), ['anthropic', 'openai', 'google', 'local'])   // the fourth: a model on this computer (E4)
+  assert.deepEqual(CHOICES.map((c) => c.id), ['anthropic', 'openai', 'google', 'local'])   // the fourth: a model on this computer
   for (const [provider, name] of [['anthropic', 'ANTHROPIC_API_KEY'], ['openai', 'OPENAI_API_KEY'], ['google', 'GOOGLE_API_KEY']]) {
     answer.status = 'ok'
     assert.deepEqual(await client.saveChecked(provider, 'k'), { status: 'saved', tested: 'ok' })

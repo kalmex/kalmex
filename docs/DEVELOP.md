@@ -16,8 +16,6 @@ How to set up the source, change it and check it. To just run Kalmex, use the [i
 
 [How it is built](ARCHITECTURE.md) explains the parts and the way of one chat message. [Add your own tool](EXTENDING.md) is the shortest way to make Kalmex do something new.
 
-Some comments still name a planning note by its id (S18, CONTRACT 3.6, CHECK-3). Those notes are not published and you do not need them: the sentence around the id says what matters. New comments carry no such ids.
-
 ## Set up
 
 You need Python 3.12, Node 24 and git. The tests need no AI key, no account and no Docker.
@@ -42,7 +40,7 @@ cd frontend
 npm run dev:local
 ```
 
-It serves http://localhost:5173. Sign-up and reset "mails" are listed at http://127.0.0.1:54321/__dev/outbox. The stand-in is not the real backend: chat answers and database rules need the whole system.
+It serves http://localhost:5173. Sign-up and reset "mails" are listed at http://127.0.0.1:54321/__dev/outbox. The stand-in is not the real backend: every business in it is empty and has no AI key, so choose "Set up later" after the sign-up. Chat answers and database rules need the whole system.
 
 ## Check your change
 
@@ -71,6 +69,11 @@ A few tests are skipped with the reason "not part of this copy of the source" an
 
 Frontend tests that drive a screen need Chrome or Edge (`KALMEX_BROWSER` if it is not found).
 
+The browser tests of the whole app are run by hand, from `frontend/`, one setup at a time. Each builds the app and starts its own stand-ins; no AI key, account or Docker is needed:
+
+- `npm run test:e2e -- --project=chrome`: sign-in, the main screen, the chat, languages and colors. Without `--project` also in Firefox and WebKit (`npm run test:e2e -- --install` downloads them first).
+- `npx playwright test -c playwright.selfhost.config.mjs`: the AI key setup and the AI models window of a self-hosted Kalmex, in Playwright's own Chromium (`npx playwright install chromium` downloads it).
+
 ### The database steps
 
 They start a throwaway PostgreSQL on your computer and delete it afterwards. Never point them at a real database.
@@ -91,4 +94,4 @@ On Ubuntu, `tools/ci/setup-linux.sh gitleaks postgres postgrest` installs all th
 
 ## Contributing
 
-Open an issue first: see [CONTRIBUTING](../CONTRIBUTING.md).
+A suspected security or privacy problem never goes in a public issue: [report it privately](../SECURITY.md). For everything else open an issue first: see [CONTRIBUTING](../CONTRIBUTING.md).

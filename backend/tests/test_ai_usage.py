@@ -1,4 +1,4 @@
-"""Go/no-go test 4: the token numbers the adapter records equal the provider's own numbers, exactly.
+"""The token numbers the adapter records equal the provider's own numbers, exactly.
 
 The provider's numbers are read straight from the response bytes by the live check script's own reader
 (written separately from the adapters). Also checked here: cost from the catalog prices, and that the

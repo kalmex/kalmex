@@ -49,8 +49,8 @@ def test_work_tool_reads_match_the_asker_and_follow_live_access(app_stack):
             return tool_context.build(ws, person.user_id, cid, client=client, background=work)
 
         def can_read(context):
-            return tool_context.can_read_work(context.client, context.workspace_id, context.person_id,
-                                              context.conversation_id)
+            return bool(context.client.rpc('kalmex_chat_read', {
+                'p_user': context.workspace_id, 'p_chat': context.conversation_id}).execute().data)
 
         def read(context, name, **args):
             return asyncio.run(work_read.read(BY_NAME[name], args, TrustedLinks(),
@@ -66,7 +66,7 @@ def test_work_tool_reads_match_the_asker_and_follow_live_access(app_stack):
             })).execute()
         signed = ctx(member, member_chat)
         worker = ctx(member, member_chat, work=True)
-        assert not can_read(ctx(member, private_chat, work=True))
+        assert not can_read(ctx(member, private_chat))
         for context in (signed, worker):
             assert can_read(context)
             for tool, file_id in (('read_document', private_file), ('read_image', private_image)):
@@ -89,8 +89,8 @@ def test_work_tool_reads_match_the_asker_and_follow_live_access(app_stack):
         }, 'member-task', worker))
         assert saved.outcome == 'done'
         task_id = saved.answer['task_id']
-        assert sql.execute('select created_by,agent from tasks where id=%s and user_id=%s',
-                           (task_id, ws)).fetchone() == (str(member.user_id), 'kalmex')
+        assert sql.execute('select created_by from tasks where id=%s and user_id=%s',
+                           (task_id, ws)).fetchone() == (str(member.user_id),)
         for context in (signed, worker):
             task = next(t for t in read(context, 'get_tasks')['tasks'] if t['id'] == task_id)
             assert task['title'] == saved.answer['title'] == 'Order 20 sheets of 3 mm aluminium'
@@ -104,11 +104,13 @@ def test_work_tool_reads_match_the_asker_and_follow_live_access(app_stack):
                     (ws, member_chat, member.user_id, member.user_id))
         assert not can_read(signed) and not can_read(worker)
 
-        # A shared chat stays visible to the service credential after membership changes. The work must still stop.
-        shared_worker = ctx(member, shared_chat, work=True)
-        assert can_read(shared_worker)
+        # a shared chat is read until the membership ends
+        shared = ctx(member, shared_chat)
+        assert can_read(shared)
         sql.execute('delete from workspace_members where workspace_id=%s and user_id=%s', (ws, member.user_id))
-        assert not can_read(shared_worker)
+        with pytest.raises(APIError) as gone:
+            can_read(shared)
+        assert getattr(gone.value, 'code', None) == '42501'
 
         # A retained inline context keeps its old bearer credential after the request ends.
         owner_inline = ctx(owner, private_chat)

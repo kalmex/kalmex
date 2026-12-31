@@ -2,13 +2,13 @@
 // sign-up, and a protected page opened while logged out: a clear message every time, never a blank
 // screen, and back to the same page after logging in.
 import { test, expect } from '@playwright/test'
-import { uniqueEmail, fillSignUp, outboxLink, expireLinks, newPerson, expectNotBlank, shot, PASSWORD, APP, inside } from './helpers.mjs'
+import { uniqueEmail, fillSignUp, outboxLink, expireLinks, newPerson, expectNotBlank, shot, PASSWORD, APP, inside, logOut } from './helpers.mjs'
 
 test.describe.configure({ mode: 'serial' })
 
 test('wrong password: a clear message, the email kept, the password cleared and focused', async ({ page }, info) => {
   const email = await newPerson(page)
-  await page.getByRole('button', { name: 'Log out' }).click()
+  await logOut(page)
   await expect(page).toHaveURL(/\/login$/)
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password', { exact: true }).fill('not my password')
@@ -27,7 +27,7 @@ test('wrong password: a clear message, the email kept, the password cleared and 
 
 test('an expired reset link says so at once and offers a new one; a fresh link resets the password', async ({ page }, info) => {
   const email = await newPerson(page)
-  await page.getByRole('button', { name: 'Log out' }).click()
+  await logOut(page)
   await page.getByRole('button', { name: 'Forgot your password?' }).click()
   await expect(page).toHaveURL(/\/reset$/)
   await page.getByLabel('Email').fill(email)
@@ -75,7 +75,7 @@ test('network off during sign-up: a clear offline message, nothing lost, and it 
 
 test('a protected page while logged out asks to log in, then returns to that page', async ({ page }, info) => {
   const email = await newPerson(page)
-  await page.getByRole('button', { name: 'Log out' }).click()
+  await logOut(page)
   await expect(page).toHaveURL(/\/login$/)
   await page.goto('/chat')
   await expect(page).toHaveURL(/\/login\?next=%2Fchat$/)

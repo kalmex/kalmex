@@ -1,4 +1,4 @@
-"""S18.361. Real request, work, forget and reader contracts, no provider calls."""
+"""Real request, work, forget and reader contracts, no provider calls."""
 import json
 import os
 import statistics
@@ -8,9 +8,9 @@ import uuid
 import pytest
 from psycopg import sql
 
-from db.tests.test_b5_p5_merge_db import t5  # noqa: F401
+from db.tests.test_two_releases_together_db import t5  # noqa: F401
 from db.tests.test_chat_lock_order_db import roomy, stater_may_erase  # noqa: F401
-from db.tests.test_forget_f2_db import forget_via_route, hidden_of, say, seed_fact
+from db.tests.test_forget_scan_db import forget_via_route, hidden_of, say, seed_fact
 from db.tests.test_request_record import as_person, begin, call, db, delegate, new_chat, team  # noqa: F401
 
 
@@ -57,7 +57,7 @@ def test_twenty_links(roomy, monkeypatch):
             first = answer(c, t, owner, other, paraphrase, [fid])
             draft = answer(c, t, owner, other, 'Writing', parents=[first], notes=[{'draft': {'text': paraphrase}}])
             with as_person(c, owner, ws):
-                call(c, 'kalmex_request_output_add', ws, draft, {'kind': 'draft', 'title': paraphrase})
+                call(c, 'kalmex_request_output_put', ws, draft, {'kind': 'draft', 'title': paraphrase})
             work = begin(c, owner, ws, other, message='Prepare report')[0]
             delegate(c, owner, ws, work, paraphrase, kind='quick', executor='inline',
                      plan={'model_sources': {'request': [draft]}})
@@ -112,7 +112,7 @@ def test_old_lowercase_and_confirmation(roomy):
 @pytest.mark.usefixtures('stater_may_erase')
 def test_link_speed(roomy):
     import random
-    from db.tests.test_forget_f2_speed import text
+    from db.tests.test_forget_speed import text
 
     t = roomy
     s, ws, owner, member = (t[k] for k in ('s', 'ws', 'owner', 'member'))
@@ -138,7 +138,7 @@ def test_link_speed(roomy):
 
 @pytest.mark.usefixtures('stater_may_erase')
 def test_preview_is_personal_and_correction_follows_only_the_old_id(roomy):
-    from db.tests.test_forget_f3_round4 import replica
+    from db.tests.test_forget_every_column import replica
 
     t = roomy
     s, ws, owner, member = (t[k] for k in ('s', 'ws', 'owner', 'member'))

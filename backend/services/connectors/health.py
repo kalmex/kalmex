@@ -6,18 +6,17 @@
                                       its reason
     check(workspace_id, row, prove=False)   the same without the refresh (the chat's quick check before a
                                       turn): the token is refreshed only when it is due
-    async connection_health(uid)      every connection of one business: the job kind of S11's worker
+    async connection_health(uid)      every connection of one business: a job kind of the job worker
 
-The job kind (S11, services/background/schedules.py, merge note docs/evidence/s23/MERGE-NOTE-S11.md):
+The job kind (services/background/schedules.py):
 
     Schedule('connection_health', connection_health, 'check every connected account of the business',
              every=900, pending=_with_connections, essential=True, replaces=())
 
 Every 15 minutes, only for businesses that hold a connection. It catches a grant taken back at the
 provider, a refresh token that ran out (a "Testing" Google project's 7 days), a permission taken away and
-a service that changed its rules (the probe reads each service once). Until S11 merges there is no
-schedule: every use checks at use (services/connectors/use.py), and Check now in the Connections window
-runs this same check.
+a service that changed its rules (the probe reads each service once). Every use also checks at use
+(services/connectors/use.py), and Check now in the Connections window runs this same check.
 
 Why every scheduled check refreshes: Google says a revocation "might take some time" to have full effect, so
 an access token issued before it can keep working for a while; only the token endpoint answers for the grant

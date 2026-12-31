@@ -280,7 +280,7 @@ class FakeConnectors(Connectors):
         how = w.failures.get(tool)
         if how:
             raise ToolFailed(how if how != 'error' else 'the service answered with an error (503)')
-        if self.remote:          # the S11 tests' fake provider (db/tests/s11_fakes.py): one effect per key
+        if self.remote:          # the fake provider of db/tests/job_worker_fakes.py: one effect per key
             async with httpx.AsyncClient(timeout=10) as c:
                 r = await c.post(self.remote + '/send', json={'key': key, 'tool': tool, 'delay': self.delay})
             if r.status_code >= 500:
@@ -335,7 +335,7 @@ def scope_after(question: str = '', *records: str, **kw):
 
 
 def accepted(tc: ToolCall, question: str = '') -> ToolCall:
-    """A tool call as the runtime's dispatch hands it to the gate (services/agent/runtime.py): its arguments through
+    """A tool call as the runtime's dispatch hands it to the gate: its arguments through
     the one acceptor (services/ai/arguments.py), the model's sealed words released or checked by kind."""
     import asyncio
     import dataclasses
@@ -385,6 +385,6 @@ def reads_declared_own(monkeypatch, *names):
     """For a test whose subject is not the outside fence (receipts, retries, claims of an automatic send): the named
     reads count as the business's own here, so its automatic action can run. Which reads are outside, and that an
     outward action after one is asked on its card, is tested in test_held_action_card.py on the real list
-    (services/agent/read_origins.json, S18 - HELD-ACTION-CARD fix 1)."""
+    (services/agent/read_origins.json)."""
     from services.agent import outside
     monkeypatch.setattr(outside, 'OWN', outside.OWN | frozenset(names))

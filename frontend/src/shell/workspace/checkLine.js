@@ -1,4 +1,4 @@
-// The check of a model on the person's own computer, as the screens say it (S10.33 E8): the time left from the cases so
+// The check of a model on the person's own computer, as the screens say it: the time left from the cases so
 // far (the server works it out), the one rule of when a finished check is still news, and the notice's words. Pure: the
 // server's `check` piece of GET /ai/state (routers/ai_models.py _check_line) in, words keys and numbers out.
 

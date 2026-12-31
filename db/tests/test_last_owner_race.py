@@ -1,4 +1,4 @@
-"""Feature 1.2: a business always keeps at least one owner, also when two owners act at the same moment.
+"""A business always keeps at least one owner, also when two owners act at the same moment.
 
 Two owners demote (or remove) each other in two database sessions at the same time. Without a lock
 each would still see the other as an owner and both changes would pass, leaving a business with no

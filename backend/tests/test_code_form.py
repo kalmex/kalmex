@@ -1,5 +1,5 @@
 """The form of a code argument (services/ai/arguments._code): a part may start with a digit and the case is the
-model's (S18.387 real run 20 Dec: every remember of a '3D model' fact was refused on its subject), while a code still
+model's (without this every remember of a '3D model' fact is refused on its subject), while a code still
 holds a letter, has no space and carries no number of three digits or more."""
 import pytest
 

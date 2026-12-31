@@ -1,5 +1,5 @@
-// The messages a chat keeps in this browser until they are delivered (the new chat's outbox, B3 fix round 4, and the
-// old chat's) hold the person's own words. Signing out forgets them: the next person on this
+// The messages a chat keeps in this browser until they are delivered (the new chat's outbox and the
+// other chats') hold the person's own words. Signing out forgets them: the next person on this
 // browser never finds them, and nothing of them is posted under another sign-in. Losing a business forgets that business's.
 
 export const OUTBOX_PREFIX = 'kalmex.chat2.outbox.'

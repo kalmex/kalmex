@@ -1,4 +1,4 @@
-"""Feature 12.1 with S05's EU copy of the logs (services/log_store.py): every stored line carries the
+"""Rate limits and service logs: the EU copy of the logs (services/log_store.py): every stored line carries the
 business, person and request or job id, so one search of kalmex_service_logs answers what one business
 did; configure() keeps the EU copy when it sets the logs up again; no secrets or e-mail addresses."""
 import logging

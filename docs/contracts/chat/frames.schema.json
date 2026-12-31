@@ -1,0 +1,707 @@
+{
+  "title": "Chat stream contract: every frame and event the role and the record send to the screen, every call the screen makes back",
+  "version": 1,
+  "owner": "the contract; changed only together with both validators and their tests",
+  "readers": [
+    "backend/tests/chat_frames.py (Python validator, used by backend/tests/test_chat_frames_contract.py: the server's side)",
+    "frontend/src/hud/chat2/frameContract.mjs (JS validator, used by frontend/src/hud/chat2/conversation.test.mjs and conversation.journey.test.mjs: the screen's side)"
+  ],
+  "language": {
+    "field": "{type, required, nullable, enum, receiver_enum, const, min, max, minLength, maxLength, fields, extra, items}",
+    "receiver_enum": "values the screen also accepts (receiver mode only) besides `enum`: a value a live writer already stores that no sender of this contract may send (an earlier writer's routing reason)",
+    "length": "minLength and maxLength count characters (Unicode code points), as the database's char_length does, never UTF-16 units",
+    "type": "string | integer | number | boolean | object | array",
+    "required": "true: always present; false: may be absent; \"sender\": the sender must send it, the screen also accepts it absent (frames of an earlier writer and of the work writer)",
+    "extra": "\"forbidden\": no other key; \"allowed\": other keys are ignored by the screen (data objects written by database functions, which the screen only reads)",
+    "modes": "validate(kind, value, mode) with mode \"sender\" (what the conversation, the record and the stream must send) or \"receiver\" (what the screen must accept); a value valid for the sender is always valid for the receiver"
+  },
+  "kinds_by": {
+    "server": "a frame is matched to its kind by `type`; a text frame by `type` and `by` (absent `by` = conversation, the rule for an earlier writer's frames)",
+    "durable": "a frame with an integer `seq` is a durable event: the envelope is checked, then `data` by its `type`"
+  },
+  "server_frames": {
+    "ready": {
+      "match": {"type": "ready"},
+      "sent_by": "stream.follow, first frame of every connection",
+      "fields": {
+        "type": {"type": "string", "const": "ready", "required": true},
+        "after": {"type": "integer", "min": 0, "required": true}
+      },
+      "extra": "forbidden",
+      "acts_in": ["connection"]
+    },
+    "again": {
+      "match": {"type": "again"},
+      "sent_by": "stream.follow, when its window ends",
+      "fields": {
+        "type": {"type": "string", "const": "again", "required": true},
+        "after": {"type": "integer", "min": 0, "required": true}
+      },
+      "extra": "forbidden",
+      "acts_in": ["connection"]
+    },
+    "keepalive": {
+      "match": {"type": "keepalive"},
+      "sent_by": "stream.follow, every 15 s of silence",
+      "fields": {
+        "type": {"type": "string", "const": "keepalive", "required": true}
+      },
+      "extra": "forbidden",
+      "acts_in": ["connection"]
+    },
+    "doing": {
+      "match": {"type": "doing"},
+      "sent_by": "stream.follow, from the loop (services/mind): the tools that run now while no words come; an empty list ends it. open: what the person asked to open (an address, or a page of Kalmex), said before the answer because a browser opens a tab only soon after a press; to the author only. picture: the picture this answer makes, its width and height from the start and its id and about (its words for a screen reader) once it is there",
+      "fields": {
+        "type": {"type": "string", "const": "doing", "required": true},
+        "request_id": {"type": "string", "required": true},
+        "tools": {"type": "array", "items": {"type": "string"}, "required": true},
+        "open": {"type": "string"},
+        "picture": {"type": "object"}
+      },
+      "extra": "forbidden",
+      "acts_in": ["column"]
+    },
+    "step": {
+      "match": {"type": "step"},
+      "sent_by": "stream.follow to the chat's author only, from the loop (services/mind/flow.py): one step as it stands now, of the answer `request_id` names, or of the background job whose card it names, said when it begins, changes and ends; the same n again replaces it",
+      "fields": {
+        "type": {"type": "string", "const": "step", "required": true},
+        "request_id": {"type": "string", "required": true},
+        "step": {"type": "object", "required": true}
+      },
+      "extra": "forbidden",
+      "acts_in": ["column"]
+    },
+    "text.conversation": {
+      "match": {"type": "text", "by": ["conversation", null]},
+      "sent_by": "The role through on_frame (events.text_frame), and stream.follow when it replays live words",
+      "fields": {
+        "type": {"type": "string", "const": "text", "required": true},
+        "request_id": {"type": "string", "minLength": 1, "maxLength": 64, "required": true},
+        "part": {"type": "string", "enum": ["ack", "answer"], "required": true},
+        "by": {"type": "string", "const": "conversation", "required": "sender"},
+        "at": {"type": "integer", "min": 0, "required": true},
+        "text": {"type": "string", "minLength": 1, "maxLength": 200000, "required": true},
+        "attempt": {"type": "integer", "min": 1, "max": 3, "required": "sender"},
+        "generation": {"type": "integer", "min": 1, "required": "sender"}
+      },
+      "extra": "forbidden",
+      "acts_in": ["waiting", "words"],
+      "ignored_in": ["sending (held under its request id until request.received)", "decided", "working", "confirm", "tapped", "answered", "failed"]
+    },
+    "text.work": {
+      "match": {"type": "text", "by": ["work"]},
+      "sent_by": "the work writer through stream.follow",
+      "fields": {
+        "type": {"type": "string", "const": "text", "required": true},
+        "request_id": {"type": "string", "minLength": 1, "maxLength": 64, "required": true},
+        "part": {"type": "string", "enum": ["answer"], "required": true},
+        "by": {"type": "string", "const": "work", "required": true},
+        "at": {"type": "integer", "min": 0, "required": true},
+        "text": {"type": "string", "minLength": 1, "maxLength": 200000, "required": true}
+      },
+      "extra": "forbidden",
+      "acts_in": ["working"],
+      "ignored_in": ["sending", "waiting", "words", "decided", "confirm", "tapped", "answered", "failed"]
+    },
+    "drop": {
+      "match": {"type": "drop"},
+      "sent_by": "The role through on_frame (events.drop_frame) when released words will not be the committed text; stream.follow when (1) the record's live part moved to a newer attempt or generation than this connection sent and holds no words yet (with words, they take the place of the older ones by themselves), (2) the same key was saved with fewer characters (the drop save: a live save of that key with no words), or (3) the closing drop before a commit event that does not keep those words",
+      "fields": {
+        "type": {"type": "string", "const": "drop", "required": true},
+        "request_id": {"type": "string", "minLength": 1, "maxLength": 64, "required": true},
+        "part": {"type": "string", "enum": ["ack", "answer"], "required": true},
+        "attempt": {"type": "integer", "min": 1, "max": 3, "required": true},
+        "generation": {"type": "integer", "min": 1, "required": true},
+        "drop": {"type": "boolean", "const": true, "required": true}
+      },
+      "extra": "forbidden",
+      "acts_in": ["words"],
+      "ignored_in": ["sending (held words of that attempt removed)", "waiting (remembered: later frames of that attempt are not drawn)", "decided", "working", "confirm", "tapped", "answered", "failed"]
+    }
+  },
+  "durable_envelope": {
+    "fields": {
+      "seq": {"type": "integer", "min": 1, "required": true},
+      "type": {"type": "string", "required": true},
+      "request_id": {"type": "string", "nullable": true, "minLength": 1, "maxLength": 64, "required": true},
+      "at": {"type": "string", "minLength": 1, "maxLength": 64, "required": true},
+      "data": {"type": "object", "required": true}
+    },
+    "extra": "forbidden"
+  },
+  "durable_events": {
+    "request.received": {
+      "written_by": "kalmex_request_begin, kalmex_front_begin",
+      "data": {
+        "author_id": {"type": "string", "nullable": true, "required": "sender"},
+        "message": {"type": "string", "nullable": true, "required": true},
+        "origin": {"type": "string", "enum": ["person", "form", "retry", "schedule"], "required": true},
+        "origin_ref": {"type": "string", "nullable": true, "required": true},
+        "request_seq": {"type": "integer", "min": 1, "required": true}
+      },
+      "extra": "allowed",
+      "acts_in": ["sending"]
+    },
+    "request.outcome": {
+      "written_by": "kalmex_request_outcome (leased); the work planner",
+      "data": {
+        "outcome": {"type": "string", "enum": ["answer", "ask", "cannot", "control", "delegate"], "required": true},
+        "basis": {"type": "string", "nullable": true, "enum": ["social", "chat", "board", "abilities", "knowledge"], "required": true},
+        "routing": {"type": "object", "required": true, "extra": "allowed", "fields": {
+          "conversation": {"type": "string", "nullable": true, "maxLength": 120, "required": "sender"},
+          "reason": {"type": "string", "enum": ["conversation_fixed", "stepped_up_rule", "stepped_up_unsure", "fallback", "form", "too_long"], "receiver_enum": ["old_runtime"], "required": "sender"},
+          "fallback_from": {"type": "string", "nullable": true, "maxLength": 120, "required": "sender"},
+          "retries": {"type": "integer", "min": 0, "max": 2, "required": "sender"},
+          "first_word_ms": {"type": "integer", "nullable": true, "min": 0, "required": false},
+          "first_token_retried": {"type": "boolean", "required": false},
+          "chosen": {"type": "string", "nullable": true, "enum": ["chosen_by_person", "chosen_by_business"], "required": false},
+          "tainted": {"type": "boolean", "required": "sender"}
+        }}
+      },
+      "extra": "allowed",
+      "acts_in": ["waiting", "words"]
+    },
+    "ack.committed": {
+      "written_by": "kalmex_request_outcome (outcome delegate)",
+      "data": {
+        "text": {"type": "string", "minLength": 1, "maxLength": 4000, "required": true},
+        "reply_to_seq": {"type": "integer", "min": 1, "required": true}
+      },
+      "extra": "allowed",
+      "acts_in": ["waiting", "words", "decided"]
+    },
+    "answer.committed": {
+      "written_by": "kalmex_request_outcome / kalmex_request_answer (conversation kinds); the work writer (result, stopped, failed)",
+      "data": {
+        "kind": {"type": "string", "enum": ["answer", "ask", "cannot", "control", "result", "stopped", "failed"], "required": true},
+        "text": {"type": "string", "nullable": true, "required": true},
+        "text_chars": {"type": "integer", "min": 0, "required": "sender"},
+        "written_by": {"type": "string", "enum": ["conversation", "work"], "required": true},
+        "work_item_id": {"type": "string", "nullable": true, "required": true},
+        "form": {"type": "object", "nullable": true, "required": true, "extra": "allowed", "fields": {
+          "form_id": {"type": "string", "minLength": 1, "maxLength": 64, "required": true},
+          "title": {"type": "string", "maxLength": 200, "required": false},
+          "for_tool": {"type": "string", "nullable": true, "required": false},
+          "work_item_id": {"type": "string", "nullable": true, "required": false},
+          "purpose": {"type": "string", "nullable": true, "enum": ["confirm", "pick_target", "work_limit"], "required": false},
+          "action": {"type": "string", "nullable": true, "enum": ["stop", "steer"], "required": false},
+          "item_notes": {"type": "array", "required": false, "items": {"type": "object", "nullable": true, "extra": "allowed", "fields": {
+            "title": {"type": "string", "nullable": true, "maxLength": 200, "required": false},
+            "outside": {"type": "boolean", "required": true},
+            "number": {"type": "integer", "nullable": true, "min": 1, "required": false},
+            "asked": {"type": "string", "nullable": true, "maxLength": 64, "required": false}
+          }}},
+          "fields": {"type": "array", "required": true, "items": {"type": "object", "extra": "allowed", "fields": {
+            "key": {"type": "string", "minLength": 1, "maxLength": 64, "required": true},
+            "label": {"type": "string", "maxLength": 200, "required": false},
+            "kind": {"type": "string", "enum": ["text", "person", "date", "time", "amount", "choice"], "required": true},
+            "required": {"type": "boolean", "required": false},
+            "options": {"type": "array", "required": false, "items": {"type": "string", "minLength": 1, "maxLength": 200}}
+          }}}
+        }},
+        "control": {"type": "object", "nullable": true, "required": true, "extra": "allowed", "fields": {}},
+        "cannot": {"type": "object", "nullable": true, "required": true, "extra": "allowed", "fields": {}},
+        "notes": {"type": "array", "nullable": true, "required": true},
+        "links": {"type": "array", "nullable": true, "required": true},
+        "outputs": {"type": "array", "nullable": true, "required": true, "items": {"type": "object", "extra": "allowed", "fields": {"kind": {"type": "string", "enum": ["document", "spreadsheet", "image", "video", "draft"], "required": false}}}},
+        "option": {"type": "string", "nullable": true, "required": false},
+        "cost_usd": {"type": "number", "nullable": true, "min": 0, "required": false},
+        "cost_basis": {"type": "string", "nullable": true, "enum": ["measured", "estimated"], "required": false},
+        "reply_to_seq": {"type": "integer", "min": 1, "required": true}
+      },
+      "extra": "allowed",
+      "acts_in": ["waiting", "words", "decided", "working"]
+    },
+    "request.state": {
+      "written_by": "the record functions and the work writer",
+      "meaning": "A failure with `code` usage_unavailable (the ledger could not count the call after the 202: nothing was sent) draws the line `hud.chat2.usageUnavailable` on its row.",
+      "data": {
+        "state": {"type": "string", "enum": ["received", "answered", "working", "done", "stopped", "failed"], "required": true},
+        "failure": {"type": "object", "nullable": true, "required": true, "extra": "allowed", "fields": {
+          "plain_key": {"type": "string", "minLength": 1, "maxLength": 64, "required": false}
+        }}
+      },
+      "extra": "allowed",
+      "acts_in": ["waiting", "words", "decided", "working", "confirm", "tapped"]
+    },
+    "work.created": {
+      "written_by": "the conversation role's commit (delegate), the work writer",
+      "data": {
+        "work_item_id": {"type": "string", "minLength": 1, "required": true},
+        "kind": {"type": "string", "enum": ["think", "quick", "long"], "required": true},
+        "title": {"type": "string", "minLength": 1, "maxLength": 80, "required": true},
+        "executor": {"type": "string", "enum": ["inline", "worker"], "required": true},
+        "budget_usd": {"type": "number", "nullable": true, "min": 0, "required": true},
+        "item_number": {"type": "integer", "nullable": true, "min": 1, "required": false}
+      },
+      "meaning": "item_number is the item's stored number, written into the event by the database when the item is created (an event written before numbers were stored is given the stored number by the stream).",
+      "extra": "allowed",
+      "acts_in": ["every view: the work line of its request"]
+    },
+    "work.planned": {
+      "written_by": "the work writer",
+      "data": {
+        "work_item_id": {"type": "string", "minLength": 1, "required": true},
+        "steps": {"type": "array", "required": true}
+      },
+      "extra": "allowed",
+      "acts_in": ["every view: the work line of its request"]
+    },
+    "work.step": {
+      "written_by": "the work writer",
+      "data": {
+        "work_item_id": {"type": "string", "minLength": 1, "required": true},
+        "step": {"type": "object", "required": true, "extra": "allowed", "fields": {}}
+      },
+      "extra": "allowed",
+      "acts_in": ["every view: the work line of its request"]
+    },
+    "work.state": {
+      "written_by": "the work writer (spent_basis included)",
+      "data": {
+        "work_item_id": {"type": "string", "minLength": 1, "required": true},
+        "state": {"type": "string", "enum": ["queued", "planning", "running", "waiting_approval", "waiting_info", "paused", "done", "stopped", "failed"], "required": true},
+        "stopping": {"type": "boolean", "required": true},
+        "reason_code": {"type": "string", "nullable": true, "required": true},
+        "spent_usd": {"type": "number", "nullable": true, "min": 0, "required": true},
+        "budget_usd": {"type": "number", "nullable": true, "min": 0, "required": true},
+        "executor": {"type": "string", "nullable": true, "required": true},
+        "waiting_on": {"nullable": true, "required": false},
+        "spent_basis": {"type": "string", "nullable": true, "enum": ["measured", "estimated"], "required": false}
+      },
+      "extra": "allowed",
+      "acts_in": ["every view: the work line of its request; the Stop button only while unfinished"]
+    },
+    "approval.opened": {
+      "written_by": "the record and work functions (open type)",
+      "data": {"approval_id": {"type": "string", "minLength": 1, "required": true}},
+      "extra": "allowed",
+      "acts_in": ["every view: one approval line"]
+    },
+    "approval.decided": {
+      "written_by": "the record and work functions (open type)",
+      "data": {"approval_id": {"type": "string", "minLength": 1, "required": true}},
+      "extra": "allowed",
+      "acts_in": ["every view: the approval line ends"]
+    },
+    "receipt.recorded": {
+      "written_by": "the work writer",
+      "data": {"receipt_id": {"type": "string", "minLength": 1, "required": true}},
+      "extra": "allowed",
+      "acts_in": ["every view: the n actions mark"]
+    },
+    "output.added": {
+      "written_by": "the work writer",
+      "data": {
+        "output_id": {"type": "string", "minLength": 1, "required": true},
+        "kind": {"type": "string", "enum": ["document", "spreadsheet", "image", "video", "draft"], "required": false}
+      },
+      "extra": "allowed",
+      "acts_in": ["every view: stored; drawn with its answer"]
+    },
+    "form.answered": {
+      "written_by": "kalmex_request_begin (origin form), kalmex_front_begin",
+      "meaning": "The form is answered by `by_request_id`. It stands unless that answering request ends `failed` before any outcome (kalmex_front_tap writes a tap's action and its answer in one transaction, so such a tap did nothing); then the form is open again: its choices come back with the line `hud.chat2.tapFailed`, and a new tap (a new id) answers it. The database decides by the same rule (kalmex_private.front_form_open); the screen reads it as `formOpen` (requestState.js). No new event.",
+      "data": {
+        "form_request_id": {"type": "string", "minLength": 1, "required": true},
+        "by_request_id": {"type": "string", "minLength": 1, "required": true}
+      },
+      "extra": "allowed",
+      "acts_in": ["confirm", "tapped"]
+    },
+    "notice": {
+      "written_by": "the record and work functions (open type)",
+      "data": {"code": {"type": "string", "minLength": 1, "maxLength": 64, "required": true}},
+      "extra": "allowed",
+      "acts_in": ["no row: kept in the last 20 notices"]
+    },
+    "plan.proposed": {
+      "written_by": "the work writer (work_plan_data)",
+      "data": {
+        "plan_id": {"type": "string", "minLength": 1, "required": true},
+        "work_item_id": {"type": "string", "minLength": 1, "required": true},
+        "version": {"type": "integer", "min": 1, "required": true},
+        "kind": {"type": "string", "enum": ["plan", "continue"], "required": false},
+        "state": {"type": "string", "minLength": 1, "required": true}
+      },
+      "extra": "allowed",
+      "acts_in": ["every view: the plan card under its request (title, steps, expected cost, Approve and Reject for its author)"]
+    },
+    "plan.decided": {
+      "written_by": "the work writer (work_plan_data)",
+      "data": {
+        "plan_id": {"type": "string", "minLength": 1, "required": true},
+        "work_item_id": {"type": "string", "minLength": 1, "required": true},
+        "version": {"type": "integer", "min": 1, "required": true},
+        "kind": {"type": "string", "enum": ["plan", "continue"], "required": false},
+        "state": {"type": "string", "minLength": 1, "required": true}
+      },
+      "extra": "allowed",
+      "acts_in": ["every view: the plan card ends"]
+    },
+    "lookup.done": {
+      "written_by": "The conversation role's writer under its lease (kalmex_request_note), one per `look` slip",
+      "meaning": "The slip record: which item of which department was read, with which operation and details, whether anything was recorded and the figures it returned. The reply dot shows it as \"Looked up: Costs > charges, your last reply\".",
+      "data": {
+        "item": {"type": "string", "minLength": 1, "maxLength": 64, "required": true},
+        "op": {"type": "string", "maxLength": 16, "required": true},
+        "asked": {"type": "object", "required": true, "extra": "allowed", "fields": {}},
+        "recorded": {"type": "boolean", "required": true},
+        "figures": {"type": "object", "required": true, "extra": "allowed", "fields": {}},
+        "why": {"type": "string", "maxLength": 32, "required": false},
+        "refused": {"type": "string", "maxLength": 64, "required": false}
+      },
+      "extra": "allowed",
+      "acts_in": ["answered: the reply dot's Looked up line"]
+    },
+    "request.charged": {
+      "written_by": "The conversation role's writer under its lease (kalmex_request_note), once its calls are settled, read through the registry's costs.charges",
+      "meaning": "The price mark of a reply, the registry's costs.charges answer as it is. Recorded: cost_usd is the reply's own cost (its conversation part, present only when one of its charges is settled), total_usd the settled charges of the request; open counts charges not settled yet (they have no amount and are in no figure); each model has a cost_usd only when settled. Recorded false with why open: every charge is open, no figure (the dot says not settled yet). A newer one replaces an older one. Nothing recorded writes no event: never a zero.",
+      "data": {
+        "recorded": {"type": "boolean", "required": true},
+        "why": {"type": "string", "enum": ["open"], "required": false},
+        "cost_usd": {"type": "number", "min": 0, "required": false},
+        "total_usd": {"type": "number", "min": 0, "required": false},
+        "basis": {"type": "string", "enum": ["measured", "estimated"], "required": false},
+        "open": {"type": "integer", "min": 0, "required": true},
+        "charges": {"type": "integer", "min": 1, "required": false},
+        "parts": {"type": "array", "required": false, "items": {"type": "object", "extra": "allowed", "fields": {}}},
+        "models": {"type": "array", "required": false, "items": {"type": "object", "extra": "allowed", "fields": {
+          "part": {"type": "string", "required": true},
+          "provider": {"type": "string", "required": true},
+          "model": {"type": "string", "required": true},
+          "cost_usd": {"type": "number", "min": 0, "required": false},
+          "open": {"type": "integer", "min": 1, "required": false}}}}
+      },
+      "extra": "allowed",
+      "acts_in": ["answered: the reply dot's model and cost"]
+    },
+    "action.opened": {
+      "written_by": "services/mind/actions.py say, through kalmex_mind_action_event",
+      "meaning": "An action of an answer waits on its card. The data is always the whole card.",
+      "data": {
+        "action_id": {"type": "string", "minLength": 1, "required": true},
+        "tool": {"type": "string", "minLength": 1, "required": true},
+        "title": {"type": "string", "minLength": 1, "required": true},
+        "fields": {"type": "array", "required": true},
+        "outside": {"type": "array", "required": true},
+        "always": {"type": "boolean", "required": true},
+        "state": {"type": "string", "enum": ["waiting"], "required": true},
+        "result": {"type": "object", "nullable": true, "required": true},
+        "place": {"type": "integer", "minimum": 0}
+      },
+      "extra": "allowed",
+      "acts_in": ["answered: the action cards"]
+    },
+    "action.changed": {
+      "written_by": "services/mind/actions.py say, through kalmex_mind_action_event",
+      "meaning": "The same card as it stands now: decided, carried out, another value of a field, or taken back.",
+      "data": {
+        "action_id": {"type": "string", "minLength": 1, "required": true},
+        "tool": {"type": "string", "minLength": 1, "required": true},
+        "title": {"type": "string", "minLength": 1, "required": true},
+        "fields": {"type": "array", "required": true},
+        "outside": {"type": "array", "required": true},
+        "always": {"type": "boolean", "required": true},
+        "state": {"type": "string", "enum": ["waiting", "done", "rejected", "failed", "unsure"], "required": true},
+        "result": {"type": "object", "nullable": true, "required": true},
+        "place": {"type": "integer", "minimum": 0}
+      },
+      "extra": "allowed",
+      "acts_in": ["answered: the action cards"]
+    },
+    "memory.hidden": {
+      "written_by": "The database's memory_hidden_note writer after a forget removes source words",
+      "meaning": "This chat-level event has a null request_id. The payload carries only the code.",
+      "data": {
+        "code": {"type": "string", "const": "forgotten", "required": true}
+      },
+      "extra": "forbidden",
+      "acts_in": ["every view: advance the stream cursor"]
+    }
+  },
+  "screen_messages": {
+    "resume": {"method": "GET", "path": "/history/resume?compact=true", "body": null, "allowed_when": "the column opens"},
+    "session.new": {"method": "POST", "path": "/brain/v2/chats", "body": null, "allowed_when": "the screen opens and resume named no chat, or New chat (the runtime's own route)"},
+    "thread": {"method": "GET", "path": "/history/threads/{cid}?compact=true", "body": null, "allowed_when": "a chat opens without a header or a live change invalidates it (author, access, saved messages present and context)"},
+    "stream": {"method": "GET", "path": "/brain/v2/chats/{cid}/stream?after={int}", "body": null, "allowed_when": "a chat id is known; again after a drop, `again`, a text gap or 45 s of silence, always with the cursor"},
+    "send.person": {
+      "method": "POST", "path": "/brain/v2/chats/{cid}/requests",
+      "body": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 64, "required": true},
+        "message": {"type": "string", "minLength": 1, "maxLength": 32000, "required": true},
+        "regenerate": {"type": "string", "minLength": 1, "maxLength": 64, "required": false},
+        "confirmation": {"type": "object", "required": false, "extra": "forbidden", "fields": {
+          "question": {"type": "string", "minLength": 1, "maxLength": 64, "required": true},
+          "kind": {"type": "string", "minLength": 1, "maxLength": 64, "required": true},
+          "accept": {"type": "boolean", "required": true}
+        }},
+        "ask_reply": {"type": "object", "required": false, "extra": "forbidden", "fields": {
+          "question": {"type": "string", "minLength": 1, "maxLength": 64, "required": true},
+          "rows": {"type": "array", "items": {"type": "string"}, "required": true},
+          "pick": {"type": "boolean", "required": true}
+        }},
+        "opened": {"type": "object", "required": false, "extra": "forbidden", "fields": {
+          "address": {"type": "string", "minLength": 1, "maxLength": 2000, "required": true},
+          "tab": {"type": "boolean", "required": true}
+        }},
+        "client_free_ms": {"type": "integer", "min": 0, "max": 60000, "required": false},
+        "pictures": {"type": "array", "required": false, "items": {"type": "string", "minLength": 1, "maxLength": 64}}
+      },
+      "extra": "forbidden",
+      "allowed_when": "any view; the composer is never disabled by a pending reply; the same body on every post of one item"
+    },
+    "send.retry": {
+      "method": "POST", "path": "/brain/v2/chats/{cid}/requests",
+      "body": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 64, "required": true},
+        "message": {"type": "string", "minLength": 1, "maxLength": 32000, "required": true},
+        "origin": {"type": "string", "const": "retry", "required": true},
+        "origin_ref": {"type": "string", "minLength": 1, "maxLength": 64, "required": true}
+      },
+      "extra": "forbidden",
+      "allowed_when": "view failed of a request this person sent"
+    },
+    "send.form": {
+      "method": "POST", "path": "/brain/v2/chats/{cid}/requests",
+      "body": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 64, "required": true},
+        "message": {"type": "string", "minLength": 1, "maxLength": 200, "required": true},
+        "origin": {"type": "string", "const": "form", "required": true},
+        "origin_ref": {"type": "string", "minLength": 1, "maxLength": 64, "required": true},
+        "values": {"type": "object", "required": true, "extra": "forbidden", "fields": {
+          "choice": {"type": "integer", "min": 0, "max": 9, "required": true}
+        }}
+      },
+      "extra": "forbidden",
+      "allowed_when": "view confirm (a one-choice or several-choice ask of purpose confirm, pick_target or work_limit, written by the conversation, not answered, of a request whose author is this person); one id per form per screen, so a second tap posts the same id"
+    },
+    "pictures": {
+      "method": "GET", "path": "/brain/v2/chats/{cid}/pictures", "body": null,
+      "allowed_when": "A chat opens or a message is added; the chat's pictures and the messages they were sent with"
+    },
+    "picture.open": {
+      "method": "GET", "path": "/brain/v2/chats/{cid}/pictures/{pid}", "body": null,
+      "allowed_when": "A picture of this chat is drawn: one the person attached for its author only, one Kalmex made for whoever may read the chat"
+    },
+    "picture.remove": {
+      "method": "DELETE", "path": "/brain/v2/chats/{cid}/pictures/{pid}", "body": null,
+      "allowed_when": "The person removes a picture from the composer before sending"
+    },
+    "warm": {
+      "method": "POST", "path": "/brain/v2/chats/{cid}/warm", "body": null,
+      "allowed_when": "a chat id is known; on composer focus and on the first keystroke of a draft; at most once per 2,000 ms per chat per screen; never retried, its answer ignored"
+    },
+    "charge": {
+      "method": "GET", "path": "/brain/v2/requests/{rid}/charge", "body": null,
+      "allowed_when": "A request whose work answered and whose stream holds no price mark written after that answer; read once per request per open chat (again at most twice while charges are open); its answer is the registry's costs.charges answer, the request's settled ledger total"
+    },
+    "open_items_claim": {
+      "method": "POST", "path": "/brain/v2/chats/{cid}/requests/{rid}/open-items?mode=claim", "body": null,
+      "allowed_when": "A message this person sent from this screen was answered; asked once per message, and the server decides whether the reminder of what waits is due"
+    },
+    "open_items_check": {
+      "method": "POST", "path": "/brain/v2/chats/{cid}/requests/{rid}/open-items?mode=check", "body": null,
+      "allowed_when": "The reminder is on the screen: is it still true, every 30 s and when the work or the actions change"
+    },
+    "open_items_dismiss": {
+      "method": "POST", "path": "/brain/v2/chats/{cid}/requests/{rid}/open-items?mode=dismiss", "body": null,
+      "allowed_when": "This person closed the reminder"
+    },
+    "stop": {
+      "method": "POST", "path": "/brain/v2/chats/{cid}/requests/{rid}/stop", "body": null,
+      "allowed_when": "The request's answer is still being written (its words stream, no outcome yet) and the request is this person's; the outbox item is the Stop kind (one Stop), its target answer:<rid>, answered as stop"
+    },
+    "decide": {
+      "method": "POST", "path": "/brain/v2/approvals/{aid}/decide",
+      "body": {
+        "approve": {"type": "boolean", "required": true},
+        "click": {"type": "string", "minLength": 1, "maxLength": 64, "required": true}
+      },
+      "extra": "forbidden",
+      "allowed_when": "an approval card is open (on the runtime's route)"
+    },
+    "result": {"method": "GET", "path": "/history/results/{rid}", "body": null, "allowed_when": "Open on an output"},
+    "repair.connections": {"method": "GET", "path": "/connections", "body": null, "allowed_when": "A manager has a connection repair in chat. Read on display, focus, connection changes and return from Connections."},
+    "fact.review": {"method": "GET", "path": "/facts/{fid}", "body": null, "allowed_when": "Opening a forgotten fact or checking a conflicting active value."},
+    "fact.restore": {"method": "POST", "path": "/facts/{fid}/restore", "body": {"replace": {"type": "string", "required": false}}, "extra": "forbidden", "allowed_when": "Restore pressed, with the active id only after a choice."},
+    "fact.erase": {"method": "POST", "path": "/facts/{fid}/erase", "body": null, "allowed_when": "The person confirmed permanent erasure."},
+    "repair.usage": {"method": "GET", "path": "/usage", "body": null, "allowed_when": "A manager has a monthly budget repair in chat. Read on display, focus, cap or charge changes and return from Usage."},
+    "models": {"method": "GET", "path": "/models", "body": null, "allowed_when": "The quick select's view of the one model setting before the chat has an id; on mount and when it opens"},
+    "models.chat": {"method": "GET", "path": "/models?chat={cid}", "body": null, "allowed_when": "The quick select's view of the one model setting for this chat (services/ai/model_view.py); on mount, when the chat changes, when it opens and after a pick"},
+    "models.pick": {"method": "PUT", "path": "/models/chats/{cid}/{kind}", "body": {"model": {"type": "string", "minLength": 1, "maxLength": 120, "required": true}}, "extra": "forbidden", "allowed_when": "The chat's author picks a model of the quick select (a ready model of the kind's class this person may choose); after the switching cost was shown when it applies"},
+    "models.unpick": {"method": "DELETE", "path": "/models/chats/{cid}/{kind}", "body": null, "allowed_when": "Use my default, while this chat has its own pick of the kind"},
+    "models.moves.seen": {"method": "POST", "path": "/models/moves/{mid}/seen", "body": null, "allowed_when": "The reader dismisses their model retirement notice in the quick select"},
+    "sites": {"method": "GET", "path": "/brain/v2/sites", "body": null, "allowed_when": "the chat opens, the window of the connected accounts closes, or a card was carried out while several accounts are connected: the sites and the pages of Kalmex a message that is only \"open youtube\" or \"open settings\" opens in the press that sends it"}
+  },
+  "screen_answers": {
+    "rule": "What each answer of a route the screen calls is, for the outgoing item that made the call (one outgoing item per call; outgoing.js HTTP_ANSWERS equals this). A row matches the status and the reason (the body field `reason_field`); `any` matches every reason; for a 2xx the reason is the body's shape: `writer started`, `writer alive`, `writer null` (the route's answer naming the item's id), `object` (a call's answer), `other` (anything else). The first row with the status and the reason wins, then the status with `any`, then `5xx`, then `other`. `adopted`: the event for a request the screen only watched. 410 is final; nothing else is final by default. A route that sends a new status or reason lists it here in the same change, or the contract tests fail. `503 usage_unavailable` (the ledger says it cannot count the trip's call; nothing was stored or sent) is final on the send routes with its own event `unavailable` (failed, never posted again by itself; its look says `hud.chat2.usageUnavailable` with Retry and Remove); the form route and Stop never reserve, so there it is listed as `final`.",
+    "events": ["started", "alive", "ended", "foreign", "busy", "again", "final", "stranger", "already", "gone", "unavailable"],
+    "statuses": ["2xx", "5xx", "none", "other"],
+    "reason_field": {"send.person": "detail", "send.retry": "detail", "send.form": "detail", "stop": "detail", "decide": "code"},
+    "routes": {
+      "send.person": [
+        {"status": "2xx", "reason": "writer started", "event": "started"},
+        {"status": "2xx", "reason": "writer alive", "event": "alive"},
+        {"status": "2xx", "reason": "writer null", "event": "ended"},
+        {"status": "2xx", "reason": "other", "event": "foreign"},
+        {"status": 503, "reason": "usage_unavailable", "event": "unavailable"},
+        {"status": 503, "reason": "try_again", "event": "again"},
+        {"status": "5xx", "reason": "any", "event": "again"},
+        {"status": 408, "reason": "any", "event": "again"},
+        {"status": "none", "reason": "any", "event": "again"},
+        {"status": 429, "reason": "busy", "event": "busy"},
+        {"status": 429, "reason": "any", "event": "busy"},
+        {"status": 409, "reason": "already_answered", "event": "final"},
+        {"status": 409, "reason": "request_conflict", "event": "final"},
+        {"status": 409, "reason": "model_not_allowed", "event": "final"},
+        {"status": 409, "reason": "not_now", "event": "final"},
+        {"status": 409, "reason": "flow_off", "event": "final"},
+        {"status": 409, "reason": "any", "event": "final"},
+        {"status": 404, "reason": "unavailable", "event": "final", "adopted": "stranger"},
+        {"status": 404, "reason": "any", "event": "final", "adopted": "stranger"},
+        {"status": 403, "reason": "any", "event": "final", "adopted": "stranger"},
+        {"status": 401, "reason": "signed_out", "event": "final"},
+        {"status": 401, "reason": "any", "event": "final"},
+        {"status": 400, "reason": "any", "event": "final"},
+        {"status": 422, "reason": "invalid", "event": "final"},
+        {"status": 422, "reason": "any", "event": "final"},
+        {"status": 413, "reason": "any", "event": "final"},
+        {"status": 410, "reason": "any", "event": "final"},
+        {"status": "other", "reason": "any", "event": "again"}
+      ],
+      "send.retry": {"same_as": "send.person"},
+      "send.form": [
+        {"status": "2xx", "reason": "writer started", "event": "started"},
+        {"status": "2xx", "reason": "writer alive", "event": "alive"},
+        {"status": "2xx", "reason": "writer null", "event": "ended"},
+        {"status": "2xx", "reason": "other", "event": "foreign"},
+        {"status": 503, "reason": "usage_unavailable", "event": "final"},
+        {"status": 503, "reason": "try_again", "event": "again"},
+        {"status": "5xx", "reason": "any", "event": "again"},
+        {"status": 408, "reason": "any", "event": "again"},
+        {"status": "none", "reason": "any", "event": "again"},
+        {"status": 429, "reason": "busy", "event": "busy"},
+        {"status": 429, "reason": "any", "event": "busy"},
+        {"status": 409, "reason": "already_answered", "event": "already"},
+        {"status": 409, "reason": "request_conflict", "event": "final"},
+        {"status": 409, "reason": "model_not_allowed", "event": "final"},
+        {"status": 409, "reason": "not_now", "event": "gone"},
+        {"status": 409, "reason": "flow_off", "event": "final"},
+        {"status": 409, "reason": "any", "event": "final"},
+        {"status": 404, "reason": "unavailable", "event": "gone"},
+        {"status": 404, "reason": "any", "event": "gone"},
+        {"status": 403, "reason": "any", "event": "final"},
+        {"status": 401, "reason": "signed_out", "event": "final"},
+        {"status": 401, "reason": "any", "event": "final"},
+        {"status": 400, "reason": "any", "event": "final"},
+        {"status": 422, "reason": "invalid", "event": "final"},
+        {"status": 422, "reason": "any", "event": "final"},
+        {"status": 413, "reason": "any", "event": "final"},
+        {"status": 410, "reason": "any", "event": "gone"},
+        {"status": "other", "reason": "any", "event": "again"}
+      ],
+      "stop": [
+        {"status": "2xx", "reason": "object", "event": "ended"},
+        {"status": "2xx", "reason": "other", "event": "foreign"},
+        {"status": 503, "reason": "usage_unavailable", "event": "final"},
+        {"status": 503, "reason": "try_again", "event": "again"},
+        {"status": "5xx", "reason": "any", "event": "again"},
+        {"status": 408, "reason": "any", "event": "again"},
+        {"status": "none", "reason": "any", "event": "again"},
+        {"status": 429, "reason": "busy", "event": "busy"},
+        {"status": 429, "reason": "any", "event": "busy"},
+        {"status": 409, "reason": "not_now", "event": "already"},
+        {"status": 409, "reason": "already_answered", "event": "final"},
+        {"status": 409, "reason": "request_conflict", "event": "final"},
+        {"status": 409, "reason": "model_not_allowed", "event": "final"},
+        {"status": 409, "reason": "flow_off", "event": "final"},
+        {"status": 409, "reason": "any", "event": "final"},
+        {"status": 404, "reason": "unavailable", "event": "final"},
+        {"status": 404, "reason": "any", "event": "final"},
+        {"status": 403, "reason": "any", "event": "final"},
+        {"status": 401, "reason": "signed_out", "event": "final"},
+        {"status": 401, "reason": "any", "event": "final"},
+        {"status": 400, "reason": "any", "event": "final"},
+        {"status": 422, "reason": "invalid", "event": "final"},
+        {"status": 422, "reason": "any", "event": "final"},
+        {"status": 413, "reason": "any", "event": "final"},
+        {"status": 410, "reason": "any", "event": "final"},
+        {"status": "other", "reason": "any", "event": "again"}
+      ],
+      "decide": [
+        {"status": "2xx", "reason": "object", "event": "ended"},
+        {"status": "2xx", "reason": "other", "event": "foreign"},
+        {"status": "5xx", "reason": "any", "event": "again"},
+        {"status": 408, "reason": "any", "event": "again"},
+        {"status": "none", "reason": "any", "event": "again"},
+        {"status": 429, "reason": "any", "event": "busy"},
+        {"status": 409, "reason": "already_decided", "event": "already"},
+        {"status": 409, "reason": "expired", "event": "gone"},
+        {"status": 409, "reason": "stopped", "event": "gone"},
+        {"status": 409, "reason": "paused", "event": "final"},
+        {"status": 409, "reason": "failed", "event": "final"},
+        {"status": 409, "reason": "forgotten", "event": "final"},
+        {"status": 409, "reason": "any", "event": "final"},
+        {"status": 404, "reason": "not_found", "event": "gone"},
+        {"status": 404, "reason": "any", "event": "final"},
+        {"status": 403, "reason": "any", "event": "final"},
+        {"status": 401, "reason": "any", "event": "final"},
+        {"status": 400, "reason": "any", "event": "final"},
+        {"status": 422, "reason": "any", "event": "final"},
+        {"status": 413, "reason": "any", "event": "final"},
+        {"status": 410, "reason": "any", "event": "final"},
+        {"status": "other", "reason": "any", "event": "again"}
+      ]
+    }
+  },
+  "answer_parts": {
+    "rule": "Every kind of answer part the backend can send, which the chat screen draws inside its request's one exchange window. The kinds are read from this file, never from the screen's code: (1) every durable event type, and every server frame that acts in a view (not `connection` only); (2) every value of every `enum` and `receiver_enum` of their fields, nested fields and array items included; (3) each part of `open` below: a part the screen draws from a field this file leaves open (`extra` allowed), named by its event, a path into its data (`a.b`, `[]` for every item of an array) and, where given, the value it has. frontend/src/hud/chat2/exchange.test.mjs fails on a kind no case of frontend/src/hud/chat2/exchangeCaseFakes.mjs carries, and the exchange.browser.*.test.mjs files (through exchangeBrowser.mjs) draw every case in a real browser (light and dark: 1366x768 and the phone page at 390x844) and fail on any box drawn inside a window. A new kind of answer part is added here in the same change as the code that draws it; the screen's own receiver (requestState.js ENUMS) equals (2).",
+    "open": {
+      "draft": {"event": "answer.committed", "path": "notes[].draft", "what": "a draft for someone else (services/brain/commitments.py note)"},
+      "held_line": {"event": "answer.committed", "path": "notes[].kind", "what": "the typed record of a line the truth check left out (kept as data, never drawn twice)"},
+      "repair": {"event": "answer.committed", "path": "notes[].key", "equals": "chat.action", "what": "a repair available for this reply"},
+      "open": {"event": "answer.committed", "path": "notes[].key", "equals": "open", "what": "something the person can open from the answer: a window or a page of Kalmex, or an address"},
+      "connection_notice": {"event": "answer.committed", "path": "notes[].key", "equals": "work.connection_notice", "what": "a connection that needs signing in again"},
+      "answer_output": {"event": "answer.committed", "path": "outputs[].id", "what": "a document of the answer: its card"},
+      "approval_summary": {"event": "approval.opened", "path": "summary", "what": "what is approved, in the action's own words"},
+      "approval_note": {"event": "approval.opened", "path": "note", "what": "the line of the outside content read before it"},
+      "approval_recipients": {"event": "approval.opened", "path": "recipients[]", "what": "who the action reaches"},
+      "plan_progress": {"event": "plan.proposed", "path": "plan.approval_progress", "what": "the money Continue: the spend so far"},
+      "plan_steps": {"event": "plan.proposed", "path": "plan.steps[]", "what": "the plan's steps"},
+      "work_step": {"event": "work.step", "path": "step", "what": "the step the work is on"},
+      "usage_unavailable": {"event": "request.state", "path": "failure.code", "equals": "usage_unavailable", "what": "a call the ledger could not count"},
+      "failure_words": {"event": "request.state", "path": "failure.plain_key", "what": "a failure's own plain words"},
+      "dropped_model": {"event": "request.outcome", "path": "routing.dropped[]", "what": "a model choice that could not be used, said under the reply"}
+    }
+  },
+  "screen_views": ["sending", "waiting", "words", "decided", "working", "confirm", "tapped", "answered", "failed"],
+  "order_rules": [
+    {"rule": "durable events of one chat arrive in seq order on one connection; an event with seq at or below the screen's cursor is applied never again", "screen": "ignored (not counted)"},
+    {"rule": "a durable event with a seq more than one above the cursor is applied (no durable gap rule: a reader may not see every seq of a shared chat)", "screen": "applied"},
+    {"rule": "request.received comes before every other event of its request", "screen": "an event or text frame of a request not yet received is kept and drawn only once request.received arrives"},
+    {"rule": "conversation words (text.conversation) of a request come only while it is received and before its request.outcome; each (generation, attempt) starts at offset 0 and is contiguous", "screen": "words after the outcome are ignored; a frame starting beyond what is shown is a gap: nothing applied, the stream reconnects from the cursor"},
+    {"rule": "(generation, attempt) only grows for one request: a newer generation is a new writer after a take-over; a newer attempt is the retry or backup of the same writer", "screen": "a frame with a newer key replaces the live words; an older key is ignored"},
+    {"rule": "a drop frame names the (generation, attempt) whose words must go; it comes after those words and before the commit", "screen": "removes live words of that key or older; later frames of that key or older are ignored"},
+    {"rule": "the words of cannot, control and ask are never sent as text frames (their part is not ack or answer); they arrive only in answer.committed after the check that can refuse them", "screen": "a text frame with any other part is out of schema: ignored and counted"},
+    {"rule": "request.outcome with an outcome other than answer removes the live answer words (the durable drop); ack.committed and answer.committed remove all live words of the conversation", "screen": "as the rule"},
+    {"rule": "answer.committed comes at most once per request; it is the only source of an answer", "screen": "a second one is ignored by the one-answer rule (seq rule first)"},
+    {"rule": "a frame names its request; the stream of a chat carries only that chat's requests; another member's request in a shared chat is drawn as theirs", "screen": "no tap, confirm or Stop on a request whose author is not this person"},
+    {"rule": "a request.received with origin form is followed, in the same transaction and before any other event, by form.answered of its origin_ref by its id", "screen": "a tap is witnessed by either; the look is the same if the two arrive in one read, in two reads or reversed"}
+  ],
+  "examples": {
+    "memory.hidden": {"seq": 4, "type": "memory.hidden", "request_id": null, "at": "2026-11-27T10:00:00Z", "data": {"code": "forgotten"}},
+    "text.conversation": {"type": "text", "request_id": "q1", "part": "answer", "by": "conversation", "at": 0, "text": "Hello there.", "attempt": 1, "generation": 1},
+    "text.work": {"type": "text", "request_id": "q1", "part": "answer", "by": "work", "at": 0, "text": "Found 3"},
+    "drop": {"type": "drop", "request_id": "q1", "part": "answer", "attempt": 1, "generation": 1, "drop": true},
+    "ready": {"type": "ready", "after": 0},
+    "again": {"type": "again", "after": 12},
+    "keepalive": {"type": "keepalive"},
+    "doing": {"type": "doing", "request_id": "q1", "tools": ["web_search"]},
+    "step": {"type": "step", "request_id": "q1", "step": {"n": 3, "kind": "think", "round": 1, "at": 120, "ms": null, "ran": 40, "state": "running", "model": "gpt-6.2-sol"}},
+    "request.outcome": {"seq": 2, "type": "request.outcome", "request_id": "q1", "at": "2026-11-17T10:00:00Z", "data": {"outcome": "answer", "basis": "social", "routing": {"conversation": "claude-sonnet-5-5@low", "reason": "conversation_fixed", "fallback_from": null, "retries": 0, "first_word_ms": 940, "tainted": false}}},
+    "answer.committed": {"seq": 3, "type": "answer.committed", "request_id": "q1", "at": "2026-11-17T10:00:01Z", "data": {"kind": "ask", "text": "This came from text Kalmex read, so I need your tap first.", "text_chars": 57, "written_by": "conversation", "work_item_id": null, "form": {"form_id": "q1", "title": "Confirm", "for_tool": null, "work_item_id": "w1", "purpose": "confirm", "action": "stop", "fields": [{"key": "confirm", "kind": "choice", "required": true, "options": ["Stop Solar tenders"]}]}, "control": null, "cannot": null, "notes": [], "links": [], "outputs": [], "option": "", "cost_usd": null, "reply_to_seq": 1}}
+  }
+}

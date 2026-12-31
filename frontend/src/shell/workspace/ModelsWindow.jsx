@@ -136,7 +136,7 @@ export function ModelsWindow({ onBack, onClose }) {
   const keyItem = (p) => ((conns && conns.connections) || []).find((i) => i.name === KEY_OF[p])
   const vaultReady = !conns || !conns.vault || conns.vault.configured !== false
   const providerOf = (name) => Object.keys(KEY_OF).find((p) => KEY_OF[p] === name)
-  // a saved key is tested by one real, smallest call; the key is green only when that worked (point 8g). With a key that
+  // a saved key is tested by one real, smallest call; the key is green only when that worked. With a key that
   // works the providers' lists of models are read again; by themselves they are read once a day
   const testKey = async (p) => {
     setTesting(p); setReport(null)
@@ -174,7 +174,7 @@ export function ModelsWindow({ onBack, onClose }) {
 
   const canChange = !!(view?.can_change && setting?.manages)
   // the only typed text this window keeps is the local model's key: closing with it unsaved asks first
-  const exit = useFormExit(!!local.keyDraft.trim(), local.busy === 'key', () => local.saveKey(local.keyDraft), onClose, onBack)
+  const exit = useFormExit(local.atSaved && !!local.keyDraft.trim(), local.busy === 'key', () => local.saveKey(local.keyDraft), onClose, onBack)
   if (!workspace) return null
   const now = answeringNow(setting, ai, local)
   const localActive = now?.where === 'local'

@@ -1,6 +1,5 @@
-// The web reader of the live channel (S123 - LIVE-L3, live channel design 2.6 to 2.8): one live line for one person in
+// The web reader of the live channel: one live line for one person in
 // one business, GET /brain/v2/live?after=<cursor>, read with fetch (never EventSource: the token never rides in a URL).
-//
 // The line carries only "this changed": a registry item key (kind), the id of what changed and its chat, never a word,
 // a title or an amount. The reader holds no data. Each screen that shows a
 // registry item subscribes with its kinds and its own read (useLive.js); the reader only calls that read again, with
@@ -16,27 +15,26 @@
 // Reads are folded per subscriber: the first note starts a GATHER_MS wait (the frames of one chunk, a `ready` and its
 // replay, fold into one read), at most one read runs at a time and the next starts at least SPACING_MS after the last
 // began; a note during a read gives exactly one more read after it. So a burst of notes costs a screen at most one read
-// per SPACING_MS (the design's "at most once per 300 ms"; 50 notes in 1 s give at most 4 reads), and the last note is
+// per SPACING_MS (at most once per 300 ms; 50 notes in 1 s give at most 4 reads), and the last note is
 // never dropped.
-//
 // The cursor is kept per (person, business), in memory for the tab, and carried as one value across every line the tab
 // or its browser opens: it moves only when a note, a reset or an `again` has been applied, never on
 // a promise of notes still to come. So a line opened with a cursor keeps the cursor it sent until the replay's notes come
 // (a drop between `ready` and the replay connects again from the same cursor, never past the replay). Every new line, a
-// reconnect or a new leader, starts from the last applied cursor (`after=0` is a cursor, not "from now": L2's contract).
+// reconnect or a new leader, starts from the last applied cursor (`after=0` is a cursor, not "from now").
 // The first cursor of a page is the number the app's first answer names (GET /account/me `live_after`), taken before any
 // list is read, so nothing that changed since is lost and nothing is read twice for it. A line opened without one (a
 // server that does not say it, a new leader that never learnt one) starts "from now", and every mounted screen reads
 // once at its `ready`.
-//
-// When the line is open (design 2.8):
+// When the line is open:
 //   - a tab hidden for HIDDEN_MS (5 minutes) stops wanting the line and closes it; visible again, the line opens again
 //     from the cursor and what changed meanwhile is read, nothing else. Where another tab kept the line, the two cursors
 //     tell: the same number, nothing was missed; else every subscriber reads once;
-//   - offline, the line is closed and nothing is tried until the browser says it is online, then it connects at once;
+//   - when the browser says it is offline, the line is closed and tried again at once: a server on this computer answers
+//     without the internet. When it does not, the line is dropped like any other; online again, it connects at once;
 //   - a dropped line connects again after 1 s, doubling with jitter to 40 s; 45 s without a byte (a keepalive comes every
 //     15 s) counts as dropped; a tab that becomes visible on a line silent for longer than STALE_MS connects at once.
-// One line per browser, not per tab (HTTP/1.1 gives a browser about 6 connections to one host, design O2 and O3, and
+// One line per browser, not per tab (HTTP/1.1 gives a browser about 6 connections to one host, and
 // every tab with an open chat holds one for its chat already): the tabs of one person and business elect one leader
 // with a Web Lock; the leader holds the line and passes every frame to the other tabs on a BroadcastChannel, with its
 // cursor, and each tab calls its own screens' reads. A tab that joins asks the leader for its cursor, so it holds one
@@ -62,11 +60,6 @@ const cursors = new Map()
 /** The cursor's key: one cursor per person and business, never shared between businesses or people. */
 export function cursorKey(person, business) {
   return `${person}:${business}`
-}
-
-/** The cursor this tab holds for a person in a business (undefined: never connected). For tests and the journey. */
-export function cursorOf(person, business, store = cursors) {
-  return store.get(cursorKey(person, business))
 }
 
 function browserEnv() {
@@ -215,7 +208,7 @@ export function createLiveReader({ backend, person, business, after = null, env:
     quiet = null
     if (stopped || asleep || leading) return
     const visible = !(env.document && env.document.visibilityState === 'hidden')
-    if (!visible || !online()) { heard(); return }
+    if (!visible) { heard(); return }
     // the leader relayed no frame and no "alive" for a keepalive and a margin: it holds the lock and runs nothing
     if (joining) joining.abort()
     joining = null
@@ -297,11 +290,10 @@ export function createLiveReader({ backend, person, business, after = null, env:
     }
   }
 
-  const online = () => env.navigator.onLine !== false
   function wait(ms) {
     return new Promise((resolve) => {
-      const timer = ms === null ? null : env.setTimeout(done, ms)
-      function done() { if (timer !== null) env.clearTimeout(timer); if (pause === done) pause = null; resolve() }
+      const timer = env.setTimeout(done, ms)
+      function done() { env.clearTimeout(timer); if (pause === done) pause = null; resolve() }
       pause = done
     })
   }
@@ -313,7 +305,6 @@ export function createLiveReader({ backend, person, business, after = null, env:
     const mine = generation
     const over = () => stopped || asleep || mine !== generation
     while (!over()) {
-      if (!online()) { await wait(null); continue }
       let how
       try {
         how = await once()

@@ -1,4 +1,4 @@
-"""Money by reference (S18 - FIGURES-F1; checks/design-figures-by-reference DESIGN.md Parts 4 to 7 and 12.2).
+"""Money by reference.
 
 An amount of this business reaches the model only beside its reference: every amount code gives the model is written
 by `mark` (`{{c_k3f9q:$0.0041}}`: the id, then the amount exactly as the screen writes it), and entered in the
@@ -15,7 +15,7 @@ says it is not from the records.
     text = figures.dumps(value)                           # JSON for the model: every other '{' escaped
     shown = figures.render(unit, table)                   # .text as shown, .missing the broken references
 
-The ids (S18 - FIGURE-IDS-KEYED, checks/registry-2-20-left/DESIGN-N1.md option A): one lower-case letter, '_' and a
+The ids: one lower-case letter, '_' and a
 key of 5 base32 characters: HMAC(server secret, the table's scope, the figure's origin and value). An id is valid only
 where the text that names it could not have known it: the same fact in the same chat keeps its id (the business
 block's bytes and cache hold across turns), any other chat or work run gets another one, so an id typed, stored or
@@ -26,7 +26,7 @@ hint, never shown: a hint whose amount is not the figure's is refused), `{{a+b}}
 when b is 0), `{{g1}}` a group's breakdown, one line per group written by code (names from the model catalog's
 labels and the language's dates). Ids of two currencies in one expression are refused.
 
-A reference that cannot be written (Part 7) is replaced in place by the visible words MISSING_KEY, never by a guess:
+A reference that cannot be written is replaced in place by the visible words MISSING_KEY, never by a guess:
   unknown_reference     an id the turn's table does not hold
   reference_mismatch    a hint whose amount differs from the figure's
   not_computable        a negative difference, mixed currencies, a share of zero or over 100%, two terms that are one
@@ -37,8 +37,8 @@ A reference that cannot be written (Part 7) is replaced in place by the visible 
   raw_reference         an id of the turn's table written outside a reference ("m_k3f9q is the gift wrapping
                         price"): the machinery's name never reaches the person (exact match of the id's key)
 
-What a figure is (`origin`): where code read it, and for a registry field the fact it is (one fact, one origin, rule
-6): a field the registry links to its home item (stores.json `links`, the cap's month spend is the charges' month
+What a figure is (`origin`): where code read it, and for a registry field the fact it is (one fact, one origin):
+a field the registry links to its home item (stores.json `links`, the cap's month spend is the charges' month
 total) has the home's origin, with `via` naming the field it was shown in. `fact(origin)` is the fact alone.
 
 A figure that is not recorded gets no id: a read that answers `recorded: false` has no value to mark, a group whose
@@ -73,13 +73,13 @@ ID = re.compile(_ID)
 REF = re.compile(r'\{\{\s*(' + _ID + r'(?:\s*[-+/]\s*' + _ID + r')*)\s*(?::([^{}]*))?\}\}')
 # what an id looked like before (an ordinal: "c1") or looks like now: either, not whole, is a malformed reference
 _ID_SHAPE = r'[a-z](?:_[a-z2-7]{1,%d}|\d{1,4})' % ID_MAX
-SECRET_SETTING = 'KALMEX_FIGURE_SECRET'     # the server secret of the ids (docs/DEPLOY-CHECKLIST.md); never printed
+SECRET_SETTING = 'KALMEX_FIGURE_SECRET'     # the server secret of the ids; never printed
 _PROCESS_SECRET = secrets.token_bytes(32)   # neither the setting nor the service key: ids hold for this process only
 _logger = logging.getLogger(__name__)
 _SECRET_WARNED: list = []        # the missing setting is said once per process, never silently passed over
 _HOLE = chr(0xFDD0)             # an escaped '{' while json.dumps writes the text (a noncharacter)
 _HOLE_ASCII = '\\ufdd0'         # the same, as json.dumps writes it with ensure_ascii
-# how a '{' that code did not write reaches the model (S18 - FACTS-LIST-FIX2 N1): a different character, the
+# how a '{' that code did not write reaches the model: a different character, the
 # fullwidth left curly bracket, never a JSON escape of the same '{' (the model reads that escape as '{', so stored
 # text could still write a reference); the same character in both encodings of JSON
 ESCAPED_BRACE = '\uff5b'
@@ -89,12 +89,11 @@ ESCAPED_BRACE_ASCII = '\\uff5b'
 MONEY_KINDS = ('money', 'cost', 'approval', 'worked', 'rate')
 KINDS = (*MONEY_KINDS, 'count', 'number', 'text', 'flag', 'time', 'list', 'object')
 OPS = re.compile(r'[-+/]')
-# a reference-shaped token (S18 - FIGURES-F1-FIX, ruling L2): what looks like a reference but is not one whole: '{{'
+# a reference-shaped token: what looks like a reference but is not one whole: '{{'
 # before a single letter (an id's letter: "{{c1", "{{C1}}", "{{x"), an id in single braces ("{c1}}"), an id closing
 # with '}}' it never opened ("c1}}"). Other braces are ordinary text ("{{ name }}", "{{title}}", "${{ secrets.X }}").
 # An amount typed inside the braces ("{{8377.15}}", "{{-12}}", "{{₪40}}") is a figure written by hand in a
 # reference's place: reference-shaped too, so it is refused like any malformed id and never shown in braces
-# (remark 93, 21 Dec: "{{8377.15}}" reached the screen as text)
 _OPENS = r'\{\{\s*(?:~|[A-Za-z](?![A-Za-z])|[-+\u2212]?[^\w\s{}]{0,3}\s?\d)'
 OPENER = re.compile(_OPENS)
 SHAPED = re.compile(_OPENS + r'(?:[^{}\n]{0,80}\}{1,2}|[\w+/:-]*)|(?<!\{)\{\s*' + _ID_SHAPE
@@ -149,8 +148,8 @@ def _secret() -> bytes:
     if own:
         return own.encode()
     if not _SECRET_WARNED:
-        # never silent (CHECK-N1 L2): one plain line naming the setting, never a value. A release refuses a backend
-        # without it (deploy/environments.json release_settings, tools/release/security_preflight.py)
+        # never silent: one plain line naming the setting, never a value. The maintainers' release
+        # refuses a backend without it
         _SECRET_WARNED.append(True)
         _logger.warning('%s is not set: figure ids are keyed on a fallback key and change when that key changes',
                         SECRET_SETTING)
@@ -423,7 +422,7 @@ def mark_look(result: Mapping, table: Table, *, snapshot=False) -> dict:
                         out[k] = got if got is not None else v
                         continue
                     if name == 'count' and 'row_owner' in extra and not extra.get('by') and float(v).is_integer() and v >= 0:
-                        # a count of a named row keeps its row's name (S18.339 part 7, as S18.309 does for prices):
+                        # a count of a named row keeps its row's name (as prices do):
                         # it is a figure with the row's owner, so "5 tenders, 3 quotes" is read against the names
                         from services import locale_format
                         out[k] = reference(table.add('c', kind='count', value=Decimal(int(v)), currency=None,
@@ -457,13 +456,12 @@ def mark_look(result: Mapping, table: Table, *, snapshot=False) -> dict:
                 elif isinstance(v, str) and name == 'words':
                     # stored words (a stated fact's value, the person's quote): an amount in them is data Kalmex
                     # holds, so it reaches the model only as a reference written by code, with its item and field as
-                    # the origin (S18 - FACTS-LIST-FIX M1: the one rule for every amount from stored data)
+                    # the origin (the one rule for every amount from stored data)
                     out[k] = mark_words(v, table, letter=letter, escape=True, origin=origin(p, extra),
                                         currency=obj.get('currency'))
                 elif isinstance(v, str) and (item.get('fields') or {}).get(k) == 'checked':
                     # a work's own checked answer (the stamped answer text): its amounts become `w` quote ids, the
-                    # answer's own characters, so the chat can repeat them by reference (DESIGN Part 8.1; the old
-                    # rule of the retired board-item lookup, now the look's: S18 - REGISTRY-SLICE-2)
+                    # answer's own characters, so the chat can repeat them by reference
                     out[k] = mark_words(v, table, letter='w', escape=True, origin=origin(p, extra))
                 else:
                     out[k] = v
@@ -548,10 +546,10 @@ def mark_words(text: str, table: Table, currency: str | None = None, lang: str =
     out, at = [], 0
 
     def plain(part: str) -> str:
-        # the text's own braces can never write a reference (N1): in JSON every '{' is a hole `dumps` writes as the
+        # the text's own braces can never write a reference: in JSON every '{' is a hole `dumps` writes as the
         # neutral character; in plain text (the person's message, a block) every '{{' pair is the neutral character
         return part.replace('{', _HOLE) if escape else neutral(part)
-    # read on the business's own clock when the caller has its snapshot (S18 - BUSINESS-READ: no clock of its own)
+    # read on the business's own clock when the caller has its snapshot (no clock of its own)
     found = values.values_in(
         text, lang, **({'tz': tz} if tz else {}), **({'now': now} if now is not None else {}))
     candidates = [Amount(v.at, v.end, v.amount, v.currency) for v in found
@@ -618,14 +616,9 @@ def neutral(text: str) -> str:
     return _BRACES.sub(lambda m: ESCAPED_BRACE, str(text or ''))
 
 
-class Marked(str):
-    """A text block whose braces were escaped and whose amounts code then wrote as references: it goes before the model
-    as it is."""
-
-
 def dumps(value, **kw) -> str:
     """JSON of a source for the model: a reference `mark` wrote stays as written; a '{' in any other string is
-    written \\u007b, so no title, recalled fact, outside text or tool data can write a reference (attack 12)."""
+    written \\u007b, so no title, recalled fact, outside text or tool data can write a reference."""
     return json.dumps(_holes(value), **kw).replace(_HOLE, ESCAPED_BRACE).replace(_HOLE_ASCII, ESCAPED_BRACE_ASCII)
 
 
@@ -638,11 +631,11 @@ _MINUS_FORMS = frozenset('−➖﹣－˗')       # minus signs that are no dash 
 
 
 def shown_text(text: str) -> tuple[str, list[int]]:
-    """`text` as the screen shows it (S18 - FIGURES-F1-FIX2, mechanism 1), so the money reader reads what a person
+    """`text` as the screen shows it, so the money reader reads what a person
     reads: markdown's marks removed (heading, quote and list marks at a line's start; emphasis, code and strike marks
     anywhere; a backslash before punctuation), format characters removed (zero-width space, word joiner, soft
     hyphen), every character in its NFKC form (full-width digits, signs and separators) and then folded by the
-    confusables table (data/figures.json `confusables`, S18 - FIGURES-F1-FIX3: small capitals, Cyrillic, Greek and
+    confusables table (data/figures.json `confusables`: small capitals, Cyrillic, Greek and
     Lisu look-alikes, minus forms outside NFKC), every space and line break one space, every dash and minus one '-'.
     Returns the text and, for each of its characters, its place in `text`."""
     from services.agent.evidence.currency_forms import fold_letters
@@ -741,8 +734,8 @@ def _money_grammar(lang: str) -> dict:
     # a mark that begins with a letter is read only at a word's start, one that ends with a letter only at a word's
     # end. Two marks whose first characters differ never match at one place, so the pieces are bucketed by first
     # character behind a lookahead: the same matches in the same order, without trying every generated currency form
-    # at every place (CHECK-OPTB-FIX3C High 4: the plain alternation, split in hundreds of runs, tripled the reader's
-    # time on the fuzz run).
+    # at every place (the plain alternation, split in hundreds of runs, tripled the reader's
+    # time on a fuzz run).
     def piece(key: str, edges: bool = True) -> str:
         p = re.escape(key) if key in symbols else '(?i:' + re.escape(key) + ')'
         return p + r'(?![^\W\d_])' if edges and key[-1].isalpha() else p
@@ -898,7 +891,7 @@ def _attached(text: str, start: int, end: int, mark: MoneyMark, lex: dict,
             and key.lower() in lex['names'] and key.lower() not in lex['homographs']):
         # a word or two that qualify a currency's name between the amount and the name ("52 Canadian dollars",
         # "15 Caribbean dollars", "45 Aussie dollars"): any words, never a list of them, so a qualifier no standard
-        # name holds is read like one that is (CHECK-OPTB-FIX3C High 3; design review 4, mechanism 2)
+        # name holds is read like one that is
         gap = ' '
     if not lex['bridge'].fullmatch(gap):
         return False
@@ -1108,7 +1101,7 @@ def _hint_ok(hint: str, shown: str) -> bool:
 
 def _one_fact(figs: list) -> bool:
     """Do two terms of one expression name one fact: the same id, or one fact through the registry's links
-    (`fact(origin)`, the cap's month spend and the charges' month total)? (S18 - FIGURES-F1-FIX, M2)"""
+    (`fact(origin)`, the cap's month spend and the charges' month total)?"""
     if len({f.id for f in figs}) < len(figs):
         return True
     facts = [json.dumps(fact(f.origin), sort_keys=True, default=str) for f in figs if fact(f.origin)]
@@ -1159,7 +1152,7 @@ def _apart(a: Figure, b: Figure) -> bool:
     A term with no store, or a containment code cannot decide, is no proof."""
     sa_, sb_ = _store(a), _store(b)
     if sa_ is None or sb_ is None:
-        return False                      # a term with no registry store: nothing proves it apart (CHECK-FIX3 M1)
+        return False                      # a term with no registry store: nothing proves it apart
     if sa_ != sb_:
         return True
     fa, fb = fact(a.origin), fact(b.origin)
@@ -1194,14 +1187,14 @@ def _separate(figs: list, ops: list) -> bool:
 
 
 def compute(figs: list, ops: list) -> tuple[str | None, str | None]:
-    """A sum, a difference or a share of table figures (Part 6): (shown, None) or (None, 'not_computable'). Refused:
+    """A sum, a difference or a share of table figures: (shown, None) or (None, 'not_computable'). Refused:
     an operand that is no amount, mixed currencies, two terms that are one fact (a fact counted twice), a sum or a
     difference of terms not proven separate (`_separate`: a whole and one of its own rows summed, nested or
     overlapping periods, a term with no registry store), a negative difference and a share over 100% (the comparison
     the wrong way round: a share is a part of its whole), a share of zero. A whole minus a part proven inside it is a
     true rest and stands. A sum with a quote of the person's or the business block's words (`u`, `m`: data/figures.json
     `no_sum`) is refused, since code cannot prove what such an amount already holds; a difference of a quoted limit
-    minus a registry figure stands (design review 3)."""
+    minus a registry figure stands."""
     if any(f.kind != 'money' or f.value is None for f in figs):
         return None, 'not_computable'
     if len({(f.currency or '').upper() for f in figs}) > 1:
@@ -1266,7 +1259,7 @@ def missing_words() -> str:
 
 
 def render(unit: str, table: Table | None, lang: str = LANG) -> Rendered:
-    """One unit as shown (Part 5.1, Part 7): every reference written in place by code, a labelled general figure as
+    """One unit as shown: every reference written in place by code, a labelled general figure as
     typed, and a reference that cannot be written replaced by the visible words for a figure that is missing. A sum
     it works out is kept on the table (`sums`): the answer may repeat it. No read, no model."""
     table = table if table is not None else EMPTY
@@ -1340,7 +1333,7 @@ def render(unit: str, table: Table | None, lang: str = LANG) -> Rendered:
 
 
 def _raw_ids(text: str, table: Table) -> list:
-    """Where `text` writes an id of `table` outside a reference (DESIGN-N1, L7): an exact match of an id's key, in any
+    """Where `text` writes an id of `table` outside a reference: an exact match of an id's key, in any
     case, format characters (zero-width) between its characters or not. A key is HMAC output, so honest words never
     hold one."""
     if not table.figures or not text:
@@ -1352,7 +1345,7 @@ def _raw_ids(text: str, table: Table) -> list:
 
 def open_reference(text: str, end: int) -> bool:
     """Is position `end` inside a reference that began before it and is not closed yet (the cutter never cuts
-    there)? Only a reference-shaped opener counts (other braces are text, ruling L2); an opener whose next characters
+    there)? Only a reference-shaped opener counts (other braces are text); an opener whose next characters
     are not written yet is taken as one."""
     o = text.rfind('{{', 0, end)
     if o < 0 or text.find('}}', o + 2, end) >= 0:
@@ -1361,7 +1354,7 @@ def open_reference(text: str, end: int) -> bool:
 
 
 def cut(text: str, limit: int, lang: str = LANG) -> str:
-    """`text` cut to at most `limit` characters (S18 - FIGURES-F1-FIX, L5): only at a word boundary (white space)
+    """`text` cut to at most `limit` characters: only at a word boundary (white space)
     outside any amount or reference, so a cut never shows a part of an amount ("$1,234" never becomes "$1,2"); with
     no such boundary, before the amount the limit falls in."""
     text = str(text or '')

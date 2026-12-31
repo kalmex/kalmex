@@ -1,8 +1,8 @@
 // The active-business store: remembered per signed-in person, never inherited by another person,
 // and still working in memory when the browser refuses storage.
 import {
-  chooseWorkspace, clearWorkspace, getWorkspace, getWorkspaceId, getWorkspaces, rememberedWorkspace,
-  resetWorkspaceStore, scopedKey, setWorkspace, setWorkspacePerson, setWorkspaces, subscribeWorkspace, workspaceStorageKey,
+  chooseWorkspace, clearWorkspace, getWorkspace, getWorkspaceId, getWorkspaceState, rememberedWorkspace,
+  resetWorkspaceStore, setWorkspace, setWorkspacePerson, setWorkspaces, subscribeWorkspace, workspaceStorageKey,
 } from './workspace.js?workspace-test'
 
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -76,7 +76,7 @@ const B = { id: 'ws-b', name: 'Corner Bakery', role: 'member' }
   setWorkspacePerson('person-1')
   setWorkspace(A)
   setWorkspaces([{ ...A, name: 'Padel Club North', role: 'admin', last_used_at: '2026-10-01' }, B])
-  check('the business list is kept', getWorkspaces().length === 2)
+  check('the business list is kept', getWorkspaceState().list.length === 2)
   check('a rename or role change reaches the active business', getWorkspace().name === 'Padel Club North' && getWorkspace().role === 'admin')
   check('...and the remembered copy', rememberedWorkspace('person-1').name === 'Padel Club North')
 }
@@ -110,18 +110,6 @@ const B = { id: 'ws-b', name: 'Corner Bakery', role: 'member' }
   globalThis.localStorage.setItem(workspaceStorageKey('person-1'), '{not json')
   setWorkspacePerson('person-1')
   check('a damaged stored value is ignored', getWorkspace() === null)
-}
-
-// ── saved screen data is kept per business ──
-{
-  resetWorkspaceStore()
-  globalThis.localStorage = memoryStorage()
-  check('without a business, keys are unchanged', scopedKey('kalmex_swr_tasks') === 'kalmex_swr_tasks')
-  setWorkspacePerson('person-1')
-  setWorkspace(A)
-  const inA = scopedKey('kalmex_swr_tasks')
-  setWorkspace(B)
-  check('each business gets its own storage key', inA !== scopedKey('kalmex_swr_tasks') && inA.includes('ws-a'))
 }
 
 // ── which business opens ──

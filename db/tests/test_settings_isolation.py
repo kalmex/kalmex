@@ -1,4 +1,4 @@
-"""Feature 1.3 go / no-go test 4 and S06 item W4: workspace settings, keys and personal preferences.
+"""Workspace settings, keys and personal preferences.
 
 Against the real backend, PostgREST and a migration-built database (db/tests/appstack.py), with the
 vault's master key of the throwaway stack:
@@ -7,8 +7,8 @@ vault's master key of the throwaway stack:
    A's settings and keys, through the API (naming A, and inside B with A's names) and straight to the
    database (REST with and without naming a business, SQL as the signed-in role): 0 successes, A
    unchanged, and none of A's values (each carries A's marker, the keys are canaries) in any answer;
-2. roles (W4): a MEMBER of A cannot change A's settings, keys, spending allowances, autonomy, model,
-   guides or automations, through the API (403 before the route runs) nor straight to the database
+2. roles: a MEMBER of A cannot change A's settings, keys, spending cap, autonomy, model
+   or automations, through the API (403 before the route runs) nor straight to the database
    (the row rules, the user_settings guard and the function guards refuse it); a member's ordinary
    working state in user_settings still saves; an ADMIN of A can change the settings;
 3. personal preferences: each person changes only their own (language, sounds, layouts), in every
@@ -80,9 +80,9 @@ def world(app_stack):
         'report_recipients': [f'{marker.lower()}@example.test']})
     assert r.status_code == 200, r.text
     r = s.call('PUT', '/workspace/connections', a.token, wa, json={'values': {
-        'TWILIO_AUTH_TOKEN': canary, 'INSTAGRAM_ACCESS_TOKEN': f'{marker}-ig-{uuid.uuid4().hex}',
-        'INSTAGRAM_ACCOUNT_ID': f'{marker}-account', 'GMAIL_FROM': f'{marker.lower()}@example.test',
-        'LEADS_INGEST_TOKEN': f'{marker}-bridge-{uuid.uuid4().hex}'}})
+        'TAVILY_API_KEY': canary, 'PERPLEXITY_API_KEY': f'{marker}-search-{uuid.uuid4().hex}',
+        'GOOGLE_OAUTH_CLIENT_ID': f'{marker}-account', 'WEB_SEARCH_PROVIDER': f'{marker.lower()}-search',
+        'GOOGLE_OAUTH_CLIENT_SECRET': f'{marker}-google-{uuid.uuid4().hex}'}})
     assert r.status_code == 200, r.text
     assert canary not in r.text
     assert_connection_catalogue(r.json())
@@ -100,8 +100,7 @@ def world(app_stack):
 
 def fingerprint(c, ws, person) -> dict:
     out = {}
-    for table, key in (('workspace_settings', 'user_id'), ('workspace_secrets', 'user_id'), ('user_settings', 'user_id'),
-                       ('agent_guides', 'user_id'), ('email_reply_controls', 'user_id')):
+    for table, key in (('workspace_settings', 'user_id'), ('workspace_secrets', 'user_id'), ('user_settings', 'user_id')):
         out[table] = c.execute(f"select coalesce(md5(string_agg(x::text, '|' order by x::text)), 'empty') "
                                f"from public.{table} x where x.{key} = %s", (ws,)).fetchone()[0]
     out['person_preferences'] = c.execute(
@@ -120,8 +119,8 @@ def assert_connection_catalogue(response):
     rows = {item['name']: item for item in response['connections']}
     assert all('label' not in row for row in rows.values())
     assert all(re.fullmatch(r'[a-z]+(?:_[a-z]+)*', row['group']) for row in rows.values())
-    assert rows['TWILIO_AUTH_TOKEN']['group'] == 'phone'
-    assert rows['GMAIL_FROM']['group'] == 'google'
+    assert rows['TAVILY_API_KEY']['group'] == 'web_search'
+    assert rows['GOOGLE_OAUTH_CLIENT_ID']['group'] == 'google'
 
 
 def test_1_b_reaches_none_of_a_settings_or_keys_through_the_api(world):
@@ -129,9 +128,9 @@ def test_1_b_reaches_none_of_a_settings_or_keys_through_the_api(world):
     attempts = [
         ('GET', '/workspace/settings', None), ('PUT', '/workspace/settings', {'timezone': 'UTC', 'currency': 'EUR'}),
         ('PUT', '/workspace/settings', {'preset': 'UTC'}), ('GET', '/workspace/connections', None),
-        ('PUT', '/workspace/connections', {'values': {'TWILIO_AUTH_TOKEN': 'b-took-over'}}),
-        ('DELETE', '/workspace/connections/TWILIO_AUTH_TOKEN', None),
-        ('DELETE', '/workspace/connections/INSTAGRAM_ACCESS_TOKEN', None),
+        ('PUT', '/workspace/connections', {'values': {'TAVILY_API_KEY': 'b-took-over'}}),
+        ('DELETE', '/workspace/connections/TAVILY_API_KEY', None),
+        ('DELETE', '/workspace/connections/PERPLEXITY_API_KEY', None),
     ]
     for method, path, body in attempts:
         r = s.call(method, path, b.token, wa, json=body) if body is not None else s.call(method, path, b.token, wa)
@@ -147,11 +146,6 @@ def test_1_b_reaches_none_of_a_settings_or_keys_through_the_api(world):
     # the personal preferences of A's owner: B's /me/preferences is B's own
     r = s.call('GET', '/me/preferences', b.token)
     held('1 API: B reads its own preferences only', r.status_code == 200 and r.json().get('language') is None, r.text[:80])
-    # the routes that USE a key: B's bridge token and webhook secret lookups never find A
-    from services.connections import workspace_for_secret
-    from services.supabase_client import service_scope
-    with service_scope('job:test-lookup'):
-        held('1 API: a value B does not hold finds no business', workspace_for_secret('LEADS_INGEST_TOKEN', 'b-guess') is None)
     with psycopg.connect(s.stack.dsn()) as c:
         after = fingerprint(c, wa, world['a'].user_id)
     # B's PUTs inside B changed B, not A
@@ -176,7 +170,7 @@ def test_1b_b_reaches_none_of_a_settings_or_keys_in_the_database(world):
             ('PATCH', f'workspace_settings?user_id=eq.{wa}', {'timezone': 'UTC', 'currency': 'EUR'}),
             ('PATCH', f'workspace_settings?user_id=eq.{wa}', {'report_recipients': ['b@example.test']}),
             ('DELETE', f'workspace_settings?user_id=eq.{wa}', None),
-            ('POST', 'workspace_secrets', {'user_id': wa, 'name': 'TWILIO_AUTH_TOKEN', 'ciphertext': 'x', 'nonce': 'x', 'key_id': 'x'}),
+            ('POST', 'workspace_secrets', {'user_id': wa, 'name': 'TAVILY_API_KEY', 'ciphertext': 'x', 'nonce': 'x', 'key_id': 'x'}),
             ('PATCH', f'workspace_secrets?user_id=eq.{wa}', {'ciphertext': 'x', 'status': 'ok'}),
             ('DELETE', f'workspace_secrets?user_id=eq.{wa}', None),
             ('POST', 'person_preferences', {'person_id': a.user_id, 'language': 'en'}),
@@ -219,18 +213,18 @@ def test_1b_b_reaches_none_of_a_settings_or_keys_in_the_database(world):
         held('1 DB: A unchanged', fingerprint(c, wa, a.user_id) == world['before'])
 
 
-# ------------------------------------------------------------------ 2. roles (W4)
+# ------------------------------------------------------------------ 2. roles
 
 ADMIN_ROUTES = [
     ('PUT', '/workspace/settings', {'timezone': 'UTC'}),
-    ('PUT', '/workspace/connections', {'values': {'TWILIO_AUTH_TOKEN': 'member-wrote-this'}}),
-    ('DELETE', '/workspace/connections/TWILIO_AUTH_TOKEN', None),
+    ('PUT', '/workspace/connections', {'values': {'TAVILY_API_KEY': 'member-wrote-this'}}),
+    ('DELETE', '/workspace/connections/TAVILY_API_KEY', None),
     ('PUT', '/brain/model-selection', {'model': 'x'}),
-    # S111: the allowance, autonomy, personality, e-mail reply and guide settings went with their routes; the
+    # the allowance, autonomy, personality, e-mail reply and guide settings have no routes; the
     # business's other settings an admin changes take their place
     ('PUT', '/usage/cap', {'cap_usd': 5}),
     ('PUT', '/background/settings', {'quiet_enabled': False, 'quiet_start': '21:00', 'quiet_end': '08:00'}),
-    # S10 - MODEL-SELECTOR-M4: the router's policy route went with its screen; the business default of the one model
+    # the router has no policy route; the business default of the one model
     # setting is an admin's setting in its place
     ('PUT', '/models/business/conversation', {'model': 'claude-sonnet-5-5'}),
     ('POST', '/agent/pause', {}),
@@ -270,7 +264,7 @@ def test_2_a_member_cannot_change_settings_keys_or_allowances_through_the_api(wo
     for key in ROLE_RULES:
         method, path = key.split(' ', 1)
         concrete = path.replace('{job_id}', str(uuid.uuid4())).replace('{operation_id}', str(uuid.uuid4())) \
-            .replace('{name}', 'TWILIO_AUTH_TOKEN').replace('{routine_key}', 'morning_brief') \
+            .replace('{name}', 'TAVILY_API_KEY').replace('{routine_key}', 'morning_brief') \
             .replace('{agent_name}', 'ops').replace('{revision}', '1')
         r = s.call(method, concrete, m.token, wa, json={})
         held('2 API: every admin-only route refuses a member', r.status_code == 403 and 'needs_role' in r.text,
@@ -280,7 +274,7 @@ def test_2_a_member_cannot_change_settings_keys_or_allowances_through_the_api(wo
     held('2 API: a member reads the settings', r.status_code == 200 and r.json()['can_change'] is False, r.text[:80])
     r = s.call('GET', '/workspace/connections', m.token, wa)
     held('2 API: a member sees key names, never values',
-         r.status_code == 200 and world['canary'] not in r.text and 'TWILIO_AUTH_TOKEN' in r.text, r.text[:80])
+         r.status_code == 200 and world['canary'] not in r.text and 'TAVILY_API_KEY' in r.text, r.text[:80])
     assert_connection_catalogue(r.json())
     # an admin changes them
     r = s.call('PUT', '/workspace/settings', world['admin'].token, wa, json={'week_start': 'sunday'})
@@ -294,26 +288,19 @@ def test_2b_a_member_cannot_change_settings_in_the_database(world):
                 ('PATCH', f'workspace_settings?user_id=eq.{wa}', {'timezone': 'UTC'}),
                 ('POST', 'workspace_secrets', {'user_id': wa, 'name': 'MEMBER_KEY', 'ciphertext': 'x', 'nonce': 'x', 'key_id': 'x'}),
                 ('PATCH', f'workspace_secrets?user_id=eq.{wa}', {'status': 'needs_reentry'}),
-                ('DELETE', f'workspace_secrets?user_id=eq.{wa}', None),
-                ('PATCH', f'agent_guides?user_id=eq.{wa}', {'content': 'member'}),
-                ('POST', 'agent_guides', {'user_id': wa, 'agent_name': 'ops', 'content': 'member'}),
-                ('PATCH', f'email_reply_controls?user_id=eq.{wa}', {'mode': 'automatic'}),
-                ('POST', 'email_reply_controls', {'user_id': wa, 'mode': 'automatic'})]:
+                ('DELETE', f'workspace_secrets?user_id=eq.{wa}', None)]:
             r = rest(s, method, path, m.token, header, content=json.dumps(body) if body is not None else None)
             ok = r.status_code >= 400 if method == 'POST' else refused_or_empty(r)
             held('2 DB: a member writes a settings table', ok, f'{method} {path}: {r.status_code} {r.text[:100]}')
-    # user_settings: the guide, the autonomy switch, the paired chat, the automation and spending
-    # configuration are settings; working state keys are not
+    # user_settings: the autonomy switch, the automation and spending configuration are settings; working state keys
+    # are not
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        c.execute("insert into public.user_settings (user_id, guidelines, autonomy_levels) values (%s, 'owner guide', "
+        c.execute("insert into public.user_settings (user_id, autonomy_levels) values (%s, "
                   "'{\"task_drafting\": \"auto\", \"_cfg\": {\"agent_charters\": {\"ops\": {\"limit\": 1}}, "
                   "\"event_allowances\": {\"x\": 1}, \"task_intake\": {}}}'::jsonb) "
-                  "on conflict (user_id) do update set guidelines = excluded.guidelines, autonomy_levels = excluded.autonomy_levels", (wa,))
+                  "on conflict (user_id) do update set autonomy_levels = excluded.autonomy_levels", (wa,))
     settings_changes = [
-        {'guidelines': 'a member rewrote the guide'},
         {'autonomy_paused': True},
-        {'telegram_chat_id': '12345'},
-        {'personality_levels': {'humour': 9}},
         {'autonomy_levels': {'task_drafting': 'off', '_cfg': {'agent_charters': {'ops': {'limit': 1}},
                                                                'event_allowances': {'x': 1}, 'task_intake': {}}}},
         {'autonomy_levels': {'task_drafting': 'auto', '_cfg': {'agent_charters': {'ops': {'limit': 999}},
@@ -343,30 +330,11 @@ def test_2b_a_member_cannot_change_settings_in_the_database(world):
     r = rest(s, 'POST', 'rpc/compare_kalmex_owner_settings', m.token, wa,
              content=json.dumps({'p_user': wa, 'p_previous': levels, 'p_changed': state}))
     held('2 DB: a member saves working state', r.status_code == 200 and r.text.strip() == 'true', f'{r.status_code} {r.text[:80]}')
-    # the e-mail reply mode and the job allowance: guarded functions
-    r = rest(s, 'POST', 'rpc/email_reply_set_mode', m.token, wa,
-             content=json.dumps({'p_user': wa, 'p_mode': 'automatic', 'p_revision': str(uuid.uuid4())}))
-    held('2 DB: a member changes the e-mail reply mode', r.status_code >= 400 and 'admin' in r.text, f'{r.status_code} {r.text[:80]}')
-    r = rest(s, 'POST', 'rpc/set_kalmex_job_allowance', m.token, wa,
-             content=json.dumps({'p_user': wa, 'p_job': str(uuid.uuid4()), 'p_limit': 5, 'p_revision': 0, 'p_month_limit': 20}))
-    held('2 DB: a member sets a job allowance', r.status_code >= 400, f'{r.status_code}')
     # an admin changes a setting in user_settings
-    r = rest(s, 'PATCH', f'user_settings?user_id=eq.{wa}', world['admin'].token, wa, content=json.dumps({'guidelines': 'admin guide'}))
-    held('2 DB: an admin changes the guide', r.status_code == 200 and 'admin guide' in r.text, f'{r.status_code} {r.text[:80]}')
-
-
-def test_2c_the_backend_refuses_a_members_allowance_even_past_the_route(world):
-    """Defense in depth: the ledger client itself refuses a member's allowance call."""
-    from services import auth, supabase_client as db
-    who = auth.Principal(person_id=world['member'].user_id, access_token=world['member'].token,
-                         workspace_id=world['wa'], role='member')
-    token = auth._principal.set(who)
-    try:
-        with pytest.raises(db.ServiceKeyInRequest):
-            db.LedgerRequest('set_kalmex_job_allowance', {'p_user': world['wa']}, world['wa'])
-        held('2 backend: the ledger client refuses a member', True)
-    finally:
-        auth._principal.reset(token)
+    for paused in (True, False):
+        r = rest(s, 'PATCH', f'user_settings?user_id=eq.{wa}', world['admin'].token, wa, content=json.dumps({'autonomy_paused': paused}))
+        held('2 DB: an admin changes the autonomy switch', r.status_code == 200 and r.json()[0]['autonomy_paused'] is paused,
+             f'{r.status_code} {r.text[:80]}')
 
 
 # ------------------------------------------------------------------ 3. personal preferences
@@ -409,11 +377,11 @@ def test_3_personal_preferences_belong_to_their_person_only(world):
     held('3 the same in another business', r.status_code == 200 and r.json()['language'] == 'he', r.text[:80])
 
 
-# ------------------------------------------------------------------ 2e. phones inside one business
-# (the own-role checks of S06 round 4 item S2 live in the negative suite: direct_writes_to_the_workspace_tables)
+# ------------------------------------------------------------------ phones inside one business
+# (the own-role checks live in the negative suite: direct_writes_to_the_workspace_tables)
 
 def test_2e_a_member_sees_and_changes_only_their_own_phones(world):
-    """S06 round 4, item 6: inside one business, phones are each person's own."""
+    """Inside one business, phones are each person's own."""
     s, wa, m, a = world['s'], world['wa'], world['member'], world['a']
     token = f'ExponentPushToken[{uuid.uuid4().hex}]'
     r = rest(s, 'POST', 'push_tokens', a.token, wa, json={'user_id': wa, 'token': token, 'platform': 'ios'})

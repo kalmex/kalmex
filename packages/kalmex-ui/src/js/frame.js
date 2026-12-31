@@ -178,7 +178,7 @@ function paint(el, size) {
   }
   if (el.firstChild !== bl) el.insertBefore(bl, el.firstChild);
   // the layer is the part's own size and paints its blur outside it (overflow: visible): ink only, so a part
-  // near the edge of a scrolling window never makes that window wider or taller (the owner's round 4: the
+  // near the edge of a scrolling window never makes that window wider or taller (once the
   // Settings window showed scrollbars it did not need). BP only widens the blur's own filter region.
   bl.setAttribute("viewBox", `0 0 ${w} ${h}`);
   bl.style.cssText = `left:0;top:0;width:${w}px;height:${h}px;overflow:visible`;

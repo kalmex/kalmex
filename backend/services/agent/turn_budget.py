@@ -52,7 +52,7 @@ class TurnBudget:
 
     def low(self) -> bool:
         """Little is left: the next model round should be the last one, written without tools, so the work ends with
-        words and its reply can still be checked (BRAIN-CONTEXT). A call limit too small to hold anything back from
+        words and its reply can still be checked. A call limit too small to hold anything back from
         (not above twice the reserve) is not planned with: it stops the turn where it is reached, as before."""
         few_calls = self.max_calls > 2 * RESERVED_CALLS and self.max_calls - self.calls <= RESERVED_CALLS + 1
         return few_calls or self.spent_usd + self.held_usd >= LOW_SHARE * self.limit_usd

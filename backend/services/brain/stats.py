@@ -1,4 +1,4 @@
-"""B5 statistics: caller-scoped RPC and a closed, numbers-only boundary."""
+"""Conversation statistics: caller-scoped RPC and a closed, numbers-only boundary."""
 import json
 import math
 from datetime import date
@@ -7,7 +7,7 @@ from pathlib import Path
 from services.supabase_client import get_supabase
 
 _DATA = json.loads((Path(__file__).parent / 'data' / 'stats_keys.json').read_text())
-KEYS, OUTCOMES, FLOWS, TARGETS = _DATA['keys'], _DATA['outcomes'], _DATA['flows'], _DATA['targets']
+KEYS, OUTCOMES, FLOWS = _DATA['keys'], _DATA['outcomes'], _DATA['flows']
 _SHAPE = json.loads((Path(__file__).parent / 'data' / 'stats_row.json').read_text())
 ROW_FIELDS, BODY_FIELDS = tuple(_SHAPE['row_fields']), frozenset(_SHAPE['body_fields'])
 

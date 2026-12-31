@@ -1,11 +1,11 @@
-"""Feature 2.4: the agent runtime's tables, functions and routes keep every business, and every private
+"""The agent runtime's tables, functions and routes keep every business, and every private
 thread, to itself. Business A has a thread with receipts, a schedule and its agent settings; B is another business;
 M is a member of A who is not the thread's author.
 
   1  B reads, lists, writes, updates and deletes A's receipts, schedules and settings straight against the database
      (with its own workspace and naming A's): 0 rows, every write refused
-  2  B calls the functions with A's ids (record a receipt, create, stop or mark a schedule): every call refused
-  3  B through the API: A's receipts, A's schedule stop, A's settings and pause: 404 or 403
+  2  B records a receipt with A's ids: refused
+  3  B through the API: A's receipts, A's settings and pause: 404 or 403
   4  M (same business, not the author): A's private receipts and schedule are not readable, the schedule cannot be
      stopped; M cannot change the settings (only owners and admins)
   5  after all of it nothing of A changed
@@ -68,9 +68,10 @@ def world(app_stack):
         c.execute("insert into public.kalmex_chat_approvals (id, user_id, conversation_id, author_id, kind, title, payload, "
                   "status, expires_at) values (%s, %s, %s, %s, 'agent.create_scheduled_job', 'Monday', '{}', 'approved', "
                   "now() + interval '1 day')", (aid, wa, cid, a.user_id))
-        sid = c.execute("select kalmex_private.kalmex_agent_schedule_create(%s, %s, %s, 'Monday summary', "
-                        "'send me open invoices', '{\"days\": [\"monday\"], \"hour\": 9, \"minute\": 0}'::jsonb) ->> 'id'",
-                        (wa, cid, aid)).fetchone()[0]
+        sid = str(c.execute("insert into public.kalmex_agent_schedules (user_id, conversation_id, author_id, approval_id, title, "
+                            "request, rule) values (%s, %s, %s, %s, 'Monday summary', 'send me open invoices', "
+                            "'{\"days\": [\"monday\"], \"hour\": 9, \"minute\": 0}') returning id",
+                            (wa, cid, a.user_id, aid)).fetchone()[0])
         rid = c.execute("select kalmex_private.kalmex_agent_receipt_record(%s, %s, null, null, %s, 'turn:x:read', "
                         "%s::jsonb) ->> 'id'", (wa, cid, aid, json.dumps({
                             'kind': 'read', 'status': 'done', 'action': 'Read', 'summary': 'invoices of A'}))).fetchone()[0]
@@ -101,21 +102,13 @@ def test_1_b_against_the_database(world):
             held('delete', empty_or_refused(rest(s, 'DELETE', f'{t}?{key}=eq.{val}', b.token, ws)), t)
 
 
-def test_2_b_calls_the_functions_with_a_ids(world):
+def test_2_b_records_a_receipt_with_a_ids(world):
     s, b, wa, wb = world['s'], world['b'], world['wa'], world['wb']
-    calls = [
-        ('kalmex_agent_schedule_stop', {'p_user': wa, 'p_schedule': world['sid']}, wa),
-        ('kalmex_agent_schedule_stop', {'p_user': wb, 'p_schedule': world['sid']}, wb),
-        ('kalmex_agent_receipt_record', {'p_user': wa, 'p_conversation': world['cid'], 'p_turn': None, 'p_job': None,
-                                         'p_approval': None, 'p_key': 'forged', 'p_entry': {'kind': 'delete', 'status': 'done',
-                                                                                            'action': 'Deleted'}}, wa),
-        ('kalmex_agent_schedule_create', {'p_user': wb, 'p_conversation': world['cid'], 'p_approval': world['aid'],
-                                          'p_title': 'x', 'p_request': 'x', 'p_rule': {}}, wb),
-        ('kalmex_agent_schedule_ran', {'p_user': wa, 'p_schedule': world['sid'], 'p_period': 'p'}, wa),
-    ]
-    for fn, params, ws in calls:
-        r = rest(s, 'POST', f'rpc/{fn}', b.token, ws, json=params)
-        held('functions', r.status_code >= 400, f'{fn}: {r.status_code} {r.text[:200]}')
+    for owner, ws in ((wa, wa), (wa, wb), (wb, wb)):
+        r = rest(s, 'POST', 'rpc/kalmex_agent_receipt_record', b.token, ws, json={
+            'p_user': owner, 'p_conversation': world['cid'], 'p_turn': None, 'p_job': None, 'p_approval': None, 'p_key': 'forged',
+            'p_entry': {'kind': 'delete', 'status': 'done', 'action': 'Deleted'}})
+        held('functions', r.status_code >= 400 and r.json().get('code') != 'PGRST202', f'{r.status_code} {r.text[:200]}')
 
 
 def test_3_b_through_the_api(world):
@@ -134,8 +127,8 @@ def test_4_a_member_who_is_not_the_author(world):
     s, m, wa = world['s'], world['m'], world['wa']
     for t in ('kalmex_agent_receipts', 'kalmex_agent_schedules'):
         held('member read', empty_or_refused(rest(s, 'GET', f'{t}?select=*', m.token, wa)), t)
-    r = rest(s, 'POST', 'rpc/kalmex_agent_schedule_stop', m.token, wa, json={'p_user': wa, 'p_schedule': world['sid']})
-    held('member stop', r.status_code >= 400, r.text)
+    r = rest(s, 'PATCH', f"kalmex_agent_schedules?id=eq.{world['sid']}", m.token, wa, json={'status': 'stopped'})
+    held('member stop', empty_or_refused(r), r.text)
     r = s.call('GET', f"/brain/v2/chats/{world['cid']}/state", m.token, wa)
     held('member receipts api', r.status_code in (403, 404) or r.json().get('items') == [], r.text)
     r = s.call('PUT', '/agent/settings/modes/delete', m.token, wa, json={'mode': 'auto'})

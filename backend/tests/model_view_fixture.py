@@ -8,10 +8,10 @@ equal to a fresh build; `python -m tests.model_view_fixture` (from backend/) wri
   owner     the owner in their chat, Anthropic key only, the chat answered a minute ago (15,400 input tokens on
             Claude Sonnet 5.5): the switching cost shows for every other model
   member    a member with the starting rule (only the business default), the business default Claude Sonnet 5.5
-  measured  the owner with R-M1's shape of figures on a test copy of the catalogue (Haiku, Opus measured; a token mix
+  measured  the owner with measured figures on a test copy of the catalogue (Haiku, Opus measured; a token mix
             per reply), this chat on its own pick Claude Haiku 5.5 answered a minute ago, to show the cost, speed and
             switching warnings drawn; never the real catalogue's figures
-  business  the owner with a business default for replies (Claude Haiku 5.5) and no own default (M4-FIX M-1)
+  business  the owner with a business default for replies (Claude Haiku 5.5) and no own default
   member_business   a member under the starting rule with that business default
   moved     the owner after the mover: this chat's pick and their own default for replies, and
             the business default for jobs, were on models their provider retired (one notice each)

@@ -2,17 +2,17 @@
 // every screen talks through (it names this business on every request).
 //   const { workspace, workspaces, status, formats, backend, client, settings, openBusiness, createBusiness } = useWorkspace()
 //   formats.date(d), formats.time(d), formats.number(n), formats.money(n)
-// Once the open business's settings are loaded (feature 1.3, build S08: GET /workspace/settings, held by
+// Once the open business's settings are loaded (GET /workspace/settings, held by
 // lib/format.js), its times and amounts follow THEM: its time zone, currency and country, with the
 // formatters' own look; `settings` is the client the Settings and My preferences windows use. Until then,
 // and outside a business, the formatters follow the sign-up country in the browser's zone, as before.
-// The open business's live reader (S123 - LIVE-L3, live/liveChannel.js): one per person and business, mounted here
+// The open business's live reader (live/liveChannel.js): one per person and business, mounted here
 // and given to every screen through useLive (live/useLive.js); it is closed before another business's reader opens
 // (a business switch) and when the person signs out.
 // What the person may see changed (removed, the business deleted, another role): standing.js asks the server and says
 // which; `notice` is the one line that tells the person why, until they dismiss it.
 // status: 'idle' (nobody signed in) | 'loading' | 'ready' | 'onboarding' | 'error'
-// | 'retrying' (service unavailable) | 'two-step-setup' | 'two-step-confirm' (feature 1.11: two-step sign-in comes first)
+// | 'retrying' (service unavailable) | 'two-step-setup' | 'two-step-confirm' (two-step sign-in comes first)
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
@@ -113,7 +113,7 @@ export function WorkspaceProvider({ backend, children }) {
       if (!alive || !view) return
       installDateDefaults()        // a date written with toLocale*String shows the business's zone too
       setLocaleFor(openId)
-      // the app's language is the person's own (feedback item 45): their saved choice when it is enabled,
+      // the app's language is the person's own: their saved choice when it is enabled,
       // else the business's language, else what is on; a test language and ?lang= are left alone
       if (/-(XA|XB)$/i.test(i18n.language)) return
       let person = ''

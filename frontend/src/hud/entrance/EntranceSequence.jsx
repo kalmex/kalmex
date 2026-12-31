@@ -1,4 +1,4 @@
-// S112 animation stays intact. S114 opens the real diagnostic kit window after it finishes.
+// The entrance animation stays intact. This opens the real diagnostic kit window after it finishes.
 import './entrance.css'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'

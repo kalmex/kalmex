@@ -1,4 +1,4 @@
-"""Go/no-go test 2: a provider failure returns its own named error, and only the right ones are retried.
+"""A provider failure returns its own named error, and only the right ones are retried.
 
 Seven failures on each provider (server error, timeout, network failure, rate limit, wrong key, refusal,
 too-long input), both for finished and for streamed answers. Server error, timeout and rate limit are
@@ -205,7 +205,7 @@ def test_a_long_retry_after_is_returned_to_the_caller_instead_of_waiting():
 
 
 def test_a_real_slow_answer_times_out_once_and_is_not_retried():
-    # session S11: the model was silent past the time limit after the request went out; that attempt may be
+    # the model was silent past the time limit after the request went out; that attempt may be
     # billed, so it is not repeated (one question must not become several billed requests)
     async def scenario():
         async def handler(request):
@@ -233,7 +233,7 @@ def test_a_connection_that_never_opened_is_retried():
                 await ai.complete(request, http=client, key='k', retry=RetryPolicy(max_retries=2, base_delay=0.01),
                                   sleep=no_sleep)
     run(scenario())
-    # session S10: a timeout that cost nothing is retried ONCE, never twice (2 attempts, not 3)
+    # a timeout that cost nothing is retried ONCE, never twice (2 attempts, not 3)
     assert len(attempts) == 2
 
 

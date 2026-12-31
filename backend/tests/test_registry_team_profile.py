@@ -1,4 +1,4 @@
-"""2.20 part 1: the team and the business profile as registry items (team.members, business.profile).
+"""The team and the business profile as registry items (team.members, business.profile).
 
 Each is read by ONE function (services/registry/reads.py), the one its screen route calls (GET /workspaces/{id}/members,
 GET /business/profile), so the chat's `look` and the screen show the same rows. Stand-ins only (the automatic code
@@ -157,7 +157,7 @@ def test_the_profile_reads_what_the_window_shows_without_prices():
     row = out['row']
     assert out['recorded'] is True
     assert 'tools' not in row and 'goals' not in row, 'parked groups are never read (docs/PARKED.md)'
-    assert row['customers'] == {'area': 'city'}, 'the typical customer text reaches no model (S18.375)'
+    assert row['customers'] == {'area': 'city'}, 'the typical customer text reaches no model'
     assert row['services'] == [{'name': 'Wedding cake', 'description': 'Three tiers', 'price_unit': 'per item', 'priced': True}], \
         'a price the window shows is said to exist, never as no price'
     assert '450' not in got.content, 'a price is an amount: it reaches the model only once it is marked'
@@ -183,7 +183,7 @@ def test_both_items_are_in_the_tool_and_its_words():
     assert 'team: ' in words and 'business: ' in words
 
 
-# ------------------------------------------------------------------ 2.20 part 1b: service prices
+# ------------------------------------------------------------------ service prices
 
 class Priced(Business):
     """The business with its Region saved (currency ILS, English)."""
@@ -199,7 +199,7 @@ class Priced(Business):
         return super().rows(table)
 
 
-def test_p1b_a_price_is_given_in_the_business_currency_as_a_reference():
+def test_a_price_is_given_in_the_business_currency_as_a_reference():
     table = figure_ids.table()
     got = look.run({'item': 'business.profile', 'op': 'one'}, look.Context(client=Priced(), workspace_id=WS,
                                                                             figures=table))
@@ -211,7 +211,7 @@ def test_p1b_a_price_is_given_in_the_business_currency_as_a_reference():
     assert 'priced' not in service
 
 
-def test_p1b_the_price_is_the_windows_own():
+def test_the_price_is_the_windows_own():
     """Without a figure table (the screen's view and the plain read) the same price text the window's formatter makes."""
     from services import locale_format
     out = reads.business_profile(Priced(), WS, 'one')['row']['services'][0]
@@ -219,7 +219,7 @@ def test_p1b_the_price_is_the_windows_own():
     assert out['price'] == locale_format.fmt_money(450, settings=region, compact=True)
 
 
-def test_p1b_no_currency_set_no_amount():
+def test_no_currency_set_no_amount():
     out, got = looked({'item': 'business.profile', 'op': 'one'}, Business())
     assert out['row']['services'][0] == {'name': 'Wedding cake', 'description': 'Three tiers', 'price_unit': 'per item', 'priced': True}
     assert '450' not in got.content

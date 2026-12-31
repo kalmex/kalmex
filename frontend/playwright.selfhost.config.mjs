@@ -1,4 +1,4 @@
-// Browser tests of the self-hosted key setup, the AI line, the chat's "Add a key" and the talk-only guide.
+// Browser tests of the self-hosted key setup, the AI models window, the AI line and the chat's "Add a key".
 // The app is the production build (vite preview) behind scripts/selfhost-standin.mjs, one origin with the
 // account stand-in and an in-memory AI state. Ports from 18700. Run: npx playwright test -c playwright.selfhost.config.mjs
 import { defineConfig, devices } from '@playwright/test'
@@ -7,9 +7,12 @@ const WEB = Number(process.env.SH_WEB_PORT || 18700)
 const STAND = Number(process.env.SH_STAND_PORT || 18701)
 const AUTH = Number(process.env.SH_AUTH_PORT || 18702)
 
+/** The test files of this setup; the other one (playwright.config.mjs) runs all the rest. */
+export const SELF_HOST = ['**/key-setup.e2e.mjs', '**/models-window.e2e.mjs', '**/one-window.e2e.mjs', '**/key-state.e2e.mjs']
+
 export default defineConfig({
   testDir: './e2e',
-  testMatch: ['**/key-setup.e2e.mjs', '**/models-window.e2e.mjs', '**/one-window.e2e.mjs', '**/key-state.e2e.mjs'],
+  testMatch: SELF_HOST,
   outputDir: './test-results/selfhost',
   timeout: 120_000,
   expect: { timeout: 20_000 },

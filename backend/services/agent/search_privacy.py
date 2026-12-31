@@ -404,7 +404,7 @@ def sanitize(ctx, query):
     # the end of a site's own name (".co.il", ".com") says where it is registered, never whom it is about
     a0, b0 = _site_ending(search.text)
     # a site whose address was already given (the person's link, a search, a page) may be read again: its name, also
-    # when it is the business's own, tells that site nothing (owner, 16 Dec: their own site refused on the second read)
+    # when it is the business's own, tells that site nothing
     host = HOST.match(search.text)
     if host and host[1] in state.given_sites:
         a0, b0 = host.span(1)

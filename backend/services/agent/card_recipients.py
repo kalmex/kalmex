@@ -1,5 +1,4 @@
-"""The approval card's recipient list (S18 - B6-P2-REDESIGN, the design ruling of 24 Nov: checks/b6-design/OPEN.md
-section 4, item 2).
+"""The approval card's recipient list.
 
 A recipient read from the person's words is never an allowance: it only becomes a choice on the approval card, which
 the person approves as they see it. This is the one place the words reader (services/agent/owner_word.py

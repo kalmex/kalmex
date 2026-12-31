@@ -147,7 +147,7 @@ def test_a_mail_that_never_gets_through_is_given_up_after_five_tries(account, si
 
 # ------------------------------------------------------------------ who may say that an alert was sent: the worker alone
 
-@pytest.mark.parametrize('silencing', ['nothing', 'names a device', 'opens the alert', 'marks the limit', 'names it twice'])
+@pytest.mark.parametrize('silencing', ['nothing', 'names a device', 'queues the alert itself', 'marks the limit', 'names it twice'])
 def test_a_stolen_password_cannot_silence_its_own_alert(account, silencing):
     s, owner, ws = account
     from services import account_security as sec
@@ -157,9 +157,7 @@ def test_a_stolen_password_cannot_silence_its_own_alert(account, silencing):
         assert r.status_code == 200, r.text
     if silencing == 'names it twice':
         assert own_call(s, thief, 'kalmex_register_device', p_key_hash='a' * 64, p_label='x', p_country='IL').json()['known'] is False
-    if silencing == 'opens the alert':
-        for kind in ('new_device', 'recovery_code'):
-            own_call(s, thief, 'kalmex_open_sign_in_alert', p_kind=kind, p_code_hash=uuid.uuid4().hex * 2)
+    if silencing == 'queues the alert itself':
         assert own_call(s, thief, 'kalmex_queue_recovery_alert', p_country='IL', p_user_agent='x').json() is False
         assert own_call(s, thief, 'kalmex_queue_sign_in_alert', p_sign_in=thief.claims['session_id'], p_country='IL',
                         p_alert=False).status_code in (401, 403)
@@ -337,11 +335,13 @@ def test_an_old_link_leaves_an_old_change_alone(account):
 
 
 def own_code(s, person):
-    """A code the person opens for themselves, past the backend."""
+    """A code the person opened for themselves in an earlier version, as its row stands: no address it was sent to."""
     from services.account_security import alert_code_hash
     raw = uuid.uuid4().hex * 2
     own_call(s, person, 'kalmex_register_device', p_key_hash=uuid.uuid4().hex * 2, p_label='x', p_country=None)
-    assert own_call(s, person, 'kalmex_open_sign_in_alert', p_kind='new_device', p_code_hash=alert_code_hash(raw)).json()
+    sql(s, 'insert into kalmex_private.account_alerts (person_id, session_id, kind, code_hash, session_started_at) '
+           "select user_id, id, 'new_device', %s, created_at from auth.sessions where id = %s returning id",
+        alert_code_hash(raw), person.claims['session_id'])
     return raw
 
 

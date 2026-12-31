@@ -1,7 +1,6 @@
-// S28 - CHAT-EXCHANGE-WINDOW: one window per exchange; every kind of answer part is drawn inside it.
-//
-// Fix 2 (check 2, M1 and M2; the orchestrator's design answer): what is drawn is proven on the drawn page, never by
-// reading the source. The kinds of answer part come from the data contract (docs/evidence/b5/frames.schema.json, read
+// One window per exchange; every kind of answer part is drawn inside it.
+// What is drawn is proven on the drawn page, never by
+// reading the source. The kinds of answer part come from the data contract (read
 // by exchangeCaseFakes.mjs contractKinds): a kind no case carries fails here. Every case is drawn here through the real
 // screen (ChatScreen.jsx with its own runtime, react-test-renderer) for its structure (one window per request, the
 // question as its title, gold only while a decision waits), and in a real browser by the exchange.browser.*.test.mjs files (exchangeBrowser.mjs), which fail
@@ -113,7 +112,7 @@ test('a report that is the answer itself is one document card: no words drawn tw
   assert.equal(s.count('chat2-share-link-note'), 1)
 })
 
-// Copy link (check 1, L2): the link opens only a result shared with the business, so the share is made on the server
+// Copy link: the link opens only a result shared with the business, so the share is made on the server
 // before the address reaches the clipboard, and nothing is copied when the server did not share it
 async function copyLink(result, share) {
   const did = []

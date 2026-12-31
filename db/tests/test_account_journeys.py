@@ -1,4 +1,4 @@
-"""Go / no-go test 4 of feature 1.2: account journeys, end to end.
+"""Account journeys, end to end.
 
 With e-mail confirmations on (as on Supabase), through the Supabase Auth API shape (the local stand-in,
 db/smoke/stack.py) and the real backend, with every e-mail captured instead of sent:

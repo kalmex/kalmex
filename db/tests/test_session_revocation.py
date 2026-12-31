@@ -1,4 +1,4 @@
-"""Feature 1.2: a signed-out or revoked session fails everywhere, not only at the backend gate.
+"""A signed-out or revoked session fails everywhere, not only at the backend gate.
 
 1. Straight to the database: after signing out, the same unexpired access token with the public anon
    key reads no row, writes nothing, calls no function and sees no stored file (REST API and SQL).
@@ -48,15 +48,17 @@ def test_a_signed_out_token_reaches_nothing_in_the_database(app_stack):
                   "on conflict do nothing")
         c.execute("insert into storage.objects(bucket_id, name) values ('kalmex-learning-private', %s)",
                   (f'{ws}/sources/kept.json',))
-    lead = rows['leads'][0]['id']
+    task = rows['tasks'][0]['id']
     # signed in: the token works straight against the REST API
-    assert len(rest(s, 'GET', f'leads?id=eq.{lead}', p.token, ws).json()) == 1
-    assert rest(s, 'POST', 'rpc/kalmex_lead_group_keys', p.token, ws, content=json.dumps({'p_user': ws})).status_code == 200
+    assert len(rest(s, 'GET', f'tasks?id=eq.{task}', p.token, ws).json()) == 1
+    for fn in ('kalmex_open_items', 'kalmex_chat_session_list'):
+        r = rest(s, 'POST', f'rpc/{fn}', p.token, ws, content=json.dumps({'p_user': ws}))
+        assert r.status_code == 200 and r.json() is not None, (fn, r.text)
     claims = p.claims
     assert s.auth('logout', token=p.token).status_code in (200, 204)
     # signed out, token not expired: every way in is closed
     problems = []
-    for table in ('leads', 'tasks', 'missions', 'kalmex_chat_sessions', 'workspaces', 'workspace_members'):
+    for table in ('tasks', 'kalmex_chat_directory', 'kalmex_stated_facts', 'kalmex_chat_sessions', 'workspaces', 'workspace_members'):
         for named in (ws, None):
             r = rest(s, 'GET', f'{table}?select=*', p.token, named)
             if r.status_code == 200 and r.json():
@@ -64,10 +66,10 @@ def test_a_signed_out_token_reaches_nothing_in_the_database(app_stack):
     r = rest(s, 'POST', 'tasks', p.token, ws, content=json.dumps({'user_id': ws, 'title': 'after sign-out'}))
     if r.status_code < 400:
         problems.append(f'insert: {r.status_code}')
-    r = rest(s, 'PATCH', f'leads?id=eq.{lead}', p.token, ws, content=json.dumps({'name': 'changed after sign-out'}))
+    r = rest(s, 'PATCH', f'tasks?id=eq.{task}', p.token, ws, content=json.dumps({'title': 'changed after sign-out'}))
     if r.status_code < 400 and r.json():
         problems.append('update went through')
-    for fn, args in (('kalmex_lead_group_keys', {'p_user': ws}), ('kalmex_chat_summaries_search', {'p_user': ws}),
+    for fn, args in (('kalmex_open_items', {'p_user': ws}), ('kalmex_chat_session_list', {'p_user': ws}),
                      ('kalmex_list_workspaces', {}), ('kalmex_create_workspace', {'p_name': 'After sign-out'}),
                      ('kalmex_use_workspace', {'p_workspace': ws})):
         r = rest(s, 'POST', f'rpc/{fn}', p.token, ws, content=json.dumps(args))
@@ -80,9 +82,9 @@ def test_a_signed_out_token_reaches_nothing_in_the_database(app_stack):
             n = c.execute("select count(*) from storage.objects where name like %s", (f'{ws}/%',)).fetchone()[0]
             if n:
                 problems.append(f'storage: {n} files visible')
-            n = c.execute('select count(*) from public.leads where user_id = %s', (ws,)).fetchone()[0]
+            n = c.execute('select count(*) from public.tasks where user_id = %s', (ws,)).fetchone()[0]
             if n:
-                problems.append(f'sql: {n} leads visible')
+                problems.append(f'sql: {n} tasks visible')
         owners = c.execute("select count(*) from public.workspace_members where user_id = %s", (p.user_id,)).fetchone()[0]
     print(f'\n[sessions] after sign-out: {len(problems)} ways in')
     assert not problems, problems

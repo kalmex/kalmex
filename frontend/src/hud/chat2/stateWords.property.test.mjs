@@ -1,22 +1,19 @@
-// S18 - WORK-HANDOFF-S1-FIX3, the main guard of the work's state words (the orchestrator's ruling after
-// CHECK-S1-FIX2.md H-B2; engineering rules 16, 17 and 31). Not a text search: the REAL chat screen (the column with its
+// The main guard of the work's state words. Not a text search: the REAL chat screen (the column with its
 // runtime, rendered by the test renderer) is fed generated records and driven through the screen's events, and after
 // every step each request's row must show exactly the state words that workState.js stateOf gives for ITS OWN record,
 // once each, and the screen nothing else of them. The records are generated from a fixed list of seeds (a failure names
 // its seed and steps), the events are the ones that ever made a state word up in the browser:
-//
 //   stop     Stop pressed on an answer being written, its route answering in any way: held (the slow route), answered
 //            while the record still runs, dropped, refused
 //   tick     the clock moves (the screen's Date reads the test's clock, so a timer in a component moves with it)
 //   record   the stream records the stop request (Stopping), the stopped answer, or the result
 //   second   another request opens beside it (a row must never show another request's state)
 //   reload   a new screen reads the same stream from its start, with the same browser storage
-// browser  every browser input the chat screen reads (S18 - WORK-HANDOFF-S1-FIX4, CHECK-S1-FIX3.md H-B4): the stream's
+// browser  every browser input the chat screen reads: the stream's
 //            connection drops and comes back (the screen reconnecting), the browser goes offline and online, the
 //            viewport changes width (phone and computer), the tab is hidden and shown, the wheel and the pointer move.
 //            The last test reads every module the chat screen loads for the browser inputs it reads and fails on one
 //            this generator does not drive, so a new input cannot hide from the property
-//
 // The stream state is read-only in this build (requestState.js): a component that writes a record, by any spelling,
 // throws here. The state words are read from the words files, never written in this test.
 import test, { afterEach } from 'node:test'
@@ -36,7 +33,7 @@ const en = { ...JSON.parse(readFileSync(new URL('../../shell/i18n/locales/en.jso
   ...JSON.parse(readFileSync(new URL('./locales/en.json', import.meta.url), 'utf8')) }
 const wordOf = (key) => String(en[key]).trim().replace(/[\s:.…]+$/, '')
 // the state words the chat's row can show, from the words files through the keys stateOf answers with (never written
-// here; S18 - WORK-HANDOFF-S4: the one table of every screen, workState.js; Done and Failed are no word of the chat's
+// here; the one table of every screen is workState.js; Done and Failed are no word of the chat's
 // work line: the answer and the failed card stand for them)
 const KEYS = ['hud.work.state.queued', 'hud.work.state.planning', 'hud.work.state.running', 'hud.work.state.waiting_approval',
   'hud.work.state.waiting_info', 'hud.work.state.paused', 'hud.work.state.stopping', 'hud.work.state.stopped']
@@ -59,7 +56,7 @@ function random(seed) {
   }
 }
 const pick = (r, list) => list[Math.floor(r() * list.length)]
-// the states of the one schema (the registry's stores.json, work.items `states`; S18 - WORK-HANDOFF-S4-FIX2): every
+// the states of the one schema (the registry's stores.json, work.items `states`): every
 // open one (running weighted, the common case) and every finished one
 const SCHEMA = JSON.parse(readFileSync(new URL('../../../../backend/services/registry/stores.json', import.meta.url), 'utf8'))
   .items['work.items'].states

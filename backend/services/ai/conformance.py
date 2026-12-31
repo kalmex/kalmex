@@ -1,4 +1,4 @@
-"""The ten request kinds every provider must answer in the shared shape (go/no-go test 1).
+"""The ten request kinds every provider must answer in the shared shape.
 
 Used by the offline tests (recorded and mocked provider answers) and by tools/measure/ai_provider_check.py
 (live calls). No owner or customer data: the prompts are generic and the picture is a generated square.
@@ -79,7 +79,7 @@ def _tool_answer(model: str, prior: Response | None) -> Request:
 
 
 def _words(value):
-    """The answer's words for a pass or fail check of the shared shape (go/no-go test 1): only problem codes leave."""
+    """The answer's words for a pass or fail check of the shared shape: only problem codes leave."""
     return open_tree(value)
 
 

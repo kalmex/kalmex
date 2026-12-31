@@ -33,6 +33,7 @@ from services.mind import facts, words
 logger = logging.getLogger(__name__)
 PART, REMARK = 'flow', 'wrong:'         # the parts of kalmex_request_reads: the steps; a sentence of the person on one
 LINE, LINES, SOURCES, WORDS = 160, 6, 10, 400
+BY_ID = ('facts', 'customers')            # what the AI was given that is kept by its id, never by its words
 REMARKS = 40                            # sentences one answer keeps at most
 # what a person sees of each tool's call: its arguments in this order, each with its words on the screen (hud.flow.key.*).
 # An argument that is not here is the machine's (an id, a revision, the goal's background) and never shown;
@@ -237,25 +238,26 @@ def ended(steps: list, state: str) -> list:
 
 
 def given(ctx, prepared, offered) -> dict:
-    """What the AI has in front of it, by name (the saved facts are kept by their ids)."""
+    """What the AI has in front of it, by name (the saved facts and the customers are kept by their ids)."""
     return {'messages': len(prepared.rows), 'summary': prepared.summary, 'now': ctx.now.strftime('%Y-%m-%d %H:%M'),
             'business': [{'key': k, 'value': plain_value(v)} for k, v in ctx.business.for_block().items()],
             'files': [f['name'] for f in prepared.files], 'tools': [t.name for t in offered],
-            'facts': [{'id': str(f['id']), 'label': f['label']} for f in ctx.facts]}
+            'facts': [{'id': str(f['id']), 'label': f['label']} for f in ctx.facts],
+            'customers': [{'id': str(c['id']), 'label': cut(c['name'], 60)} for c in prepared.customers]}
 
 
 def stored(step: dict) -> dict:
-    """A step without the names of saved facts: they are read again, so a forgotten one is gone here too."""
+    """A step without the names of saved facts and customers: they are read again, so one that is gone is gone here too."""
     if step['kind'] != 'given' or 'given' not in step:
         return dict(step)
-    return {**step, 'given': {**step['given'], 'facts': [f['id'] if isinstance(f, dict) else f for f in step['given'].get('facts') or ()]}}
+    return {**step, 'given': {**step['given'], **{k: [f['id'] if isinstance(f, dict) else f for f in step['given'][k] or ()] for k in BY_ID if k in step['given']}}}
 
 
 def shown(step: dict) -> dict:
-    """A step as it goes to the screen: no id of a fact."""
+    """A step as it goes to the screen: no id of a fact or a customer."""
     out = {k: v for k, v in step.items() if k != 'facts'}
     if 'given' in out:
-        out['given'] = {**out['given'], 'facts': [f['label'] for f in out['given'].get('facts') or () if isinstance(f, dict)]}
+        out['given'] = {**out['given'], **{k: [f['label'] for f in out['given'][k] or () if isinstance(f, dict)] for k in BY_ID if k in out['given']}}
     return out
 
 
@@ -352,17 +354,21 @@ def _remarks(rows: list, job: str | None) -> list[dict]:
 
 
 def _visible(client, workspace_id: str, person_id: str, kept: list) -> list[dict]:
-    """Kept steps as they may be shown now: a fact forgotten since is not named, and a step whose lines held it is empty."""
+    """Kept steps as they may be shown now: a fact forgotten and a customer deleted since are not named, and a step whose lines
+    held the fact is empty."""
+    from services import customers
     from services.stated_facts import provider, store
     ids = {i for s in kept for i in (*s.get('facts', ()), *(s.get('given') or {}).get('facts', ()))}
     viewer, there, out = provider._viewer(client, str(workspace_id), str(person_id)), {}, []
     for start in range(0, len(ids), 200):
         there |= {str(f['id']): f for f in store.by_ids(client, viewer, sorted(ids)[start:start + 200])}
+    called = customers.names_of(client, workspace_id, {i for s in kept for i in (s.get('given') or {}).get('customers', ())})
     for s in kept:
         if any(i not in there for i in s.get('facts', ())):
             s = {k: v for k, v in s.items() if k not in ('in', 'out', 'more', 'from', 'found')} | {'gone': True}
         if s.get('given'):
-            s = {**s, 'given': {**s['given'], 'facts': [{'label': there[i]['label']} for i in s['given']['facts'] if i in there]}}
+            s = {**s, 'given': {**s['given'], 'facts': [{'label': there[i]['label']} for i in s['given']['facts'] if i in there],
+                                **({'customers': [{'label': cut(called[i], 60)} for i in s['given']['customers'] if i in called]} if 'customers' in s['given'] else {})}}
         out.append(shown(s))
     return out
 

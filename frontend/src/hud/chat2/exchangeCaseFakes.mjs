@@ -1,7 +1,6 @@
-// S28 - CHAT-EXCHANGE-WINDOW fix 2: the kinds of answer part come from the data contract, never from the screen's code.
-//
-// `contractKinds()` reads them from docs/evidence/b5/frames.schema.json, the one contract both sides read (the backend's
-// validator backend/tests/b5_frames.py and the screen's frameContract.mjs): every durable event type and every server
+// The kinds of answer part come from the data contract, never from the screen's code.
+// `contractKinds()` reads them from the frame schema, the one contract both sides read (the backend's
+// validator backend/tests/chat_frames.py and the screen's frameContract.mjs): every durable event type and every server
 // frame that acts in a view, every value of every enum of their fields (nested fields and array items included), and
 // every part of `answer_parts.open` (a part the screen draws from a field the contract leaves open). `carried(frames)`
 // says which kinds a stream of frames holds. CASES is every case the screen is drawn with: exchange.test.mjs fails on
@@ -155,7 +154,7 @@ export const CASES = {
   draft: { what: 'a draft for someone else, quoted, with Copy', mark: { testid: 'chat2-draft' },
     frames: talk('q1', 'Draft Dana a message', DRAFT, { basis: 'abilities', route: routing('fallback', { fallback_from: 'claude-opus-5-5@high' }),
       extra: { notes: [draftNote()], cost_usd: 0.003, cost_basis: 'estimated' } }) },
-  // S18.325: a draft with an amount taken from a mail: the lines under it (Kalmex's own words) say where it comes from
+  // A draft with an amount taken from a mail: the lines under it (Kalmex's own words) say where it comes from
   draftSource: { what: 'a draft with an amount from a mail: the source line and the sum under the draft', mark: { testid: 'chat2-draft' },
     frames: talk('q1', 'Write Dana an order for 250 kg at the price in their last email', SOURCE_ANSWER, { basis: 'knowledge',
       extra: { notes: [{ draft: { for: 'Dana Levi', start: SOURCE_SAY.length + 2, end: SOURCE_SAY.length + 2 + SOURCE_BODY.length } }] } }) },
@@ -287,7 +286,7 @@ export const CASES = {
 
 export const REPORT_TEXT = REPORT
 
-// S28 - CHAT-PANEL-NARROW: what is widest in a window, for the size guard (exchangeBrowser.mjs `sizesHeld`), drawn
+// What is widest in a window, for the size guard (exchangeBrowser.mjs `sizesHeld`), drawn
 // beside every case above at every width where the layout changes: a long question as the title, a table of six
 // columns, a long unbroken address in the words. They carry no kind of their own (each kind has its case above).
 const LONG_Q = 'Before we decide on the winter opening hours, can you look at how many customers came in before eight on '
@@ -298,7 +297,7 @@ export const WIDE_CASES = {
   wideTable: { what: 'a table of six columns in the answer', mark: { hud: 'msg-table' },
     frames: talk('q1', 'Sales by shop?', 'Sales by shop:\n\n| Shop | Mon | Tue | Wed | Thu | Fri |\n|---|---|---|---|---|---|\n'
       + '| Harbour Street bakery | 1,820 | 1,940 | 2,010 | 1,760 | 2,450 |\n| Market Square kiosk | 640 | 710 | 690 | 720 | 980 |') },
-  // S28 - CHAT-PANEL-NARROW fix 2 (check 2, M1): tables wider than the panel at every size, whose figures a cut would
+  // Tables wider than the panel at every size, whose figures a cut would
   // turn into other figures: an amount at the end of eight columns, dates, a long amount and a long account number
   figuresTable: { what: 'a table of eight columns ending in amounts, with dates', mark: { hud: 'msg-table' },
     frames: talk('q1', 'Sales and totals by shop?', 'By shop:\n\n| Shop | Opened | Mon | Tue | Wed | Thu | Fri | Total |\n'
@@ -307,11 +306,11 @@ export const WIDE_CASES = {
   accountTable: { what: 'a table of three columns with a long name, a long amount and an account number', mark: { hud: 'msg-table' },
     frames: talk('q1', 'Who do we owe?', 'Open payments:\n\n| Supplier | Amount | Account |\n|---|---|---|\n'
       + '| Northern Flour and Grain Cooperative of the Upper Valley | 1,444,444,444.43 USD | IL620108000000099999999 |') },
-  // S28 - CHAT-PANEL-NARROW fix 2 (check 2, L5): a file attached to the next message, its name long and unbroken
+  // A file attached to the next message, its name long and unbroken
   attached: { what: 'a text file with a long name attached to the next message', mark: { testid: 'chat2-answer-text' },
     frames: talk('q1', 'Hello', 'Hello there.'), setup: { kept: { 'pictures:c1': [{ name: 'opening-hours-comparison-weekdays-before-eight-final-version-two.csv',
       key: '2026/winter/opening-hours-comparison-weekdays-before-eight-final-version-two.csv', mime: 'text/csv', size: 9, state: 'ready' }] } } },
-  // S28 - CHAT-PANEL-NARROW fix 2: a long draft of several lines being typed, with two files attached (the composer at its
+  // A long draft of several lines being typed, with two files attached (the composer at its
   // tallest; the answer keeps its readable minimum)
   longDraft: { what: 'a draft of eight lines and two files attached', mark: { testid: 'chat2-answer-text' },
     frames: talk('q1', 'Hello', 'Hello there.'), setup: { kept: {
@@ -325,7 +324,7 @@ export const WIDE_CASES = {
       + 'comparison-weekdays-before-eight-final-version-two.pdf and the summary is on its first page.') },
 }
 
-// S28 - CHAT-PANEL-NARROW fix 2 (check 2, M3): a chat that scrolls, with a report to open, for the test that a layout
+// A chat that scrolls, with a report to open, for the test that a layout
 // switch keeps what the person is doing (exchangeBrowser.mjs `keptAcrossSwitches`): the report first, then three long
 // answers after it, so the transcript is read above its newest line
 const after = (frames, by) => frames.map(f => ({ ...f, seq: f.seq + by, data: { ...f.data,

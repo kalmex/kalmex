@@ -1,4 +1,4 @@
-// B5: aggregate figures only, through the person's workspace client.
+// Aggregate figures only, through the person's workspace client.
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Data, Window, Choice, Note, Table, TableRow, Segments, Segment } from '@kalmex/ui/react'

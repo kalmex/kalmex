@@ -1,6 +1,6 @@
 // A document saved as PDF is text and links, not only a picture of them: made in a real browser by shareFiles.js, then
 // read back from the file's own bytes the way a PDF reader does (the font's table of letters, the pieces of text, the
-// link areas). Saved as JPG it is the same A4 pages, each a picture (owner, 26 Dec 2026: "jpg report, fit to A4 size").
+// link areas). Saved as JPG it is the same A4 pages, each a picture.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'

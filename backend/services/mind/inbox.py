@@ -1,7 +1,7 @@
 """What Kalmex itself knows of the inbox: how many are unread, which mail is the last one, and opening the one just shown.
 
 The mailbox gives these as facts. A model that worked them out from a list counted 12 and 4 where Gmail says 11 and 9, wrote until it
-was cut off, and took the last line of its own answer for the last mail (owner's test, 27 Dec 2026). So no model is asked for them.
+was cut off, and took the last line of its own answer for the last mail (seen in use, 27 Dec 2026). So no model is asked for them.
 The mails of an answer stand under it as rows (note `mail.list`), each a link to the mail itself: a model never has to write one.
 """
 from __future__ import annotations
@@ -82,7 +82,7 @@ _PROPER = {'meny': 'many', 'last': 'last', 'often': 'often'}          # too shor
 
 def _said(message: str) -> str:
     """The message in plain words: no signs at all, and a mistyped word of the inbox as it is meant. "how many unread emails do i have/" went
-    to the model because of its last sign, and the model counted wrong (owner's test, 27 Dec 2026)."""
+    to the model because of its last sign, and the model counted wrong (seen in use, 27 Dec 2026)."""
     if len(str(message or '')) > openable.LONGEST:
         return ''                                          # no short question about the inbox: the AI reads it
     text = re.sub(r"[^\w\s-]+", ' ', str(message or '').lower().replace('\u2019', "'").replace("'", '')).replace('_', ' ')
@@ -164,7 +164,7 @@ def _counted(ctx) -> str | None:
 
 def named(ctx, text: str) -> None:
     """The mails read for this message that its answer names by their subject stand under it as rows, so each has its link, however they were
-    asked for and whichever model wrote (owner's test, 27 Dec 2026: "list them" got a typed list with no links)."""
+    asked for and whichever model wrote (seen in use, 27 Dec 2026: "list them" got a typed list with no links)."""
     if any(n.get('key') in ('mail.list', 'mail.draft') for n in ctx.notes):          # a draft's card shows its mail
         return
     plain = lambda t: ' ' + ' '.join(re.sub(r'[\W_]+', ' ', str(t or '').casefold()).split()) + ' '  # noqa: E731

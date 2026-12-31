@@ -1,5 +1,5 @@
-// The key screen: an orb screen like the sign-in (S10.33 parts E and E2). First whose AI it is, a row each: a key of a company, or free on
-// this computer (owner, 27 Dec: that stood in a list that said "Anthropic", with no way back). Then its page: the key field, the shared result line,
+// The key screen: an orb screen like the sign-in. First whose AI it is, a row each: a key of a company, or free on
+// this computer. Then its page: the key field, the shared result line,
 // and the foot every Kalmex window has: "Set up later" quiet at its start, one gold button at its end ("Save key" checks first). After the key is saved the main button becomes
 // "Open Kalmex": the same hand-over as a log-in (hud/entrance/handover.js), into the main screen with the orb.
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -86,7 +86,7 @@ export function KeyScreen({ onDone, models, client }) {
 const LATER = 'kalmex.setup.later'
 const laterNow = (id) => { try { return localStorage.getItem(LATER) === id } catch { return false } }
 
-/** The first setup (S10.33 E2): while an owner of a self-hosted Kalmex holds no key and has not said "later" in this
+/** The first setup: while an owner of a self-hosted Kalmex holds no key and has not said "later" in this
  *  session, the key screen stands before the main screen. A reload in the middle shows it again; "Open Kalmex" and "Set up
  *  later" end it the way a log-in ends, into the main screen. */
 export default function Setup({ children }) {

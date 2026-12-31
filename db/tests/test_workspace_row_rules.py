@@ -1,4 +1,4 @@
-"""Go / no-go test 2 of feature 1.2: the database row rules, straight to the database.
+"""The database row rules, straight to the database.
 
 Workspaces A and B get a row in every business table. Then B's signed-in person goes to the database
 directly, skipping the backend, the two ways a person's token can reach it:
@@ -29,8 +29,6 @@ APPROVED_RULES_OFF: dict[str, str] = {}
 
 # Tables with row rules on and deliberately no rule for the signed-in role (service role only).
 SERVICE_ONLY = {
-    'fire_claims': 'job worker: once-per-period claims across the platform',
-    'loop_heartbeats': 'job worker: loop liveness; timing reaches people through kalmex_loop_heartbeats()',
     'workspace_access_events': 'backend processes: membership and role changes, to close affected sockets',
     # feature flags: service configuration; only Kalmex service admins change them through the
     # admin routes, each workspace reads its own evaluated flags through GET /flags
@@ -39,8 +37,8 @@ SERVICE_ONLY = {
     'kalmex_flag_groups': 'feature flags: named groups of workspaces, service role only',
     'kalmex_flag_group_members': 'feature flags: group members, service role only',
     'kalmex_flag_changes': 'feature flags: the change log, service role only',
-    'kalmex_service_logs': "the backend's redacted log lines kept in the EU (feature 1.10), service role only",
-    # the chat trash (S14 chat trash): read and written only by its server functions and the erase job
+    'kalmex_service_logs': "the backend's redacted log lines kept in the EU, service role only",
+    # the chat trash: read and written only by its server functions and the erase job
     'kalmex_chat_trash': 'chat trash: service role only, people reach it through the chat trash functions',
     'kalmex_chat_erase_log': 'chat trash: the erase log, written by the erase job, service role only',
     'kalmex_chat_blob_cleanup': 'names of stored files that wait for removal: the clean-up job, service role only',
@@ -87,6 +85,7 @@ def test_no_table_has_row_rules_off_and_every_table_is_covered(app_stack):
             "select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace "
             "where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity "
             "and not exists (select 1 from pg_policy p where p.polrelid = c.oid)").fetchall()}
+        tables = {r[0] for r in c.execute("select tablename from pg_tables where schemaname = 'public'").fetchall()}
         public_role = c.execute(
             "select count(*) from pg_policies where schemaname = 'public' and 'public' = any(roles)").fetchone()[0]
         anon_grants = c.execute(
@@ -95,7 +94,7 @@ def test_no_table_has_row_rules_off_and_every_table_is_covered(app_stack):
     print(f'\n[rules] tables with row rules off: {off}; service-only tables: {sorted(no_rule)}')
     assert set(off) <= set(APPROVED_RULES_OFF), f'row rules off on unapproved tables: {off}'
     assert no_rule == set(SERVICE_ONLY), f'tables without any rule: {sorted(no_rule)}'
-    assert set(SERVICE_ONLY) == SYSTEM
+    assert set(SERVICE_ONLY) == SYSTEM & tables          # the seed also knows tables of older databases
     assert public_role == 0, 'a rule still targets the role "public"'
     assert anon_grants == 0, 'the anonymous role still holds table privileges'
 
@@ -105,7 +104,7 @@ def test_every_table_is_seeded_for_both_workspaces(world):
         counts = world['plan'].counts(c, world['wa'])
     empty = [t for t, n in counts.items() if not n]
     print(f'\n[rules] {len(counts)} business tables seeded for workspace A')
-    assert len(counts) >= 80 and not empty, empty
+    assert len(counts) >= 59 and not empty, empty
 
 
 def test_b_reaches_no_row_of_a_through_the_rest_api(world):
@@ -153,12 +152,10 @@ def test_b_reaches_no_row_of_a_through_the_rest_api(world):
     assert not problems, problems[:20]
 
 
-def _dummy(arg_type: str, wa: str, session: str | None, name: str):
+def _dummy(arg_type: str, wa: str, name: str):
     t = arg_type.lower()
     if name in ('p_user', 'p_user_id', 'uid'):
         return wa
-    if name == 'p_session':
-        return session
     if t == 'uuid':
         return str(uuid.uuid4())
     if t.endswith('[]'):
@@ -180,7 +177,6 @@ def _dummy(arg_type: str, wa: str, session: str | None, name: str):
 
 def test_every_callable_database_function_refuses_another_workspace(world):
     s, b, wa = world['s'], world['b'], world['wa']
-    session = (world['rows_a'].get('kalmex_spend_sessions') or [{}])[0].get('id')
     with psycopg.connect(s.stack.dsn()) as c:
         funcs = c.execute("""
             select p.proname, coalesce(p.proargnames, '{}'), p.pronargs,
@@ -201,7 +197,7 @@ def test_every_callable_database_function_refuses_another_workspace(world):
             continue
         assert 'kalmex_private.require_workspace_access' in src, f'{name} has no workspace guard'
         guarded += 1
-        args = {n: _dummy(t, wa, session, n) for n, t in zip(argnames[:nargs], types)}
+        args = {n: _dummy(t, wa, n) for n, t in zip(argnames[:nargs], types)}
         if name in period_api:
             checked_period_api.add(name)
             args.update(p_period='this_month', p_start=None, p_end=None)

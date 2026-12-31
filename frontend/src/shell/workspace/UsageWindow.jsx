@@ -1,6 +1,6 @@
 // Usage and spending stays current by itself: a charge reserved or settled anywhere in the business,
 // on any device, reads the totals and the charges shown again (useLive, `costs.charges`), and so does a change of the
-// monthly cap (`costs.cap`, S18 - REGISTRY-SLICE-2), quietly: what is shown stays until the new figures come.
+// monthly cap (`costs.cap`), quietly: what is shown stays until the new figures come.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DoneLight, Data, Window, Hint, Menu, MenuFold, SectionHead, KeyValue, Chip, Choice, FormRow, Table, TableRow, Button, Cluster, Text } from '@kalmex/ui/react'

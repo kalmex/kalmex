@@ -1,4 +1,4 @@
-"""2.20 part 4 (level A, private data): business.facts on a database built with every migration, through the real
+"""Private data: business.facts on a database built with every migration, through the real
 backend, PostgREST and the fact functions. Facts are kept through the guarded function the chat uses
 (kalmex_fact_remember). Fakes only: no model, no outside service.
 
@@ -123,8 +123,8 @@ def test_f4_no_request_person_reads_nothing(world):
 
 
 def test_f5_a_fact_ends_on_the_business_clock_not_on_utc(world):
-    """CHECK-P4 L2 (its plant C1): with the business in a zone whose day differs from UTC's, a fact that ended on the
-    business's day is out of the list, as the Facts window's own day says (the checker's c10)."""
+    """With the business in a zone whose day differs from UTC's, a fact that ended on the
+    business's day is out of the list, as the Facts window's own day says."""
     from datetime import datetime, timezone
     from zoneinfo import ZoneInfo
 

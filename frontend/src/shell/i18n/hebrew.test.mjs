@@ -30,7 +30,7 @@ test('the right-to-left catalog is disabled and missing translations use English
   // index.js imports the JSON files the bundler's way, so the list is read from its source here
   const source = readFileSync(join(HERE, 'registry.js'), 'utf8')
   assert.match(source, /code: 'he', native: '[^']+', dir: 'rtl', enabled: false, messages: he/)
-  // English is the shell's words plus the chat column's own file (B5 P4A-SPEC 1, D18)
+  // English is the shell's words plus the chat column's own file
   assert.match(source, /code: 'en', native: 'English', dir: 'ltr', enabled: true, messages: \{ \.\.\.en, \.\.\.chat2 \}/)
   const { default: i18next } = await import('i18next')
   const i = i18next.createInstance()
@@ -44,7 +44,7 @@ test('the right-to-left catalog is disabled and missing translations use English
   assert.equal(i.t(untranslated), en[untranslated])
 })
 
-// English-only keys waiting for the language system (englishOnly.js, the owner's rule of 13 Nov 2026)
+// English-only keys waiting for the language system (englishOnly.js)
 
 test('the English-only keys waiting for the language system are real, untranslated keys', () => {
   assert.deepEqual(WAITING_FOR_THE_LANGUAGE_SYSTEM.filter((k) => typeof en[k] !== 'string' || !en[k].trim()), [])

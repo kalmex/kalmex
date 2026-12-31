@@ -1,5 +1,5 @@
-// documentPages: the one layout the chat's Share draws as JPG and as PDF, both in A4 pages
-// (owner, 26 Dec 2026: "jpg report, fit to A4 size"). Every word of the document is laid out once, nothing runs past the
+// documentPages: the one layout the chat's Share draws as JPG and as PDF, both in A4 pages.
+// Every word of the document is laid out once, nothing runs past the
 // margins, a page never cuts a heading from what follows it nor a table's row in two, and a table's head stands again on
 // the next page.
 import test from "node:test";

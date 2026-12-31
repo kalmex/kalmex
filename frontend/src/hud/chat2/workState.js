@@ -1,20 +1,17 @@
-// The ONE producer of a work's shown state on EVERY screen that draws work (engineering rule 31; S18 - WORK-HANDOFF-S1-FIX
-// design H1; -S1-FIX3, the row model; S18 - WORK-HANDOFF-S4: the chat's work line, the Work window, Background work and
+// The ONE producer of a work's shown state on EVERY screen that draws work (the chat's work line, the Work window, Background work and
 // the corner count read the same table). A state word ("Starting", "Planning", "Working", "Stopping", "Waiting for
 // approval", "Waiting for an answer", "Paused", "Done", "Stopped", "Failed") is a pure function of the recorded work
 // item: its `state` and its stop flag `stopping` (kalmex_work_items.state and stop_requested_at, carried the same way by
 // the chat's stream, work.state events, and by the registry's one read of work, work.items). SHOWN is the one table,
 // plain data; which states are open is the same list as the registry's `open` group (stores.json work.items states,
 // held equal by frontend/src/hud/work/work.test.mjs), so the corner count counts what the screens show as open.
-//
 // Only the row models call it: requestState.js (the chat's columnRows `row.stateWord`, workIsActive, and workStoppable for Stop's
 // look in outgoing.js) and
 // hud/work/workRecord.js (each row of the one read of work, `row.stateWord`). Components draw `row.stateWord` and
 // nothing else for a work's state.
-// tools/guards/state_words.py is the first line; the rendered-text property tests are the main guard
+// the text guard of the maintainers is the first line; the rendered-text property tests are the main guard
 // (hud/chat2/stateWords.property.test.mjs for the chat, hud/work/workState.property.test.mjs for the orb, the corner,
 // the Work window and Background work).
-//
 //   stateOfItem(work)  one recorded work item (the stream's state.work[id], or a row of the registry's read):
 //     word      the key of its state word, or null for a state the table does not know (nothing is made up)
 //     chip      the kit chip state of that word
@@ -24,7 +21,7 @@
 //     titled    the chat's work line names the work's title after the word
 //     busy      the work is doing something now (starting, planning, working; not stopping): the orb reads
 //     waiting   the work waits for the person (an approval or an answer): the orb waits
-// control   the control its author answers that wait with (S14 - PLAN-WAITING-STATES, the one table of a waiting
+// control   the control its author answers that wait with (the one table of a waiting
 //               work's control, the same as the registry's stores.json work.items `waits`, held equal by
 //               hud/work/waitControls.test.mjs): 'decide' (Approve and Refuse of the plan that waits), 'answer' (each
 //               open need of that plan as its question with an answer field and Pick for me), else null. The chat's
@@ -35,7 +32,6 @@
 //     job       what the screens say of a background job in this state (a job is a work item: hud/work lists it), or null:
 //               `card` on the card that started it, `count` in the line that counts the cards (in the order `place`),
 //               `steps` under the chart of its steps, `news` in the notice when it comes to this state
-//
 //   stateOf(state, rid)  the chat's row for request `rid` of the stream state (requestState.js):
 //     line      the work line's word while the work is open, not stopping and its request has no answer, else null
 //     stopping  "Stopping" instead of `line` while the record carries the stop request, else null

@@ -64,7 +64,7 @@ check('allows props named token', violations('<Panel token={token} /> ; authFetc
 
 // ── the real source tree ──
 const files = sourceFiles(SRC)
-check('the guard sees the source tree', files.length > 100)   // S111: the code diet left about 180 source files
+check('the guard sees the source tree', files.length > 100)   // there are about 180 source files
 let total = 0
 for (const file of files) {
   const found = violations(readFileSync(file, 'utf8'))
@@ -75,13 +75,10 @@ for (const file of files) {
 }
 check('no source file builds a backend URL with the token in it, or opens a socket with one', total === 0)
 
-// Every backend socket goes through the subprotocol helper; only the helper itself may construct a WebSocket.
-const SOCKET_HOMES = ['lib/backendSocket.js']
+// The app opens no WebSocket: live changes come over a fetch that carries the token as a header (live/liveChannel.js).
 const direct = files.filter(f => /new\s+WebSocket\s*\(/.test(withoutComments(readFileSync(f, 'utf8'))))
-  .map(f => relative(SRC, f).split('\\').join('/'))
-check('WebSockets are opened only by the subprotocol helper',
-  direct.every(f => SOCKET_HOMES.includes(f)))
-if (!direct.every(f => SOCKET_HOMES.includes(f))) console.log('  opened elsewhere:', direct.filter(f => !SOCKET_HOMES.includes(f)).join(', '))
+check('no source file opens a WebSocket', direct.length === 0)
+if (direct.length) console.log('  opened in:', direct.map(f => relative(SRC, f)).join(', '))
 
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 if (failed) throw new Error(`${failed} checks failed`)

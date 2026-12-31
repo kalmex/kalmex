@@ -34,11 +34,11 @@ class FakeProviders:
         self.lists = {p: recorded_list(p) for p in ('anthropic', 'openai', 'google')}
         self.fail: dict[str, int] = {}          # provider -> HTTP status for its model requests
         self.count = 0
-        # S10b: an Anthropic answer that reports the tokens of the prompt it was sent and half its output limit
-        # (a realistic bill, for the spending-cap test); default: S10's fixed 120 and 40
+        # An Anthropic answer that reports the tokens of the prompt it was sent and half its output limit
+        # (a realistic bill, for the spending-cap test); default: a fixed 120 and 40
         self.real_usage = False
 
-    # ---- changing the recorded lists (test 6: one new and one retired model)
+    # ---- changing the recorded lists (one new and one retired model)
     def add_model(self, provider: str, model: str):
         page = self.lists[provider][-1]
         if provider == 'anthropic':

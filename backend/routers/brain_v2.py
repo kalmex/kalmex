@@ -1,9 +1,8 @@
 """The chat's routes: the one path of the chat, for every signed-in person (no switch).
 
-    POST /brain/v2/chats                  a new chat of the signed-in person: 201 {"conversation_id"} (chat screen
-                                          slice 1; the same kalmex_chat_sessions insert as services/brain/record.py
-                                          create_chat)
-    POST /brain/v2/approvals/{aid}/decide approve or reject one pending action of a chat, once (chat screen slice 1):
+    POST /brain/v2/chats                  a new chat of the signed-in person: 201 {"conversation_id"} (the same
+                                          kalmex_chat_sessions insert as services/brain/record.py create_chat)
+    POST /brain/v2/approvals/{aid}/decide approve or reject one pending action of a chat, once:
                                           through services/chat_approvals.decide with the author's rights
     POST /brain/v2/chats/{cid}/requests   send a message (a form, a retry): the one begin trip, then 202; the
                                           chat writer (services/mind/talk.py) writes the answer
@@ -11,15 +10,15 @@
     GET  /brain/v2/chats/{cid}/pictures   the chat's pictures and the messages they were sent with
     GET  /brain/v2/chats/{cid}/pictures/{pid}  the stored picture (its author only); DELETE: an upload never sent
     POST /brain/v2/chats/{cid}/warm       the screen's warm ping: no body, nothing saved; a model call only to load the person's own local model
-    GET  /brain/v2/abilities              the ability list as a chat sees it (B5, P2-SPEC)
+    GET  /brain/v2/abilities              the ability list as a chat sees it
     GET  /brain/v2/sites                  what "open youtube" and "open settings" open in the press that sends them: the sites,
                                           each at the address it opens at for this person (services/mind/accounts.py), and
                                           Kalmex's own pages (places.py)
-    GET  /brain/v2/stats?from=&to=        the speed and cost numbers for owners and admins (B5, P4B-SPEC)
+    GET  /brain/v2/stats?from=&to=        the speed and cost numbers for owners and admins
     GET  /brain/v2/chats/{cid}/stream     the chat's one stream, ?after=<seq> (services/brain/stream.py)
     GET  /brain/v2/chats/{cid}/state      the state the stream builds, as one object (tests, the first paint)
     GET  /brain/v2/live?after=<cursor>    the person's live line in the business: notes of what changed, never data
-                                          (services/live/channel.py, S123 - LIVE-L2)
+                                          (services/live/channel.py)
     GET  /brain/v2/requests/{rid}/charge  the model and cost of one request (the price mark of a reply whose replay has
                                           no `request.charged`), through the registry's one read (costs.charges)
     POST /brain/v2/chats/{cid}/requests/{rid}/stop  stop an answer still being written: words kept, "Stopped."
@@ -48,7 +47,7 @@ router = APIRouter(prefix='/brain/v2', tags=['brain-v2'])
 
 
 def flow_on(user=Depends(current_user)) -> str:
-    """The signed-in person's business (chat screen slice 1: one path, no switch; nothing is read here)."""
+    """The signed-in person's business (one path, no switch; nothing is read here)."""
     return user
 
 
@@ -126,9 +125,9 @@ ANSWERS = {
     'not_kept': (422, 'invalid'),                # refused for good: sending the same again changes nothing
     'auth': (401, 'signed_out'),
     'retry': (503, 'try_again'),
-    # CONTRACT 18.40, 18.49 O4: the ledger says it cannot count the trip's call (class usage_unavailable,
-    # services.brain.record.FAULTS): final, with its own plain line on the screen (the contract's screen_answers row
-    # `503 usage_unavailable`, outgoing.js); nothing was stored or sent. After the 202 the request fails with
+    # The ledger says it cannot count the trip's call (class usage_unavailable,
+    # services.brain.record.FAULTS): final, with its own plain line on the screen (`503 usage_unavailable`,
+    # outgoing.js); nothing was stored or sent. After the 202 the request fails with
     # `chat.usage_unavailable` (conversation.Writer), never the month-budget words.
     'usage_unavailable': (503, 'usage_unavailable'),
 }
@@ -141,7 +140,7 @@ def _refused(exc) -> Refused:
 
 
 class Choice(BaseModel):
-    """A tap on a code-built choice form: the index only (P3A-FRAMES-NOTE 8); the target and the action are read from
+    """A tap on a code-built choice form: the index only; the target and the action are read from
     the stored form, never from the body."""
     model_config = ConfigDict(extra='forbid')
     choice: int = Field(ge=0, le=9, strict=True)
@@ -172,8 +171,8 @@ class Opened(BaseModel):
 
 
 class NewRequest(BaseModel):
-    """What the screen sends (docs/evidence/b5/frames.schema.json send.person, send.retry, send.form): any other field
-    is refused (422). No model: the model of a reply is the one setting's (S10 - MODEL-SELECTOR-M2, services/ai/
+    """What the screen sends (send.person, send.retry, send.form): any other field
+    is refused (422). No model: the model of a reply is the one setting's (services/ai/
     selection.resolve), never the caller's; a `model` field is refused like any other."""
     model_config = ConfigDict(extra='forbid')
     id: UUID
@@ -208,7 +207,7 @@ class NewRequest(BaseModel):
 
 @router.post('/chats', status_code=201)
 async def new_chat(user=Depends(flow_on)):
-    """A new chat of the signed-in person (chat screen slice 1): one kalmex_chat_sessions row written with the person's
+    """A new chat of the signed-in person: one kalmex_chat_sessions row written with the person's
     own token (the row rules set its business and author). No body; 201 {"conversation_id": "<uuid>"}."""
     from services.brain.record import create_chat, refusal
     try:
@@ -271,7 +270,7 @@ async def decide_approval(aid: UUID, value: Decision, user=Depends(flow_on)):
                                click=str(value.click) if value.click else None)
     except ApprovalError as exc:
         # `expired` is this call's own outcome (the database closed the pending approval now); a repeat of a decision
-        # already made (409 already_decided) says nothing again: the stream holds that line once (G1)
+        # already made (409 already_decided) says nothing again: the stream holds that line once
         if exc.code == 'expired':
             await asyncio.to_thread(_say_decided, user, cid, str(aid))
         body = {'detail': exc.code, 'code': exc.code}
@@ -336,7 +335,7 @@ SAID_ONCE = ('approved', 'rejected')
 
 
 def _say_decided(user: str, cid: str, aid: str) -> None:
-    """The chat's stream says the decision that stands (chat screen slice 1): `approval.decided` under the request the
+    """The chat's stream says the decision that stands: `approval.decided` under the request the
     approval was asked in, when that request is the runtime's, so every screen of the chat closes its approval card
     (the screen's decision item settles on it, outgoing.js). Written with the person's own token; a failure to say it
     never changes the decision (a reload reads the approval's own row through History)."""
@@ -658,7 +657,7 @@ def waiting_reason(state: dict, rid: str, new_id: str) -> str | None:
 
 @router.post('/chats/{cid}/requests/{rid}/resume', dependencies=[Depends(_author_only)])
 async def resume(cid: UUID, rid: UUID, user=Depends(flow_on), who=Depends(current_principal)):
-    """The waiting message (S10.33 E3 point 4): a message that failed because no AI key could answer is sent once by itself
+    """The waiting message: a message that failed because no AI key could answer is sent once by itself
     when a key works. The SERVER decides "once": only the newest request of the chat, written by this person, failed for the
     AI, with a working state now; the new request's id comes from the waiting one (uuid5), so a second tab, a second ask or a
     retry of this call is the same request and starts nothing (`alive` or ended). The words are the stored ones, never the
@@ -720,7 +719,7 @@ def cloud_reason(state: dict, rid: str, new_id: str) -> str | None:
 
 @router.post('/chats/{cid}/requests/{rid}/cloud', dependencies=[Depends(_author_only)])
 async def do_with_cloud(cid: UUID, rid: UUID, user=Depends(flow_on), who=Depends(current_principal)):
-    """The button "Do this with a cloud model" (S10.33 E5 point 6): the message that a model on this computer answered as a
+    """The button "Do this with a cloud model": the message that a model on this computer answered as a
     guide goes ONCE to a cloud model, because the person pressed it. The SERVER decides: only a request whose answer carries
     the guide's own note, only with a cloud key that works now (a local model that works for everything is not one), the
     stored words and never the caller's, and one id made from the request (uuid5) so a second press, a second tab or a retry
@@ -937,7 +936,7 @@ async def sites(user=Depends(flow_on)):
 
 @router.get('/abilities')
 async def abilities_list(user=Depends(flow_on)):
-    """The ability list as a chat sees it (P2-SPEC 4): read fresh from the gate's own sources."""
+    """The ability list as a chat sees it: read fresh from the gate's own sources."""
     from services.brain import abilities
     return {'items': await abilities.build(user, _person())}
 
@@ -959,7 +958,7 @@ def _day(text: str):
 
 @router.get('/stats')
 async def stats(from_: str = Query(alias='from'), to: str = Query(), user=Depends(flow_on)):
-    """The speed and cost numbers (P4B-SPEC): owners and admins of the business, numbers only."""
+    """The speed and cost numbers: owners and admins of the business, numbers only."""
     import importlib
     start, end = _day(from_), _day(to)
     try:

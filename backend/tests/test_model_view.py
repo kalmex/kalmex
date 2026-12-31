@@ -1,16 +1,16 @@
-"""S10 - MODEL-SELECTOR-M4: the warnings (catalog.warnings, design Part 6), the one view both model screens read (GET
-/models, services/ai/model_view.py, design Part 7) and the doors around them.
+"""The warnings (catalog.warnings), the one view both model screens read (GET
+/models, services/ai/model_view.py) and the doors around them.
 
 The view is built from the same one read every request makes (the memory record keeps the database's rules of the
 setting, MemoryRecord.model_choice_inputs) and the real catalogue, so what the screens show is what the reader
-decides. A test catalogue (a copy of the real one with figures added) stands in for R-M1's figures where a line needs a
-measured cost or speed: until R-M1 runs, the real catalogue measured only Claude Sonnet 5.5's replies.
+decides. A test catalogue (a copy of the real one with figures added) stands in for measured figures where a line needs a
+measured cost or speed: the real catalogue measured only Claude Sonnet 5.5's replies.
 
-  line 5   lists: only providers with a key, only the kinds this version has (no Video in Core 0)          P3, P12, A6
-  line 6   the quick select: only ready models of the kind's class that the person may choose               P2
-  line 7   Opus on replies: "Made for long work", W1 equal to catalog.cost to the cent, W5 before R-M1      P4 (GM3)
-  line 8   a warm chat of 30 requests: the switching cost; an hour idle: none
-  line 9   a member with the starting rule sees only the business default as choosable                     P2
+  lists    lists: only providers with a key, only the kinds this version has (no Video in Core 0)
+  select   the quick select: only ready models of the kind's class that the person may choose
+  cost     Opus on replies: "Made for long work", the cost equal to catalog.cost to the cent, before measurements
+  switch   a warm chat of 30 requests: the switching cost; an hour idle: none
+  member   a member with the starting rule sees only the business default as choosable
   one path a kind no reader honours shows no control (a choice nobody reads is never offered)
   doors    GET /models reads with the person's own token, one read per kind shown; the HUD and composer read it
 """
@@ -32,7 +32,7 @@ CORE0 = ('conversation', 'jobs', 'search')
 
 
 def measured_catalogue(extra=None) -> catalog.Catalogue:
-    """The real catalogue with a token mix on Sonnet's replies and, if given, more measured figures (R-M1's shape)."""
+    """The real catalogue with a token mix on Sonnet's replies and, if given, more measured figures."""
     base = catalog.default()
     measured = copy.deepcopy(base.measured_doc)
     measured['models'][SONNET]['conversation']['token_mix'] = dict(MIX)
@@ -73,7 +73,7 @@ def codes(warnings):
     return [w['code'] for w in warnings]
 
 
-# ------------------------------------------------------------------ warnings (design 6.3)
+# ------------------------------------------------------------------ warnings
 
 def test_line_7_opus_on_replies_is_made_for_long_work_and_twice_the_cost_to_the_cent():
     cat = measured_catalogue()
@@ -106,7 +106,7 @@ def test_w2_slower_and_n1_cheaper_come_from_measured_figures():
     cheaper = next(w for w in got if w['code'] == 'cheaper')
     expected = cat.typical_cost(SONNET, 'conversation', DAY) / cat.typical_cost(HAIKU, 'conversation', DAY)
     assert cheaper['level'] == 'note' and cheaper['ratio'] == round(expected, 1) and cheaper['ratio'] > 10
-    assert codes(got)[0] == 'heavy_for_replies', 'over 2 s to the first word is heavy (design 3.3), from the figure'
+    assert codes(got)[0] == 'heavy_for_replies', 'over 2 s to the first word is heavy, from the figure'
     assert codes(got).index('cheaper') > codes(got).index('slower'), 'warnings first, notes after'
 
 
@@ -144,7 +144,7 @@ def test_line_8_a_switch_warns_only_from_a_cost_that_matters_and_never_in_an_idl
     warm = {'age_seconds': 60, 'input_tokens': 15_400, 'model': SONNET}
     got = cat.warnings('conversation', OPUS, SONNET, chat=warm, on=DAY)
     switch = next(w for w in got if w['code'] == 'switch_cache')
-    assert switch['cost'] == round(15_400 * (4.0 * 1.25 - 0.1) / 1_000_000, 6)        # about 0.08 USD (design 6.2)
+    assert switch['cost'] == round(15_400 * (4.0 * 1.25 - 0.1) / 1_000_000, 6)        # about 0.08 USD
     idle = {**warm, 'age_seconds': 3600}
     assert 'switch_cache' not in codes(cat.warnings('conversation', OPUS, SONNET, chat=idle, on=DAY))
     # a chat of one message carries about 4,500 tokens of Kalmex's own words: no model for replies warns there
@@ -169,7 +169,7 @@ def test_gm3_warnings_never_read_a_name():
     assert model_catalogue.gm3(measured_catalogue()) == []
 
 
-# ------------------------------------------------------------------ the view (design Part 7)
+# ------------------------------------------------------------------ the view
 
 def test_catalogue_without_keys_but_selection_only_with_keys():
     v = view()
@@ -259,7 +259,7 @@ def test_the_view_carries_figures_never_invented():
     assert rows[OPUS]['provisional']['jobs'] is False
 
 
-# ------------------------------------------------------------------ the chat state (W8's figures)
+# ------------------------------------------------------------------ the chat state
 
 class Rows:
     def __init__(self, data):
@@ -298,7 +298,7 @@ def test_chat_state_reads_the_last_reply_and_its_measured_tokens():
     assert got == {'age_seconds': 120.0, 'input_tokens': 15_400, 'model': SONNET}
     ledger = client.tables['kalmex_usage_ledger'].calls
     assert ('eq', ('build', 'turn:r9')) in ledger and ('eq', ('feature', 'conversation')) in ledger
-    # M4-FIX M-2: a reply with a lookup round wrote two calls; the second holds the first's input: one reply's
+    # A reply with a lookup round wrote two calls; the second holds the first's input: one reply's
     # context is the last call's input (and its model), never the sum
     rounds = Client({'kalmex_requests': Rows([{'id': 'r9', 'answered_at': '2026-11-28T09:58:00+00:00'}]),
                      'kalmex_usage_ledger': Rows([
@@ -342,10 +342,10 @@ def test_get_models_reads_with_the_persons_own_token_once_per_kind_shown(monkeyp
     v = route._view('ws-1', 'person-1', 'chat-1', rows)
     assert [c[1] for c in calls] == list(CORE0) and all(c[0] == selection.FUNCTION and c[2] == 'chat-1' for c in calls)
     assert [k['kind'] for k in v['kinds']] == list(CORE0)
-    # since M3 every kind of Core 0 has its runtime reader (its registry key live), so every one is a choice
+    # every kind of Core 0 has its runtime reader (its registry key live), so every one is a choice
     assert [k['kind'] for k in v['kinds'] if k['honoured']] == reads.honoured_model_kinds() == list(CORE0)
-    assert 'ai_provider_models' in db.used, 'the retiring dates (W7)'
-    assert 'kalmex_model_moves' in db.used and v['moved'] == [], "the mover's notices (M5), with the person's token"
+    assert 'ai_provider_models' in db.used, 'the retiring dates'
+    assert 'kalmex_model_moves' in db.used and v['moved'] == [], "the mover's notices, with the person's token"
 
 
 def test_get_models_is_a_workspace_route_of_the_person():
@@ -396,10 +396,10 @@ def test_a_chosen_model_whose_account_refuses_is_named_with_that_reason_beside_t
     assert kind['rows']['gpt-6.2-sol']['refused']['person'] is None
 
 
-# ------------------------------------------------------------------ S10 - MODEL-SELECTOR-M4-FIX
+# ------------------------------------------------------------------ what runs without a default of its own
 
 def test_m1_what_runs_without_the_persons_own_default_is_the_business_default_when_set():
-    """M-1: the screens name, for each level, what runs without it: the same resolve the request makes."""
+    """The screens name, for each level, what runs without it: the same resolve the request makes."""
     r = record()
     r.set_model('business', 'conversation', HAIKU)
     conv = kind(view(r), 'conversation')
@@ -412,8 +412,8 @@ def test_m1_what_runs_without_the_persons_own_default_is_the_business_default_wh
     assert member['reference']['person'] == HAIKU and member['resolved']['model'] == HAIKU
 
 
-def test_l1_a_members_quick_select_lists_only_what_the_business_allows():
-    """L-1: once more models are ready (R-M1's figures), a member under the starting rule is offered only the business
+def test_a_members_quick_select_lists_only_what_the_business_allows():
+    """Once more models are ready, a member under the starting rule is offered only the business
     default in their own chat; with "any" they get every ready model of the class."""
     measured = measured_catalogue({HAIKU: {'first_word_ms': {'median': 900}, 'decision': {'right': 99, 'total': 100},
                                            'committed': {'committed': 130, 'turns': 130, 'share': 1.0}}})

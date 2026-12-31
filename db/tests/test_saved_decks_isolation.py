@@ -1,4 +1,4 @@
-"""S26: real cross-business API and database attacks; immutable history stays closed."""
+"""Real cross-business API and database attacks; immutable history stays closed."""
 import psycopg
 import pytest
 from db.tests import deck_helpers as h
@@ -7,7 +7,6 @@ from db.tests.test_workspace_row_rules import rest
 
 pytestmark = [
     pytest.mark.isolation,
-    pytest.mark.skipif(h.needs_home_review(), reason="deck home migration awaits review"),
 ]
 
 

@@ -90,7 +90,7 @@ export function providerAsks(provider) {
 }
 
 /** One connection as a service row shows it: the state and reason the backend recorded for that service
- *  (`service_states`, from the service's own permissions: S10 - GOOGLE-SCOPES-MERGE), so one service that needs
+ *  (`service_states`, from the service's own permissions, so one service that needs
  *  reconnecting never shows the account's other services as needing it, nor the reverse. */
 export function asService(item, key) {
   const own = (item.service_states || {})[key]

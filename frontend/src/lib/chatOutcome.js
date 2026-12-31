@@ -1,11 +1,10 @@
-// Opening one chat or one item of a chat (S14 - CHAT-TRASH-LAND-FIX, checks M2 and M3): the one answer to "can it
+// Opening one chat or one item of a chat: the one answer to "can it
 // be opened, and if not, what is said", for every screen that opens a single chat or a single chat item (a Result,
 // its share link, a receipt). One reader of a chat's head (GET /history/threads/{cid}, read with the person's own
 // rights), one reading of a chat item's 404 (the backend's one outcome, `unavailable`, backend/services/
 // chat_outcome.py), and one set of words (OUTCOME_WORDS, the translation keys every screen draws an outcome with;
 // components/ChatOutcome.jsx draws them). Guard: lib/chatOutcome.test.mjs finds every reader of a chat item in the
 // web app from the backend's own route rules and refuses one that says it in its own words.
-//
 //   chatOutcome(backend, cid) ->
 //     { state: 'open', head }     the chat's head (whose it is, whether it can be written, its saved count)
 //     { state: 'trashed' }        in my trash: I may restore it (only the author has a trash)

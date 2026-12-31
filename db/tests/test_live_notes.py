@@ -1,4 +1,4 @@
-"""S123 - LIVE-L1 (S18 - LIVE-CHANNEL-DESIGN, slice L1): the notes in the database, on a database built with every
+"""The notes in the database, on a database built with every
 migration in the real order, through the real backend, its routes and the record functions. No model, no network.
 
     case 1   audience: an event in A's private chat writes one note for A (kind, ref, chat) and none for member B; a
@@ -9,7 +9,7 @@ migration in the real order, through the real backend, its routes and the record
     case 3   shape: exactly the seven columns; a kind outside live_kinds and a blind row with a ref are refused
     case 8   retention: the housekeeping purge removes notes older than 60 minutes and keeps every mark of a person
              with an account (a deleted account's notes and marks go: its id can never come back)
-    case 9   guards: G13 (the seed equals stores.json), G14 (every durable type mapped or transcript_only), G16 and G17
+    case 9   guards: the seed equals stores.json, every durable type is mapped or transcript_only, and the other guards
              pass on the repository and each fails on its planted mistake in a copy
 
 Cases 4 and 7 (order and locks) are in test_live_notes_order.py, cases 5 and 6 (rights, one writer) in
@@ -273,10 +273,10 @@ def test_case9_the_whole_registry_guard_passes_on_the_repository():
 
 
 @pytest.mark.needs_source('supabase/migrations/20261124130000_live_notes.sql')
-def test_case9_g13_the_seed_equals_stores_json(tmp_path):
+def test_case9_the_seed_equals_stores_json(tmp_path):
     guard = _guard()
     reg = copy.deepcopy(guard.load())
-    work = reg['items']['work.items']          # an item since S18 - REGISTRY-SLICE-2 (an open entry before)
+    work = reg['items']['work.items']          # an item (an open entry in an earlier version)
     work['live']['from'].append({'event': 'output.added', 'ref': 'data.work_item_id'})   # not seeded
     assert any('do not seed' in p for p in guard.g13(reg))
     reg = copy.deepcopy(guard.load())
@@ -289,7 +289,7 @@ def test_case9_g13_the_seed_equals_stores_json(tmp_path):
     assert any("('work.step', 'work.items'" in p for p in guard.g13(guard.load(), root))
 
 
-def test_case9_g13_a_step_that_takes_sources_away_is_read_as_written(tmp_path):
+def test_case9_a_step_that_takes_sources_away_is_read_as_written(tmp_path):
     guard = _guard()
     root = _copy_repo(tmp_path)
     (root / 'supabase' / 'migrations' / '29991231000000_plant.sql').write_text(
@@ -298,14 +298,14 @@ def test_case9_g13_a_step_that_takes_sources_away_is_read_as_written(tmp_path):
     assert len(found) == 1 and "('receipt.recorded', 'actions.done'" in found[0] and 'do not seed' in found[0], found
 
 
-def test_case9_g14_every_durable_type_is_mapped_or_transcript_only():
+def test_case9_every_durable_type_is_mapped_or_transcript_only():
     guard = _guard()
     reg = copy.deepcopy(guard.load())
     del reg['live']['transcript_only']['notice']
     assert any(p.startswith('G14 notice') for p in guard.g14(reg))
 
 
-def test_case9_g16_a_note_has_no_data_column(tmp_path):
+def test_case9_a_note_has_no_data_column(tmp_path):
     guard = _guard()
     root = _copy_repo(tmp_path)
     (root / 'supabase' / 'migrations' / '29991231000000_plant.sql').write_text(
@@ -313,7 +313,7 @@ def test_case9_g16_a_note_has_no_data_column(tmp_path):
     assert any(p.startswith('G16') for p in guard.g16(root))
 
 
-def test_case9_g17_one_writer_no_write_grant_and_deferred_triggers(tmp_path):
+def test_case9_one_writer_no_write_grant_and_deferred_triggers(tmp_path):
     guard = _guard()
     reg = guard.load()
     root = _copy_repo(tmp_path)

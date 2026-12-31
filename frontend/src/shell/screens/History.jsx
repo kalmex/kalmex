@@ -1,6 +1,6 @@
 // The chat history inside the shell: the person's chats and saved results of
 // the open business. It talks through the shell's backend client (the shell's sign-in token and the
-// open business on every request), never through the older lib/api.js. Reached from the Businesses
+// open business on every request). Reached from the Businesses
 // window ("Chat history"); its Back arrow leads to where it was opened. The screen speaks English and Hebrew
 // in its own words (lib/historyThread.js), in the shell's language.
 import { useMemo } from 'react'

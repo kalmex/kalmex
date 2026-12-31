@@ -1,9 +1,9 @@
-// S10.33 E7 and E8: the AI models window says one thing at a time. Against scripts/selfhost-standin.mjs,
+// The AI models window says one thing at a time. Against scripts/selfhost-standin.mjs,
 // never a real AI. Run: npx playwright test -c playwright.selfhost.config.mjs
 import { test, expect } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 
-const PICS = process.env.SH_PICS || '../../../checks/any-provider/pics'
+const PICS = process.env.SH_PICS || './test-results/pics'
 mkdirSync(PICS, { recursive: true })
 let n = 0
 const dev = (request, body) => request.post('/__dev/set', { data: body })
@@ -86,7 +86,7 @@ for (const [w, size] of Object.entries({ 1440: [1440, 900], 390: [390, 844] })) 
   })
 }
 
-// E8: the check runs in the background, visibly: bar, count and time left, "You can close this window", a row in the Work
+// The check runs in the background, visibly: bar, count and time left, "You can close this window", a row in the Work
 // window, a notice with the result that opens it, a stuck server named, an interrupted run with "Check again".
 test('the model check in the background: progress, the Work row, the notice, a stuck server, an interrupted run', async ({ page, request }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -162,7 +162,7 @@ test('the model check at 390: bar, count, time left and the close line fit the p
   expect(errors).toEqual([])
 })
 
-// S18.383. The actual app, the existing local stand-in and the generated GET /models views.
+// The actual app, the existing local stand-in and the generated GET /models views.
 async function catalogueChat(page, request, count) {
   const keys = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GOOGLE_API_KEY'].slice(0, count)
   await dev(request, { keys, health: {}, unreachable: false, local: { server: 'none', saved: false, mode: 'none' } })

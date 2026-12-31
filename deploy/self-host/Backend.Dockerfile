@@ -9,7 +9,7 @@ COPY db /app/db
 COPY supabase /app/supabase
 COPY tools/recovery /app/tools/recovery
 COPY tools/self_host /app/tools/self_host
-COPY tools/journeys/b5_front_fake.py /app/tools/journeys/b5_front_fake.py
+COPY tools/journeys/chat_front_fake.py /app/tools/journeys/chat_front_fake.py
 COPY deploy/self-host /app/deploy/self-host
 # a forgotten password without mail: one command for every system and every folder (tools/self_host/reset_password.py)
 RUN printf '#!/bin/sh\nexec /startup/sh /startup-entrypoint.sh backend python -m tools.self_host.reset_password\n' > /usr/local/bin/kalmex-password && chmod 755 /usr/local/bin/kalmex-password

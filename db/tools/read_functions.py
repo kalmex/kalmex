@@ -1,4 +1,4 @@
-"""The database functions that only read (S18.320, the one rule for a slow database).
+"""The database functions that only read (for the one rule for a slow database).
 
     python -m db.tools.read_functions            # writes backend/services/db_read_functions.json
     python -m db.tools.read_functions --check    # exits 1 when the file is not what the migrations give

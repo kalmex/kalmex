@@ -1,4 +1,4 @@
-// S18 - FOLLOW-UP-WAITS on the chat screen: a message that waits for the reply above it says so under it, from its own
+// On the chat screen, a message that waits for the reply above it says so under it, from its own
 // lookup slip (lookup.done, item chat.reply), also after a reload; the line goes when its answer comes. The real
 // screen over a fake stream (deliveryFakes.mjs).
 import test, { afterEach } from 'node:test'
@@ -37,7 +37,7 @@ test('the line is read from the record only: no slip, no line; another lookup, n
   assert.equal(waitsForReplyOf({ lookups: [{ item: 'chat.reply', op: 'wait' }], answer: { text: 'x' } }), false)
 })
 
-// S18.217: the waiting message can be stopped, and says its one line once
+// The waiting message can be stopped, and says its one line once
 const stops = (s) => s.calls.filter(c => c.path.endsWith('/stop'))
 // the count of a test id inside one request's row
 const inRow = (s, rid, testid) => byTestId(s.ui, 'chat2-request').filter(n => n.props['data-request-id'] === rid)

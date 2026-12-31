@@ -16,7 +16,7 @@ export function observeReplay() {
     }
     const id = frame.request_id
     if (id) {
-      // a drop comes only from a writer at work now (P4A-SPEC D3, D5), like its words: it never marks the request as
+      // a drop comes only from a writer at work now, like its words: it never marks the request as
       // replayed, so the orb keeps writing over newer words and reads (never stands by) until a retry's first words
       const live = typeof frame.seq === 'number' ? frame.seq > boundary : frame.type === 'text' || frame.type === 'drop'
       const current = state.requests?.[id]?.state

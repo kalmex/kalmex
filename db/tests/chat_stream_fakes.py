@@ -1,4 +1,4 @@
-"""Test doubles for the chat tests of feature 4.1. Not a test file.
+"""Test doubles for the chat tests. Not a test file.
 
 StreamingProvider is a fake AI provider at the HTTP level: it answers Anthropic's Messages API as a real
 event stream (message_start, text deltas with a pause between them, message_delta with the usage,
@@ -117,7 +117,7 @@ class StreamingProvider:
         if isinstance(last, list):
             # the person's words only: the one brain sends its <context> block (state written by Kalmex, not by the
             # person) as a text part of its own beside them in the newest message, and on a chat's first turn the
-            # business block (<memory>, feature 3.2) opens that same message
+            # business block (<memory>) opens that same message
             last = ''.join(p.get('text', '') for p in last if isinstance(p, dict) and p.get('type') == 'text'
                            and not str(p.get('text', '')).lstrip().startswith(('<context>', '<memory>')))
         call = {'tool_results': tool_results, 'model': body.get('model'), 'system': system, 'message': str(last or ''), 'at': time.time(),
@@ -210,7 +210,7 @@ def context_text(body: dict) -> str:
     return found[-1] if found else ''
 
 
-# ---- a model that reads the mailbox (feature 5.1 on the one brain)
+# ---- a model that reads the mailbox (on the one brain)
 MAIL_ASK = re.compile(r'\b(e-?mails?|mail|inbox)\b|מייל|דואר', re.I)
 
 

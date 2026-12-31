@@ -1,7 +1,7 @@
-"""S10 - GOOGLE-SCOPES-MERGE: one account, several services. Connecting a second service keeps the first; one missing
+"""One account, several services. Connecting a second service keeps the first; one missing
 permission blocks only its own service.
 
-Why it failed (7 Dec 2026, staging): Calendar then Gmail on one Google account left one connection row with services
+Why it failed: Calendar then Gmail on one Google account left one connection row with services
 [calendar, drafts, mail] and the scopes of the second grant only; the check then marked the whole account
 needs_reconnect / scope_missing, so mail was refused although its permission was there.
 
@@ -11,9 +11,9 @@ response confirms (the consent asks Google to include earlier grants), and each 
 Without a database: the store below keeps the rows the way the database functions write them (kalmex_connection_complete:
 services merged, scopes replaced by the token response's; kalmex_connection_scope_lost: scopes removed for one token
 version only). Google answers through httpx's mock transport with token responses in the shape of Google's
-documentation (Using OAuth 2.0 for Web Server Applications, read 7 Dec 2026: access_token, expires_in, refresh_token,
+documentation (Using OAuth 2.0 for Web Server Applications: access_token, expires_in, refresh_token,
 scope as space-separated strings, token_type, id_token) and its API refusal for a missing permission (403
-insufficientPermissions). The real consent is proven only by the owner's reconnect on the test site.
+insufficientPermissions). The real consent is proven only by a reconnect on a running site.
 """
 from __future__ import annotations
 

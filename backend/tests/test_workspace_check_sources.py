@@ -1,4 +1,4 @@
-"""Independent probes of S114 (verify-s114). Offline: every source is faked below the adapter."""
+"""Independent probes of the workspace check. Offline: every source is faked below the adapter."""
 import asyncio
 import hashlib
 import json
@@ -294,7 +294,7 @@ def test_no_keys(monkeypatch):
 
 @pytest.mark.parametrize('answers,works,said', [(True, True, 'pass'), (True, False, 'fail'), (False, True, 'fail')])
 def test_no_key_is_missing_when_the_persons_own_model_does_everything(monkeypatch, answers, works, said):
-    """Owner, 27 Dec: their own model did everything and the check said the AI keys need attention."""
+    """Seen in use, 27 Dec: their own model did everything and the check said the AI keys need attention."""
     from types import SimpleNamespace
     brain_world(monkeypatch, {}, Lists())
     own = {'conversation': answers, 'jobs': works}
@@ -346,7 +346,7 @@ def test_other_provider_cannot_replace_the_conversation_model(monkeypatch):
 
 
 def test_conversation_line_checks_kalmex_recommendation(monkeypatch):
-    """S10 - MODEL-SELECTOR-M2: the conversation has no fixed model (no environment override either): the line checks
+    """The conversation has no fixed model (no environment override either): the line checks
     Kalmex's recommendation for replies, the model a business that chose nothing answers on; a list without it fails."""
     from services.ai import catalog
 

@@ -187,15 +187,3 @@ def test_a_late_receipt_corrects_a_call_once(monkeypatch):
     for basis in ('estimated', 'estimated', 'measured', 'estimated', 'measured'):
         meter._settle(call, cost=0.004, basis=basis, units={}, reason='')
     assert writes == [('one', 'estimated'), ('one', 'measured')]
-
-
-def test_spending_cap_reason_distinguishes_a_business_limit():
-    from services.conversation_errors import failure_details, failure_message
-    from services.security_errors import SPENDING_CAP_MESSAGE
-
-    from services.usage.ledger import BusinessCapReached, CapReached
-
-    for error in (ledger.SpendingCapReached({}), BusinessCapReached('cap')):
-        assert failure_details(error)['failure_code'] == 'spending_cap'
-        assert failure_message(error) == SPENDING_CAP_MESSAGE
-    assert failure_details(CapReached('the limit of one turn'))['failure_code'] != 'spending_cap'

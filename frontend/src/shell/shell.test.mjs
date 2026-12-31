@@ -2,7 +2,7 @@
 // sign-in error means, the workspace made at sign-up, and the test languages.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createFormats, plain, localesFor } from './i18n/format.js'
+import { createFormats, localesFor } from './i18n/format.js'
 import { regionFor, guessCountry, COUNTRY_CODES } from './workspace/regions.js'
 import { safeNext, loginPathFor } from './routes/returnTo.js'
 import { toAuthError, AUTH_ERRORS } from './auth/authErrors.js'
@@ -10,6 +10,8 @@ import { workspaceShape } from './workspace/workspaceClient.js'
 import { pseudoLong, pseudoRtl, isMarked, mapCatalog } from './i18n/pseudo.js'
 import { pillState } from '../hud/activity.js'
 
+// without the direction marks and narrow spaces Intl puts around numbers
+const plain = (s) => String(s).replace(/[\u200e\u200f\u061c]/g, '').replace(/[\u00a0\u202f]/g, ' ').trim()
 const DAY = new Date(Date.UTC(2026, 9, 22, 13, 6))
 
 test('dates, numbers and money follow the country: US, Germany, Israel (3 of 3)', () => {

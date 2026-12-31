@@ -1,5 +1,5 @@
-// S28 - CHAT-PANEL-NARROW fix 1: what the chat's size guard (exchangeBrowser.mjs `sizesHeld`) and the chat's journey
-// (tools/journeys/chat_exchange_window.mjs) check on a drawn page, and how the guard finds the page's layout switches.
+// What the chat's size guard (exchangeBrowser.mjs `sizesHeld`) checks on a drawn page, and how the
+// guard finds the page's layout switches.
 // The functions marked "runs in the page" are handed to the browser whole (no imports, no outside names); the rest run
 // in Node. Tests only; nothing here is built into the app.
 
@@ -18,7 +18,7 @@ export function recordSizes({ measure = true } = {}) {
   const readers = new Set()
   window.__kSizes = { asked, readers }
   // the page's short timers still to run (a second or less: a layout the code changes a moment after drawing, such as a
-  // media query asked late), so the guard checks a page that has settled (`settled`), not one two frames old (L1)
+  // media query asked late), so the guard checks a page that has settled (`settled`), not one two frames old
   const pending = new Set()
   window.__kSizes.timers = pending
   const later = window.setTimeout
@@ -355,19 +355,19 @@ export function sizeCheck() {
     }
   }
   // the kit's parts that may end their text in "..." (README "Text a person must read is whole"): the mark counts only
-  // on them, wherever else it is set (L4)
+  // on them, wherever else it is set
   const TRUNCATE = '.k-exchange__q-text, .k-doccard__lines'
   for (const el of panel.querySelectorAll('[data-k-truncate]')) {
     if (!el.matches(TRUNCATE)) out.push(`${name(el)} carries the kit's mark data-k-truncate, which only the kit's own parts (${TRUNCATE}) may carry`)
   }
   const mayCut = (el) => !!el.closest('[data-k-truncate]')?.matches(TRUNCATE)
-  // the composer draws all its controls at every size: attach, the text box, the model choice and Send (L2)
+  // the composer draws all its controls at every size: attach, the text box, the model choice and Send
   for (const [what, sel] of [['attach', '[data-testid="chat-attach"]'], ['the model choice', '[data-testid="chat-model"]'],
     ['Send', '[data-testid="chat2-send"]']]) {
     const el = panel.querySelector(sel)
     if (!el || !shown(el)) out.push(`the composer's ${what} is not shown`)
   }
-  // what a person reads at every edge that clips or scrolls (M1): a word (a figure, an amount, a date, a number, a name)
+  // what a person reads at every edge that clips or scrolls: a word (a figure, an amount, a date, a number, a name)
   // partly visible at such an edge is cut, unless that edge carries the kit's mark that the part goes on beyond it (a
   // fade: the part's mask turns transparent at that edge; the kit's table of figures draws it while more lies there, the
   // transcript at its top and while it is read above its end). Judged by what is drawn, not by whether the part scrolls.

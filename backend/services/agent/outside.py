@@ -8,8 +8,7 @@ The general rule, one home each:
 
     is_outside(name)                the origin of a read, from the one list in data (read_origins.json). A read the
                                     list does not name as own is outside (fail closed)
-    kept(read, seen)                the mark as every checkpoint keeps it: the work engine's
-                                    and the jobs' (services/agent/background.py checkpoint_of, the fast lane's hand-off)
+    kept(read, seen)                the mark as every checkpoint keeps it
     restored(saved, messages)       the one resume of it: the kept mark, or an answered result of an outside read that
                                     the saved messages hold (a checkpoint written before the mark was kept)
     restore(ctx, saved, messages)   the same, onto a tool context
@@ -17,10 +16,10 @@ The general rule, one home each:
 What an action does with the mark is decided where actions are decided (engine._act, gate._outward): after an outside
 read nothing outward goes by itself; it is asked on its card.
 
-Fix round 2 (check 2 H1): "outside text has entered" is a fact of the conversation, not of one turn or one job. It is
+"outside text has entered" is a fact of the conversation, not of one turn or one job. It is
 set where outside text enters the conversation's state, on the row that keeps it, and never cleared: the older
 runtime's turn row (`kalmex_chat_turns.metrics.outside`, written with the turn by `entered`), brain v2's request row
-(`kalmex_requests.routing.outside`, written by the conversation since 18.49 O1). Every way work starts from a
+(`kalmex_requests.routing.outside`, written by the conversation). Every way work starts from a
 conversation reads it through one function:
 
     of_conversation(store)          the conversation's mark: the marked rows its store reads (`outside_rows`, both
@@ -52,7 +51,7 @@ def is_outside(name: str) -> bool:
 
 
 def kept(read: bool, seen) -> dict:
-    """The mark as a checkpoint keeps it (the keys of the work engine's checkpoint since REGISTRY-SLICE-3)."""
+    """The mark as a checkpoint keeps it (the keys of the work engine's checkpoint)."""
     return {'outside_read': bool(read),
             'outside_seen': [dict(x) for x in seen or () if isinstance(x, dict)][:KEPT]}
 
@@ -71,7 +70,7 @@ def restore(ctx, saved, messages=()) -> None:
 
 def _holds_outside_result(messages) -> bool:
     """Does any message hold the result of an outside read (a result part names the tool that answered; the model
-    writes calls and text, never a result part)? A failed one counts: the read was attempted (fix round 3)."""
+    writes calls and text, never a result part)? A failed one counts: the read was attempted."""
     from services.agent.tools import BY_NAME
     for m in messages or ():
         for p in getattr(m, 'parts', ()) or ():

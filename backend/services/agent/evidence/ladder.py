@@ -141,19 +141,6 @@ def _page_result(record) -> dict | None:
     return page if isinstance(page, dict) else None
 
 
-def opened_page_urls(read_records) -> tuple[str, ...]:
-    """Read addresses from the page reader's own fields in successful tool result envelopes."""
-    urls = {}
-    for record in read_records:
-        page = _page_result(record)
-        if page is None:
-            continue
-        for address in (page.get('url'), page.get('final_url')):
-            if isinstance(address, str) and address.startswith(('https://', 'http://')):
-                urls[address] = None
-    return tuple(urls)
-
-
 class Unread(Exception):
     """The check did not finish. An amount may still need to be named in the general line."""
 
@@ -764,12 +751,6 @@ def _step(found, codes, dropped: int, missing, general: bool, unread_language: b
              *([{'kind': 'reply', 'code': 'lead_in_dropped'}] if dropped else []),
              *({'kind': 'figure', 'code': code} for code in dict.fromkeys(code for code, _ in missing))]
     return Step([n for i, n in enumerate(notes) if n not in notes[:i]], [], tuple(missing), general)
-
-
-def business_currency(business) -> str | None:
-    """The business's currency from its business context (services/business_context.py, read once by the turn); None
-    when it is not set or could not be read: a bare source figure then supports no amount of money."""
-    return getattr(business, 'currency', None) or None
 
 
 class Reply(NamedTuple):

@@ -1,5 +1,5 @@
 """The open places of a mail besides the customer's name ("[due date]", "[amount]"): which brackets are one, what can stand in it, and that the AI
-sends no mail that still has one (services/mind/open_places.py, owner 28 Dec 2026)."""
+sends no mail that still has one (services/mind/open_places.py)."""
 import asyncio
 import json
 import time

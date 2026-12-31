@@ -33,8 +33,8 @@ _SEARCH_KEYS = ('{p}:web_search', '{p}:search_grounding')
 
 def search_fee(model: str | None = None) -> float | None:
     """What one web search costs on this search model's provider, from the one price table (services/usage/
-    prices.json `tools`), per call in USD; None when the table holds no price for that provider's web search (S118.05:
-    unknown is never 0). No model: the route's own search model."""
+    prices.json `tools`), per call in USD; None when the table holds no price for that provider's web search (unknown
+    is never 0). No model: the route's own search model."""
     from services.ai import catalog
     try:
         route = search_route()

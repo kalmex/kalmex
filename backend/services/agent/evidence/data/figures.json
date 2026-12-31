@@ -1,5 +1,5 @@
 {
-  "about": "S18 - FIGURES-F1 (checks/design-figures-by-reference DESIGN.md Parts 4 to 7): the declarations of the figure table (services/brain/figures.py). `letters`: where a figure id comes from (an id is one of these letters and a number, numbered per request in the order code writes them). `sources`: the kind of every field of the sources code builds itself and gives the model (the board of the context block); a registry item declares its own in services/registry/stores.json `kinds`. A kind is money:<currency> (the field is marked as a figure id), count, number, text, flag, time, list or object (never marked). `periods_apart`: the pairs of the registry's periods (stores.json `periods`) that never share a day whatever the day is; every other pair of periods, and a figure with no period, may overlap, so a sum of their figures of one item is refused when nothing else keeps them apart. `periods_within`: the pairs (part, whole) where the part's period lies inside the whole's whatever the day is: a whole minus a part proven inside it may be written (amendment 2). `confusables`: letters, digits and signs that look like others (small capitals, Cyrillic, Greek and Lisu look-alikes, minus forms outside NFKC), folded before the money reader reads a unit (a table, not a list of words). `no_sum` (design review 3): the letters of quoted amounts (the person's words, the business block) that never enter a sum, since code cannot prove what such an amount already holds; a difference of a quoted limit minus a registry figure stands. `render`: the words of what code writes in place of a reference (English only until the language system); `breakdown_line` one line of a group's breakdown, `share` a share in percent (whole at `share_whole_from` percent and above, one decimal below).",
+  "about": "The declarations of the figure table (services/agent/figures.py). `letters`: where a figure id comes from (an id is one of these letters and a number, numbered per request in the order code writes them). `sources`: the kind of every field of the sources code builds itself and gives the model (the board of the context block); a registry item declares its own in services/registry/stores.json `kinds`. A kind is money:<currency> (the field is marked as a figure id), count, number, text, flag, time, list or object (never marked). `periods_apart`: the pairs of the registry's periods (stores.json `periods`) that never share a day whatever the day is; every other pair of periods, and a figure with no period, may overlap, so a sum of their figures of one item is refused when nothing else keeps them apart. `periods_within`: the pairs (part, whole) where the part's period lies inside the whole's whatever the day is: a whole minus a part proven inside it may be written. `confusables`: letters, digits and signs that look like others (small capitals, Cyrillic, Greek and Lisu look-alikes, minus forms outside NFKC), folded before the money reader reads a unit (a table, not a list of words). `no_sum`: the letters of quoted amounts (the person's words, the business block) that never enter a sum, since code cannot prove what such an amount already holds; a difference of a quoted limit minus a registry figure stands. `render`: the words of what code writes in place of a reference (English only until the language system); `breakdown_line` one line of a group's breakdown, `share` a share in percent (whole at `share_whole_from` percent and above, one decimal below).",
   "letters": {
     "n": "a record count, quantity, date or percentage",
     "c": "a look result",
@@ -7,9 +7,9 @@
     "w": "an amount of a work's checked answer, read by a look of work.items",
     "u": "an amount in the person's own words (a quote: the person's own characters)",
     "g": "a group's breakdown (its lines written by code)",
-    "k": "a calculate result (F2)",
-    "m": "an amount in the business block (F2)",
-    "q": "an amount on a web page read by work (F3)",
+    "k": "a calculate result",
+    "m": "an amount in the business block",
+    "q": "an amount on a web page read by work",
     "s": "an amount from an extracted or transcribed source"
   },
   "sources": {
@@ -19,7 +19,7 @@
     }
   },
   "approvals": {
-    "about": "MONEY-GATE-AFTER-LANDING fix round 1, rule 2: an approval (the most a work may spend) is its own kind, approval:<currency>, shown rounded up to the currency's decimals and never below the approval, in every place it is shown or handed to the model. columns: the database columns that hold an approval; a registry field read from one is declared approval:<currency> (figures.mark_look shows it with show_approval). events: the fields of the chat's events that carry one; the chat screen shows each with its ceiling format (frontend/src/hud/chat2/screen.test.mjs 12d walks them). backend/tests/test_approvals_shown.py walks both.",
+    "about": "An approval (the most a work may spend) is its own kind, approval:<currency>, shown rounded up to the currency's decimals and never below the approval, in every place it is shown or handed to the model. columns: the database columns that hold an approval; a registry field read from one is declared approval:<currency> (figures.mark_look shows it with show_approval). events: the fields of the chat's events that carry one; the chat screen shows each with its ceiling format (frontend/src/hud/chat2/screen.test.mjs walks them). backend/tests/test_approvals_shown.py walks both.",
     "columns": ["kalmex_mind_jobs.limit_usd"],
     "events": {
       "work.created": ["budget_usd"],

@@ -17,8 +17,8 @@ https://docs.ollama.com/api/show):
     {'stall': True}                          one chunk, then nothing until the client leaves (fake.left is set)
     {'drop_after': 1}                        the connection closes after that many chunks (a server that died)
     {'prompt_eval_count': 12}                what the server says it read (default: a quarter of the body's characters)
-A server that goes silent (S10.33 E8): `hang_on={1, 5}` the 1st and the 5th real call (one with messages) send nothing at all
-until the client leaves; `hang_always=True` every real call. An unload (a request with no messages and keep_alive 0) is
+A server that goes silent: `hang_on={1, 5}` the 1st and the 5th real call (one with messages) send nothing at all
+until the client leaves; `hang_always=True` every real call; `stuck=True` every real call until an unload. An unload (a request with no messages and keep_alive 0) is
 recorded in `unloads`; the next real call is a new call. `real` counts the real calls.
 Every body it received is in `chats`; `models` and `capabilities` are the server's own listing.
 """
@@ -32,13 +32,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 class OllamaFake:
     def __init__(self, script=None, *, models=None, think_models=('qwen3.5:2b',), context_length=262144,
-                 digest='sha256:aaaa1111', hang_on=(), hang_always=False):
+                 digest='sha256:aaaa1111', hang_on=(), hang_always=False, stuck=False):
         self.script = list(script or [{'say': 'Two plus two is four.'}])
         self.digests = dict(models or {'qwen3.5:2b': digest})
         self.think_models = set(think_models)
         self.context_length = context_length
         self.chats: list[dict] = []
-        self.hang_on, self.hang_always = set(hang_on), hang_always
+        self.hang_on, self.hang_always, self.stuck = set(hang_on), hang_always, stuck
         self.real = 0
         self.unloads: list[dict] = []
         self.paths: list[str] = []
@@ -91,12 +91,13 @@ class OllamaFake:
                     return self._json(404, {'error': 'not found'})
                 if not body.get('messages') and body.get('keep_alive') in (0, '0', '0s'):      # an unload request
                     fake.unloads.append(body)
+                    fake.stuck = False
                     return self._json(200, {'model': body.get('model'), 'done': True, 'done_reason': 'unload'})
                 fake.chats.append(body)
                 if not body.get('messages'):                       # a load request: no messages
                     return self._json(200, {'model': body.get('model'), 'done': True, 'done_reason': 'load'})
                 fake.real += 1
-                if fake.hang_always or fake.real in fake.hang_on:       # silence: not one byte until the client leaves
+                if fake.hang_always or fake.stuck or fake.real in fake.hang_on:       # silence: not one byte until the client leaves
                     fake.started.set()
                     deadline = time.monotonic() + 20
                     while time.monotonic() < deadline:

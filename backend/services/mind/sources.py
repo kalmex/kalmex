@@ -16,7 +16,7 @@ not say themselves may come from there, so it counts as coming from there.
 
     persons_own(ctx, content, shown) -> bool        whether an action the person set to automatic may run without a card
 
-The owner's rule of 23 Dec 2026: a task, a calendar block or a change of one that comes only from the person's words runs
+A task, a calendar block or a change of one that comes only from the person's words runs
 at once, with Undo, also when mails or pages were read in the chat; as soon as anything on it comes from there, it asks."""
 from __future__ import annotations
 

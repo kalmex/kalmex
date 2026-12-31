@@ -1,8 +1,8 @@
-"""The chat's model choice (feature 2.2: the model button) and the public status of the chat service."""
+"""The chat's model choice (the model button) and the public status of the chat service."""
 
 from services.refusals import Refused
 import asyncio
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends
 
 from services.auth import current_user
 
@@ -43,8 +43,7 @@ async def set_main_model(value: MainBrainSelection, user_id: str = Depends(curre
 
 
 @router.get("/health")
-async def health(x_admin_token: str | None = Header(default=None)):
-    """Public: status and version only. The details the admin token showed described the
-    imported product's text-model comparison, which is gone (S111c), so every caller gets the public answer."""
+async def health():
+    """Public: status and version only, for every caller."""
     from services.health import public_status
     return public_status()

@@ -1,5 +1,4 @@
-// The mails of an answer as rows under it, the newest first: who, subject, time, and the whole row opens its mail (owner, 27 Dec: "adding
-// links to the emails, open it"). The server sends them from the mailbox (services/mind/inbox.py), so no model writes a link or a time.
+// The mails of an answer as rows under it, the newest first: who, subject, time, and the whole row opens its mail. The server sends them from the mailbox (services/mind/inbox.py), so no model writes a link or a time.
 import { Data, Icon } from '@kalmex/ui/react'
 
 const GMAIL = /^https:\/\/mail\.google\.com\/mail\//

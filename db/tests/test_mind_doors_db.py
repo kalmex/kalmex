@@ -995,7 +995,7 @@ def test_an_answer_to_a_mail_is_read_like_the_mail(w):
         cid = chat(w)
         say(w, cid, 'answer it', [('write_draft', {'mail_id': w['cid'] + ':m1', 'text': 'Thanks'})], [('save_task', {'title': 'Order'})], 'Done.')
         assert [t[:2] for t in told(w, cid)] == [('create_task', 'waiting')]
-        sql(w, "insert into public.tasks (user_id, title, status, created_by, agent) values (%s, 'Pay the gas bill', 'proposed', %s, 'kalmex')", w['ws'], w['owner'].user_id)
+        sql(w, "insert into public.tasks (user_id, title, status, created_by) values (%s, 'Pay the gas bill', 'proposed', %s)", w['ws'], w['owner'].user_id)
         task = sql(w, "select id::text from public.tasks where title = 'Pay the gas bill'")[0][0]
         cid = chat(w)
         say(w, cid, 'read my last mail', [('read_mail', {'id': w['cid'] + ':m1'})], 'Read.')

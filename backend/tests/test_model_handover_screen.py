@@ -1,6 +1,6 @@
-"""S10 - MODEL-SELECTOR-M5: the screens' tests of a reply handed over and of the mover's notices
-(frontend/src/hud/chat2/handover.test.mjs), run here so each case has its own name (the planted mistakes of
-db/tools/model_selector_m5_mutations.py name them). Needs node; no network, no model."""
+"""The screens' tests of a reply handed over and of the mover's notices
+(frontend/src/hud/chat2/handover.test.mjs), run here so each case has its own name.
+Needs node; no network, no model."""
 from __future__ import annotations
 
 import re

@@ -1,4 +1,4 @@
-"""Feature 12.1 with S05's flags: `rate_limits_off` is a kill switch for the rate limits. On for a business:
+"""The `rate_limits_off` flag is a kill switch for the rate limits. On for a business:
 its requests are never refused (still counted). Off, missing or unreadable: the limits hold. The flag is read
 only for a request that would be refused, so ordinary requests never make the flags refresh."""
 import asyncio

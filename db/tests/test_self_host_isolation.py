@@ -1,4 +1,4 @@
-"""S29: real database backup round trip and cross-business key boundaries."""
+"""Real database backup round trip and cross-business key boundaries."""
 import asyncio
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
@@ -61,6 +61,7 @@ def test_backup_restore_and_pre_upgrade_with_real_database(tmp_path, monkeypatch
                 conn.execute('create schema empty_fixture')
                 conn.execute('create table customer_fixture.records (id int primary key, value text)')
                 conn.execute("insert into customer_fixture.records values (1, 'saved row')")
+                running_job(conn, source, owner, workspace)
             obj = storage / maintenance.storage_path({'bucket_id': 'kalmex-work-private', 'name': name, 'version': version})
             obj.parent.mkdir(parents=True)
             obj.write_bytes(b'fake file bytes')
@@ -93,6 +94,7 @@ def test_backup_restore_and_pre_upgrade_with_real_database(tmp_path, monkeypatch
             damaged = damaged_backups(tmp_path, destination, dsn)
             with psycopg.connect(dsn) as conn:
                 source_rows = table_hashes(conn)
+                assert conn.execute('select count(*) from kalmex_private.mind_job_keys').fetchone()[0] == 1
         finally:
             source.stop()
 
@@ -111,7 +113,11 @@ def test_backup_restore_and_pre_upgrade_with_real_database(tmp_path, monkeypatch
         recovery.full_restore(target, destination, restored_files)
         from services import vault
         with psycopg.connect(target) as conn:
-            assert table_hashes(conn) == source_rows, 'backup omitted tables or rows'
+            restored_rows = table_hashes(conn)
+            assert restored_rows.keys() == source_rows.keys()
+            differ = {table for table in source_rows if restored_rows[table] != source_rows[table]}
+            assert differ == {('kalmex_private', 'mind_job_keys')}, 'backup omitted tables or rows'
+            assert conn.execute('select count(*) from kalmex_private.mind_job_keys').fetchone()[0] == 0
             row = conn.execute("select to_jsonb(s) from workspace_secrets s where user_id=%s and name='ANTHROPIC_API_KEY'",
                                (workspace,)).fetchone()[0]
             assert FAKE_KEY not in str(row)
@@ -424,7 +430,7 @@ def kill_restore_worker(dsn, backup, storage, secrets_root, operational, positio
 
 
 def restore_worker(folder, storage, secrets_root, operational, position, marker):
-    # Adapted from the delta check: widen the chosen boundary, then let the
+    # Widen the chosen boundary, then let the
     # parent perform a real TerminateProcess (SIGKILL on POSIX).
     from unittest.mock import patch
 
@@ -566,6 +572,21 @@ def assert_restore_refusals_leave_installation_untouched(dsn, valid, cases, stor
     assert not list(operational.iterdir())
 
 
+def running_job(conn, source, owner, workspace):
+    """A background job that runs while the backup is made, with the sealed sign-in it holds until it ends."""
+    chat = source.call('POST', '/brain/v2/chats', owner.token, workspace=workspace).json()['conversation_id']
+    request = uuid.uuid4()
+    conn.execute("insert into public.kalmex_chat_turns (id, user_id, conversation_id, author_id, message, status) "
+                 "values (%s, %s, %s, %s, 'Compare prices', 'done')", (request, workspace, chat, owner.user_id))
+    conn.execute("insert into public.kalmex_requests (id, user_id, conversation_id, author_id, seq, message) "
+                 "values (%s, %s, %s, %s, 1, 'Compare prices')", (request, workspace, chat, owner.user_id))
+    job, = conn.execute("insert into public.kalmex_mind_jobs (user_id, conversation_id, author_id, request_id, title, goal) "
+                        "values (%s, %s, %s, %s, 'Prices', 'Prices') returning id",
+                        (workspace, chat, owner.user_id, request)).fetchone()
+    conn.execute("insert into kalmex_private.mind_job_keys (job_id, user_id, sealed, session_id, expires_at) "
+                 "values (%s, %s, '{\"ciphertext\": \"sealed\"}', gen_random_uuid(), now() + interval '1 hour')", (job, workspace))
+
+
 def table_hashes(conn):
     tables = conn.execute("select schemaname, tablename from pg_tables where schemaname not in "
                           "('pg_catalog','information_schema') and schemaname not like 'pg_%' order by 1,2").fetchall()
@@ -687,7 +708,7 @@ def test_orphan_sweep_protects_live_restore(tmp_path, monkeypatch, capsys):
             data.staged_secret.write_bytes(secret.read_bytes())
             return data
 
-        # Equivalent to the delta check's killed staging run with its journal deleted.
+        # Equivalent to a killed staging run with its journal deleted.
         deleted = stage()
         switch.journal.unlink()
         run_maintenance(dsn, storage, private, tmp_path, ['recover'], monkeypatch)

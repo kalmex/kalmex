@@ -15,7 +15,7 @@ from services import ai, locale_format as lf
 from services.agent.tool_context import ToolContext
 from services.agent.trusted_links import TrustedLinks, search_links
 from services.ai.sealed import open_tree
-from services.mind import actions, door, facts, mail, openable, pages, places, sources as origins, words
+from services.mind import actions, door, facts, mail, near, openable, pages, places, sources as origins, words
 from services.words_shown import shown
 
 logger = logging.getLogger(__name__)
@@ -46,7 +46,8 @@ BACK = ('[Current request. Start with its literal scope, as in a fresh chat. Car
 RESULT = 9000               # characters of one tool result while the answer is made
 KEPT = 4000                 # characters of it that stay in the chat for later answers
 CUT = ' ... [cut]'
-CUSTOMERS = 60              # names of customers an answer knows without looking them up
+CUSTOMERS = 60              # names of customers that go along at most
+EVERYDAY = frozenset(near.words(f'{INSTRUCTION} {BACK}'))     # words of plain speech, as the instruction itself uses them: "the" does not call the customer "The Green Door"
 CHAT_TOKENS = 60_000        # the chat an answer reads whole; past it the older part becomes a summary
 NEWEST_TOKENS = 20_000      # the newest part a summary never touches
 LOCAL_PICTURES = 2          # a model on the person's computer looks at each one again with every message
@@ -171,6 +172,7 @@ class Prepared:
     rows: list                  # the exchanges in `messages`, oldest first
     seen: list                  # (id) of every request the messages hold
     summary: bool = False       # the chat before `rows` is there as a summary
+    customers: list = field(default_factory=list)   # {'id', 'name'} of those called in the chat: the only ones whose names go along
     files: list = field(default_factory=list)       # those of this very message
     sizes: list = field(default_factory=list)       # how much of `tokens` each of `rows` is
 
@@ -344,14 +346,23 @@ def _times(client, workspace_id, conversation_id) -> dict:
             .eq('conversation_id', conversation_id).order('seq', desc=True).limit(1000).execute().data or []}
 
 
-def _customers(client, workspace_id) -> str:
-    """The newest customers by name, so a name the person typed is known as one, however it was typed."""
+def _maybe_called(ctx: Ctx, rows: list) -> list:
+    """The customers this chat may be calling by name: the newest message first, then what the person wrote before, then the answers."""
     from services import customers
-    got = client.table(customers.TABLE).select('name', count='exact').eq('user_id', workspace_id) \
-        .order('created_at', desc=True).order('id').limit(CUSTOMERS).execute()
-    names = [' '.join(str(r['name']).split())[:60] for r in got.data or []]
-    more = f', and {got.count - len(names)} more' if (got.count or 0) > len(names) else ''
-    return f'\n\nCustomers (find_customers has the rest about them): {json.dumps(names, ensure_ascii=False)}{more}' if names else ''
+    texts = [ctx.question, *(r.get('message') for r in reversed(rows)), *((r.get('answer') or {}).get('text') for r in reversed(rows))]
+    try:
+        return customers.maybe_called(ctx.client, ctx.workspace_id, dict.fromkeys(
+            w for text in texts for w in near.spoken(text) if w not in EVERYDAY and not w.isdigit()))
+    except Exception as exc:  # noqa: BLE001 - the AI can still look a customer up
+        logger.warning('request %s: the customers it names could not be read (%s)', ctx.request_id, type(exc).__name__)
+        return []
+
+
+def _called(ctx: Ctx, rows: list, summary: str, maybe: list) -> list:
+    """Those of them whose name stands in what goes to the AI anyway, so a name is known as a customer's however it was typed."""
+    typed_ = [ctx.question, *(r.get('message') or '' for r in rows if r.get('origin') != 'schedule')]
+    others = [summary, *((r.get('answer') or {}).get('text') or '' for r in rows)]
+    return near.called([w for text in typed_ for w in near.spoken(text)], others, maybe, EVERYDAY)[:CUSTOMERS]
 
 
 def _open(ctx: Ctx, earlier: list, times: dict) -> list:
@@ -559,18 +570,22 @@ async def read(record, ctx: Ctx):
         ctx.business, ctx.timezone, ctx.now = known, known.zone, known.now()
         return facts.read(client, ws, ctx.person_id, ctx.now.date())
 
+    def history():
+        rows = record.chat_rows()
+        return rows, _maybe_called(ctx, rows)
+
     return await asyncio.gather(
-        asyncio.to_thread(business), asyncio.to_thread(record.chat_rows),
+        asyncio.to_thread(business), asyncio.to_thread(history),
         asyncio.to_thread(_steps, client, ws, cid), asyncio.to_thread(_times, client, ws, cid),
         asyncio.to_thread(actions.rows_of, client, ws, cid),
-        asyncio.to_thread(chat_pictures.listing, client, ws, cid), asyncio.to_thread(_customers, client, ws),
+        asyncio.to_thread(chat_pictures.listing, client, ws, cid),
         asyncio.to_thread(lambda: [] if ctx.job_id else jobs.in_chat(ctx)))
 
 
 async def build(record, ctx: Ctx, *, sees: bool, regenerate: str | None = None, inputs=None) -> Prepared:
     """Lay out the chat. The writer can start the reads while resolving the model that determines `sees`."""
     client, ws, cid = ctx.client, ctx.workspace_id, ctx.conversation_id
-    ctx.facts, rows, kept, times, chat_actions, pictures, people, active = inputs or await read(record, ctx)
+    ctx.facts, (rows, people), kept, times, chat_actions, pictures, active = inputs or await read(record, ctx)
     ctx.actions = {str(a['id']): a for a in chat_actions}
     ctx.job_started = any(str(a.get('turn_id')) == ctx.request_id and a['payload'].get('tool') == 'start_job'
                           for a in chat_actions)
@@ -635,6 +650,8 @@ async def build(record, ctx: Ctx, *, sees: bool, regenerate: str | None = None, 
                              since(times.get(rid)), images.get(rid) or ())
         sizes.append(size_of(row, kept.get(rid, {}).get('mind')) + picture_tokens.get(rid, 0))
     updates = since(None)
+    if people := _called(ctx, rest, summary.get('text') or '', people):
+        updates.append(words('customers.called', names=json.dumps([' '.join(str(c['name']).split())[:60] for c in people], ensure_ascii=False)))
     if asked := _still_asked(ctx.before):
         updates.append(words('asked', what=json.dumps(asked, ensure_ascii=False)))
     if newest and not ctx.job_id and (now := await asyncio.to_thread(_mail_now, ctx, next(rid for rid, seq in order.items() if seq == newest[0]))):
@@ -677,9 +694,9 @@ async def build(record, ctx: Ctx, *, sees: bool, regenerate: str | None = None, 
     ctx.read_now = bool(images.get(ctx.request_id))         # all the rest was read for earlier messages
     _offered_words(ctx, chosen)
     system = (ai.Text(f'{INSTRUCTION}\n- {pages.SOURCE_RULE}', cache=True),
-              ai.Text(f'{json.dumps(ctx.business.for_block(), ensure_ascii=False)}{people}\n\n{facts.block(ctx.facts, ctx.person_id, ctx.timezone)}'))
+              ai.Text(f'{json.dumps(ctx.business.for_block(), ensure_ascii=False)}\n\n{facts.block(ctx.facts, ctx.person_id, ctx.timezone)}'))
     return Prepared(system, messages, tokens + sum(sizes), rest, [str(r['id']) for r in rest], bool(summary),
-                    files.get(ctx.request_id) or [], sizes)
+                    people, files.get(ctx.request_id) or [], sizes)
 
 
 async def _older(client, ws, rows: list, kept: dict) -> tuple[dict, list]:

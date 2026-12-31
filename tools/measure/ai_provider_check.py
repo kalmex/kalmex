@@ -1,10 +1,10 @@
-"""Live go/no-go checks for the AI provider adapters. This spends real money: run it on purpose.
+"""Live checks for the AI provider adapters. This spends real money: run it on purpose.
 
     python tools/measure/ai_provider_check.py --env-file PATH [--providers anthropic,openai,google]
                                         [--tests 1,2,3,4,5] [--record-fixtures] [--budget 1.0]
 
 Keys come from the environment, or from --env-file (loaded without printing). A provider without a key is
-reported as "pending: needs a key". Results go to docs/evidence/s09/live-<provider>.json. Test 5 compares
+reported as "pending: needs a key". Results go to one JSON file per provider. Test 5 compares
 time to first token with Anthropic's own Python library, so run it where the `anthropic` package (2.x)
 is installed. No owner or customer data is sent: the prompts are generic.
 """
@@ -35,7 +35,7 @@ from services.ai import catalog, conformance  # noqa: E402
 from services.ai.retry import RetryPolicy  # noqa: E402
 from services.ai.sealed import open_for_test  # noqa: E402
 
-EVIDENCE = ROOT / 'docs' / 'evidence' / 's09'
+EVIDENCE = ROOT / 'docs' / 'evidence' / 'ai-providers'
 FIXTURES = BACKEND / 'tests' / 'fixtures' / 'ai'
 TEST_MODELS = {'anthropic': 'claude-haiku-5-5', 'openai': 'gpt-6-luna', 'google': 'gemini-3.8-flash'}
 LOG = io.StringIO()

@@ -1,4 +1,4 @@
-"""GET /app/version-check: is this app version still supported? (feature 1.10, services/app_version.py)
+"""GET /app/version-check: is this app version still supported? (services/app_version.py)
 
     GET /app/version-check?platform=ios&version=1.0.0&lang=he  (or the X-Kalmex-App and Accept-Language headers)
     -> 200 {"status": "ok" | "update_available" | "update_required" | "unknown", "minimum_version",

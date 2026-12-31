@@ -1,4 +1,4 @@
-// THE one way the shell and the HUD talk to the Kalmex backend (build S06's rules, feature 1.2):
+// THE one way the shell and the HUD talk to the Kalmex backend:
 //   - every request to the backend carries the person's token (Authorization: Bearer) and the active
 //     business (X-Kalmex-Workspace); requests to any other address carry neither;
 //   - a credential never rides in a backend URL (it is stripped as a last line of defence);
@@ -6,22 +6,17 @@
 //     sign-in is over and the whole browser is signed out (auth/authClient.js refresh);
 //   - every 403, and the live line's "closed" (refused()), says 'refused': WorkspaceProvider then asks the
 //     server what this person may see now (workspace/standing.js). No request decides it for itself;
-//   - sockets carry the token and the business in the kalmex subprotocols, every refreshed token is
-//     handed to the open sockets ({"type":"kalmex.auth"}), and signing out (here or in another tab)
-//     closes them at once, without waiting for the server's re-check; signing out also forgets the chats'
-//     kept outboxes (lib/keptOutbox.js), which hold the person's words.
-// The rules themselves are S06's (lib/backendRequest.js, lib/backendSocket.js, lib/workspace.js).
-//
+//   - signing out (here or in another tab) forgets the chats' kept outboxes (lib/keptOutbox.js), which hold the
+//     person's words.
+// The rules themselves are in lib/backendRequest.js, lib/workspace.js.
 // Contract:
 //   createBackend({ auth, base })      auth: the sign-in client (accessToken, refresh, onChange)
 //   backend.base                       'https://api.example' (no trailing slash)
 //   backend.request(path, init)        -> Response   (init.workspace = false: leave the business header off)
 //   backend.json(path, init)           -> data, or throws Error { status, code, message }
-//   backend.socket(path)               -> Promise<WebSocket>
 //   backend.on(fn(event))              -> unsubscribe; events: 'refused', 'action-decision'
 //   backend.refused()                  the live line was closed for a change of access
 import { buildRequest, isBackendUrl } from '../../lib/backendRequest.js'
-import { broadcastAuthRefresh, openBackendSocket } from '../../lib/backendSocket.js'
 import { retryRead, transientRead } from './readJson.js'
 import { forgetBusinessNames, getWorkspaceId, getWorkspacePerson } from '../../lib/workspace.js'
 import { forgetKeptOutboxes } from '../../lib/keptOutbox.js'
@@ -31,26 +26,16 @@ export function backendBaseFrom(wsUrl) {
   return String(wsUrl || '').replace(/^wss?:\/\//, (m) => (m === 'wss://' ? 'https://' : 'http://')).replace(/\/ws\/chat$/, '').replace(/\/+$/, '')
 }
 
-export function createBackend({ auth, base, fetch: fetchImpl, WebSocketImpl, workspaceId = getWorkspaceId } = {}) {
+export function createBackend({ auth, base, fetch: fetchImpl, workspaceId = getWorkspaceId } = {}) {
   const root = String(base || '').replace(/\/+$/, '')
   const doFetch = fetchImpl || ((...a) => fetch(...a))
   const listeners = new Set()
   const tell = (event) => { for (const fn of [...listeners]) { try { fn(event) } catch { /* one listener failing stops none */ } } }
   const refused = () => tell('refused')
   const absolute = (path) => (/^[a-z][a-z0-9+.-]*:/i.test(String(path)) ? String(path) : root + (String(path).startsWith('/') ? '' : '/') + path)
-  const socketRoot = root.replace(/^http/, 'ws')
 
-  // the sockets this client opened, until they close
-  const open = new Set()
-  const closeAll = (code, reason) => {
-    for (const socket of [...open]) { try { socket.close(code, reason) } catch { /* already closing */ } open.delete(socket) }
-  }
-  // a refreshed token reaches the sockets that are already open; signing out closes them at once
   if (auth && auth.onChange) {
-    auth.onChange((session, event) => {
-      // a second step done gives the session a new token too: the open sockets get it at once
-      if ((event === 'TOKEN_REFRESHED' || event === 'MFA_CHALLENGE_VERIFIED') && session && session.access_token) broadcastAuthRefresh(session.access_token)
-      if (event === 'SIGNED_OUT' || !session) closeAll(4401, 'signed out')
+    auth.onChange((_session, event) => {
       // the messages kept for delivery hold the person's words: signing out forgets them
       if (event === 'SIGNED_OUT') { forgetKeptOutboxes(); forgetBusinessNames() }
     })
@@ -115,16 +100,8 @@ export function createBackend({ auth, base, fetch: fetchImpl, WebSocketImpl, wor
     return data
   }
 
-  async function socket(path) {
-    const url = /^wss?:\/\//i.test(String(path)) ? String(path) : socketRoot + (String(path).startsWith('/') ? '' : '/') + path
-    const ws = openBackendSocket(url, { token: auth ? await auth.accessToken() : null, workspaceId: workspaceId(), WebSocketImpl })
-    open.add(ws)
-    try { ws.addEventListener('close', () => open.delete(ws)) } catch { /* a socket without events */ }
-    return ws
-  }
-
   return {
-    base: root, request, json, socket, readScope, refused,
+    base: root, request, json, readScope, refused,
     on(fn) { listeners.add(fn); return () => listeners.delete(fn) }
   }
 }

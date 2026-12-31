@@ -1,4 +1,4 @@
-"""S10.31 - the provider can replace one estimate, on its own row."""
+"""The provider can replace one estimate, on its own row."""
 import json
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
@@ -8,8 +8,8 @@ from uuid import uuid4
 import psycopg
 import pytest
 
-from db.tests.test_b5_p3a_db import as_server, team, trip  # noqa: F401
-from db.tests.test_b5_p5_merge_db import CALL, close_call, inputs, open_call, role_item
+from db.tests.test_begin_trip_db import as_server, team, trip  # noqa: F401
+from db.tests.test_two_releases_together_db import CALL, close_call, inputs, open_call, role_item
 from db.tests.test_registry_costs_rights import client_of
 from db.tests.test_request_record import as_person, call, db, new_chat
 

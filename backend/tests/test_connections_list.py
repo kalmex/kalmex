@@ -1,10 +1,10 @@
-"""S23 - CONNECTIONS-LIST: the Connections window is drawn from the connection table itself.
+"""The Connections window is drawn from the connection table itself.
 
 One row per service of a provider that has at least one live tool on this build, each row's lines drawn from the same
 abilities table that decides which tools that service gives Kalmex (services/brain/data/abilities.json `connectable`
 and `connection_services`). The screen can never promise more or less than Kalmex does: a live tool without its line,
 a line without its live tool, a listed service without its words, a "never" line on a service with a tool that acts,
-or a service without a live tool on the list, each fails a test here. Fix 1: the words are true for this person and
+or a service without a live tool on the list, each fails a test here. The words are true for this person and
 this account too: whom a service's tools serve and which account Kalmex reads come from the rules the tools run by
 (private_account_access.serves, use.chosen), never from a copy. Without a database.
 """
@@ -104,7 +104,7 @@ def test_every_listed_service_and_live_tool_has_its_words_and_no_word_names_more
         assert en.get(f'ws.conn.service.{key}', '').strip(), f'ws.conn.service.{key}'
         for name in s['tools']:
             assert en.get(f'ws.conn.tool.{name}', '').strip(), f'a live tool without its line: {name}'
-        for name in s['modes']:              # an acting tool says when it runs by itself (L7); switched off, it is not named
+        for name in s['modes']:              # an acting tool says when it runs by itself; switched off, it is not named
             assert en.get('ws.conn.toolAuto.' + name, '').strip(), f'ws.conn.toolAuto.{name}'
     family = lambda head: {k[len(head):] for k in en if k.startswith(head)}
     assert family('ws.conn.tool.') <= tools_shown, f'a line names a tool that is not live: {family("ws.conn.tool.") - tools_shown}'
@@ -126,7 +126,7 @@ def test_a_service_only_reads_when_none_of_its_live_tools_acts():
 
 
 def test_a_line_names_only_the_acts_its_tools_do():
-    """L4: the act words live in data (abilities.json `connection_acts`, one list). A tool's line may name only the acts
+    """The act words live in data (abilities.json `connection_acts`, one list). A tool's line may name only the acts
     that tool does; a "never" line is never conditional ("without your yes" implies a path that sends) and denies
     only acts no tool of its service does."""
     from services.brain import abilities
@@ -155,7 +155,7 @@ def test_a_line_names_only_the_acts_its_tools_do():
 @pytest.mark.parametrize('stored, mode', [(None, 'ask'), ({'record': 'ask'}, 'ask'), ({'record': 'auto'}, 'auto'),
                                           ({'record': 'off'}, 'off')])
 def test_an_acting_tool_is_listed_with_how_the_settings_let_it_act(stored, mode):
-    """L7: the calendar block's line follows the business's setting for its kind (Change records): the list sends
+    """The calendar block's line follows the business's setting for its kind (Change records): the list sends
     the mode the tool runs under now, from the same settings the tool's gate reads (kinds.effective_modes)."""
     from services.agent import tools
     from services.connectors import registry
@@ -249,196 +249,15 @@ def test_a_renewed_or_named_connection_keeps_its_name(monkeypatch):
     assert fake.rows['c1']['label'] == 'Sales mailbox' and not fake.renamed
 
 
-# ------------------------------------------------------------------ fixes 1 to 3: true for this person and account
-# One test through the path the tools really run (S23 - CONNECTIONS-LIST check 2 M1-R and M1-T, check 3 M-B): every
-# Google tool of the table (google_tools.SERVICE) and the reply draft, through agent/connectors, with a stub Google that
-# records which connection's token it was given. For an owner, an admin, a member and no author, an author promoted,
-# demoted or removed between queueing and running, and an author of another business; each in a request of their own,
-# a job the worker runs, a work item the worker runs and a repeated request; with one and two accounts. The role is
-# read by the real reader (tenancy.author_role_now, stated_facts.provider._member_role) from a membership table that
-# holds two businesses. Read or refused, and which accounts, must be what the Connections window tells that person
-# at run time (`owner`, `serves`, `reads`, `writes`).
+# ------------------------------------------------------------------ true for this person and this account
 
 W = '0f0e0d0c-0b0a-4908-8706-050403020100'
-OTHER = '1f1e1d1c-1b1a-4918-8716-151413121110'
-PEOPLE = {'owner': 'p-owner', 'admin': 'p-admin', 'member': 'p-member'}
-SHAPES = ('request', 'worker job', 'inline work', 'queued work')
-FIRST, SECOND = 'a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000002'
-
-
-def _tools():
-    """Every Google tool of the table, plus the reply draft (the draft door): service row of the window, how it runs."""
-    from services.connectors import google_tools
-    out = {tool: (service, 'act' if tool == 'add_calendar_block' else 'call')
-           for tool, service in google_tools.SERVICE.items()}
-    out['reply_draft'] = ('mail', 'draft')        # drafts belong to the Gmail row
-    return out
-
-
-TOOLS = _tools()
-ONE_MESSAGE = {'read_email', 'reply_draft'}     # these open the one account named in the message id
 
 
 def _account(cid, minute):
     return {'id': cid, 'provider': 'google', 'label': cid[-1] + '@example.test', 'account_name': cid[-1] + '@example.test',
             'services': ['mail', 'drafts', 'calendar'], 'status': 'connected', 'failures': 0,
             'created_at': f'2026-12-01T10:0{minute}:00Z'}
-
-
-class Members:
-    """workspace_members as the server's client reads it (select, eq, limit, execute), across two businesses."""
-
-    def __init__(self, rows):
-        self.rows, self.filters = rows, []
-
-    def table(self, name):
-        assert name == 'workspace_members'
-        return Members(self.rows)
-
-    def select(self, *a, **k):
-        return self
-
-    def eq(self, column, value):
-        self.filters.append((column, str(value)))
-        return self
-
-    def limit(self, n):
-        return self
-
-    def rpc(self, *a, **k):
-        raise RuntimeError('a server client has no signed-in person')
-
-    def execute(self):
-        return SimpleNamespace(data=[r for r in self.rows if all(str(r.get(c)) == v for c, v in self.filters)])
-
-
-@pytest.fixture
-def google_world(monkeypatch):
-    """The business's Google connections (`rows`), its members (`members`, owner of W and of another business), a
-    stub Google, and the record of every token handed to it."""
-    import httpx
-    from services import supabase_client
-    from services.connectors import flow, store, use
-    world = {'rows': [_account(FIRST, 1)], 'tokens': [],
-             'members': [{'workspace_id': W, 'user_id': p, 'role': r} for r, p in PEOPLE.items()]
-             + [{'workspace_id': OTHER, 'user_id': 'p-outsider', 'role': 'owner'}]}
-    monkeypatch.setattr(store, 'rows', lambda ws, provider=None: [r for r in world['rows']
-                                                                  if provider in (None, r['provider'])])
-    monkeypatch.setattr(store, 'row', lambda ws, cid: next((r for r in world['rows'] if r['id'] == str(cid)), None))
-    monkeypatch.setattr(flow, 'flag_on', lambda ws: True)
-    monkeypatch.setattr(use, 'access_token', lambda ws, row, service=None: f"token-of-{row['id']}")
-    # the one reader of a run's author's role reads the membership with the server's client: here two businesses
-    monkeypatch.setattr(supabase_client, 'get_supabase', lambda *a, **k: Members(world['members']))
-    monkeypatch.setattr(supabase_client, 'in_request', lambda: False)
-
-    class Google:
-        def __init__(self, *a, **k):
-            pass
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            return False
-
-        async def request(self, method, url, headers=None, json=None, **kw):
-            world['tokens'].append(str((headers or {}).get('Authorization', '')).removeprefix('Bearer '))
-            body = {'messages': [], 'items': [], 'drafts': [], 'snippet': '', 'threadId': 't1',
-                    'id': (json or {}).get('id') or 'd1', 'message': {'threadId': 't1'},
-                    'payload': {'mimeType': 'text/plain', 'body': {'data': ''}, 'headers': [
-                        {'name': 'Message-ID', 'value': '<m1@example.test>'}, {'name': 'Subject', 'value': 'Invoice'},
-                        {'name': 'From', 'value': 'client@example.test'}]}}
-            return httpx.Response(200, json=body, request=httpx.Request(method, url))
-
-        async def get(self, url, headers=None, **kw):
-            return await self.request('GET', url, headers=headers, **kw)
-    monkeypatch.setattr(httpx, 'AsyncClient', Google)
-    return world
-
-
-async def _tool(tool, person):
-    """The tool, the way a turn and a piece of work call it: agent/connectors' live set (`call`, `act` once its card is
-    approved, `save_draft` for a reply), with the tool context of the run's person."""
-    from services.agent.connectors import LiveConnectors
-    ctx = SimpleNamespace(workspace_id=W, person_id=person, require_client=lambda: None, background=False,
-                          timezone='UTC', business=None, question='', now=None)
-    live, how = LiveConnectors(), TOOLS[tool][1]
-    if how == 'act':
-        return await live.act(tool, {'title': 'Focus', 'start': '2026-12-07T10:00', 'end': '2026-12-07T11:00'},
-                              'approval:k1', ctx)
-    if how == 'draft':
-        return await live.save_draft({'reply_to': f'{FIRST}:m1', 'to': 'client@example.test', 'text': 'Thanks'}, ctx)
-    args = {'search_email': {'query': 'invoice'}, 'read_email': {'id': f'{FIRST}:m1'}}.get(
-        tool, {'start': '2026-12-07', 'end': '2026-12-08'})
-    return await live.call(tool, args, ctx)
-
-
-def _worker(monkeypatch, kind, handler):
-    from contextlib import nullcontext
-    from services import connections as settings
-    from services.background import worker as worker_mod
-
-    async def warm(ws, keys=False):
-        return None
-
-    async def renew(job, work):
-        await asyncio.sleep(3600)
-    monkeypatch.setitem(worker_mod.HANDLERS, kind, (handler, True))
-    monkeypatch.setattr(settings, 'warm', warm)
-    monkeypatch.setattr('services.background.retired.job_retired', lambda job: False)
-    w = worker_mod.Worker.__new__(worker_mod.Worker)
-    w.worker_id, w.stats, w.stopping, w.running = 'w-test', {'completed': 0}, False, {}
-    w._renew, w.own_calls = renew, nullcontext
-    return w
-
-
-def _window(role, service):
-    from routers import connections as route
-    from services.auth import Principal
-    who = Principal(person_id=PEOPLE.get(role, 'p-x'), access_token='t', workspace_id=W, role=role)
-    view = asyncio.run(route.list_connections(workspace=W, who=who))
-    row = next(s for p in view['providers'] if p['provider'] == 'google' for s in p['services'] if s['key'] == service)
-    return view['owner'], row['serves'], row['reads'], row['writes']
-
-
-def _expect(world, tool, role, got):
-    """What the window tells a person of this role, at run time, against what the run did and which accounts."""
-    service = TOOLS[tool][0]
-    owner, serves, reads, writes = _window(role, service) if role else (False, 'owner', [], None)
-    expected = 'read' if (owner or serves != 'owner') else 'refused'
-    assert got == expected, f'{tool}: {got}, while the window tells a {role} {expected}'
-    if got == 'refused':
-        assert world['tokens'] == [], f'{tool}: a refused run reached Google'
-        return
-    used = set(world['tokens'])
-    want = ({f'token-of-{writes}'} if tool == 'add_calendar_block' else {f'token-of-{FIRST}'} if tool in ONE_MESSAGE
-            else {f'token-of-{r}' for r in reads})
-    assert used == want, f'{tool}, {role}: Google was given {sorted(used)}, the window names {sorted(want)}'
-
-
-def test_every_runner_reads_the_author_only_from_its_stamped_record():
-    """The worker asks the table whose author it enters; stored agent jobs drain without following pointers;
-    none of them reads a job's context author (a person may write it): a context author is never a run's author."""
-    import inspect
-    from services.agent import background
-    from services.background import job_fields, worker
-    sources = {'worker': inspect.getsource(worker.Worker.execute), 'agent_task': inspect.getsource(background.run_job),
-               'agent_run': inspect.getsource(background.run_job)}
-    for name, source in sources.items():
-        assert not re.search(r"""(c|context|get\('context'\)[^\n]*)\.get\(['"]author_id""", source), name
-    assert 'job_fields.run_author(job)' in sources['worker']
-    for name in ('agent_task', 'agent_run'):
-        assert 'finish_job' in sources[name] and 'get_supabase' not in sources[name], name
-    assert "job.get('author_id')" in inspect.getsource(job_fields.author)
-
-
-def test_a_person_job_without_a_stamped_author_is_refused_before_anything_runs(monkeypatch):
-    """L9: a job queued before the author column says so plainly, and nothing of it runs."""
-    from services.background import worker, job_fields
-    job = {'id': 'j', 'user_id': W, 'kind': 'agent_task',
-           'context': {'author_id': PEOPLE['owner'], 'conversation_id': 'c1'}}
-    with pytest.raises(worker.PermanentFailure, match='queued before a safety update, so it was not run'):
-        asyncio.run(job_fields.verify(job, client=object()))
 
 
 def test_every_google_service_is_behind_the_one_door():

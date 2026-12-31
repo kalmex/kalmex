@@ -1,9 +1,8 @@
-// The runtime property of S18 - WORK-HANDOFF-S4-FIX2 (CHECK-S4-FIX M1; engineering rules 16, 17 and 31): every screen
+// A runtime property test: every screen
 // part that draws a work's state draws exactly what the one table (chat2/workState.js stateOfItem) and the one record
 // say, for every state value of the one schema (the registry's stores.json, work.items `states`) and for random
-// sequences of them. The text guard (tools/guards/state_words.py) is the first line; this test judges what the parts
+// sequences of them. The text guard of the maintainers is the first line; this test judges what the parts
 // DO, so a helper that decides a state on its own, under any name or spelling, turns it red.
-//
 //   the orb             signalFromChat over the chat's stream: `reading` is a busy work, `approvalsOpen` counts the
 //                       waiting ones, `readingStep` is the busy work's running step
 //   the corner count    WorkLauncher draws waiting decisions independently of running work

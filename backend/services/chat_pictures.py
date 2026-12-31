@@ -26,7 +26,7 @@ import json
 import re
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 from services import chat_pdf, chat_text, source_validation
@@ -348,11 +348,6 @@ def amounts_in(text: str) -> set[str]:
     return found
 
 
-def figures_in(text: str) -> set[str]:
-    """Kept for callers that ask for the figures of a text: the numbers of at least two digits."""
-    return {d for d in digits_in(text) if len(d) >= 2}
-
-
 class PictureGate:
     """Holds back an amount-like figure of an answer that nothing of this turn gives.
 
@@ -475,29 +470,7 @@ def start_reads(business: str, chat: str, picture_id: str) -> None:
     _READING[picture_id] = asyncio.get_running_loop().create_task(go())
 
 
-# ------------------------------------------------------------------ what a picture's words may never do (point 6)
+# ------------------------------------------------------------------ what a picture's words may never do
 
 _TOKEN = re.compile(r'\w+', re.UNICODE)
 
-
-def typed_value(message: str, args: dict) -> bool:
-    """Does the value of a remember stand in the person's own words of this message? Every word and number of it must
-    be one of the message's (never the picture's text, its agreed reads, its file name or the model's words)."""
-    typed = {t.casefold() for t in _TOKEN.findall(str(message or ''))}
-    value = [t.casefold() for t in _TOKEN.findall(str((args or {}).get('value') or ''))]
-    from services.agent import calculator
-    from services.agent.evidence import values
-    raw = str(args.get('value') or '')
-    if not value or not calculator.same_amounts(raw, message):
-        return False
-    if all(t in typed for t in value):
-        return True
-    # Only the quantity may be reworded. A name or any other detail must still be typed.
-    text = calculator.stated_text(raw)
-    quantities = [v for v in values.values_in(text, 'en') if v.kind in calculator.AMOUNT_KINDS]
-    if not quantities:
-        return False
-    for v in reversed(quantities):
-        text = text[:v.at] + ' ' + text[v.end:]
-    return all(t.casefold() in typed or t.casefold() in words('quantity_suffix').split()
-               for t in _TOKEN.findall(text))

@@ -1,12 +1,10 @@
-"""Feature 12.1, test 3: a clean public health page.
+"""A clean public health page.
 
 A logged-out outsider calls /health and every other public route of the real backend (the list comes
 from the app's own route inventory, so a public route added later is called too). The status routes
 must answer with status and version only; no public route may answer with an error message, a file
 path, a key or a workspace name. Before the calls, real errors are logged inside two named
 businesses, so the error ring is full of exactly the lines that must not show.
-
-Evidence: docs/evidence/s11/test-12.1-3-public-health.json (written when KALMEX_EVIDENCE_DIR is set).
 """
 from __future__ import annotations
 
@@ -18,7 +16,7 @@ import secrets
 
 import pytest
 
-from db.tests.s11_evidence import write
+from db.tests.job_reports import write
 
 pytestmark = pytest.mark.isolation
 
@@ -48,7 +46,7 @@ def test_public_routes_say_status_and_version_only(app_stack):
     from services.error_ring import install, recent_errors
     from services.tenancy import workspace_context
     install()
-    log = logging.getLogger('services.s11_planted')
+    log = logging.getLogger('services.planted')
     for (p, ws), n in zip(owners, names):
         with workspace_context(ws):
             log.error('planted failure for %s at C:\\work\\backend\\services\\x.py token sk-ant-api03-%s mail %s',

@@ -1,5 +1,5 @@
 """A mail as a model gives it, made to what it stands for: the same for every model, by what is there and never by how the person said it
-(services/mind/mail.py `whole`, owner's tests of 28 Dec 2026)."""
+(services/mind/mail.py `whole`, seen in use, 28 Dec 2026)."""
 import asyncio
 from types import SimpleNamespace
 

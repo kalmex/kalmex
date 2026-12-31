@@ -1,7 +1,7 @@
 """The Google adapter of the connection framework.
 
 The web server flow of Google's OAuth 2.0 (authorization code with PKCE S256, offline access, consent each
-time so a lasting refresh token always comes back), checked against Google's documentation on 26 Oct 2026
+time so a lasting refresh token always comes back):
 
     authorization  https://accounts.google.com/o/oauth2/v2/auth
     token          https://oauth2.googleapis.com/token        (code exchange and refresh)
@@ -11,7 +11,7 @@ time so a lasting refresh token always comes back), checked against Google's doc
 On an own server a business can bring its own app instead (the Connect Google page): its ID in the settings, its secret in the
 vault, used for that business alone. The platform's app (one Google Cloud project for every business): GOOGLE_OAUTH_CLIENT_ID and
 GOOGLE_OAUTH_CLIENT_SECRET, and the backend's public address KALMEX_BACKEND_URL (the redirect address is
-<KALMEX_BACKEND_URL>/connections/oauth/return). docs/evidence/s23/GOOGLE-SETUP.md says what to create.
+<KALMEX_BACKEND_URL>/connections/oauth/return).
 
 For tests only, KALMEX_GOOGLE_BASE points every Google address at the local stand-in
 (tools/oauth_standin/google.py); it is honoured only for an address on this machine, so a server can never
@@ -193,7 +193,7 @@ class GoogleAdapter(ConnectionAdapter):
         'mail': Service('mail', 'Gmail: read mail', (GMAIL_READ,)),
         'drafts': Service('drafts', 'Gmail: write reply drafts', (GMAIL_COMPOSE,)),
         'calendar': Service('calendar', 'Google Calendar', (CALENDAR,)),
-        # no Drive in Core 0: no tool reads or writes files there, so the permission is never asked (release review, 20 Dec)
+        # no Drive in Core 0: no tool reads or writes files there, so the permission is never asked
     }
     identity_scopes = IDENTITY
     revocable = True

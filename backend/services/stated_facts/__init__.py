@@ -21,7 +21,7 @@ The rules:
     services/stated_facts/provider.py  the agent's memory provider (services/agent/memory.py): recall and remember
     routers/facts.py                   the Facts window's API: list with origin, correct, forget, confirm
 
-(services/facts.py is a different, older module: the computed business numbers such as revenue.)
+(The computed business numbers, such as revenue, are no stated facts.)
 
 Keeping facts has no rollout switch. The facts_when_asked flag is the business's choice of when a fact is kept.
 """

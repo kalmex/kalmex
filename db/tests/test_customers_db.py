@@ -1,7 +1,7 @@
-"""S18.375 CUSTOMERS: the customer list of a business, on a migration-built stack with fictional people.
+"""The customer list of a business, on a migration-built stack with fictional people.
 
 Two businesses never see, find, change or delete each other's customers (routes, direct database access, the service
-the chat tool uses). Members read, admins write, in the database itself. The hard cases of the card: a name only,
+the chat tool uses). Members read, admins write, in the database itself. The hard cases: a name only,
 the same name twice, Hebrew and Arabic names, 2,000 customers, a capital email, a phone with letters or an extension,
 a search of "%", "a,b" and "(", a deleted customer open elsewhere, the same save twice. The data export finds the table
 and a business erase takes the rows.

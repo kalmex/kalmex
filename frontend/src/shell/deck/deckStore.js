@@ -1,6 +1,7 @@
 // What the command deck shows: the five numbers with the day (GET /deck/today) and the mails that wait (GET /deck/mails).
 // One store per person and business keeps the last answer, so the deck opened again stands at once and new numbers only
-// change the figures. A number the server could not read says so (state "unknown"); it is never drawn as 0.
+// change the figures. A number the server could not read says so (state "unknown"); it is never drawn as 0. When a reading
+// fails, the last answer stays and `asOf` says when it was right, until a reading works again.
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { oneRead } from '../../live/oneRead.js'
 import { useLive } from '../../live/useLive.js'
@@ -10,7 +11,7 @@ const FAST_MS = 2000            // a number is on its way, or a reply is being w
 const FAST_FOR_MS = 30000       // ... for the first half minute; a big mailbox takes minutes, then calmly
 const CALM_MS = 30000
 const SPREAD_MS = 2000          // after a live note: several people's decks do not ask in the same instant
-const SOON_MS = 6000            // the server reads an old number again behind its answer
+const SOON_MS = 6000            // the server reads an old number again behind its answer; after a reading that failed
 const SLOW_MS = 60000
 const OLD_MS = 5 * 60 * 1000
 const SOON_TRIES = 3
@@ -19,17 +20,26 @@ const all = state => ({ numbers: KEYS.map(key => ({ key, state })), day: [] })
 const isOld = today => today.numbers.some(n => n.as_of && Date.now() - Date.parse(n.as_of) > OLD_MS)
 
 export function createDeckStore(backend) {
-  let state = { today: all('reading'), mails: { state: 'reading', rows: [] }, busy: new Map(), later: new Map() }
+  let state = { today: all('reading'), mails: { state: 'reading', rows: [] }, busy: new Map(), later: new Map(), asOf: null }
   const listeners = new Set()
   let readers = 0               // open lists of mails
+  const right = {}, missed = {}     // when the numbers and the mails were last read; the same once a later reading failed
   let timer, noteTimer, tries = 0, fastFrom = 0
-  const set = change => { state = { ...state, ...change }; for (const tell of [...listeners]) tell() }
+  const oldest = () => { const times = [missed.today, readers && missed.mails].filter(Boolean); return times.length ? Math.min(...times) : null }
+  const set = change => { state = { ...state, ...change, asOf: oldest() }; for (const tell of [...listeners]) tell() }
+  const didRead = part => { right[part] = Date.now(); delete missed[part] }
+  const failed = part => { missed[part] = right[part] }
   const shown = () => listeners.size > 0
 
   const readToday = oneRead(async () => {
-    try { set({ today: await backend.json('/deck/today') }) } catch {
-      // the last numbers stay; without any, none of them could be read
-      if (state.today.numbers.every(n => n.state === 'reading')) set({ today: all('unknown') })
+    try {
+      const today = await backend.json('/deck/today')
+      didRead('today')
+      set({ today })
+    } catch {
+      // the last numbers stay; one that never came could not be read
+      failed('today')
+      set({ today: { ...state.today, numbers: state.today.numbers.map(n => (n.state === 'reading' ? { key: n.key, state: 'unknown' } : n)) } })
     }
     plan()
   })
@@ -40,9 +50,11 @@ export function createDeckStore(backend) {
       // a mail put off here keeps its place, with the way back, until the list is closed
       const rows = [...mails.rows]
       state.mails.rows.forEach((row, at) => { if (state.later.has(row.id) && !found.has(row.id)) rows.splice(Math.min(at, rows.length), 0, row) })
+      didRead('mails')
       set({ mails: { ...mails, rows } })
     } catch {
-      if (state.mails.state !== 'ok') set({ mails: { state: 'unknown', rows: [] } })
+      failed('mails')
+      set(state.mails.state === 'ok' ? {} : { mails: { state: 'unknown', rows: [] } })
     }
     plan()
   })
@@ -58,7 +70,7 @@ export function createDeckStore(backend) {
       wait = Date.now() - fastFrom < FAST_FOR_MS ? FAST_MS : CALM_MS
     } else fastFrom = 0
     if (wait !== SLOW_MS) tries = 0
-    else if (isOld(today)) { if (tries++ < SOON_TRIES) wait = SOON_MS } else tries = 0
+    else if (isOld(today) || state.asOf) { if (tries++ < SOON_TRIES) wait = SOON_MS } else tries = 0
     timer = setTimeout(() => { if (globalThis.document?.hidden) plan(); else read() }, wait)
     timer.unref?.()
   }

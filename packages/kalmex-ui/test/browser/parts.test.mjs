@@ -1,4 +1,4 @@
-// Go / no-go 1. Parts match the reference: every part next to the reference page; colors, glass, glow
+// Parts match the reference: every part next to the reference page; colors, glass, glow
 // at rest and on hover, type and spacing compared property by property on the live pages; 0 parts
 // invented outside the kit. Side-by-side screenshots are saved in test-results.
 import test, { before, after } from "node:test";

@@ -1,5 +1,5 @@
 {
-  "about": "The numbers of the forget's scan (S15 - FORGET-F2, design checks/design-forget-stop-knowing 3.3 and N4). Data, not code, and no word list: the rule is language-neutral. Measured by docs/evidence/forget-f2.",
+  "about": "The numbers of the forget's scan. Data, not code, and no word list: the rule is language-neutral. The numbers were measured.",
   "number_joiners": ["a", "an", "the", "is", "was", "are", "will", "be", "has", "been", "set", "to", "for", "my", "our"],
   "word_min_letters": 3,
   "max_fact_words": 200,

@@ -30,7 +30,7 @@ from services.ai.local_adapter import LocalAdapter
 from services.ai.openai_adapter import OpenAIAdapter
 from services.ai.retry import NO_RETRIES, RetryPolicy
 from services.ai.types import Image, Request, Response, StreamEvent, TOOL_CHOICES
-from services.ai.wire import parse_json, SSEParser
+from services.ai.wire import parse_json
 
 logger = logging.getLogger('kalmex.ai')
 # 'local': a model on the owner's own computer; sent only through services/ai/local_models.py, which checks the
@@ -88,8 +88,8 @@ EFFORTS_UP_TO_HIGH = (None, 'low', 'medium', 'high')     # None: the provider's 
 
 
 def check_thinking(request: Request, info, unsupported):
-    """The thinking setting a request asks for, against what the model accepts (docs/evidence/b5/DESIGN.md 6, F5;
-    the provider's reference, Sonnet 5.5 breaking change 1): a type the catalog entry does not list is refused before
+    """The thinking setting a request asks for, against what the model accepts
+    (the provider's reference for Sonnet 5.5): a type the catalog entry does not list is refused before
     sending; `between_tools` takes no other field and an effort of high or below; `disabled` an effort of high or
     below; a thinking setting for another provider's model is refused (it would be dropped silently)."""
     thinking = request.thinking
@@ -181,7 +181,7 @@ async def complete(request: Request, *, http: httpx.AsyncClient | None = None, r
                    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep) -> Response:
     """One finished answer. With stream=True (or on_text) the answer is streamed and on_text gets each piece."""
     if request.outcome_wire:
-        retry = NO_RETRIES          # every attempt is the caller's, with its own call id (DESIGN 5.15)
+        retry = NO_RETRIES          # every attempt is the caller's, with its own call id
     if stream or on_text is not None:
         final = None
         async for event in stream_events(request, http=http, retry=retry, key=key, base_url=base_url,
@@ -279,7 +279,7 @@ async def stream_events(request: Request, *, http: httpx.AsyncClient | None = No
                 raise _transport_error(adapter, exc, request, silence=silent) from None
             request_id = adapter.request_id(response.headers)
             if progress is not None:
-                progress.request_ref = request_id
+                progress.request_ref, progress.answered = request_id, True
             if response.status_code >= 400:
                 try:
                     async with asyncio.timeout_at(deadline):

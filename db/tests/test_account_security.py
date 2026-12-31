@@ -1,10 +1,10 @@
-"""Feature 1.11: account security and easy sign-in, on the full local stack (real backend, real database,
+"""Account security and easy sign-in, on the full local stack (real backend, real database,
 real PostgREST, the Supabase Auth stand-in with its fake Google and Apple).
 
   1  Google and Apple: sign up and sign in with each, land in the right business, and the same e-mail
-     signing in two ways is one person (identities linked); an invite reached through Google works; the
-     callback carries a one-time code only (PKCE), which only the browser that started the sign-in can
-     trade; another sign-in's provider code and a wrong nonce are refused
+     signing in two ways is one person (identities linked); a sign-in never joins the business that invited
+     its address; the callback carries a one-time code only (PKCE), which only the browser that started the
+     sign-in can trade; another sign-in's provider code and a wrong nonce are refused
   2  two-step: an owner (and an admin) of a business that requires it cannot use the business until a
      time-based code or a passkey is set up; a later sign-in must do its second step; recovery codes
      are made once, shown once and stand in for a lost device once
@@ -177,21 +177,21 @@ def _ended_everywhere(s, person, ws, marker) -> list[str]:
         r = call(s, 'GET', path, person.token, ws)
         if r.status_code != 401:
             problems.append(f'backend {path}: {r.status_code}')
-    for table in ('leads', 'tasks', 'workspaces', 'workspace_members', 'workspace_team_events'):
+    for table in ('tasks', 'workspaces', 'workspace_members', 'workspace_team_events'):
         for header in (ws, None):
             r = rest(s, 'GET', f'{table}?select=*', person.token, header)
             if r.status_code == 200 and (r.json() or marker in r.text):
                 problems.append(f'REST {table}: {len(r.json())} rows')
-    for fn, args in (('kalmex_lead_group_keys', {'p_user': ws}), ('kalmex_my_sign_ins', {}), ('kalmex_list_workspaces', {})):
+    for fn, args in (('kalmex_workspace_members', {'p_workspace': ws}), ('kalmex_my_sign_ins', {}), ('kalmex_list_workspaces', {})):
         r = rest(s, 'POST', f'rpc/{fn}', person.token, ws, content=json.dumps(args))
         if r.status_code < 400 and r.json() not in ([], None, ''):
             problems.append(f'rpc {fn}: {r.text[:80]}')
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c, c.transaction():
         c.execute('set local role authenticated')
         c.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps(person.claims),))
-        n = c.execute('select count(*) from public.leads where user_id = %s', (ws,)).fetchone()[0]
+        n = c.execute('select count(*) from public.tasks where user_id = %s', (ws,)).fetchone()[0]
         if n:
-            problems.append(f'SQL: {n} leads')
+            problems.append(f'SQL: {n} tasks')
     r = h.auth(s, 'token', {'refresh_token': person.refresh}, params={'grant_type': 'refresh_token'})
     if r.status_code == 200:
         problems.append('the refresh token still works')
@@ -205,7 +205,7 @@ def test_3_sign_out_everywhere_ends_every_session_at_once(app_stack, geo, monkey
     first, ws = s.owner_with_workspace('Everywhere')
     marker = f'E-{uuid.uuid4().hex[:8]}'
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        c.execute('insert into public.leads (user_id, name) values (%s, %s)', (ws, marker))
+        c.execute('insert into public.tasks (user_id, title) values (%s, %s)', (ws, marker))
     devices = [h.log_in(s, first.email, ua=ua, ip=ip) for ua, ip in
                ((h.CHROME_WINDOWS, '8.8.8.10'), (h.FIREFOX_MAC, '1.1.1.20'), (h.SAFARI_IPHONE, '9.9.9.30'))]
     s.auth('logout', token=first.token, params={'scope': 'local'})        # the sign-up session itself
@@ -214,7 +214,8 @@ def test_3_sign_out_everywhere_ends_every_session_at_once(app_stack, geo, monkey
         assert call(s, 'POST', '/account/devices', d.token, json={'key': 'dv' + uuid.uuid4().hex * 2},
                     headers={'User-Agent': ua, 'X-Real-IP': ip}).status_code == 200
         assert call(s, 'GET', '/background/jobs', d.token, ws).status_code == 200
-        assert rest(s, 'GET', 'leads?select=name', d.token, ws).json(), 'the token should work before'
+        assert rest(s, 'GET', 'tasks?select=title', d.token, ws).json() == [{'title': marker}], 'the token should work before'
+        assert rest(s, 'POST', 'rpc/kalmex_workspace_members', d.token, ws, json={'p_workspace': ws}).json(), 'and its functions'
     r = call(s, 'GET', '/account/sign-ins', devices[0].token, ws)
     listed = r.json()['sign_ins']
     assert len(listed) == 3, listed
@@ -536,7 +537,7 @@ def test_1b_the_same_email_two_ways_is_one_person(providers):
     assert 'access_token' not in out and out.get('error'), out
 
 
-def test_1c_an_invite_accepted_through_google(providers):
+def test_1c_a_sign_in_through_google_joins_no_business_that_invited_its_address(providers):
     s = providers
     owner, ws = s.owner_with_workspace('Invites by Google')
     email = f'invited-{uuid.uuid4().hex[:8]}@example.com'
@@ -545,9 +546,13 @@ def test_1c_an_invite_accepted_through_google(providers):
                    p_role='member', p_token_hash=digest)
     assert invite.is_success, invite.text
     token = social(s, 'google', email)['access_token']
-    accepted = rest(s, 'POST', 'rpc/kalmex_accept_invite_coded', token, json={'p_token_hash': digest})
-    assert accepted.status_code == 200 and accepted.json()[0]['workspace_id'] == ws
-    assert call(s, 'GET', '/account/me', token).json()['active']['id'] == ws
+    me = call(s, 'GET', '/account/me', token).json()
+    assert ws not in json.dumps(me), me
+    assert call(s, 'GET', '/background/jobs', token, ws).status_code == 403
+    with psycopg.connect(s.stack.dsn()) as c:
+        assert not c.execute('select 1 from public.workspace_members where workspace_id = %s and user_id = %s',
+                             (ws, me['person_id'])).fetchone()
+        assert c.execute('select accepted_at from public.workspace_invites where token_hash = %s', (digest,)).fetchall() == [(None,)]
 
 
 def test_1d_social_sign_in_stays_hidden_until_configured(app_stack):

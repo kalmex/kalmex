@@ -1,8 +1,10 @@
-// Kalmex's words inside its exchange window (S28 - CHAT-EXCHANGE-WINDOW; before: chat screen slice 1, DESIGN Part 3
-// "Kalmex's words"): the reply's blocks (answerBlocks.js) in plain document type, its text through the kit's Markdown
+// Kalmex's words inside its exchange window: the reply's blocks (answerBlocks.js) in plain document type, its text
+// through the kit's Markdown
 // (data-hud="msg-text"), its tables and lists drawn as a table and a list of the document, with no frame of their own
-// (the window is the one frame). The writing caret is CSS on [data-writing] (hud/chat/chat.css). The first letter of the
-// answer says from which side it reads; each paragraph finds its own side, the lists stand where the answer does (kit.css).
+// (the window is the one frame). The writing caret is CSS on [data-writing] (hud/chat/chat.css). The first letter of
+// the
+// answer says from which side it reads; each paragraph finds its own side, the lists stand where the answer does
+// (kit.css).
 import { useTranslation } from 'react-i18next'
 import { SourceNames, Markdown, fromRight } from '../../../lib/kit.js'
 import { ListBody, TableBody } from '../../chat/cards/CardParts.jsx'

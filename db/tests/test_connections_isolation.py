@@ -1,7 +1,7 @@
-"""Feature 5.1, test 6: connections stay inside their business (part of the CI isolation suite).
+"""Connections stay inside their business (part of the CI isolation suite).
 
 Businesses A and B each connect a different Google account (the stand-in); A holds two more, one that needs
-reconnecting and one that shows a problem (S23 follow-up, VERIFY.md V4: a row rule loosened only for rows that
+reconnecting and one that shows a problem (a row rule loosened only for rows that
 are not connected must be caught too). Then B, the way an attacker in business B can, and straight to the
 database:
 
@@ -16,7 +16,7 @@ database:
 Pass: 403 or 404 every time; 0 of A's tokens, ids, labels, accounts or states in anything B received; A's
 connections, their vault values and their provider calls unchanged.
 
-And inside A (6d, VERIFY.md V3): every connection route that changes something needs the admin role at the gate
+And inside A: every connection route that changes something needs the admin role at the gate
 (ROLE_RULES) and at the route; a member of A calling each one with A's own connection is refused, and a
 member's disconnect never reaches the provider's revoke (the database checks the role before it).
 """
@@ -263,15 +263,15 @@ def test_6c_b_jobs_reach_only_b(world):
     count(w, "B's health job checks B's connection only", job['checked'] == 1 and seen == [w['cb']], f'{job} {seen}')
     count(w, "B's job naming A's connection finds nothing", named_a is None and token is None, f'{named_a} {bool(token)}')
     count(w, "B's job gets B's own token (control)", bool(mine) and mine not in secrets_of_a(w), 'no token')
-    # the store's own filter without the job's bound client (the plain key of a trusted scope, as this test ran
-    # before S11's worker): inside a job the bound client narrows every read to its business anyway, so the
-    # store must hold by itself for any sweep that is not one business's job (planted mistake CN4)
+    # the store's own filter without the job's bound client (the plain key of a trusted scope, as a run
+    # outside the worker does): inside a job the bound client narrows every read to its business anyway, so the
+    # store must hold by itself for any sweep that is not one business's job
     from services.supabase_client import service_scope as trusted_scope
     from services.tenancy import workspace_context
     with trusted_scope('job:connection_health'), workspace_context(wb):
         plain = [str(r['id']) for r in store.rows(wb)]
     count(w, "the store filters by business without the job's bound client", plain == [w['cb']], str(plain))
-    # the same job kind on S11's worker: the dispatcher queues it for the
+    # the same job kind on the background worker: the dispatcher queues it for the
     # businesses holding a connection, essential; the worker's own code runs B's job in B's bound context
     from datetime import datetime, timezone
     from services.background import worker as background
@@ -313,7 +313,7 @@ def test_6c_b_jobs_reach_only_b(world):
 
 
 def test_6d_every_changing_connection_route_needs_the_admin_role_and_a_member_never_reaches_the_revoke(world):
-    """VERIFY.md V3 and W6: a route that lost its role checks must be named, and a member's disconnect must not
+    """A route that lost its role checks must be named, and a member's disconnect must not
     end the business's grant at the provider even then (the database checks the role before the revoke)."""
     w = world
     s, wa = w['s'], w['wa']
@@ -382,13 +382,13 @@ def test_provider_listing_uses_keys_for_every_workspace_role(world, monkeypatch)
             assert 'KALMEX_BACKEND_URL' not in response.text, role
             view = response.json()
             assert view['can_change'] == (role != 'member'), role
-            # fix 1: the window learns whether the owner-only tools serve this person (they serve only owners)
+            # The window learns whether the owner-only tools serve this person (they serve only owners)
             assert view['owner'] is (role == 'owner'), role
             providers = view['providers']
             assert providers, role
             for provider in providers:
                 assert provider.keys() == {'provider', 'configured', 'revocable', 'services'}, role
-                # S23 - CONNECTIONS-LIST: each listed service carries its live tools, whether it only reads, whom its
+                # each listed service carries its live tools, whether it only reads, whom its
                 # tools serve, which connections its tools read and write to, and what its Connect asks for
                 assert all(service.keys() == {'key', 'tools', 'read_only', 'serves', 'reads', 'writes', 'asks', 'modes'}
                            and service['tools']

@@ -43,7 +43,7 @@ def calendar() -> dict:
 
 @functools.lru_cache(maxsize=1)
 def sources() -> dict:
-    """The writer table of the tagged sources (data/sources.json, language-neutral: S18 - TRUTH-SCOPE B6): who writes
+    """The writer table of the tagged sources (data/sources.json, language-neutral): who writes
     each field the truth check reads."""
     return json.loads((DATA / 'sources.json').read_text(encoding='utf-8'))
 
@@ -58,8 +58,8 @@ def grouped(ordered, fold: bool = True) -> str:
     each group behind a lookahead on that character: the same matches with the same preference (only words that begin
     with the same character can match at one place, and each group keeps their order), without trying every word at
     every place. `fold`: the pattern runs case-insensitively (the groups are keyed by the lower-case character).
-    Since FIGURES-F1 the money marks hold every generated currency form, and a plain alternation of them was most of
-    the reader's time (CHECK-OPTB-FIX3C High 4, the fuzz run)."""
+    The money marks hold every generated currency form, and a plain alternation of them was most of
+    the reader's time."""
     groups: dict[str, list[str]] = {}
     for item in ordered:
         if item:

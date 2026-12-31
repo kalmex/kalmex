@@ -1,12 +1,12 @@
 """Inline approvals in the chat: a business action the agent proposes waits in the thread for its
-author's Approve or Reject, and runs exactly once after an approval (docs/CHAT.md, "The approval contract").
+author's Approve or Reject, and runs exactly once after an approval.
 
     from services import chat_approvals
     chat_approvals.register('email.send', send_email, title='Send an e-mail', check=check_email)
     await chat_approvals.propose(client, workspace, thread, kind='email.send', title='Send the offer to Dana',
                                  summary='To dana@example.com: "Here is the offer ..."', payload={...}, turn=turn_id)
 
-The record (table kalmex_chat_approvals, supabase/migrations/20261027100000_chat_stream_and_approvals.sql) is
+The record (table kalmex_chat_approvals) is
 per business and follows the thread's per-person rule: only the thread's author decides; another
 member, an admin or the owner of the same business cannot see or decide a private thread's actions; another
 business never can. The decision is single use and enforced by the database (the row is locked; exactly one
@@ -19,8 +19,8 @@ Proposing and recording a result are server functions (service role only, reache
 the reviewed scope 'approvals:<function>' for the request's own workspace), so nobody forges a proposal that
 looks like the agent's or a result of an action that never ran.
 
-Handlers (HANDLERS) are registered by the code that owns the action; today none ship (the agent runtime of
-build S18 brings the real ones). A handler gets an ActionContext (the business, the person, the thread, the
+Handlers (HANDLERS) are registered by the code that owns the action; today none ship (the agent runtime
+brings the real ones). A handler gets an ActionContext (the business, the person, the thread, the
 approval, the person's own database client) and the approved payload, returns a small JSON-able dict, and
 must itself refuse what the person may not do. It runs at most once: a timeout or a crash leaves the
 approval "failed" (or "approved" with no result, shown as "outcome unknown"), never retried by itself.
@@ -36,7 +36,7 @@ from typing import Any, Awaitable, Callable, Mapping
 logger = logging.getLogger(__name__)
 
 FLAG = 'chat_approvals'
-DEFAULT_EXPIRY = 24 * 3600          # a pending action waits a day, then it expires (decided by S14)
+DEFAULT_EXPIRY = 24 * 3600          # a pending action waits a day, then it expires
 MAX_EXPIRY = 7 * 24 * 3600
 RUN_TIMEOUT = 60.0                  # seconds one execution may take before it counts as failed
 UNKNOWN_AFTER = 600                 # approved but no result after 10 minutes: shown as "outcome unknown"
@@ -178,7 +178,7 @@ def list_for_thread(client, workspace_id: str, conversation_id: str, me: str | N
     return [view(r, me) for r in reversed(rows)]
 
 
-# ------------------------------------------------------------------ proposing (the agent, S18)
+# ------------------------------------------------------------------ proposing (the agent)
 
 def _rpc(client, fn: str, params: dict):
     return client.rpc(fn, params).execute().data

@@ -1,10 +1,11 @@
-"""Feature 5.1: the generated guards of the connection framework's functions are current.
+"""The generated guards of the connection framework's functions are current.
 
 The bodies are created in kalmex_private by migration 20261026180000; their guards (the workspace and every row
-id, db/tools/function_guards.py, a "private" part) by 20261026180100. The S23 follow-up adds one more function
+id, db/tools/function_guards.py, a "private" part) by 20261026180100. One more function follows
 the same way (20261026210000, the role check a disconnect asks before the provider revoke, and its guard
-20261026210100), and S10 - GOOGLE-SCOPES-MERGE one more (20261207120000, a permission one service lost, server only,
-and its guard 20261207120100; S18.323 one more, 20261213020000 with its guard 20261213020100). Rebuilt from a database built up to each body migration, each guard migration must equal the
+20261026210100), one more (20261207120000, a permission one service lost, server only,
+and its guard 20261207120100) and one more (20261213020000 with its guard 20261213020100). Rebuilt
+from a database built up to each body migration, each guard migration must equal the
 file in the repository; and no connection function a person may call is left without the workspace guard.
 """
 import pytest
@@ -42,7 +43,7 @@ def test_every_connection_function_is_guarded_and_the_server_ones_are_server_onl
             join pg_namespace bn on bn.oid = b.pronamespace and bn.nspname = 'kalmex_private'
             where n.nspname = 'public' and p.proname like 'kalmex_connection%'""").fetchall()
     names = {r[0] for r in rows}
-    assert len(names) == 12, names       # S10 - GOOGLE-SCOPES-MERGE: kalmex_connection_scope_lost; S18.323: kalmex_connections_owner_look (both server only)
+    assert len(names) == 12, names       # server only: kalmex_connection_scope_lost, kalmex_connections_owner_look
     server = server_only_functions()
     for name, src, member, body_member in rows:
         assert 'kalmex_private.require_workspace_access' in src, name

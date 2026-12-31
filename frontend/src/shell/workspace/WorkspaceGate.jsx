@@ -1,4 +1,4 @@
-// The door between "signed in" and "inside a business" (build S06's gate, as kit screens). Before the
+// The door between "signed in" and "inside a business" (as kit screens). Before the
 // workspace screen renders, the business is known and set, so its first backend call already names it.
 // A person with no business names one here, on the orb page of the sign-in screens: a business only ever
 // comes from the sign-up form or from pressing Create (Google or Apple sign-up has no form, and it serves
@@ -113,7 +113,7 @@ export function WorkspaceGate({ children }) {
     )
   }
   if (status === 'onboarding') return <Onboarding />
-  // feature 1.11: two-step sign-in before the business opens
+  // Two-step sign-in before the business opens
   if (status === 'two-step-setup') return <TwoStepSetup />
   if (status === 'two-step-confirm') return <TwoStepConfirm />
   // another role: the screen is built again, so no part of it goes on with the rights it read before. What is being

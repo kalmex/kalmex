@@ -6,7 +6,7 @@ A timeout on our side AFTER the request went out (the model was silent too long,
 too long) is not retried either: the provider may still bill that attempt, so a
 silent model must not turn one question into three billed requests. Only a connection that never opened
 (ConnectTimeout, PoolTimeout) and the provider's own timeout answers (HTTP 408, 504) are retried, and a
-timeout only ONCE (session S10, feature 2.2: at most one retry, and only when nothing was billed).
+timeout only ONCE (at most one retry, and only when nothing was billed).
 A streamed answer is retried only before its first piece reached the caller; after that the caller
 gets StreamInterruptedError with the partial text instead, so nothing is ever shown twice.
 """

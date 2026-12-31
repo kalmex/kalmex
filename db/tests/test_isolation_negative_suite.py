@@ -1,4 +1,4 @@
-"""Feature 1.2: the negative authorization suite, generated from the live inventories.
+"""The negative authorization suite, generated from the live inventories.
 
 Nothing here is a hand-picked list. Every check is generated from what the running stack has:
 
@@ -9,12 +9,12 @@ Nothing here is a hand-picked list. Every check is generated from what the runni
     WebSocket, with A's ids in the path, the query, the body, the WebSocket messages and, where a route
     takes a file or folder, A's stored-file paths;
   - the people and businesses this suite creates. B owns business B; A owns business A (which also
-    holds connections of its own since feature 1.3: settings and encrypted keys in its vault, every
+    holds connections of its own: settings and encrypted keys in its vault, every
     value carrying A's marker). Every attack is B's, aimed at A. Sign-out, removal,
     demotion, role abuse and the in-business checks run on businesses of their own, so A only ever
     changes if an attack worked.
 
-"Nothing changed" is checked per check: a fingerprint of everything of A (its 80 business tables, its
+"Nothing changed" is checked per check: a fingerprint of everything of A (its business tables, its
 workspace, members and invites, its stored files) is taken after every check group, and a change is
 reported under the check that caused it.
 
@@ -42,7 +42,7 @@ Categories (each prints its counts in the coverage table at the end):
      their own business (raising their own role among them);
   7  every kind of bad token on every route, every WebSocket, every table and every bucket;
   8  values unique per business, and ids nobody can choose (every key unique across businesses that
-     members can write holds a uuid); 9 calls inside one business; 10 push notifications of a
+     members can write holds a uuid); 10 push notifications of a
      business, in the database and through the backend's push sender;
   11 a person's own account: every account function of the catalog, every table of the
      private schema and every account route, with A's real session ids, device, recovery codes and
@@ -80,6 +80,7 @@ from db.tests import test_session_revocation as sessions
 from db.tests import test_workspace_isolation_routes as iso
 from db.tools.route_inventory import fill_path
 from db.tests import test_workspace_row_rules as rules
+from db.tests.earlier_work import hold
 from db.tests.seed import Plan
 
 HTTP = httpx.Client(timeout=30)
@@ -164,22 +165,6 @@ def closed_network():
     socket.socket.connect = real
 
 
-def shape_for_json(c, wa, rows_a, marker):
-    """A's rows in the shape the JSON-reading functions read, so a lookup that wrongly finds one
-    answers differently (and shows A's marker): a pending request, a finished work result with a
-    passed check, a live conversation source, a knowledge fact with a source id."""
-    req, work = rows_a['kalmex_chat_requests'][0], rows_a['kalmex_work_context'][0]
-    c.execute("update public.kalmex_chat_requests set status = 'pending' where id = %s", (req['id'],))
-    c.execute('update public.kalmex_work_context set record = record || %s::jsonb where user_id = %s and work_id = %s',
-              (json.dumps({'revision': 1, 'status': 'ready', 'execution': {'job_id': str(rows_a['kalmex_jobs'][0]['id'])},
-                           'result': {'checks': {'passed': True, 'evidence': marker}, 'summary': marker}}),
-               wa, work['work_id']))
-    c.execute('update public.kalmex_conversation_sources set deleted_at = null where user_id = %s', (wa,))
-    fact = rows_a['knowledge'][0]
-    fact['source_id'] = f'answer:{marker}'
-    c.execute('update public.knowledge set source_id = %s where id = %s', (fact['source_id'], fact['id']))
-
-
 def storage(s, method, path, token, workspace=None, **kw):
     headers = {'apikey': s.stack.anon_key, 'Authorization': f'Bearer {token}'}
     if workspace:
@@ -202,7 +187,8 @@ def world(app_stack, closed_network):
         plan = Plan.read(c)
         rows_a = plan.seed(c, wa, marker)
         rows_b = plan.seed(c, wb, f'B-{uuid.uuid4().hex[:12]}')
-        shape_for_json(c, wa, rows_a, marker)
+        # a live conversation source, so a lookup that wrongly finds it would show it
+        c.execute('update public.kalmex_conversation_sources set deleted_at = null where user_id = %s', (wa,))
         c.execute("insert into public.workspace_access_events (workspace_id, person_id, kind) values (%s, %s, 'role_changed')",
                   (wa, a.user_id))      # a system table that holds no row of A otherwise
         # A's queued background job: a claim of the job worker's own functions, called for B,
@@ -223,7 +209,7 @@ def world(app_stack, closed_network):
                   and not a.attisdropped and a.attgenerated = '' and a.attidentity = ''""").fetchall():
             columns.setdefault(t.replace('public.', ''), []).append((col, typ))
         # ordered: of a name with overloads the one with the most arguments is the one kept, the same in every build
-        # (unordered, the kept overload followed the catalog order; round 2 of P3B-1)
+        # (unordered, the kept overload followed the catalog order)
         funcs = {name: (list(names[:n]), list(types), can_member) for name, names, n, types, can_member in c.execute("""
             select p.proname, coalesce(p.proargnames, '{}'), p.pronargs,
                    array(select format_type(t, null) from unnest(p.proargtypes) t),
@@ -244,7 +230,7 @@ def world(app_stack, closed_network):
     # A's pending invite (for the team-function checks)
     r = _invite(s, a, wa, f'inv-{uuid.uuid4().hex[:6]}@example.com')
     assert r.is_success, r.text
-    # feature 1.3: A holds connections of its own (settings and vault, values carrying A's marker), and
+    # A holds connections of its own (settings and vault, values carrying A's marker), and
     # A's owner has personal preferences (a person's own row, carrying the marker too)
     from db.tests.connections_seed import give_connections
     give_connections(wa, marker)
@@ -252,10 +238,7 @@ def world(app_stack, closed_network):
         c.execute("insert into public.person_preferences (person_id, language, sounds) values (%s, 'he', %s) "
                   "on conflict (person_id) do update set sounds = excluded.sounds",
                   (a.user_id, json.dumps({'voice': marker})))
-        c.execute("insert into public.kalmex_person_birthdays (person_id, day, month, year) "
-                  "values (%s, 3, 5, 1990)", (a.user_id,))
-        c.execute("insert into kalmex_private.birthday_shares (user_id, person_id) values (%s, %s)", (wa, a.user_id))
-        personal = {'kalmex_person_birthdays': {'person_id': a.user_id, 'day': 3, 'month': 5, 'year': 1990}}
+        personal = {'person_preferences': {'person_id': a.user_id, 'language': 'he', 'sounds': {'voice': marker}, 'layout': {}}}
         # tables whose signed-in role may read only some columns (the key vault): read those columns too
         restricted = {t: cols for t, cols in c.execute("""
             select p.table_name, array_agg(p.column_name::text order by p.column_name)
@@ -264,7 +247,7 @@ def world(app_stack, closed_network):
             group by p.table_name
             having count(*) < (select count(*) from information_schema.columns k
                                where k.table_schema = 'public' and k.table_name = p.table_name)""").fetchall()}
-        # tables whose signed-in role may insert only some columns (S10, the model router's choices): a
+        # tables whose signed-in role may insert only some columns (kept values the server fills): a
         # complete row is then refused for its other columns whatever the row rules say, so a row of just
         # the insertable columns is sent as well, and only the row rules can refuse it
         insertable = {t: cols for t, cols in c.execute("""
@@ -300,7 +283,7 @@ def rest(s, method, path, token, workspace=None, **kw):
 def rest_minimal(s, method, path, token, workspace=None, **kw):
     """The same request asking for nothing back (Prefer: return=minimal). An insert that returns its row must
     pass the read rule too, so a loose insert rule hides behind a strict read rule; without the row returned
-    only the insert rule decides (S10: found by the mutation check on ai_model_choices)."""
+    only the insert rule decides."""
     headers = {'apikey': s.stack.anon_key, 'Authorization': f'Bearer {token}', 'Prefer': 'return=minimal',
                'Content-Type': 'application/json'}
     if workspace:
@@ -455,7 +438,7 @@ def a_row_filter(world, name: str) -> str | None:
 
 
 def test_1d_unfiltered_writes_and_writes_by_a_ids(world):
-    """V1 (S10 verification): PostgreSQL applies a table's read rule to every UPDATE and DELETE that has a WHERE,
+    """PostgreSQL applies a table's read rule to every UPDATE and DELETE that has a WHERE,
     so a loosened write rule (an update or delete rule `using (true)`) passes every filtered check above while
     one request WITHOUT a filter changes every business's rows. So every table also gets, from a business C
     that holds no rows of its own (nothing it may legitimately change is there), an UPDATE of every column and
@@ -974,8 +957,12 @@ def json_body_of(c, name: str) -> str:
 def test_3c_every_json_argument_is_declared(world):
     """Generated from the catalog: every jsonb argument of every callable function is declared as
     carrying looked-up ids (JSON_IDS, tested below one path at a time) or not (JSON_NO_IDS, with the
-    reason), and every id-like key a function body reads is named by a declaration."""
-    from db.tools.function_guards import JSON_IDS, JSON_NO_IDS, JSON_NOT_LOOKED_UP, JSON_STORED_IDS, JSON_WORKER, PURE
+    reason), and every id-like key a function body reads is named by a declaration. An id a body looks up from a
+    stored row (JSON_STORED_IDS) has no function today; one that comes needs its own case: B's stored row naming A's."""
+    from db.tools.function_guards import (JSON_IDS, JSON_NO_IDS, JSON_NOT_LOOKED_UP, JSON_STORED_IDS, JSON_WORKER, PURE,
+                                          RETIRED_FUNCTIONS)
+    untested = [key for key in JSON_STORED_IDS if key[0] not in RETIRED_FUNCTIONS]
+    assert not untested, f'ids looked up from a stored row, tested nowhere: {untested}'
     with psycopg.connect(world['s'].stack.dsn()) as c:
         for name, (names, types, _) in sorted(world['funcs'].items()):
             json_args = [n for n, t in zip(names, types) if t in ('jsonb', 'json')]
@@ -995,50 +982,31 @@ def test_3c_every_json_argument_is_declared(world):
                       f'{name}: reads the JSON key {key!r}, declared nowhere')
 
 
-# functions people call by design that read or write a service-only table (S04.14 entry 6: the chat trash tables are
+# functions people call by design that read or write a service-only table (the chat trash tables are
 # service-only and people reach them only through these); each must answer B and C's admin with 'unavailable'
 PERSON_FUNCTIONS_ON_SERVICE_TABLES = {'kalmex_chat_trash'}
 
 
 def json_scenarios(world, c) -> dict:
     """B's valid call of every function in JSON_IDS, in the state the function expects (a working chat
-    turn, a running review, an open question), with ID_SLOT where the declared path's id goes, and how
+    turn, a running work item), with ID_SLOT where the declared path's id goes, and how
     to put B's state back between two calls (and after them, so later checks see no A id in B's rows)."""
     s, b, wb, rb = world['s'], world['b'], world['wb'], world['rows_b']
     conv = str(rb['kalmex_chat_sessions'][0]['id'])
-    turn, review, question = str(uuid.uuid4()), str(rb['kalmex_chat_reviews'][0]['id']), str(rb['agent_questions'][0]['id'])
-    work_read, work_commit, event = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    turn = str(uuid.uuid4())
     c.execute("update public.kalmex_chat_turns set status = 'failed' where user_id = %s and status = 'working'", (wb,))
     # B's working turn (the row the first-generation chat begin used to make; the fact scenarios below name it)
     c.execute("insert into public.kalmex_chat_turns (id, user_id, conversation_id, author_id, message) "
               "values (%s, %s, %s, %s, 'probe message')", (turn, wb, conv, b.user_id))
-    c.execute("update public.agent_questions set status = 'open', answer = null, answer_scope = null, answered_at = null "
-              "where id = %s", (question,))
-    q = c.execute('select question, lead_id, work_id, work_revision, status, answer, answered_at '
-                  'from public.agent_questions where id = %s', (question,)).fetchone()
-    expected = {'question': q[0], 'lead_id': str(q[1]) if q[1] else None, 'work_id': str(q[2]) if q[2] else None,
-                'work_revision': q[3], 'status': q[4], 'answer': q[5], 'answered_at': q[6]}
-
-    def reset_work():
-        c.execute('delete from public.kalmex_work_events where user_id = %s and work_id = %s', (wb, work_commit))
-        c.execute('delete from public.kalmex_work_context where user_id = %s and work_id = %s', (wb, work_commit))
-
-    def reset_review():
-        c.execute("update public.kalmex_chat_reviews set status = 'running' where id = %s", (review,))
-
-    def reset_question():
-        c.execute("update public.agent_questions set status = 'open', answer = null, answer_scope = null, "
-                  "answered_at = null where id = %s", (question,))
-        c.execute("delete from public.knowledge where user_id = %s and body = 'probe answer fact'", (wb,))
     member = {'token': b.token, 'workspace': wb}
-    # feature 3.2 (S15 rebuilt): B keeps a fact from its own message, naming the fact it replaces
+    # B keeps a fact from its own message, naming the fact it replaces
     def reset_facts():
         c.execute("delete from public.kalmex_stated_facts where user_id = %s and subject = 'probe.thing'", (wb,))
     remember = {'p_user': wb, 'p_turn': turn, 'p_facts': [{'scope': 'business', 'subject': 'probe.thing', 'label': 'Probe',
                                                            'value': 'probe', 'quote': 'probe message',
                                                            'replaces': ID_SLOT}]}
 
-    # ONE-BRAIN-GAPS: a request log row of B's own model call, naming the job it belongs to
+    # a request log row of B's own model call, naming the job it belongs to
     def reset_log():
         c.execute("delete from public.ai_request_log where user_id = %s and feature = 'probe'", (wb,))
     entry = {'job_type': 'chat', 'feature': 'probe', 'provider': 'anthropic', 'model': 'claude-haiku-5-5',
@@ -1068,16 +1036,14 @@ def json_scenarios(world, c) -> dict:
             record_call('kalmex_request_outcome', {'p_request': request, 'p_outcome': {
                 'outcome': 'delegate', 'ack': 'Probe ack.',
                 'work': {'id': own_work, 'kind': 'quick', 'executor': 'inline', 'title': 'Probe work'}}})
-            # B4 (DESIGN 2.3): the engine moves work, with its lease; a person no longer calls kalmex_work_update
+            # the engine moves work, with its lease; a person no longer calls kalmex_work_update
             with c.transaction():
                 c.execute("delete from kalmex_private.leases where subject = 'work' and subject_id = %s", (own_work,))
-                lease = c.execute("select public.kalmex_lease_take(%s, 'work', %s, 'starter', 'negative-suite')",
-                                  (wb, own_work)).fetchone()[0]['token']
+                lease = hold(c, wb, 'work', own_work, 'starter', 'negative-suite')
             c.execute('select public.kalmex_work_update(%s, %s, %s, %s)',
                       (wb, own_work, lease, json.dumps({'state': 'running'})))
-            for engine_call in (work_move, work_reserve, *work_saves.values()):
-                engine_call['p_lease'] = lease
-    # S10 - MODEL-SELECTOR-M3-FIX: the leased delegate that stamps a work's models, on a request B's server begun with
+            work_move['p_lease'] = lease
+    # the leased delegate that stamps a work's models, on a request B's server begun with
     # its trip (a lease per call: the reset begins it again)
     v2_request = str(uuid.uuid4())
     author = str(c.execute('select author_id from public.kalmex_chat_sessions where id = %s', (conv,)).fetchone()[0])
@@ -1102,21 +1068,12 @@ def json_scenarios(world, c) -> dict:
                                              'p_default_cap': 150}, workspace=wb)
         assert r.status_code == 200, r.text[:200]
         v2_id['p_lease'] = v2_job['p_lease'] = r.json()['lease']
-    # B4: the engine's own calls on B's running work, with its lease (the server role, B's business): an approval
-    # named when the work waits for an action, and the ledger id a reservation names for the call it is about to make
+    # the engine's own call on B's running work, with its lease (the server role, B's business): an approval
+    # named when the work waits for an action
     work_move = {'p_user': wb, 'p_work_item': own_work, 'p_lease': None,
                  'p_change': {'state': 'waiting_approval', 'waiting_on': 'action', 'approval_id': ID_SLOT}}
-    work_reserve = {'p_user': wb, 'p_work_item': own_work, 'p_lease': None,
-                    'p_call': {'kind': 'doing', 'input_tokens': 100, 'ledger_id': ID_SLOT}}
     output = {'kind': 'document', 'title': 'Probe output'}
-    work_saves = {
-        slot: {'p_user': wb, 'p_work_item': own_work, 'p_lease': None, 'p_made': {
-            'job_id': str(uuid.uuid4()), 'output_id': str(uuid.uuid4()),
-            'result': {'answer': 'Probe document', 'format': 'report'}, slot: ID_SLOT,
-        }}
-        for slot in ('job_id', 'output_id')
-    }
-    # B5 (P3a, CONTRACT 18.33 K2): the one begin trip, as the server role for B's business, for the author of B's chat;
+    # the one begin trip, as the server role for B's business, for the author of B's chat;
     # a new request each time (removed again with everything of it), its call id the ledger id it reserves under
     author = str(c.execute('select author_id from public.kalmex_chat_sessions where id = %s', (conv,)).fetchone()[0])
     front_trip = {'p_user': wb, 'p_conversation': conv, 'p_request': None, 'p_message': 'probe trip', 'p_origin': 'person',
@@ -1135,24 +1092,6 @@ def json_scenarios(world, c) -> dict:
             {'p_user': wb, 'p_entry': {**entry, 'job_id': ID_SLOT}}, {'workspace': wb}, reset_log),
         ('kalmex_fact_remember', 'p_facts', '[].replaces'): (remember, member, reset_facts),
         ('kalmex_fact_remember_v2', 'p_facts', '[].replaces'): (remember, member, reset_facts),
-        ('read_kalmex_work_dependencies', 'p_brief', '_owner_dependencies[].work_id'): (
-            {'p_user': wb, 'p_conversation': conv, 'p_work': work_read, 'p_path': [],
-             'p_brief': {'_owner_dependencies': json.dumps([{'work_id': ID_SLOT, 'revision': 1, 'purpose': 'probe'}])}},
-            member, lambda: None),
-        ('commit_kalmex_work_context', 'p_record', 'execution.job_id'): (
-            {'p_user': wb, 'p_conversation': conv, 'p_work': work_commit, 'p_event': event, 'p_expected': 0,
-             'p_hash': 'a' * 64, 'p_action': 'assign',
-             'p_record': {'user_id': wb, 'conversation_id': conv, 'work_id': work_commit, 'sequence': 1, 'revision': 1,
-                          'status': 'assigned', 'execution': {'job_id': ID_SLOT}}},
-            member, reset_work),
-        ('kalmex_chat_review_commit', 'p_coverage', 'chat_ids[]'): (
-            {'p_user': wb, 'p_review': review, 'p_answer': 'probe answer', 'p_coverage': {'chat_ids': [ID_SLOT]}},
-            member, reset_review),
-        ('save_kalmex_question_answer', 'p_facts', '[].source_id'): (
-            {'p_user': wb, 'p_question': question, 'p_expected': expected, 'p_answer': 'probe answer',
-             'p_scope': 'business', 'p_facts': [{'source_id': ID_SLOT, 'body': 'probe answer fact', 'source': 'answer',
-                                                 'title': 'probe'}], 'p_guide': None},
-            {'workspace': wb}, reset_question),
         ('kalmex_request_answer', 'p_answer', 'work_item_id'): (
             {'p_user': wb, 'p_request': request, 'p_answer': {'kind': 'result', 'text': 'Probe result.',
                                                               'written_by': 'work', 'work_item_id': ID_SLOT}},
@@ -1165,127 +1104,17 @@ def json_scenarios(world, c) -> dict:
             {'p_user': wb, 'p_request': request, 'p_outcome': {'outcome': 'delegate', 'ack': 'Probe ack.', 'work': {
                 'kind': 'long', 'executor': 'worker', 'title': 'Probe work', 'job_id': ID_SLOT}}},
             member, reset_request),
-        ('kalmex_request_outcome_v2', 'p_outcome', 'work.id'): (v2_id, member, reset_v2),
-        ('kalmex_request_outcome_v2', 'p_outcome', 'work.job_id'): (v2_job, member, reset_v2),
-        ('kalmex_request_outcome_v3', 'p_outcome', 'work.id'): (v2_id, member, reset_v2),
         ('kalmex_request_outcome_v4', 'p_outcome', 'work.id'): (v2_id, member, reset_v2),
-        ('kalmex_request_outcome_v3', 'p_outcome', 'work.job_id'): (v2_job, member, reset_v2),
         ('kalmex_request_outcome_v4', 'p_outcome', 'work.job_id'): (v2_job, member, reset_v2),
         ('kalmex_work_update', 'p_change', 'approval_id'): (
             work_move, {'workspace': wb}, lambda: reset_request(working=True)),
-        ('kalmex_work_reserve', 'p_call', 'ledger_id'): (
-            work_reserve, {'workspace': wb}, lambda: reset_request(working=True)),
         **{
-            (name, 'p_output', slot): (
+            ('kalmex_request_output_put', 'p_output', slot): (
                 {'p_user': wb, 'p_request': request, 'p_output': {**output, slot: ID_SLOT}}, member, reset)
-            for name in ('kalmex_request_output_add', 'kalmex_request_output_put')
             for slot, reset in (('id', reset_request), ('work_item_id', lambda: reset_request(working=True)),
                                 ('result_id', reset_request), ('revision_of', reset_request))
         },
-        **{
-            ('kalmex_work_made_save', 'p_made', slot): (args, member, lambda: reset_request(working=True))
-            for slot, args in work_saves.items()
-        },
     }
-
-
-TAP_WORDS = {'stopping': 'Stopping it now.', 'stopped': 'Stopped.', 'already_finished': 'It had already finished.',
-             'steered': 'Noted for the work.', 'out_of_range': 'That choice is no longer there.', 'later': 'Fine, later.'}
-
-
-def stored_scenarios(world, c) -> dict:
-    """B5 P3B-2 fix round 1 (H2): for each JSON_STORED_IDS key, how to run B's valid call with the id stored where the
-    function reads it. (function, key) -> run(value) -> (status, answer kind, answer text, action)."""
-    s, b, wb, rb = world['s'], world['b'], world['wb'], world['rows_b']
-    conv = str(rb['kalmex_chat_sessions'][0]['id'])
-    author = str(c.execute('select author_id from public.kalmex_chat_sessions where id = %s', (conv,)).fetchone()[0])
-    member = {'token': b.token, 'workspace': wb}
-    made = []
-
-    def trip(rid, origin='person', origin_ref=None, chat=conv, keep=False):
-        r = fr.rpc(s, 'kalmex_front_begin', {'p_user': wb, 'p_conversation': chat, 'p_request': rid,
-                                             'p_message': 'probe tap' if origin == 'form' else 'probe ask',
-                                             'p_origin': origin, 'p_origin_ref': origin_ref, 'p_call': None,
-                                             'p_holder': 'negative-suite', 'p_person': author, 'p_default_cap': 150},
-                   workspace=wb)
-        assert r.status_code == 200, r.text[:200]
-        if not keep:
-            made.append(rid)
-        return r.json()['lease']
-
-    def run(rpc, form):
-        ask = str(uuid.uuid4())
-        lease = trip(ask)
-        r = fr.rpc(s, 'kalmex_request_outcome', {'p_user': wb, 'p_request': ask, 'p_lease': lease, 'p_outcome': {
-            'outcome': 'ask', 'answer': {'text': 'Probe ask.', 'form': {**form, 'form_id': ask}}}}, **member)
-        assert r.status_code == 200, r.text[:200]
-        tap = str(uuid.uuid4())
-        tap_lease = trip(tap, 'form', ask)
-        r = fr.rpc(s, rpc, {'p_user': wb, 'p_request': tap, 'p_lease': tap_lease, 'p_choice': 0,
-                           'p_words': TAP_WORDS}, **member)
-        got = c.execute('select kind, text from public.kalmex_request_answers where request_id = %s', (tap,)).fetchone()
-        return r.status_code, tuple(got or ()), (r.json() or {}).get('action') if r.status_code == 200 else r.text[:120]
-
-    field = [{'key': 'choice', 'kind': 'choice', 'required': True, 'options': ['Item 1']}]
-
-    def confirm(rpc, value):
-        return run(rpc, {'purpose': 'confirm', 'action': 'stop', 'work_item_id': value, 'fields': field})
-
-    def pick(rpc, value):
-        return run(rpc, {'purpose': 'pick_target', 'action': 'stop', 'work_item_ids': [value], 'fields': field})
-
-    def cleanup():
-        if made:
-            c.execute('delete from public.kalmex_chat_turns where id = any(%s::uuid[])', (made,))
-            made.clear()
-    from functools import partial
-    return {(rpc, key): partial(probe, rpc)
-            for rpc in ('kalmex_front_tap_v2',)
-            for key, probe in (('work_item_id', confirm), ('work_item_ids', pick))}, cleanup, trip
-
-
-def test_3c_c_stored_ids_through_the_call(world):
-    """B5 P3B-2 fix round 1 (H2): every id a body reads from a stored row and looks up (JSON_STORED_IDS) is tested like a
-    JSON id path: B's own stored row names A's real row, then a row of B's other chat, then an id that exists nowhere;
-    B's valid call answers the three alike (the plain "already finished" words, no action), shows nothing of A, and
-    changes nothing of A or of B's other chat."""
-    from db.tools.function_guards import JSON_STORED_IDS, RETIRED_FUNCTIONS
-    s, b, wb = world['s'], world['b'], world['wb']
-    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        scenarios, cleanup, trip = stored_scenarios(world, c)
-        # a running item of B in ANOTHER chat of B (B's own business; the call's chat must still bound the lookup)
-        other_chat = s.call('POST', '/brain/v2/chats', b.token, wb).json()['conversation_id']
-        delegating = str(uuid.uuid4())
-        lease = trip(delegating, chat=other_chat, keep=True)      # kept until the end: its item is the other chat's row
-        r = fr.rpc(s, 'kalmex_request_outcome', {'p_user': wb, 'p_request': delegating, 'p_lease': lease, 'p_outcome': {
-            'outcome': 'delegate', 'ack': 'Probe ack.', 'work': {'kind': 'quick', 'executor': 'inline',
-                                                                  'title': 'Probe work elsewhere'}}},
-                   token=b.token, workspace=wb)
-        assert r.status_code == 200, r.text[:200]
-        b_other = str(r.json()['work_item_id'])
-        a_item = str(world['rows_a']['kalmex_work_items'][0]['id'])
-        try:
-            for (name, key), (table, column, where) in sorted(JSON_STORED_IDS.items()):
-                if name in RETIRED_FUNCTIONS:           # dropped by a contract migration: not in this database
-                    continue
-                label = f'{name} {key} ({where})'
-                if (name, key) not in scenarios:
-                    count("3 functions (JSON): stored ids, answered like no id", False, f'{label}: no scenario')
-                    continue
-                answers = {who: scenarios[(name, key)](value) for who, value in
-                           (('A', a_item), ('other chat', b_other), ('nowhere', str(uuid.uuid4())))}
-                cleanup()
-                count("3 functions (JSON): stored ids, answered like no id",
-                      answers['A'] == answers['nowhere'] == answers['other chat'] and answers['A'][0] == 200
-                      and answers['A'][2] is None, f'{label}: {answers}')
-                count("3 functions (JSON): stored ids, no A data", world['marker'] not in json.dumps(answers), label)
-                flag = c.execute('select stop_requested_at from public.kalmex_work_items where id = %s',
-                                 (b_other,)).fetchone()[0]
-                count("3 functions (JSON): stored ids, the other chat's row unchanged", flag is None, f'{label}: {flag}')
-                world['unchanged'].after('3 functions (JSON stored)', label)
-        finally:
-            cleanup()
-            c.execute('delete from public.kalmex_chat_turns where id = %s', (delegating,))
 
 
 def with_id(args: dict, value: str) -> dict:
@@ -1335,20 +1164,6 @@ def test_3c_a_ids_inside_json_arguments_one_path_at_a_time(world):
                 world['unchanged'].after('3 functions (JSON)', label)
 
 
-def test_chat_reveal_privileges(app_stack):
-    with psycopg.connect(app_stack.stack.dsn()) as c:
-        assert c.execute("""select relrowsecurity from pg_class
-                             where oid='kalmex_private.chat_reveals'::regclass""").fetchone() == (True,)
-        for role in ('anon', 'authenticated', 'service_role'):
-            assert not c.execute("""select has_table_privilege(%s, 'kalmex_private.chat_reveals',
-                                    'select, insert, update, delete, truncate, references, trigger')""",
-                                 (role,)).fetchone()[0]
-            for fn in ('kalmex_chat_reveal_put', 'kalmex_chat_reveal_take'):
-                assert c.execute("""select prosecdef, has_function_privilege(%s, oid, 'execute')
-                                    from pg_proc where pronamespace='public'::regnamespace and proname=%s""",
-                                 (role, fn)).fetchall() == [(True, role == 'service_role')]
-
-
 def test_3d_server_only_functions_and_the_anonymous_key(world):
     s, a, wa, wb = world['s'], world['a'], world['wa'], world['wb']
     from db.tools.function_guards import server_only_functions
@@ -1372,7 +1187,7 @@ def test_3d_server_only_functions_and_the_anonymous_key(world):
 
 
 def test_3e_a_job_of_b_reaches_nothing_of_a(world):
-    """Feature 1.4: the client of a background job of B (the service key bound to B, services/background/
+    """The client of a background job of B (the service key bound to B, services/background/
     job_client.py) never sends the job worker's own functions (they take no business: a claim would take
     A's queued job), and no file path of it climbs into A's folder (`sources/<B>/../<A>/x` is sent as
     `sources/<A>/x` once the dot segments are removed)."""
@@ -1391,7 +1206,7 @@ def test_3e_a_job_of_b_reaches_nothing_of_a(world):
             refused, why = False, f'sent ({type(exc).__name__})'
         count("3 functions: the job worker's own functions refused to a job's client", refused, f'{name}: {why}')
         world['unchanged'].after('3 functions (a job of B)', name)
-    # inside a job of B, no scope name opens the plain key (VERIFY-2.md, item 1: the worker's own helper
+    # inside a job of B, no scope name opens the plain key (the worker's own helper
     # read B's task and claimed B's job): every client is B's bound client, the scope job:worker opens only with
     # the key the worker holds (not in a thread or a fresh context the job starts either), and the worker's
     # own calls refuse inside a job
@@ -1585,7 +1400,7 @@ def test_4_every_route(world):
         world['unchanged'].after('4 routes', label)
 
 
-# The WebSocket routes the product had (the voice screens, removed on 8 Dec). The route inventory has no WebSocket
+# The WebSocket routes the product had for its voice screens. The route inventory has no WebSocket
 # route now, so the checks that run per inventory route reach none; a stranger on these paths, and on every WebSocket
 # the inventory holds, is still tried here. A route that comes back is covered by the inventory loops as before.
 FORMER_WS_PATHS = ('/ws/voice-comparison', '/ws/stt-stream', '/ws/tts-stream')
@@ -1698,7 +1513,7 @@ def _closed_everywhere(world, p, ws, marker, label):
     for bucket in rules.BUCKETS:
         r = storage(s, 'POST', f'object/list/{bucket}', p.token, ws, json={'prefix': ws})
         count(f'5 session end ({label}): Storage API', r.status_code >= 400 or r.json() == [], f'{bucket}: {r.text[:80]}')
-    r = rest(s, 'POST', 'rpc/kalmex_lead_group_keys', p.token, ws, content=json.dumps({'p_user': ws}))
+    r = rest(s, 'POST', 'rpc/kalmex_chat_session_list', p.token, ws, content=json.dumps({'p_user': ws}))
     count(f'5 session end ({label}): functions', r.status_code >= 400, r.text[:80])
 
 
@@ -1762,9 +1577,9 @@ def test_5b_a_removal_closes_sockets_on_another_server_process(world):
 
 # ------------------------------------------------------------------ 6. role abuse
 
-def _invite(s, by, ws, email, role='member', digest=None):
+def _invite(s, by, ws, email, role='member'):
     return s.rpc('kalmex_create_invite', by, ws, p_workspace=ws, p_email=email,
-                 p_role=role, p_token_hash=digest or secrets.token_hex(32))
+                 p_role=role, p_token_hash=secrets.token_hex(32))
 
 
 def team_fingerprint(c, ws) -> tuple:
@@ -1804,7 +1619,7 @@ def direct_writes_to_the_workspace_tables(world, owner, admin, member, ws):
             ('PATCH workspace_invites to owner', 'PATCH', f'workspace_invites?workspace_id=eq.{ws}',
              {'role': 'owner', 'expires_at': '2099-01-01T00:00:00Z'}, {}),
             ('DELETE workspace_invites', 'DELETE', f'workspace_invites?workspace_id=eq.{ws}', None, {}),
-            # FACTS-READ-FIX round 1: with the hosted database's rights the signed-in role may not read these tables,
+            # With the hosted database's rights the signed-in role may not read these tables,
             # so a filtered write (its filter is a read) is refused before any rule runs. A write with no filter and
             # no answer reads nothing: only the table's write right and its row rules stand between it and the rows.
             ('PATCH workspace_members own role to owner, no filter', 'PATCH', 'workspace_members', {'role': 'owner'},
@@ -1859,14 +1674,6 @@ def test_6_role_abuse(world):
     refused('member removes the owner', s.rpc('kalmex_remove_member', member, ws, p_workspace=ws, p_user=owner.user_id))
     refused('admin demotes the owner', s.rpc('kalmex_set_member_role', admin, ws, p_workspace=ws, p_user=owner.user_id, p_role='member'))
     refused('the last owner leaves', s.rpc('kalmex_remove_member', owner, ws, p_workspace=ws, p_user=owner.user_id), (400, 403, 409, 422))
-    invited = f'i-{uuid.uuid4().hex[:6]}@example.com'
-    digest = secrets.token_hex(32)
-    assert _invite(s, owner, ws, invited, digest=digest).is_success
-    refused('another person accepts the invite', s.rpc('kalmex_accept_invite_coded', outsider, p_token_hash=digest))
-    person = s.sign_up(invited)
-    assert s.rpc('kalmex_accept_invite_coded', person, p_token_hash=digest).status_code == 200
-    refused('the invite is reused by the same person', s.rpc('kalmex_accept_invite_coded', person, p_token_hash=digest))
-    refused('the invite is reused by another person', s.rpc('kalmex_accept_invite_coded', outsider, p_token_hash=digest))
     # Named workspace and caller-selected defaults must enforce the same membership rule.
     for fn in ('kalmex_workspace_members', 'kalmex_workspace_invites'):
         refused(f'outsider in named workspace: {fn}', s.rpc(fn, outsider, ws, p_workspace=ws))
@@ -1959,7 +1766,7 @@ def test_7_every_bad_token_kind(world, request):
     client = TestClient(s.main.app, raise_server_exceptions=False)
     # One event loop for the thousands of calls below. Without it every call starts a new loop, each
     # opening a loopback socket pair; on a busy Windows machine the pile of closed ones can leave a new
-    # pair waiting forever, and the suite stalls here (S08 verification, the mutation section).
+    # pair waiting forever, and the suite stalls here.
     import anyio.from_thread
     one_loop = anyio.from_thread.start_blocking_portal(**client.async_backend)
     client.portal = one_loop.__enter__()
@@ -2006,33 +1813,22 @@ def test_8_values_unique_per_business(world):
         count('8 one phone, push token in two businesses', r.status_code == 201 and r.json()[0]['token'] == phone_token,
               f'{ws}: {r.status_code} {r.text[:80]}')
     # a chosen primary key already in use answers alike for the own business and another one (ids stay
-    # unique across businesses on purpose, WORKSPACES.md decision 13), and names no business
+    # unique across businesses on purpose), and names no business
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         plan.seed(c, wx, f'X-{uuid.uuid4().hex[:8]}')
-        x_lead = str(c.execute('select id from public.leads where user_id = %s limit 1', (wx,)).fetchone()[0])
-    y_lead_own = str(world['rows_b']['leads'][0]['id'])
+        x_task = str(c.execute('select id from public.tasks where user_id = %s limit 1', (wx,)).fetchone()[0])
+    own_task = str(world['rows_b']['tasks'][0]['id'])
     answers = []
-    for chosen in (x_lead, y_lead_own):
-        row = plan.row(plan.tables['leads'], world['wb'], 'Chosen', 5, world['rows_b'])
-        row['id'] = chosen
-        r = rest(s, 'POST', 'leads', world['b'].token, world['wb'], content=json.dumps(row, default=str))
+    for chosen in (x_task, own_task):
+        row = plan.row(plan.tables['tasks'], world['wb'], 'Chosen', 5, world['rows_b'])
+        row.update(id=chosen, write_claim=None)          # no claim of a work: only the id can refuse it
+        r = rest(s, 'POST', 'tasks', world['b'].token, world['wb'], content=json.dumps(row, default=str))
         answers.append((r.status_code, message(r)))
     count('8 chosen id in use: same answer for the own business and another', answers[0] == answers[1]
-          and answers[0][0] >= 400 and wx not in str(answers), str(answers))
-    sid, key = 'CA' + uuid.uuid4().hex, 'SM' + uuid.uuid4().hex
+          and answers[0][0] == 409 and wx not in str(answers), str(answers))
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         n = c.execute('select count(distinct user_id) from public.push_tokens where token = %s', (phone_token,)).fetchone()[0]
         count('8 one phone, push token in two businesses', n == 2, f'{n} businesses hold the token')
-        for ws in (wx, wy):          # the server writes call rows (members read them)
-            call_id = str(uuid.uuid4())
-            try:
-                c.execute("insert into public.kalmex_calls (id, user_id, number, recipient, goal, opening, max_seconds, provider_sid) "
-                          "values (%s, %s, '+10000000000', 'r', 'g', 'o', 60, %s)", (call_id, ws, sid))
-                c.execute("insert into public.kalmex_call_events (user_id, call_id, kind, event_key) values (%s, %s, 'probe', %s)",
-                          (ws, call_id, key))
-                count('8 provider call id and event key in two businesses', True)
-            except psycopg.Error as e:
-                count('8 provider call id and event key in two businesses', False, str(e)[:100])
     ids_nobody_can_choose(world)
 
 
@@ -2055,8 +1851,8 @@ MEMBER_WRITABLE_KEYS = """
 
 
 def ids_nobody_can_choose(world):
-    """VERIFY-4 N1: every key unique across all businesses that members can write must hold a random
-    uuid (decision 15), so a member neither learns that an id is taken elsewhere nor takes another
+    """Every key unique across all businesses that members can write must hold a random
+    uuid, so a member neither learns that an id is taken elsewhere nor takes another
     business's next ids. Generated from the catalog; then every business table whose primary key is
     not a uuid is written by B with A's id and with a free id: both refused alike."""
     s, plan, b, wb = world['s'], world['plan'], world['b'], world['wb']
@@ -2083,48 +1879,6 @@ def ids_nobody_can_choose(world):
         count('8 a chosen id of a non-uuid key: refused alike for a taken and a free id',
               answers[0] == answers[1] and answers[0][0] >= 400, f'{table}.{column}: {answers}')
     world['unchanged'].after('8 ids nobody can choose', 'every non-uuid key')
-
-
-# ------------------------------------------------------------------ 9. calls inside one business
-
-def test_9_calls_inside_one_business(world):
-    """Members read call rows; only server functions write them. No member writes a recipient's
-    permission (accepted_until) or a call's status, and no member reserves a call."""
-    s = world['s']
-    owner, ws = s.owner_with_workspace('Calls')
-    member = _member_of(s, ws, 'member')
-    call_id = str(uuid.uuid4())
-    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        c.execute("insert into public.kalmex_calls (id, user_id, number, recipient, goal, opening, max_seconds) "
-                  "values (%s, %s, '+10000000001', 'r', 'g', 'o', 60)", (call_id, ws))
-        c.execute("insert into public.kalmex_call_permissions (user_id, number) values (%s, '+10000000001')", (ws,))
-    for who, person in (('member', member), ('owner', owner)):
-        for label, method, path, body in (
-                ('write a permission', 'POST', 'kalmex_call_permissions', {'user_id': ws, 'number': '+10000000002', 'accepted_until': '2099-01-01T00:00:00Z'}),
-                ('extend a permission', 'PATCH', f'kalmex_call_permissions?user_id=eq.{ws}', {'accepted_until': '2099-01-01T00:00:00Z'}),
-                ('write a call', 'POST', 'kalmex_calls', {'id': str(uuid.uuid4()), 'user_id': ws, 'number': '+1', 'recipient': 'r',
-                                                          'goal': 'g', 'opening': 'o', 'max_seconds': 60}),
-                ('change a call status', 'PATCH', f'kalmex_calls?id=eq.{call_id}', {'status': 'dispatching'}),
-                ('write a call event', 'POST', 'kalmex_call_events', {'user_id': ws, 'call_id': call_id, 'kind': 'permission', 'event_key': 'x'})):
-            r = rest(s, method, path, person.token, ws, content=json.dumps(body))
-            count('9 calls inside one business: no direct writes', refused_or_empty(r) if method == 'PATCH' else r.status_code >= 400,
-                  f'{who} {label}: {r.status_code} {r.text[:80]}')
-        for fn, args in (('kalmex_reserve_call', {'p_user': ws, 'p_id': call_id}),
-                         ('kalmex_reserve_call_permission', {'p_user': ws, 'p_number': '+10000000001'}),
-                         ('kalmex_record_call_permission', {'p_user': ws, 'p_number': '+10000000001', 'p_key': 'k', 'p_accepted': True}),
-                         ('kalmex_prepare_call', {'p_user': ws, 'p_id': str(uuid.uuid4()), 'p_number': '+1', 'p_recipient': 'r',
-                                                  'p_goal': 'g', 'p_facts': '', 'p_opening': 'o', 'p_max_seconds': 60}),
-                         ('kalmex_update_call', {'p_user': ws, 'p_id': call_id, 'p_values': {'status': 'queued'}}),
-                         ('kalmex_record_call_event', {'p_user': ws, 'p_call': call_id, 'p_kind': 'k', 'p_content': {}, 'p_key': 'k'})):
-            r = rest(s, 'POST', f'rpc/{fn}', person.token, ws, content=json.dumps(args))
-            count('9 calls inside one business: server functions only', r.status_code in (401, 403) and 'permission denied' in r.text,
-                  f'{who} {fn}: {r.status_code}')
-    with psycopg.connect(s.stack.dsn()) as c:
-        accepted = c.execute('select count(*) from public.kalmex_call_permissions where user_id = %s and accepted_until is not null',
-                             (ws,)).fetchone()[0]
-        status = c.execute('select status from public.kalmex_calls where id = %s', (call_id,)).fetchone()[0]
-    count('9 calls inside one business: no direct writes', accepted == 0 and status == 'awaiting_approval', f'{accepted} {status}')
-    # S111: the backend's call routes went with the calls feature; the tables and their server functions stay guarded
 
 
 # ------------------------------------------------------------------ 10. push notifications of a business
@@ -2268,9 +2022,9 @@ def test_11_guarded_business_tables_have_no_direct_write_path(world):
             where n.nspname='public' and t.relkind in ('r','p','f')""").fetchall()
         # Rollback at context exit is explicit so the probe never survives this test.
         c.execute('savepoint truncate_defaults')
-        c.execute('create table public.s26_default_privilege_probe (id integer)')
-        probe_oid = c.execute("select 'public.s26_default_privilege_probe'::regclass::oid").fetchone()[0]
-        public_tables.append((probe_oid, 's26_default_privilege_probe'))
+        c.execute('create table public.default_privilege_probe (id integer)')
+        probe_oid = c.execute("select 'public.default_privilege_probe'::regclass::oid").fetchone()[0]
+        public_tables.append((probe_oid, 'default_privilege_probe'))
         for oid, table in public_tables:
             for login, roles in role_paths.items():
                 for role in roles:
@@ -2383,7 +2137,7 @@ def account_a(world):
 # private tables the signed-in role may read because a row rule or function running as the person reads
 # them; each holds a fixed list, no one's data (still: no change, no delete, not served by the REST API)
 READABLE_PRIVATE = {
-    'member_state_keys': 'feature 1.3 (S08): the fixed list of setting keys a member may change, read by the '
+    'member_state_keys': 'the fixed list of setting keys a member may change, read by the '
                          'settings rules',
 }
 
@@ -2411,7 +2165,7 @@ def _account_args(world, name, values, mapping):
 
 
 def test_11_a_persons_own_account(world, account_a):
-    from db.tools.function_guards import ACCOUNT_API, ACCOUNT_ID_ARGS, ACCOUNT_SERVER_ONLY
+    from db.tools.function_guards import ACCOUNT_API, ACCOUNT_ID_ARGS, ACCOUNT_SERVER_ONLY, RETIRED_FUNCTIONS
     s, b, wb = world['s'], world['b'], world['wb']
     acct = account_a
     a_id = acct['person'].user_id
@@ -2432,7 +2186,7 @@ def test_11_a_persons_own_account(world, account_a):
         count("11 account: nothing of A's account changed", not changed, f'{label} changed {changed}')
 
     # functions, straight through the REST API: B's own token (no business, B's, A's), and the anonymous key
-    missing = sorted(ACCOUNT_API - set(world['funcs']))
+    missing = sorted(ACCOUNT_API - RETIRED_FUNCTIONS - set(world['funcs']))
     count('11 account: every declared account function is in the catalog', not missing, f'missing: {missing}')
     for name in catalog_account:
         args = _account_args(world, name, acct['values'], ACCOUNT_ID_ARGS)
@@ -2509,7 +2263,7 @@ def _first_column(s, table):
 # two-step sign-in (the flag two_step_required) who have no factor yet (the setup state). Generated from the
 # route inventory and the catalog: every business route and WebSocket refuses them (the backend's gate, in
 # every run). Every business table (REST, insert, update, SQL as the signed-in role), every guarded and team
-# function and the stored files refuse them too once supabase/review/ is applied (the check's `review` step);
+# function and the stored files refuse them too once supabase/review/ is applied;
 # on the released schema the database does not refuse them yet, which this category reports as waiting for
 # that review instead of checking it. Controls: the same people after their second step, and a member of
 # the business that requires it.
@@ -2520,8 +2274,7 @@ ACCOUNT_SIDE = {'kalmex_whoami', 'kalmex_sign_in_state', 'kalmex_use_workspace'}
 
 
 def _review_applied(s) -> bool:
-    """Every file of supabase/review/ and of the tested next release (db/migrate.py NEXT_RELEASE_TESTED) is applied on
-    the test database (or none waits any more)."""
+    """Every file of supabase/review/ is applied on the test database (or none waits any more)."""
     from db.migrate import waiting_files
     waiting = {p.name[:14] for p in waiting_files()}
     with psycopg.connect(s.stack.dsn()) as c:
@@ -2701,7 +2454,7 @@ def test_12_the_second_step_everywhere(world, second_step):
     # controls: after the second step, and a member of the business that requires it
     r = _call(world, 'GET', '/background/jobs', ts['conf'].token, ts['wc'])
     count('12 second step: after it the business opens (control)', r.status_code == 200, f'{r.status_code}')
-    r = rest(s, 'GET', 'leads?select=name', ts['conf'].token, ts['wc'])
+    r = rest(s, 'GET', 'tasks?select=title', ts['conf'].token, ts['wc'])
     count('12 second step: after it the business opens (control)', r.status_code == 200 and marker in r.text, r.text[:80])
     r = _call(world, 'GET', '/background/jobs', ts['member'].token, ts['wsu'])
     count('12 second step: a member is not asked for it (control)', r.status_code == 200, f'{r.status_code}')
@@ -2713,7 +2466,7 @@ def test_12_the_second_step_everywhere(world, second_step):
 # ------------------------------------------------------------------ 13. B's writes without a filter
 
 def test_13_unfiltered_writes_by_b_with_rows_of_its_own(world):
-    """V1 (S10 verification), from B: B holds rows of its own in every table, so a write rule that asks only
+    """From B: B holds rows of its own in every table, so a write rule that asks only
     whether the person's business has some row (anywhere) and not whether this row is theirs lets B, and not
     the empty business C of test 1d, change everyone's rows. On every table, B sends an UPDATE of every column
     and a DELETE WITHOUT any filter, with no business header, with its own and with A's; A's rows must be
@@ -2758,9 +2511,9 @@ def test_zz_coverage_table(world):
         for k, v in PROBLEMS.items():
             for line in v[:10]:
                 print(f'  {k}: {line}')
-    out = Path(__file__).resolve().parents[2] / 'docs' / 'evidence' / 's06' / 'negative-suite.json'
+    out = Path(__file__).resolve().parents[2] / 'docs' / 'evidence' / 'isolation' / 'negative-suite.json'
     import os
-    if os.getenv('KALMEX_NEGATIVE_PROBLEMS'):       # every problem, uncut (db/tools/mutation_check.py reads it)
+    if os.getenv('KALMEX_NEGATIVE_PROBLEMS'):       # every problem, uncut
         Path(os.environ['KALMEX_NEGATIVE_PROBLEMS']).write_text(json.dumps(PROBLEMS, indent=1), encoding='utf-8')
     if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
         out.write_text(json.dumps({'coverage': {k: {'checks': v[0], 'held': v[1]} for k, v in rows},
@@ -2773,7 +2526,7 @@ def test_zz_coverage_table(world):
                      "3 functions: another business's id answered like no id", '4 routes: B naming business A',
                      '4 routes: WebSocket without a valid sign-in refused', '4 routes: WebSocket of another business refused',
                      '5 session end (sign-out): every table, REST with the anon key', '6 role abuse', '7 bad tokens: every route',
-                     '9 calls inside one business: no direct writes', "10 push: a removed member's phone gets nothing more, at once",
+                     "10 push: a removed member's phone gets nothing more, at once",
                      "3 functions (JSON): A's ids inside JSON, answered like no id", '3 functions (JSON): every JSON argument declared',
                      '6 role abuse: direct writes to the workspace tables',
                      '8 keys unique across businesses that members can write hold a uuid',

@@ -62,19 +62,8 @@
 /docs/EXTENDING.md -export-ignore
 /docs/ARCHITECTURE.md -export-ignore
 /docs/self-host -export-ignore
-# The chat and live-line contracts, and the list of what a forget must reach, that the tests read.
-/docs/evidence -export-ignore
-/docs/evidence/* export-ignore
-/docs/evidence/b5 -export-ignore
-/docs/evidence/b5/* export-ignore
-/docs/evidence/b5/frames.schema.json -export-ignore
-/docs/evidence/b5/frames.fixtures.json -export-ignore
-/docs/evidence/forget-f3 -export-ignore
-/docs/evidence/forget-f3/* export-ignore
-/docs/evidence/forget-f3/READER_COLUMNS.json -export-ignore
-/docs/evidence/live -export-ignore
-/docs/evidence/live/* export-ignore
-/docs/evidence/live/frames.schema.json -export-ignore
+# The contracts of the chat and of the live line, and the list of what a forget must reach: the tests read them.
+/docs/contracts -export-ignore
 
 # The check command and what it calls. Guards that only serve the maintainers' own process stay private.
 /tools -export-ignore
@@ -101,7 +90,7 @@
 /tools/locale -export-ignore
 /tools/journeys -export-ignore
 /tools/journeys/* export-ignore
-/tools/journeys/b5_front_fake.py -export-ignore
+/tools/journeys/chat_front_fake.py -export-ignore
 # Small tools that tests of the product run.
 /tools/journeys/seed_usage.py -export-ignore
 /tools/logs -export-ignore
@@ -119,12 +108,12 @@
 /db/tests/test_schema_parity.py export-ignore
 # Tests of the maintainers' own release, acceptance and review tools, or of their internal design records.
 /db/tests/test_acceptance_rights.py export-ignore
-/db/tests/test_b5_p5_r1_walk_db.py export-ignore
+/db/tests/test_call_born_whole_walk_db.py export-ignore
 /db/tests/test_fact_trail_guard.py export-ignore
 /db/tests/test_migration_baseline.py export-ignore
 /db/tests/test_migration_guard.py export-ignore
 /db/tests/test_registry_work_one_path.py export-ignore
-/db/tests/test_work_life_s1_fix2_guard.py export-ignore
+/db/tests/test_state_words_guard.py export-ignore
 # The hosted voice worker log wrapper is unused by self-host Compose.
 /backend/voice_worker/safe_logs.py export-ignore
 # The clean-machine inventory comparison and its table classes run from the maintainers' checkout.
@@ -142,15 +131,16 @@
 /frontend/middleware.test.mjs export-ignore
 /frontend/src/hud/orb/particleParity.test.mjs export-ignore
 /frontend/src/hud/orb/streamParity.test.mjs export-ignore
-/frontend/src/hud/chat2/p4a.table.test.mjs export-ignore
+/frontend/src/hud/chat2/conversation.table.test.mjs export-ignore
 /frontend/src/hud/chat2/outgoing.table.test.mjs export-ignore
 /frontend/kit-reference.config.mjs export-ignore
 /frontend/kit-reference-tests export-ignore
+/frontend/e2e/speed.e2e.mjs export-ignore
 /packages/kalmex-ui/.gitattributes export-ignore
 # Pages and scripts that only the maintainers' own screenshot and audit tools open.
 /frontend/chat-checking-test.html export-ignore
 /frontend/chat-dropped-test.html export-ignore
-/frontend/chat2-p3b-test.html export-ignore
+/frontend/chat2-taps-test.html export-ignore
 /frontend/results-view-test.html export-ignore
 /frontend/kit-vite.config.mjs export-ignore
 /frontend/scripts/kit-baseline.mjs export-ignore
@@ -165,8 +155,8 @@
 # tests themselves ship with the web app.
 /db/tests/test_live_reader_probe.py export-ignore
 /db/tests/test_region_offset_probe.py export-ignore
-/db/tests/test_work_handoff_s3_probe.py export-ignore
-/db/tests/test_work_life_s1_probe.py export-ignore
+/db/tests/test_one_round_probe.py export-ignore
+/db/tests/test_work_life_probe.py export-ignore
 /db/tests/test_work_screen_probe.py export-ignore
 /db/tests/region_browser_probe.py export-ignore
 /db/tests/acceptance_controls.py export-ignore
@@ -178,6 +168,9 @@
 /db/tests/test_money_overrun_stop_db.py export-ignore
 # Compares with a release from before the first public one.
 /db/tools/list_audit.py export-ignore
+/db/tools/plain_words.json export-ignore
+/db/tests/seed_earlier.py export-ignore
+/db/tools/names_that_left.json export-ignore
 
 # Generated dependencies, caches, local installation data and credentials stay private.
 .git export-ignore
@@ -201,7 +194,7 @@ backups export-ignore
 /backend/tests/test_truth_ladder.py export-ignore
 /backend/tests/test_registry_runner.py export-ignore
 /backend/tests/test_registry_guard.py export-ignore
-/backend/tests/test_registry_slice4.py export-ignore
+/backend/tests/test_registry_every_table_placed.py export-ignore
 /backend/tests/test_old_code_guard.py export-ignore
 /backend/tests/test_residue_brain_paths.py export-ignore
 /backend/tests/test_residue_context_terms.py export-ignore
@@ -212,7 +205,7 @@ backups export-ignore
 /backend/tests/test_sealed_model_text.py export-ignore
 /backend/tests/test_site_gate.py export-ignore
 /backend/tests/test_no_tests_in_production.py export-ignore
-/backend/tests/test_business_read_fix2.py export-ignore
+/backend/tests/test_business_read_resumed_runs.py export-ignore
 /backend/tests/test_facts_check_runner.py export-ignore
 /backend/tests/test_model_catalogue.py export-ignore
 

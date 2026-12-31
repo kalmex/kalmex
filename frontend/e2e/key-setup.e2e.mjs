@@ -1,9 +1,9 @@
-// S10.33 (ANY-PROVIDER): the key setup screen, the AI line on the main screen, "Add a key" in the chat's refusal, the waiting
-// message sent once, two tabs, and the talk-only guide's answer. Against scripts/selfhost-standin.mjs, never a real AI.
+// The key setup screen, the AI line on the main screen, "Add a key" in the chat's refusal, the waiting
+// message sent once, two tabs, and an own model switched off and on. Against scripts/selfhost-standin.mjs, never a real AI.
 import { test, expect } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 
-const PICS = process.env.SH_PICS || '../../../checks/any-provider/pics'
+const PICS = process.env.SH_PICS || './test-results/pics'
 const SIZES = { 1440: [1440, 900], 1024: [1024, 768], 390: [390, 844] }
 mkdirSync(PICS, { recursive: true })
 let n = 0
@@ -42,7 +42,7 @@ test.describe('the key setup of a self-hosted business', () => {
       await page.screenshot({ path: `${PICS}/e2e-setup-empty-${w}.png` })
     }
     await page.setViewportSize({ width: 1440, height: 900 })
-    // every page after the first has a way back to it (owner, 27 Dec: "how do i get to the first page")
+    // every page after the first has a way back to it
     await page.locator('[data-provider=google]').click()
     await expect(page.getByLabel('API key')).toBeFocused()
     await page.getByTestId('setup-back').click()

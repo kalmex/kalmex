@@ -1,4 +1,4 @@
-"""The unit a reply is held in: a whole sentence or a whole list item (CONTRACT 6.3, B2 part A fix round 2).
+"""The unit a reply is held in: a whole sentence or a whole list item.
 
     from services.agent.evidence import sentences
     spans = sentences.units(text, 'en')              # [(start, end), ...]: joined they give back the text exactly

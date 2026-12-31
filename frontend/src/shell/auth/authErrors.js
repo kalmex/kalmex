@@ -4,7 +4,7 @@
 export const AUTH_ERRORS = Object.freeze([
   'wrong_password', 'email_not_confirmed', 'link_expired', 'offline', 'service_down', 'weak_password',
   'invalid_email', 'rate_limited', 'mail_limited', 'mail_failed', 'session_missing', 'not_configured', 'unknown',
-  // feature 1.11: two-step sign-in, passkeys, Google and Apple, leaked passwords
+  // Two-step sign-in, passkeys, Google and Apple, leaked passwords
   'wrong_code', 'code_expired', 'code_locked', 'passkey_failed', 'two_step_needed', 'leaked_password', 'provider_failed'
 ])
 

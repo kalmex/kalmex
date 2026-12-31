@@ -1,4 +1,4 @@
-// S18.332 ALWAYS-ALLOW: the card's third choice. The backend decides whether a card offers it (the kind's own field,
+// The card's third choice. The backend decides whether a card offers it (the kind's own field,
 // never after outside text) and sends it with the card; the screen only draws it for an owner or admin, and sends it as
 // part of the one decision. Its lines come from the translation file.
 import test from 'node:test'

@@ -1,8 +1,8 @@
-"""FACTS-READ-FIX (13 Nov 2026): the backend never reads, with a person's own token, a table the hosted database does
+"""The backend never reads, with a person's own token, a table the hosted database does
 not let the signed-in role read.
 
 On the hosted database the signed-in role holds no SELECT on workspace_members and workspaces (only REFERENCES and
-TRIGGER; db/live/staging-grants-2026-11-13.json). Two reads of the backend asked them directly with the person's
+TRIGGER). Two reads of the backend asked them directly with the person's
 token and fell back silently on staging:
 
   the fact store's viewer   outside a request's principal, the role of the person came from workspace_members: an
@@ -14,11 +14,11 @@ person's token; for a server's client (a background job's, no signed-in person) 
 client (get_supabase() outside a request: the job's bound client), never with the client handed in and never while a
 person's request is served. The fakes below refuse the table to a person's token as staging does (42501).
 
-The whole backend is read too (db/tools/person_reads.py, fix round 1): no read with a client that may be a person's of
-a table the signed-in role may not read under staging's rights (the export, db/live/staging-grants-*.json). The
-metrics of 13 Nov (team.members, business.current) were such reads, of a table named in a table of sources.
+The whole backend is read too (db/tools/person_reads.py): no read with a client that may be a person's of
+a table the signed-in role may not read under staging's rights (as exported from it). A
+read of a table named in a table of sources (team.members, business.current) counts too.
 
-Planted mistakes (db/tools/mutation_check.py): FRF-5, FRF-6, FRF-8 to FRF-11.
+Planted mistakes prove that each rule can fail.
 """
 from __future__ import annotations
 
@@ -219,7 +219,7 @@ def _scan_planted(tmp_path, source):
 
 
 def test_a_read_in_the_workers_own_client_branch_is_proven_and_a_persons_client_calling_it_is_not(tmp_path):
-    """SEC-7: the scan decides from the code's own client test. A read that runs only where the client is
+    """The scan decides from the code's own client test. A read that runs only where the client is
     the worker's WorkspaceBoundClient (an `if isinstance(...)` body, an early return on `not` that test, a function
     that is only that test) is the server's. The same read with the test removed (the planted fault: a person's
     client reaches it) is a finding, and so is a test on another name or a client assigned again after the test."""
@@ -253,7 +253,7 @@ def test_a_read_in_the_workers_own_client_branch_is_proven_and_a_persons_client_
 
 
 def test_the_dispatchers_demand_probe_refuses_a_persons_request():
-    """SEC-7: workspaces_with_due_chats reads kalmex_chat_trash across businesses for the dispatcher. Inside a
+    """Workspaces_with_due_chats reads kalmex_chat_trash across businesses for the dispatcher. Inside a
     person's request it raises before any read, so the scan's proof (`if in_request(): raise` before get_supabase())
     is a fact at run time, not a comment."""
     import asyncio
@@ -267,7 +267,7 @@ def test_the_dispatchers_demand_probe_refuses_a_persons_request():
 
 
 def test_the_no_request_proof_follows_a_client_held_in_a_name(tmp_path):
-    """SEC-7: `db = get_supabase()` after `if in_request(): raise` is the server's; the same read without the
+    """`db = get_supabase()` after `if in_request(): raise` is the server's; the same read without the
     refusal, or with the refusal after the read, is a finding."""
     head = ['from services.supabase_client import get_supabase, in_request']
     read = "    return db.table('workspace_members').select('role').execute()"

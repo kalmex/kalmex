@@ -1,4 +1,4 @@
-"""Go/no-go test 5, offline: no added delay and no key leak.
+"""No added delay and no key leak.
 
 A canary key is used on every path of all three providers (answers, streams, each failure kind) with all
 logging at DEBUG; the canary must appear nowhere: not in logs, error texts, tracebacks or reprs. The added

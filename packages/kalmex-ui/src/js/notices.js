@@ -8,7 +8,7 @@ function framedBox(className, attrs) {
   box.className = `k ${className}`;
   for (const [k, v] of Object.entries(attrs)) box.setAttribute(k, v);
   // a notice layer of the page (the toast, the captions): the kit's own frame over the page, there before anyone acts
-  // (S28 - CHAT-EXCHANGE-WINDOW fix 2: the chat's browser test reads this mark, never the class)
+  // (the chat's browser test reads this mark, never the class)
   box.setAttribute("data-k-overlay", "notice");
   const inner = document.createElement("div");
   inner.className = "k-in";

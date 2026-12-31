@@ -27,12 +27,12 @@
   width: 100vw;
   height: 100vh;
   overflow: visible;
-  font: 400 16px/1.5 var(--font-body);   /* the current product's page inherits line-height 1.5 from its base styles */
+  font: 400 16px/1.5 var(--font-body);   /* the base of the HUD; the kit's parts bring their own */
   color: var(--k-hud-text);
   -webkit-font-smoothing: antialiased;
 }
 /* The HUD's base reaches the HUD's own elements only: the kit's parts placed inside it (the chat's result
-   cards, wrapped in .hud-kit, feature 4.1) keep exactly the kit's look, as on any kit page.*/
+   cards, wrapped in .hud-kit) keep exactly the kit's look, as on any kit page.*/
 .hud-root :not(:where(.hud-kit, .hud-kit *)), .hud-root :not(:where(.hud-kit, .hud-kit *))::before,
 .hud-root :not(:where(.hud-kit, .hud-kit *))::after { box-sizing: border-box; border-width: 0; border-style: solid; border-color: currentColor; }
 .hud-root button:not(:where(.hud-kit *)), .hud-root input:not(:where(.hud-kit *)), .hud-root textarea:not(:where(.hud-kit *)) {
@@ -47,7 +47,7 @@
 .hud-root :not(:where(.hud-kit *))::placeholder { color: var(--k-hud-placeholder); opacity: 1; }
 
 /* the chat's result cards: items under each other keep the kit's row gap (--k-gap-row, the
-   owner's rule 1: frames never touch); the margins of two cards that follow each other fold into one*/
+   Frames never touch); the margins of two cards that follow each other fold into one*/
 .hud-card-slot { margin-block: var(--k-gap-row); }
 
 /* in the place of the person's picture: Kalmex began this exchange (a background job ended) */
@@ -166,7 +166,7 @@
    leaves free: clear of the lamp, the orb, the status bar, the wake toolbar, the corner controls and the
    captions, which show at the lower start corner and, with the person's words, at the side a third of the
    way down). Windows stack in it, so they never cover each other. In chat mode the docked orb sits there
-   and an open work center covers it, as the current product's work panel does. The column is not inside
+   and an open work center covers it. The column is not inside
    .hud-root: none of the HUD's own base font or resets above reach the kit's parts. */
 .hud-windows {
   position: fixed; z-index: 50; inset-inline-end: 24px; top: 56px;
@@ -268,7 +268,7 @@
   100% { transform: translateX(168px) translateY(0);   opacity: 1; }
 }
 
-/* The phone (feedback item 16): a slim top bar inside the safe area; the chat fills the rest. */
+/* The phone: a slim top bar inside the safe area; the chat fills the rest. */
 :root { --hud-phone-top: calc(56px + env(safe-area-inset-top, 0px)); }
 .hud-root.hud-phone { height: 100dvh; overflow: hidden; }
 .hud-phone:has(> .hud-phone-bar) {
@@ -312,7 +312,7 @@
    room for the model's name and Send */
 @media (max-width: 899px) { .hud-root .hud-mode-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 
-/* The chat's panel on a computer (ChatScreen.jsx, S28 - CHAT-PANEL-NARROW). Its room is what the HUD's fixed parts
+/* The chat's panel on a computer (ChatScreen.jsx). Its room is what the HUD's fixed parts
    leave it: the lamp's tile column on the start side (--hud-lamp-clear), the docked orb ring with its word above on
    the end side, and the bottom corner controls below on the end side. On a wide screen it stands between the lamp's
    column and the orb: 40% from the end (as the original), and never under the ring's word, whose line may be as wide

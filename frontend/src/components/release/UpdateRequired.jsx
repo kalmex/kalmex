@@ -10,8 +10,6 @@ import { useMemo } from 'react'
 import { Data, Page, Section, Panel, Lead, Note, Button, Chip, Cluster, StageBackground, useKitFrames } from '../../lib/kit'
 import { languageCandidates, pickLanguage, updateWords } from './updateWords'
 
-export { updateWords } from './updateWords'
-
 export default function UpdateRequired({ answer = {}, onUpdate, lang: forced }) {
   const lang = useMemo(() => forced || pickLanguage(languageCandidates()), [forced])
   const words = updateWords(answer, lang)

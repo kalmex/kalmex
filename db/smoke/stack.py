@@ -24,7 +24,7 @@ auth.refresh_tokens, auth.one_time_tokens):
     /storage/v1/object ...                     upload, download, list, move and remove, run as the
                                                caller on storage.objects (the storage row rules decide)
 
-Feature 1.11 adds what account security needs, with Supabase Auth's request and response
+For account security it also has, with Supabase Auth's request and response
 shapes (the web app's own auth-js client talks to it unchanged):
 
     POST   /auth/v1/factors                    enrol a two-step factor: totp (a secret and its
@@ -126,7 +126,7 @@ class Stack:
         self.jwt = jwt
         self.providers = tuple(p for p in providers if p in PROVIDERS)
         self.leaked_check, self.hooks, self.redirect_pattern = leaked_check, hooks, redirect_pattern
-        # the auth service's hooks, as a deployment has them (S87 - SECURITY-LAND, the password count modes):
+        # the auth service's hooks, as a deployment has them (the password count modes):
         # hooks = the password and two-step verification hooks (Team, Enterprise, self-hosted GoTrue);
         # token_hook = the custom access token hook (every plan), run on every token made for a new session
         self.token_hook = token_hook
@@ -167,7 +167,7 @@ class Stack:
                 'KALMEX_OPERATOR_ID': 'local-test-operator',
                 'SUPABASE_SERVICE_ROLE_KEY': self.service_key, 'SUPABASE_JWT_SECRET': self.secret,
                 'KALMEX_MAIL_CAPTURE_DIR': str(self.mail_dir / 'backend'),
-                # feature 1.3: the key vault's master key of this throwaway stack (never a real one)
+                # the key vault's master key of this throwaway stack (never a real one)
                 'KALMEX_VAULT_KEYS': self.vault_keys}
 
     @property
@@ -983,7 +983,7 @@ class Stack:
             mime = request.headers.get('content-type', '')
             if mime.startswith('multipart/form-data'):
                 # the Supabase client (storage3) sends the file as the form part "file" with its own type, as
-                # Supabase Storage reads it (S87 - SECURITY-LAND: the app's real upload path, not only raw bodies)
+                # Supabase Storage reads it (the app's real upload path, not only raw bodies)
                 part = (await request.form()).get('file')
                 data, mime = (await part.read(), part.content_type or '') if part is not None else (b'', '')
             else:

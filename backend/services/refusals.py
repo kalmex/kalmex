@@ -1,4 +1,4 @@
-"""The one shape of every refusal a route sends: a code, never words (lines and rules slice 1, fix round 2).
+"""The one shape of every refusal a route sends: a code, never words.
 
 A person reads a refusal only as the line the screen draws for its code (frontend/src/shell/backend/refusal.js and
 refusalKeys.json). So an error body carries `code` (and `detail`, the same code, for API clients that read detail)

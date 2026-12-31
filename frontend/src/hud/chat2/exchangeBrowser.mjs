@@ -1,5 +1,4 @@
 // Only a saved document has its own frame inside an answer, proven on the drawn page in a real browser.
-//
 // Every case of exchangeCaseFakes.mjs (the cases carry every kind of answer part the data contract names; exchange.test.mjs
 // fails on a kind with none) is drawn on the real chat screen (test-fixtures/chat-exchange.test.jsx: ChatScreen.jsx with
 // its own runtime and stream reader, the kit, the HUD's styles) at 1366x768,
@@ -12,7 +11,7 @@
 //   kit's; the face of a control (the control, or the kit's inner span of one) and a state mark of one line, the
 //   element itself only; a list item, only the bullet the kit draws before it), on an element of that role's kind (the
 //   composer sits under the windows, never in one, so it needs no role);
-// - the answers to a question stand as one list with one thin border (owner, 27 Dec 2026: never a row of equal buttons): a group
+// - the answers to a question stand as one list with one thin border (never a row of equal buttons): a group
 //   with a name that holds controls and nothing else may have it, and no ground, shadow or outline;
 // - the transcript around the windows (a late result's notice between them, a status line) is checked the same way;
 // - a window inside a window fails;
@@ -21,7 +20,6 @@
 //   checked the same way (the overlay's own frame is what the kit marks `data-k-overlay`; anything else in it is
 //   checked, and a portal the kit did not draw is checked whole).
 // The box test opens both views in the same browser.
-//
 import { createServer } from 'vite'
 import { chromium } from '@playwright/test'
 import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
@@ -323,7 +321,7 @@ export async function boxesDrawn() {
 // ------------------------------------------------------------------ the size guard
 
 // the sizes people use, beside the sizes found in the page: the phone (390), a tablet (768), a small laptop (1024) and
-// the computer (1366), the owner's test widths; every width is drawn at a short height (a phone on its side) and a tall
+// the computer (1366), the widths of real windows; every width is drawn at a short height (a phone on its side) and a tall
 // one (a phone or a tablet upright below 768px wide, the owner's 768 from it); and a short laptop screen
 export const COMMON_WIDTHS = [390, 768, 1024, 1366]
 export const SHORT = 390
@@ -332,8 +330,8 @@ export const COMMON_SIZES = [{ width: 1366, height: 600 }, { width: 1024, height
 // the sweep that finds the switches no stylesheet names: every SWEEP px over each axis's range, then to the pixel
 const SWEEP = 32
 const RANGE = { width: [320, 1920], height: [320, 1200] }
-// S28 - CHAT-PANEL-NARROW fix 2: the sweep covers the plane, not four lines. Each layout (the HUD and the phone page) is
-// swept across the whole width at each of these heights (a phone on its side, a short laptop, the owner's 768, a tall
+// The sweep covers the plane, not four lines. Each layout (the HUD and the phone page) is
+// swept across the whole width at each of these heights (a phone on its side, a short laptop, a 768 screen, a tall
 // phone or tablet) and across the whole height at each common width; then, for every switch found on either axis, along
 // the other axis at both of its sides, again until no new side appears (a switch that holds only where width and height
 // meet, as a short laptop window, is crossed by the first lines and then found on both its edges).
@@ -427,9 +425,10 @@ async function sweepCase({ page, show, resize, readStyles, take = args => page.e
   return found
 }
 
-/** S28 - CHAT-PANEL-NARROW fix 2: one case, on its layout, swept over the plane: along the width at every height of
+/** One case, on its layout, swept over the plane: along the width at every height of
  *  SWEEP_HEIGHTS and along the height at every width of SWEEP_WIDTHS, then along the other axis at both sides of every
- *  switch found, until no new side appears. Returns the switches found and the corners where a width switch and a height
+ *  switch found, until no new side appears. Returns the switches found and the corners where a width switch and a
+ *  height
  *  switch found on a line through it meet (drawn on both sides of both edges), and `over` when the lines ran out. */
 export async function sweepPlane(session, c, phone, containerRules) {
   const lines = new Map()
@@ -637,7 +636,7 @@ export async function* sizeSweep({ group, only = ONLY, signal } = {}) {
 
 // ------------------------------------------------------------------ a layout switch keeps what the person is doing
 
-/** S28 - CHAT-PANEL-NARROW fix 2 (check 2, M3): the fixture page drawn as the app draws its workspace (the phone page or
+/** The fixture page drawn as the app draws its workspace (the phone page or
  *  the HUD by PHONE, asked live, each its own screen and runtime, under the chat's one store, chatKeep.js). The person
  *  reads above the newest line, types words without sending them, and opens the report; then, again with the model
  *  menu open instead of the report, the window crosses every edge of the phone switch on both axes, to the other side

@@ -1,4 +1,4 @@
-"""Where a business's own model card may send requests (feature 2.6, S10b fix round 1: no SSRF).
+"""Where a business's own model card may send requests (no SSRF).
 
 A card's endpoint is checked when the card is added, before every call and before every test run:
 
@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 SELF_HOST_SETTING = 'KALMEX_SELF_HOSTED_LOCAL_MODELS'
-DOCKER_HOST = 'host.docker.internal'     # Docker's name for the host computer (S118, self-hosted local models only)
+DOCKER_HOST = 'host.docker.internal'     # Docker's name for the host computer (self-hosted local models only)
 METADATA_NAMES = frozenset({'metadata', 'metadata.google.internal', 'metadata.goog', 'instance-data',
                             'instance-data.ec2.internal'})
 SHARED = ipaddress.ip_network('100.64.0.0/10')
@@ -179,7 +179,7 @@ def resolve(url: str, *, local_card: bool = False, resolver=None) -> Target:
     """Check the address and pick the checked address a call connects to. Raises UnsafeUrl.
 
     A model on the business's own machine (local_card: the Models window's Local model block and the smart
-    router's local cards, S118) is only for a self-hosted install, and every address its host resolves to must be
+    router's local cards) is only for a self-hosted install, and every address its host resolves to must be
     loopback or private: a public address is refused (code public)."""
     if local_card and not self_hosted():
         raise UnsafeUrl('not_self_hosted', 'a model on your own machine works only on a self-hosted Kalmex '

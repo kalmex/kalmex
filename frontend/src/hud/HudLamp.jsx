@@ -68,7 +68,7 @@ function AmbientWidgets({ name, formats, connected, notice }) {
   )
 }
 
-/** The AI line of the Overview panel (S10.33 E3): what is wrong with the AI, in words, with the one button that fixes it.*/
+/** The AI line of the Overview panel: what is wrong with the AI, in words, with the one button that fixes it.*/
 export function AiLine({ notice }) {
   return (
     <div data-testid="ai-line" data-ai-state={notice.state} role="status"

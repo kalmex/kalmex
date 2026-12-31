@@ -2,7 +2,7 @@
 a flag straight through the REST API; only the service key can.
 
 On the shared app stack (db/tests/appstack.py: every migration, real PostgREST behind the Supabase Auth
-stand-in, the real backend with feature 1.2's gate):
+stand-in, the real backend with the sign-in gate):
   - as the service role: create, change, roll out and delete flags and groups; every change is logged;
     a switch can only name a workspace that exists, and deleting the workspace removes it;
   - as a signed-in member (their own token and active workspace) and as the anonymous key: every read,

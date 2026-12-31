@@ -1,4 +1,4 @@
-"""Feature 2.2 after S10 - MODEL-SELECTOR-M3: the router sends the model its caller resolved and logs it,
+"""The router sends the model its caller resolved and logs it,
 against the real backend, PostgREST and a migration-built database (db/tests/appstack.py), with a fake provider in
 place of the outside APIs (db/tests/ai_router_fakes.py: each provider answers in its own shape; the model lists are
 the recorded answers of tools/self_host/offline/model_lists). Which model runs is the one setting's
@@ -12,7 +12,7 @@ the recorded answers of tools/self_host/offline/model_lists). Which model runs i
 6  the daily model list: all three providers read and stored, the picker shows each provider's current models;
    then one new and one retired model: the new one appears (marked new until it has a price), the retired one is
    marked and can no longer run (the one reader skips it);
-7  the old job type routes are gone (A1 of design Part 9: 404 or 405).
+7  the old job type routes are gone (404 or 405).
 Test 5 (isolation) is db/tests/test_ai_router_isolation.py.
 """
 from __future__ import annotations
@@ -179,7 +179,7 @@ def test_6_daily_model_list_new_and_retired(biz):
 
 
 def test_7_the_old_job_type_routes_are_gone(biz):
-    """A1 of design Part 9: the old router's routes no longer exist (404 or 405), whoever asks."""
+    """The old router's routes no longer exist (404 or 405), whoever asks."""
     s, owner, ws = biz['s'], biz['owner'], biz['ws']
     for method, path, body in (('PUT', '/ai/job-types/chat', {'model': 'claude-haiku-5-5'}),
                                ('DELETE', '/ai/job-types/chat', None), ('POST', '/ai/job-types/chat/notice-seen', None),
@@ -191,7 +191,7 @@ def test_7_the_old_job_type_routes_are_gone(biz):
 
 @pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
 def test_function_guards_part_4_is_current(new_db):
-    """Part 4 of db/tools/function_guards.py (after S13's chat part): the router's three server-only
+    """Part 4 of db/tools/function_guards.py (after the chat part): the router's three server-only
     functions get new public guards (their bodies are in kalmex_private), rebuilt from a database built up
     to the router migration."""
     from db import migrate
@@ -218,7 +218,7 @@ def _silent_client(seconds=5.0):
 
 
 def test_a_request_that_wants_one_answer_still_honours_the_thinking_limit(biz):
-    """Follow-up item 3: a caller that wants one finished answer still gets it streamed, so a model that goes
+    """A caller that wants one finished answer still gets it streamed, so a model that goes
     silent is given up after thinking_timeout (not after the whole attempt limit), once, and the request is logged
     (may be billed, not repeated)."""
     import asyncio
@@ -252,7 +252,7 @@ def test_a_request_that_wants_one_answer_still_honours_the_thinking_limit(biz):
 
 
 def test_a_cancelled_request_is_logged_with_what_it_may_cost(biz):
-    """Follow-up item 3: the caller goes away while the model is working: the request went out, so it leaves a
+    """The caller goes away while the model is working: the request went out, so it leaves a
     log row (failed, cancelled, estimated cost) and the cancel goes on."""
     import asyncio
     from services.ai import router

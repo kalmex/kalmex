@@ -185,12 +185,6 @@ def _envelope(text: str):
     return part[1] if part is not None else None
 
 
-def tool_of(text: str) -> str:
-    """The tool whose result a text is (its envelope's `source_tool`), or ''."""
-    data = _envelope(text)
-    return str(data.get('source_tool') or '') if isinstance(data, dict) else ''
-
-
 def source_word(tool: str) -> str:
     """The words a read's receipt names its source with (tools.py ToolSpec.source), else the tool's own name."""
     try:
@@ -349,46 +343,6 @@ def _read_prices(lines, by_id) -> list[dict]:
     return kept
 
 
-def prior_prices(rows, skip: str, table) -> list[dict]:
-    """Mark amounts from a stored source with this chat's figure IDs."""
-    from services.agent import figures
-
-    out, seen = [], set()
-    for row in reversed(rows):
-        if str(row['id']) == skip:
-            continue
-        answer = row.get('answer') or {}
-        origin = of(answer.get('notes')) if answer.get('text') else None
-        prices = (origin or {}).get('page_prices')
-        if not isinstance(prices, list):
-            continue
-        for price in prices[:PRICE_SOURCES]:
-            if not isinstance(price, dict) or not isinstance(price.get('figure'), str):
-                continue
-            url = _source_address(price)
-            key = url, price['figure']
-            if url is None or key in seen:
-                continue
-            figure = figures.mark_words(price['figure'], table, letter='w', escape=True,
-                                        origin={'source': 'page_price', 'request': str(row['id']), 'url': url,
-                                                'checked_at': str(price.get('checked_at') or '')[:40]})
-            ref = figures.REF.fullmatch(figure)
-            if ref is None:
-                continue
-            source = {'figure': figure, 'url': url,
-                      'claim': str(price.get('claim') or '')[:LINE_CHARS],
-                      'title': str(price.get('title') or '')[:LABEL_FIELD_CHARS],
-                      'checked_at': str(price.get('checked_at') or '')[:40]}
-            if len(json.dumps([*out, source], ensure_ascii=False).encode('utf-8')) <= PRICE_SOURCE_BYTES:
-                out.append(source)
-                seen.add(key)
-            else:
-                table.figures.pop(ref[1], None)
-            if len(out) == PRICE_SOURCES:
-                return out
-    return out
-
-
 def _day_read(stamp: str, tz: str | None) -> str:
     """The day a page was read, on the business's own calendar, as the screen writes a date ('' when unknown)."""
     from types import SimpleNamespace
@@ -501,8 +455,8 @@ def for_reader(notes) -> tuple[list[str], list[str]]:
     return lines, left
 
 
-# ------------------------------------------------------------------ lines that quote outside text (S18 -
-# GMAIL-ANSWER-SCOPE round 2, part B): Kalmex's own answer reaches the next call as its own turn; each of its lines
+# ------------------------------------------------------------------ lines that quote outside text:
+# Kalmex's own answer reaches the next call as its own turn; each of its lines
 # that quotes text from outside the business (a mail's words, a page's text, a work's answer, a line of an earlier
 # answer that quoted one) stays outside content there, so an instruction planted outside and quoted in an answer keeps
 # its data label on every later turn. Fail closed twice: the record names the lines that quote NO outside text, so a

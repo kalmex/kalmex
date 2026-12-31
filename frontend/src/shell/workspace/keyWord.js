@@ -1,4 +1,4 @@
-// The word of a provider's key (S10.33 point 8g), pure.
+// The word of a provider's key, pure.
 
 /** The look of each word: the kit's chip state. */
 export const KEY_LOOK = { notSet: 'info', testing: 'needs', ok: 'done', rejected: 'failed', no_credit: 'failed', not_allowed: 'failed', unreachable: 'paused', untested: 'paused' }

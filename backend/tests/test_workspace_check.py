@@ -1,4 +1,4 @@
-"""S114: offline outcomes, bounded waits, safe output and workspace routing."""
+"""Offline outcomes, bounded waits, safe output and workspace routing."""
 import asyncio
 import hashlib
 import json
@@ -87,7 +87,7 @@ def test_whole_run_is_bounded_and_never_closes_unchecked(monkeypatch, state):
             return super().__getattribute__(name)
     start = time.monotonic()
     result = asyncio.run(sc.run('business-a', sources=Unhealthy()))
-    assert time.monotonic() - start < 1, 'S114 checks must run concurrently'
+    assert time.monotonic() - start < 1, 'the checks must run concurrently'
     assert len(result['results']) == len(sc.CORE) + 1
     assert result['verdict'] == 'fault'
     assert all(r['state'] != 'pass' for r in result['results'])

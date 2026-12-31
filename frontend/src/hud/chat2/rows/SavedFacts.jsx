@@ -1,4 +1,4 @@
-// S18.387: the line under an answer for every fact Kalmex kept or corrected in that turn ("Saved: Age 33, replaces 32") and its
+// The line under an answer for every fact Kalmex kept or corrected in that turn ("Saved: Age 33, replaces 32") and its
 // Undo. The words of the line and its state come from the stored note of the answer (the server's `fact.saved`) and from
 // the fact store (GET .../facts: saved, undone or changed, and whether this person may change that fact); nothing is
 // decided in the browser. A press asks the server, which answers what the store holds now (twice is the same answer).

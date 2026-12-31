@@ -16,13 +16,13 @@ refuses an import of `service_client`, `service_scope` or `bound_job` and a call
     settings_region(client, ws)                                the business's Region and basics (the business context)
     settings_permissions(client, ws, 'one')                    What Kalmex may do: the pause and a mode per kind of action
 
-A slip's result (`one`, `list`, `total`, `group`) is the registry's result shape (DESIGN 3.6) without its envelope
+A slip's result (`one`, `list`, `total`, `group`) is the registry's result shape without its envelope
 (services/registry/look.py adds item, op, asked, as_of and limits): `recorded` false with `why` (none, unavailable,
 open) is never a figure, never 0.
 
-Settled and open, one rule for every read (S18 - REGISTRY-SLICE-1-FIX, M1): a charge reserved and not settled yet
+Settled and open, one rule for every read : a charge reserved and not settled yet
 has no amount. A figure (`value_usd`, `cost_usd`, `total_usd`) is summed from settled charges only, and is there only
-when at least one charge under it is settled; `count` is the number of those settled charges (S18.326: a figure and the
+when at least one charge under it is settled; `count` is the number of those settled charges (a figure and the
 count beside it describe the same charges, so the Usage page's count and an answer's agree); the open ones are counted
 beside it as `open` (per group and per part too). The open charge of the very request being answered (`own_request`,
 known by the turn's request id, never by "the newest one") is neither counted nor reported as open: an answer never
@@ -30,7 +30,7 @@ names its own question as an unexplained open call. A request, period or selecti
 no figure, never 0. The lookup, the price mark of a reply, its route and the truth check all get that from here. The screen views (`summary`, `period`, `rows`) return what their routes returned before
 the registry existed, byte for byte (db/tests/test_registry_costs_rights.py, the before and after test).
 
-Rights (DESIGN 3.7, Part 6 item 7): a total without a filter, or by feature, comes from the database's period
+Rights: a total without a filter, or by feature, comes from the database's period
 function, which gives owners and admins the business's figures and a member their readable sum: the Usage window's
 own rule. Any other filter or group is summed from the rows the caller can read (`scope` readable).
 """
@@ -407,7 +407,7 @@ def costs_charges(client, workspace_id: str, op: str, *, request: str | None = N
 
 def costs_cap(client, workspace_id: str, op: str = 'one') -> dict:
     """The month cap of the business (kalmex_spend_caps through the summary function: every member reads the cap and
-    whether it is reached), with this month's spend linked from its home item, costs.charges (one home, DESIGN 2.3)."""
+    whether it is reached), with this month's spend linked from its home item, costs.charges (one home)."""
     from services.usage import ledger
     if op != 'one':
         raise ValueError(f'costs.cap has no operation {op}')
@@ -736,9 +736,8 @@ def actions_done(client, workspace_id: str, op: str, *, who=None, person: str | 
     raise ValueError(f'actions.done has no operation {op}')
 
 
-# ------------------------------------------------------------------ results.results and chats.chats (2.20 part 2)
-#
-# Private data (each person's chats are private, S13): both reads are the History screen's own functions
+# ------------------------------------------------------------------ results.results and chats.chats
+# Private data (each person's chats are private): both reads are the History screen's own functions
 # (services/chat_history.py: list_results, result, list_threads), called with the caller's own client, so the row
 # rules of kalmex_result_list (a security-invoker view over kalmex_chat_results) and of kalmex_chat_page decide what
 # exists for the asker. A place (`of`) counts only rows the asker may read, so a gap never shows that a private row
@@ -783,13 +782,13 @@ def _scan(page, *, when: str, texts=(), bounds=None, words=None, place: int | No
           deadline: float | None = None) -> dict:
     """Every row the asker may read, newest first, read page by page through the screen's own read (`page(offset)` ->
     (rows, next offset or None)), each with its `place` (1 = newest) among ALL of them: the filter runs here over the
-    whole store, never over a window (CHECK-P2 M-1). It stops at the end, at the period's start (rows are newest
+    whole store, never over a window. It stops at the end, at the period's start (rows are newest
     first), at the `place` asked for, or after SCAN_MAX rows; `all` says whether every row was looked at, so a miss
     in a cut search is said as cut, never as nothing recorded."""
     import time
     kept, offset, n, slowest = [], 0, 0, 0.0
     while offset is not None and n < SCAN_MAX:
-        # out of the lookup's time (CHECK-P2-FIX M-2): what was read is the answer; the next page must fit in what is
+        # out of the lookup's time: what was read is the answer; the next page must fit in what is
         # left with room for the shaping, judged by the slowest page so far
         if deadline is not None and n and time.monotonic() + max(SCAN_MARGIN, 1.5 * slowest) > deadline:
             break
@@ -973,7 +972,7 @@ def team_members(client, workspace_id: str, op: str, *, filter: dict | None = No
             'rows': out, 'omitted': len(kept) + len(invited) - len(out)}
 
 
-# ------------------------------------------------------------------ business.profile (2.20 part 1)
+# ------------------------------------------------------------------ business.profile
 
 PROFILE_GROUPS = ('services', 'customers', 'tone')
 SERVICE_FIELDS = ('name', 'description', 'duration_minutes', 'job_time', 'job_unit')
@@ -1018,7 +1017,7 @@ def business_profile(client, workspace_id: str, op: str = 'one') -> dict:
     (GET /business/profile, op 'screen': the row as stored, every group over the empty defaults) and a
     `look business.profile one` read the same row.
 
-    A service's price (2.20 part 1b) is given as the Business profile shows it, formatted in the service's own
+    A service's price is given as the Business profile shows it, formatted in the service's own
     currency, else the business's, by the one money formatter (locale_format.fmt_money), with its unit; the field is declared `words`, so its
     amount reaches the model only as a reference written by code (figures.mark_look: the one rule for every amount from
     stored data). A business whose currency was never set gets no price (`priced: true` says one exists; the window
@@ -1048,14 +1047,14 @@ def business_profile(client, workspace_id: str, op: str = 'one') -> dict:
     return {'recorded': True, 'row': {**got, 'updated_at': row.get('updated_at')}}
 
 
-# ------------------------------------------------------------------ business.facts (2.20 part 4)
+# ------------------------------------------------------------------ business.facts
 
 FACT_STATUSES = ('active', 'unconfirmed')
 PERSON_SOURCES = ('chat', 'screen')      # source_kind: what the person said or typed (not pasted, not reported)
 
 
 def _fact_words(r: dict) -> dict:
-    """Whose words a fact holds (CHECK-P4 L3): the label and value of a fact kept from chat were written by the model
+    """Whose words a fact holds: the label and value of a fact kept from chat were written by the model
     (only the quote is the person's), so they are `model`; `said` is the person's own words: the quote of a fact they
     stated, or the value they typed themselves in the Facts window; `quoted` is text they pasted or a detail told
     second-hand (outside)."""
@@ -1114,11 +1113,11 @@ REGION_COLUMNS = ('timezone', 'currency', 'language', 'country', 'week_start')
 
 
 def settings_region(client, workspace_id: str, op: str = 'one') -> dict:
-    """The ONE read of the business's Region and basics (settings.region, S18 - BUSINESS-READ-DESIGN 3.1): the row of
+    """The ONE read of the business's Region and basics (settings.region): the row of
     workspace_settings, read with the caller's own client (the person's token in a request: every member reads their
     business's row by its row rules; the job's bound client in work), parsed by workspace_settings.from_row (the one
     parser). `saved`: a row exists; `raw`: the Region columns as stored (an empty column is a fact never set, which the
-    business context says, never its default). Shown, not asked (registry design 2.6): no `look` slip reads it; the
+    business context says, never its default). Shown, not asked: no `look` slip reads it; the
     business context (services/business_context.py) is its live reader."""
     from services import workspace_settings
     if op != 'one':
@@ -1232,7 +1231,7 @@ PERMISSION_COLUMNS = 'modes,paused,paused_at,updated_at'
 
 
 def settings_models(client, workspace_id: str, op: str = 'one', *, chat: str | None = None) -> dict:
-    """The ONE read of the model setting (settings.models, S10 - MODEL-SELECTOR-M2, design 5.4 "Asked in chat"): for
+    """The ONE read of the model setting (settings.models): for
     each kind of work whose setting a runtime reader honours now (its `models.<kind>` key is live in the registry's
     `settings`), the model a request of the caller in this chat runs on, resolved by the one reader the request itself
     uses (services/ai/selection.resolve) with the caller's own client, so "which model answers this chat?" is answered
@@ -1243,7 +1242,7 @@ def settings_models(client, workspace_id: str, op: str = 'one', *, chat: str | N
         raise ValueError(f'settings.models has no operation {op}')
     out = [selection.describe(selection.resolve(kind, client=client, workspace=str(workspace_id), chat=chat))
            for kind in honoured_model_kinds()]
-    # S10 - MODEL-SELECTOR-M5: the mover's notices the caller has not closed (their own; the business default's for
+    # the mover's notices the caller has not closed (their own; the business default's for
     # the managers, the row rules of kalmex_model_moves): which retired model was moved off, of which kind and level
     from services.ai import catalog, model_view
     moved = [{'kind': n.get('kind'), 'level': n.get('level'), 'model': n.get('model'),
@@ -1255,21 +1254,21 @@ def settings_models(client, workspace_id: str, op: str = 'one', *, chat: str | N
 def honoured_model_kinds() -> list[str]:
     """The kinds of work whose model setting a runtime reader honours now: their `models.<kind>` key is live in the
     registry's `settings`. The one rule for the conversation's answer (settings_models) and for the screens (GET
-    /models offers a choice only for these, S10 - MODEL-SELECTOR-M4)."""
+    /models offers a choice only for these)."""
     from services.registry import look
     keys = (look.registry().get('settings') or {}).get('keys') or {}
     return [k.removeprefix('models.') for k, v in keys.items() if k.startswith('models.') and v.get('status') == 'live']
 
 
 def settings_permissions(client, workspace_id: str, op: str = 'one') -> dict:
-    """The ONE read of What Kalmex may do (settings.permissions, registry design 3.4): the business's row of
+    """The ONE read of What Kalmex may do (settings.permissions): the business's row of
     kalmex_agent_settings, read with the caller's own client (every member reads their business's row by its row
     rules), its modes over the defaults of each kind of action (services/agent/kinds.py, the one rule of what a kind
     may be set to). The window's route (GET /agent/settings, through services/agent/autonomy.py `settings`) and a
     `look settings.permissions one` read the same, so "is Kalmex paused?" is answered with the state the window shows.
     A business that never changed a setting has no row: it runs with the defaults, not paused (recorded, never "no
     record": the defaults are what the work engine reads). The work engine reads the same pause through
-    autonomy.is_paused, which also counts the older background switch and fails closed (DESIGN Part 4 slice 3)."""
+    autonomy.is_paused, which also counts the older background switch and fails closed."""
     from services.agent import kinds
     if op != 'one':
         raise ValueError(f'settings.permissions has no operation {op}')
@@ -1283,7 +1282,6 @@ def settings_permissions(client, workspace_id: str, op: str = 'one') -> dict:
 
 # ------------------------------------------------------------------ prices.outside
 
-PRICE_WHAT = ('ai_model', 'service')
 
 
 def _price_leaves(node, path: tuple, skip: tuple):

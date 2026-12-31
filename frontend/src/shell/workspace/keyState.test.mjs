@@ -1,4 +1,4 @@
-// S10.33 point 8g: a key is green only when a real call worked.
+// A key is green only when a real call worked.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { keyWord, KEY_LOOK } from './keyWord.js'

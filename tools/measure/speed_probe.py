@@ -9,7 +9,7 @@ BARS = catalog.bars(KIND)
 
 
 def measures(candidate: dict, report: dict, evidence: str) -> dict:
-    """The figures of one candidate as the catalogue keeps them (catalogue/measured.json, design 3.1): the first token,
+    """The figures of one candidate as the catalogue keeps them (catalogue/measured.json): the first token,
     the first visible word on answers, the decision (right of total), committed, notes shown, lookups, USD and the
     token mix per reply, with its date, effort, phases and the evidence file. The 22 Nov run's figures for Claude
     Sonnet 5.5 are this function of its report."""

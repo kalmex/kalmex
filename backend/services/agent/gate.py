@@ -1,8 +1,5 @@
 """The names of an outward chat action: its approval prefix, the hash of exactly its content, the payload of its approval
 card and the check for an earlier attempt that was not confirmed.
-
-The older agent runtime's `Gate` class (every tool call of the agent passed it) was removed in S18.330: nothing in the
-shipped backend built one. It stays retrievable at the tag `dead-code-before-cut`.
 """
 from __future__ import annotations
 
@@ -14,17 +11,6 @@ APPROVAL_PREFIX = 'agent.'
 def content_hash(tool: str, content: dict) -> str:
     """The name of exactly this action (services/agent/receipts.py `action_hash`: every receipt keeps it)."""
     return receipts_mod.action_hash(tool, content)
-
-
-def approval_payload(tool: str, content: dict, *, repeats: dict | None = None,
-                     recipients: list | None = None) -> dict:
-    """What an approval card keeps. `repeats`: the earlier receipt of exactly this action whose
-    result was not confirmed (its id and its key); the approved repeat is carried out with that receipt's key, so a
-    provider that takes an idempotency key does it once. `recipients`: the card's recipient list (services/agent/
-    card_recipients.py): each value exactly as the action sends it, with where the person's words have it."""
-    return {'tool': tool, 'content': content, 'content_hash': content_hash(tool, content),
-            **({'repeats': repeats} if repeats else {}),
-            **({'recipients': recipients} if recipients else {})}
 
 
 def unconfirmed_before(earlier) -> dict:

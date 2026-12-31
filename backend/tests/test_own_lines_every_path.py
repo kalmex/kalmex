@@ -1,4 +1,4 @@
-"""S18.339 part 2: every line Kalmex adds to an answer is marked as its own, on every path that adds one.
+"""Every line Kalmex adds to an answer is marked as its own, on every path that adds one.
 
 Why it failed: the chat's own draft path joined its lines about the draft to the text
 with no mark (only the work's answer marked them), so the next turn handed them back to the model as its own words.

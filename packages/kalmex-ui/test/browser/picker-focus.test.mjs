@@ -153,7 +153,7 @@ for (const [width, height] of sizes) for (const reducedMotion of motions) {
   }
 }
 
-// Round 3: a mouse or pen opening moves the focus inside exactly as a keyboard opening does (Search, else the
+// A mouse or pen opening moves the focus inside exactly as a keyboard opening does (Search, else the
 // current row), so a click and then typing searches. A touch opening never focuses a text field (no on-screen
 // keyboard) but still moves the focus inside: the current row, or the panel itself. No opening leaves the
 // focus on the page body.

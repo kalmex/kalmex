@@ -1,15 +1,15 @@
-"""S123 - LIVE-L2 (live channel design 2.5 to 2.7): the live line and the watcher, without a database.
+"""The live line and the watcher, without a database.
 
 The cases against a real database, PostgREST and two backend processes are in db/tests/test_live_channel.py and
 db/tests/test_live_channel_rights.py (the backend's own test world is offline, tests/offline_world.py). Here:
 
-  - the frames: only ready, note, reset, again, closed and the keepalive comment, each in the contract
-    ; a note frame has exactly type, seq, kind, ref and chat (acceptance 2)
+  - the frames: only ready, note, reset, again, closed and the keepalive comment, each with the fields the contract
+    has; a note frame has exactly type, seq, kind, ref and chat
   - fold: one frame per (kind, ref), the newest number kept; catch-up: replay above the cursor, reset for a cursor below
-    the oldest kept, a note the person can no longer read, or above the newest (acceptance 3)
-  - the keepalive runs on a fixed timer that wakes never move; a line that is not woken makes no read (acceptance 4)
+    the oldest kept, a note the person can no longer read, or above the newest
+  - the keepalive runs on a fixed timer that wakes never move; a line that is not woken makes no read
   - the watcher: one read a tick whatever the number of lines, a line is woken only by its own person's mark
-  - revoke ends the line with closed and nothing after it (acceptance 5); the ninth line of one person is refused (9)
+  - revoke ends the line with closed and nothing after it; the ninth line of one person is refused
   - the SSE helpers have one home (services/brain/sse.py) and the line never uses the service key (planted mistakes)
 """
 import asyncio
@@ -129,7 +129,7 @@ def frames_of(out):
     return [f for _, f in out if f['type'] != 'keepalive']
 
 
-# ------------------------------------------------------------------ acceptance 2: the frames
+# ------------------------------------------------------------------ The frames
 
 def test_every_frame_is_in_the_contract_and_a_note_has_exactly_five_fields():
     store = FakeNotes([note(1), note(2, 'chats.chats', CHAT), note(3)])
@@ -158,7 +158,7 @@ def test_the_registry_guard_holds_the_note_frame_to_its_contract():
     assert guard.g16_frames() == []
 
 
-# ------------------------------------------------------------------ acceptance 3: fold and catch-up
+# ------------------------------------------------------------------ Fold and catch-up
 
 def test_fold_keeps_one_frame_per_kind_and_ref_with_the_newest_number():
     from services.live import channel
@@ -219,7 +219,7 @@ def test_a_flood_while_live_is_one_reset_to_the_newest(monkeypatch):
     assert line.cursor == 499 and frames[2]['seq'] == 499
 
 
-# ------------------------------------------------------------------ acceptance 4: silence and the fixed keepalive
+# ------------------------------------------------------------------ Silence and the fixed keepalive
 
 def test_keepalives_keep_their_fixed_times_while_the_line_is_woken():
     store = FakeNotes([note(1)])
@@ -298,7 +298,7 @@ def test_the_watcher_failing_is_named_and_wakes_nothing(monkeypatch):
     watch._state['failing_since'] = None
 
 
-# ------------------------------------------------------------------ acceptance 5 and 9
+# ------------------------------------------------------------------ the end of a line and the cap
 
 def test_a_revoked_line_ends_with_closed_and_sends_nothing_after_it():
     store = FakeNotes([note(1)])

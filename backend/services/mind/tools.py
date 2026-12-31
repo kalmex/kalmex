@@ -330,7 +330,7 @@ def _same(value) -> str:
 
 def _not_ours(ctx, args: dict) -> tuple[dict, list]:
     """(the parts, the ones left out): what the settings or a saved fact name as this business's own is no customer's. From an
-    invoice of theirs a model put the seller's company, phone, mail and address on the buyer's card (owner's test, 27 Dec 2026)."""
+    invoice of theirs a model put the seller's company, phone, mail and address on the buyer's card (seen in use, 27 Dec 2026)."""
     known = [str(v) for v in (getattr(ctx.business, k, None) for k in ('name', 'legal_name', 'phone', 'website')) if v]
     said = [' '.join(str(f.get(k) or '') for k in ('about', 'value', 'quote')) for f in ctx.facts if isinstance(f, dict)]
     own = [_same(v) for v in known]
@@ -636,7 +636,7 @@ async def today(args, ctx):
 
 
 async def _elsewhere(ctx, news: bool = False) -> dict:
-    """What this list does not hold, said as it is: without it a model calls an inbox nobody connected empty (owner's test, 27 Dec)."""
+    """What this list does not hold, said as it is: without it a model calls an inbox nobody connected empty (seen in use, 27 Dec)."""
     from services.brain import abilities
     try:
         state = {r['key']: r['status'] for r in await abilities.build(ctx.workspace_id, ctx.person_id)}

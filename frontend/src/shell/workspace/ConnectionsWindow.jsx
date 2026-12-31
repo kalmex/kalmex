@@ -2,7 +2,7 @@
 // holds yet. A row says only what a person needs to see: the account's address and the signs of what it holds. That it
 // is connected is the normal case, so nothing says it; a row says something only when it needs the person (Reconnect
 // for lost access, Check now for a problem that signing in again does not fix). The whole row opens to what the account
-// is used for, a word or two each, and Disconnect (owner's remark of 26 Dec 2026: no explaining texts on a screen).
+// is used for, a word or two each, and Disconnect (no explaining texts on a screen).
 // What is true of an account comes from the backend (backend/services/connectors/registry.py) and is drawn from
 // accountRows and abilityWords (connectionsClient.js), by key. Members see no button (the backend and the database
 // check it again). Whoever may not see which accounts are connected (everyone but an owner; an admin sees the accounts

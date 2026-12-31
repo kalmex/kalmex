@@ -1,5 +1,5 @@
-"""FORGET-F3 repair H1: no tool of the catalogue gives the model stored text of an earlier request, answer or research
-without the one filter (docs/evidence/forget-f3/READERS.md, "Catalogue tools").
+"""No tool of the catalogue gives the model stored text of an earlier request, answer or research
+without the one filter.
 
 The class that failed: `research_history` returned stored answers of earlier works and no reader list named it, because
 the list was made from the chat code and not from the tools. So the tool list is the source here:
@@ -54,7 +54,7 @@ NOT_STORED_TEXT = {
     'read_video': 'the chat\'s attached file (the person\'s own video)',
     'transcribe_audio': 'the chat\'s attached file (the person\'s own recording)',
     'transcribe_recording': 'the connected recordings (outside)',
-    'recall': 'stated facts: read through the fact readers that leave out a forgotten fact (F1, F2)',
+    'recall': 'stated facts: read through the fact readers that leave out a forgotten fact',
     'draft_message': 'writes a draft from its arguments, reads nothing',
     'create_image': 'writes, reads nothing stored',
     'edit_video': 'writes, reads nothing stored',
@@ -73,13 +73,13 @@ NOT_STORED_TEXT = {
 
 # the stored-text tables and readers a tool module may not touch directly: they are read only through the filtered
 # functions. (file under backend/, name) pairs listed here are the reviewed exceptions, each with its reason.
-STORED = ('kalmex_research_records', 'kalmex_chat_research_list', 'kalmex_request_answers', 'kalmex_chat_results',
+STORED = ('kalmex_research_records', 'kalmex_request_answers', 'kalmex_chat_results',
           'kalmex_work_items', 'kalmex_work_plans', 'kalmex_work_steps', 'kalmex_chat_sessions')
 EXCEPTIONS = {
     # the chat's own request and turn rows: attachment listing, the outside mark, trusted links (urls), never answers
     ('services/agent/store.py', 'kalmex_requests'): 'routing.outside mark only',
     ('services/agent/store.py', 'kalmex_chat_turns'): 'links, attachments, outside mark; person_words has no caller',
-    # S18.308: the person's own words decide which private values they typed themselves; no model ever sees them
+    # The person's own words decide which private values they typed themselves; no model ever sees them
     ('services/agent/search_privacy.py', 'kalmex_requests'): 'compared with a search query in code, never given to a model',
 }
 ROOTS = ('services/agent', 'services/web_search.py', 'services/page_reader.py')
@@ -91,7 +91,7 @@ def test_every_tool_of_the_catalogue_is_classified():
     assert set(BY_NAME) == classified, (
         f'unclassified tools: {sorted(set(BY_NAME) - classified)}; classified but gone: {sorted(classified - set(BY_NAME))}. '
         'A tool that returns stored text of works, chats or research goes into FILTERED with its filtered function '
-        'and a reader row in docs/evidence/forget-f3/READERS.md; any other tool says why it does not.')
+        'and a row in the list of readers; any other tool says why it does not.')
     assert not set(FILTERED) & set(NOT_STORED_TEXT)
 
 

@@ -91,7 +91,7 @@ export function MailList({ store, mails, busy, later, number, narrow, onClose, o
   </section>
 }
 
-export function DayList({ day, now, narrow, onClose, onTask }) {
+export function DayList({ day, unread, now, narrow, onClose, onTask }) {
   const { t } = useTranslation()
   const { timed, whole } = dayEntries(day, now)
   const events = day.filter(e => e.kind === 'event').length, tasks = day.length - events
@@ -102,6 +102,6 @@ export function DayList({ day, now, narrow, onClose, onTask }) {
     </Head>
     {day.length ? <ul data-rows="">{[...whole, ...timed].map(entry => <li key={entry.kind + entry.id}>
       <DayRow entry={entry} onTask={onTask} /></li>)}</ul>
-      : <p data-list-none="">{t('deck.calendar.none')}</p>}
+      : <p data-list-none="">{t(unread ? 'deck.notRead' : 'deck.calendar.none')}</p>}
   </section>
 }

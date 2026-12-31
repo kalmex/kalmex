@@ -37,13 +37,13 @@ from services.background.backoff import Backoff
 logger = logging.getLogger('kalmex.worker')
 
 Handler = Callable[[dict], Awaitable]
-# this process's worker id: every kind is claimed with it and the self-managed kinds check their lease by it
+# this process's worker id: every kind is claimed with it
 WORKER_ID = f'{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}'
-HANDLERS: dict[str, tuple[Handler, bool]] = {}      # kind -> (handler, self_managed)
+HANDLERS: dict[str, Handler] = {}
 
 
-def register(kind: str, handler: Handler, *, self_managed: bool = False):
-    HANDLERS[kind] = (handler, self_managed)
+def register(kind: str, handler: Handler):
+    HANDLERS[kind] = handler
 
 
 def _env_float(name: str, default: float) -> float:
@@ -54,45 +54,12 @@ def _env_float(name: str, default: float) -> float:
 
 
 def register_builtin():
-    """Every kind Kalmex runs: the kept schedules and the agent runtime's kinds. The retired routines of the
-    imported product are neither registered nor claimed (services/background/retired.py)."""
+    """Every kind Kalmex runs: its schedules."""
     from services.background import schedules
-    from services.background.retired import kind_retired
     for s in schedules.SCHEDULES:
-        if s.enabled and not kind_retired(schedules.kind_of(s)):
+        if s.enabled:
             register(schedules.kind_of(s), schedules.run_scheduled)
-    # the agent runtime: long work handed off by a turn, and requests repeated on a schedule
-    from services.agent import background as agent_background, handlers as _agent_handlers  # noqa: F401
-    register(agent_background.KIND, agent_background.run_job, self_managed=True)
-    register(agent_background.RUN_KIND, agent_background.run_job, self_managed=True)
 
-
-# ------------------------------------------------------------------ the saved-work primitives for Kalmex code
-# The one door from Kalmex code into the saved work (services/durable_jobs.py) and the claiming worker's id: the
-# agent runtime queues, reports on and finishes its own jobs through these four, so it imports no older
-# module itself. A self-managed handler runs inside job_run, so the job's own worker id is the one that claimed it.
-
-def worker_id() -> str:
-    from services.background.context import current_worker
-    return current_worker() or WORKER_ID
-
-
-async def queue_job(workspace_id: str, *, kind: str, request: str, context: dict | None = None,
-                    dedupe_key: str = '', author_id: str | None = None) -> dict:
-    """`author_id`: the person the job runs for, written in the job's own column. A
-    person's insert gets the signed-in person whatever is sent (supabase/review/20261206200100_job_author_stamped.sql);
-    the server's own jobs name the author of the record they come from (a schedule row). None: a job no person made."""
-    return await durable_jobs.create(workspace_id, kind=kind, request=request, context=context, dedupe_key=dedupe_key,
-                                     author_id=author_id)
-
-
-async def job_progress(job_id: str, progress: dict) -> dict:
-    """Raises LookupError when this worker no longer holds the job (it was taken over or cancelled)."""
-    return await durable_jobs.set_progress(job_id, worker_id(), progress)
-
-
-async def finish_job(job_id: str, result: dict) -> dict:
-    return await durable_jobs.complete(job_id, worker_id(), result)
 
 class PermanentFailure(RuntimeError):
     """A job failure that another attempt cannot fix (the job is failed at once with this reason)."""
@@ -185,22 +152,17 @@ class Worker:
         self.running[task] = job
 
     async def execute(self, job: dict):
-        from services.background.retired import job_retired
-        if job_retired(job):
-            await self.cancel_retired(job)
-            return
         from services.background.context import job_run
         from services.supabase_client import bound_job
         from services import connections
         from services.tenancy import run_as_author
-        handler, self_managed = HANDLERS[job['kind']]
+        handler = HANDLERS[job['kind']]
         ws = str(job['user_id'])
-        # every run carries its author: a job a person's request made (long work, a
-        # repeated request) runs as that person, with the role read now; a job no person made (the kept schedules)
-        # runs with no author, and every private account refuses it. The author is the job's stamped column, written by
-        # the database from who wrote the row, never its context, which a person may write (fix 3, H1). Whose authority each kind
-        # runs with is the table's (job_fields.json, fix 4): a kind with no entry, or a routine of the server that a
-        # person wrote, is refused here before it runs.
+        # every run carries its author: a job a person's request made runs as that person, with the role read now; a job
+        # no person made (the schedules) runs with no author, and every private account refuses it. The author is the
+        # job's stamped column, written by the database from who wrote the row, never its context, which a person may
+        # write. Whose authority each kind runs with is the table's (job_fields.json): a kind with no entry, or a routine
+        # of the server that a person wrote, is refused here before it runs.
         from services.background import job_fields
         try:
             author = job_fields.run_author(job)
@@ -223,9 +185,8 @@ class Worker:
                         if job.get('_spending_cap'):
                             await self._pause(job)
                             return
-                        if not self_managed:
-                            await durable_jobs.complete(job['id'], self.worker_id,
-                                                        result if isinstance(result, dict) else {'result': result})
+                        await durable_jobs.complete(job['id'], self.worker_id,
+                                                    result if isinstance(result, dict) else {'result': result})
                         self.stats['completed'] += 1
                         logger.info('job %s %s done in %.1fs', job['kind'], job['id'], time.monotonic() - started)
                     except asyncio.CancelledError as exc:
@@ -240,7 +201,7 @@ class Worker:
                             failure = exc
                     finally:
                         renew.cancel()
-        # the worker's own calls about the attempt, outside the job's bound context (fix round 2: no helper a
+        # the worker's own calls about the attempt, outside the job's bound context (no helper a
         # job's code could call opens the worker's key; the job ran with its own business's client only)
         with self.own_calls():
             if cancelled is not None:
@@ -252,18 +213,6 @@ class Worker:
                 raise cancelled
             if failure is not None:
                 await self._failed(job, failure)
-
-    async def cancel_retired(self, job: dict):
-        """A job of a retired routine reached the worker anyway (given back at a deploy, requeued, retried, or
-        claimed by an older release's list): it is cancelled, never run."""
-        from datetime import datetime, timezone
-        from services.supabase_client import get_supabase
-        with self.own_calls():
-            await asyncio.to_thread(lambda: get_supabase().table('kalmex_jobs').update({
-                'status': 'cancelled', 'failure_reason': 'retired routine (S111): not run',
-                'updated_at': datetime.now(timezone.utc).isoformat()}).eq('id', job['id']).execute())
-        self.stats['retired'] = self.stats.get('retired', 0) + 1
-        logger.info('job %s %s cancelled: a retired routine', job.get('kind'), job.get('id'))
 
     def _usage(self, job):
         from contextlib import nullcontext
@@ -300,7 +249,7 @@ class Worker:
             if await first_time(ws, 'spending_cap', month):
                 text = ("Kalmex reached this business's monthly spending cap. Optional background work is paused "
                         'until the cap is raised (Usage and spending) or the month turns.')
-                # the notice the owner sees among the things that need them (no Telegram or push message)
+                # the notice the owner sees among the things that need them
                 await asyncio.to_thread(lambda: get_supabase().table('activity').insert({
                     'user_id': ws, 'kind': 'spending_cap', 'actor': 'kalmex', 'summary': text,
                     'detail': {'cap': cap}, 'needs_action': True}).execute())
@@ -447,11 +396,11 @@ class Worker:
         services: list[tuple[str, Callable]] = []
         from services.background.housekeeping import run as housekeeping
         services.append(('housekeeping', housekeeping))
-        # feature 1.11: sign-ins that no device claimed (straight to the sign-in service, as with a stolen
+        # sign-ins that no device claimed (straight to the sign-in service, as with a stolen
         # password) get the new-device e-mail; an account job across people, not one per business
         from services.account_security import run as sign_in_alerts
         services.append(('sign_in_alerts', sign_in_alerts))
-        # a message whose server died, shown numbers whose time is over, and open work of an earlier version
+        # a message whose server died while it was written
         from services.background import chat_upkeep
         services.append((chat_upkeep.KEY, chat_upkeep.run))
 

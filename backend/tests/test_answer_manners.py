@@ -1,4 +1,4 @@
-"""S18.368 ANSWER-MANNERS: Kalmex does not drop or add things silently.
+"""Kalmex does not drop or add things silently.
 
 Why it failed: a contact on a page that stands only in a mailto:, tel: or wa.me link never reached the text the model
 and the checker read, so the checker held the line back and nothing said so; a window button stood under any answer
@@ -17,7 +17,7 @@ from services import page_reader, tenancy
 from services.agent import connectors
 from services.brain import abilities
 from services.agent.evidence import ladder, sentences
-from tests.test_work_handoff_s2_fix import _web
+from tests.test_work_refused_tools_and_redirects import _web
 
 URL = 'https://shop.example/contact'
 PAGE = ('<html><head><title>Shop</title></head><body><h1>Our shop</h1><p>Write or call us.</p>'
@@ -81,21 +81,6 @@ def test_an_address_in_a_mail_read_in_this_chat_is_accepted():
     assert _unchecked('Your address is dana@mine.exampl.', scope) == ['dana@mine.exampl']
 
 
-# ------------------------------------------------------------------ 3 the window button
-
-@pytest.mark.parametrize('question, answer, screen', [
-    ('Compare my website with my business profile', 'The page lists three services.', None),
-    ('What does my business profile say about prices?', 'Your profile lists prices. See below.', None),
-    ('Where do I change my business profile?', 'It is in Settings.', 'business-profile'),
-    ('Do the two match?', 'Open Business profile and set the tone.', 'business-profile'),
-    ('Do the two match?', 'Both agree with your Business profile.', None),
-    ('Business profile', '', 'business-profile'),
-])
-def test_the_window_button_only_when_the_answer_needs_it(question, answer, screen):
-    note = abilities.window_note(question, answer=answer)
-    assert (note or {}).get('screen') == screen
-
-
 # ------------------------------------------------------------------ 4 one bullet style
 
 def test_one_bullet_style_in_the_stored_answer():
@@ -111,7 +96,7 @@ def test_one_bullet_style_in_the_stored_answer():
 
 
 def test_an_address_that_starts_a_line_of_a_read_is_that_address():
-    """16 Dec: the owner's own address stood at the start of a line and was held back as never read."""
+    """Seen on 16 Dec: the owner's own address stood at the start of a line and was held back as never read."""
     import json
     from services.agent import checks
     read = json.dumps({'content': 'Send\n\nana@acme.example\n\nOpen all day'})

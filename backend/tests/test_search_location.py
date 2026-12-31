@@ -56,8 +56,8 @@ def test_evaluation_uses_the_speakers_selected_model_and_committed_request(monke
     from services import web_search
 
     expected = 'claude-test-model'
-    for key, value in {'S22_BACKEND_URL': 'https://app.test', 'S22_PERSON_TOKEN': 'person-token',
-                       'S22_WORKSPACE_ID': 'test-workspace', 'S22_ANTHROPIC_MODEL': expected,
+    for key, value in {'KALMEX_SEARCH_BACKEND_URL': 'https://app.test', 'KALMEX_SEARCH_PERSON_TOKEN': 'person-token',
+                       'KALMEX_SEARCH_WORKSPACE_ID': 'test-workspace', 'KALMEX_SEARCH_ANTHROPIC_MODEL': expected,
                        'SUPABASE_URL': 'https://data.test', 'SUPABASE_ANON_KEY': 'test-anon'}.items():
         monkeypatch.setenv(key, value)
 
@@ -87,7 +87,7 @@ def test_evaluation_uses_the_speakers_selected_model_and_committed_request(monke
         if path.endswith('/charge'):
             assert path.split('/')[4] in requests.values()
             return httpx.Response(200, json={'recorded': True, 'models': [{'model': expected}]})
-        assert path == '/rest/v1/rpc/kalmex_chat_research_list'
+        assert path == '/rest/v1/rpc/kalmex_chat_research_for_model'
         assert request.url.params['conversation_id'][3:] in requests
         return httpx.Response(200, json=[{'result': {'query': 'evaluation'}}])
 

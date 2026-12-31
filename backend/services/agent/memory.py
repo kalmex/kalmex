@@ -1,5 +1,4 @@
-"""The memory interface of the agent. The memory itself is built by the next session (fully automatic,
-with a Memory screen); this is the seam it plugs into.
+"""The memory interface of the agent: the seam a memory provider plugs into.
 
 The agent has two tools for it (forgetting is the one path of services/stated_facts/forget.py, from the chat or the Facts
 window, never a card):
@@ -23,7 +22,7 @@ Rules every provider keeps (the runtime relies on them):
 A provider may also take the tool's other arguments as keywords (remember: the label, value, quote, scope, ... of
 the fact).
 
-The provider of feature 3.2 (services/stated_facts/provider.py, S15 rebuilt) is the default; it answers like the null
+The provider of the fact store (services/stated_facts/provider.py) is the default; it answers like the null
 provider for a business whose `facts` flag is off.
 """
 from __future__ import annotations

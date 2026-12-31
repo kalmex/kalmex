@@ -1,4 +1,4 @@
-"""S18 - HELD-ACTION-CARD fix round 2, rule 1: "outside text has entered" is a fact of the conversation.
+""""Outside text has entered" is a fact of the conversation.
 
 Every way work starts from a conversation (services/agent/outside_starts.json) reads that fact through the one read
 (services/agent/outside.py `of_conversation`) before it can act, in both runtimes. Each path is walked here through its
@@ -30,7 +30,7 @@ def test_a_conversation_whose_mark_cannot_be_read_is_marked():
     assert outside.of_conversation(rows=[{'routing': {'outside': False, 'tainted': False}}]) == (False, [])
 
 
-# ------------------------------------------------------------------ a resume that holds outside results, no mark (M3)
+# ------------------------------------------------------------------ a resume that holds outside results, no mark
 
 def _read_mail_messages():
     """A run's messages after it read Ruth's e-mail: the call and its result (what a checkpoint keeps)."""

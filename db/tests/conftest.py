@@ -45,7 +45,7 @@ def pytest_runtest_setup(item):
 def _socketpair_with_a_time_limit():
     """Windows only. Every new event loop (each test client, each WebSocket the suites open) makes a
     socket pair through a local listening socket; under load its accept() was seen waiting for ever,
-    which hung the negative suite (S13 fix round 1, W9). The same pair, with a 10 s limit on the
+    which hung the negative suite. The same pair, with a 10 s limit on the
     accept and up to five tries; other kinds of pair go to the original."""
     import socket as sockets
     original = sockets.socketpair

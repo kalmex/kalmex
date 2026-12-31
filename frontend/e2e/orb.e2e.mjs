@@ -1,4 +1,4 @@
-// Feature 4.3: the orb shows the chat state (Chrome and WebKit, Safari's engine).
+// The orb shows the chat state (Chrome and WebKit, Safari's engine).
 // The HUD activity is driven the way the chat drives it; each state must
 // show on the ring, the particle cloud, the status bar and the state pill, the cloud must grow when
 // Kalmex wakes and settle when it rests, it must dock with the ring in chat mode, and the frame rate
@@ -11,9 +11,10 @@ import { newPerson, watchConsole, SHOTS } from './helpers.mjs'
 const LABEL = { idle: 'STANDBY', thinking: 'READING' }
 const PILL = { idle: null, thinking: 'THINKING' }
 
-/** Bright cyan particle pixels around a point, and the radius holding 90% of them (from a screenshot). */
-async function cloud(page, png, cx, cy) {
-  return page.evaluate(async ({ src, cx, cy }) => {
+/** Bright cyan particle pixels around a point, and the radius holding 90% of them (from a screenshot). `upper`: only the
+ *  half above the point is looked at (in the chat the orb's word stands under the ring, in the same cyan). */
+async function cloud(page, png, cx, cy, upper = false) {
+  return page.evaluate(async ({ src, cx, cy, upper }) => {
     const img = new Image(); img.src = src; await img.decode()
     const c = document.createElement('canvas'); c.width = img.width; c.height = img.height
     const x = c.getContext('2d'); x.drawImage(img, 0, 0)
@@ -21,7 +22,7 @@ async function cloud(page, png, cx, cy) {
     const sx = img.width / innerWidth
     const bins = new Array(24).fill(0)
     for (let y = Math.round((cy - 240) * sx); y < (cy + 240) * sx; y++) for (let xx = Math.round((cx - 240) * sx); xx < (cx + 240) * sx; xx++) {
-      const r = Math.hypot(xx / sx - cx, y / sx - cy); if (r >= 240) continue
+      const r = Math.hypot(xx / sx - cx, y / sx - cy); if (r >= 240 || (upper && y / sx > cy)) continue
       const i = (y * c.width + xx) * 4
       if (d[i + 2] > 150 && d[i + 1] > 120 && d[i] < 140) bins[Math.floor(r / 10)]++
     }
@@ -29,7 +30,7 @@ async function cloud(page, png, cx, cy) {
     let acc = 0, r90 = 240
     for (let i = 0; i < bins.length; i++) { acc += bins[i]; if (acc >= 0.9 * total) { r90 = (i + 1) * 10; break } }
     return { pixels: total, r90 }
-  }, { src: `data:image/png;base64,${png.toString('base64')}`, cx, cy })
+  }, { src: `data:image/png;base64,${png.toString('base64')}`, cx, cy, upper })
 }
 
 const fps = (page, ms = 2500) => page.evaluate((ms) => new Promise((done) => {
@@ -97,11 +98,25 @@ test('the orb shows standby and reading, docks in chat, and keeps a steady frame
   expect(dy).toBeLessThan(300)
   const chatPng = await page.screenshot()
   writeFileSync(join(SHOTS, `orb-${info.project.name}-chat.png`), chatPng)
-  const inChat = await cloud(page, chatPng, dx, dy)
-  expect(inChat.pixels, 'the particle cloud sits inside the docked ring').toBeGreaterThan(300)
+  const inChat = await cloud(page, chatPng, dx, dy, true)
+  expect(inChat.pixels, 'the particle cloud sits inside the docked ring').toBeGreaterThan(150)
   expect(inChat.r90).toBeLessThan(docked.width / 2)
   results.chat = inChat
   writeFileSync(join(SHOTS, `orb-${info.project.name}.json`), JSON.stringify(results, null, 1))
   console.log(info.project.name, JSON.stringify(results))
   expect(errors).toEqual([])
+})
+
+test('the screen stays when the file of the particles does not come, and they appear once it does', async ({ page }) => {
+  test.setTimeout(120_000)
+  await newPerson(page)
+  let refused = 0
+  await page.route('**/*KalmexCore3D*', (route) => { refused += 1; return route.abort() })
+  await page.goto('/')
+  await expect.poll(() => refused, { timeout: 30_000 }).toBeGreaterThan(0)
+  await expect(page.locator('[data-orb-ring]')).toBeVisible()
+  await expect(page.getByText('Something went wrong on this screen')).toHaveCount(0)
+  await page.unroute('**/*KalmexCore3D*')
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(page.locator('[data-kalmex-core]')).toBeAttached({ timeout: 30_000 })
 })

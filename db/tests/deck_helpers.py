@@ -1,5 +1,4 @@
 """Deterministic deck fixtures shared by API and direct database checks."""
-from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -30,15 +29,8 @@ def broken():
     return cases
 
 
-DECK_HOME_REVIEW = Path(__file__).resolve().parents[2] / "supabase/migrations/20261212115000_deck_home_always_on.sql"
-
-
-def needs_home_review():
-    from db.migrate import with_review
-    return DECK_HOME_REVIEW.is_file() and not with_review()
-
-
 def evidence(name, result):
     if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
-        path=Path(__file__).resolve().parents[2] / 'docs' / 'evidence' / 's26' / name
+        path=Path(__file__).resolve().parents[2] / 'docs' / 'evidence' / 'decks' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')

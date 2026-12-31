@@ -1,4 +1,4 @@
-"""Feature 5.1, the connection framework, without a database: the pieces every connection relies on.
+"""The connection framework, without a database: the pieces every connection relies on.
 
 The database tests (db/tests/test_connections*.py) run the whole flow against the Google stand-in; these check
 the parts that must hold on their own: PKCE, the state, the Google adapter's reading of Google's answers, the
@@ -84,7 +84,7 @@ def test_a_code_a_state_and_google_tokens_never_stay_in_a_log_line():
 
 @pytest.mark.parametrize('status,chip', [('connected', 'done'), ('needs_reconnect', 'needs'), ('error', 'failed')])
 def test_the_database_states_are_the_documented_three(status, chip):
-    """docs/evidence/s23/STATES.md: three stored states (disconnected is no row); the web app maps them to kit
+    """Three stored states (disconnected is no row); the web app maps them to kit
     chips (frontend/src/shell/workspace/connectionsClient.js stateChip)."""
     from pathlib import Path
     import re
@@ -96,7 +96,7 @@ def test_the_database_states_are_the_documented_three(status, chip):
     assert f"'{status}'" in js and f"'{chip}'" in js
 
 
-# ------------------------------------------------------------------ the S23 follow-up
+# ------------------------------------------------------------------ the follow-up cases
 
 
 @pytest.mark.parametrize('stored,expected', [
@@ -139,7 +139,7 @@ def _google_error(code, reason, status, message='', details=None):
     (503, {}, 'provider_unavailable'),
 ])
 def test_a_google_refusal_is_lost_access_only_when_a_permission_is_gone(code, body, reason):
-    """VERIFY.md W2: a 403 is not always a revoke. Only a missing permission means "needs reconnecting"; a rate
+    """A 403 is not always a revoke. Only a missing permission means "needs reconnecting"; a rate
     limit, the API switched off in the platform's project or a domain's policy is a problem with its reason."""
     from services.connectors.base import LOST_ACCESS, PROBLEMS
     from services.connectors.google import refusal
@@ -181,7 +181,7 @@ def test_the_probe_reports_a_rate_limit_as_a_problem_not_as_a_lost_permission(mo
                                           ('deleted_client', 'app_refused'), ('invalid_client', 'app_refused'),
                                           ('something_new', 'provider_refused')])
 def test_lasting_refresh_refusals_are_problems_with_their_reason(monkeypatch, error, reason):
-    """VERIFY.md W9: a refusal of the refresh other than invalid_grant is not "could not reach Google"."""
+    """A refusal of the refresh other than invalid_grant is not "could not reach Google"."""
     from services.connectors import google
     from services.connectors.base import ProviderUnavailable
     monkeypatch.setenv('GOOGLE_OAUTH_CLIENT_ID', 'cid')
@@ -210,7 +210,7 @@ def test_a_problem_is_said_without_reconnect_and_a_partial_read_says_it_is_not_c
 
 
 def test_connection_tokens_are_redacted_by_shape_and_a_bounded_recent_set_not_a_growing_list(monkeypatch):
-    """VERIFY.md W3: every refreshed token used to join the redaction list for good (3 s per log line at
+    """Every refreshed token used to join the redaction list for good (3 s per log line at
     20,000 tokens). Now: the RECENT_TOKENS newest exactly, every Google token by its shape; the costs stay flat."""
     import secrets
     import time
@@ -352,7 +352,7 @@ def test_private_google_access_uses_the_work_person_even_in_owner_context(monkey
         assert google_tools.allowed(ToolContext('ws', 'a', ''), 'mail') is None
         assert google_tools.allowed(ToolContext('ws', 'b', ''), 'mail') == 'owner_only'
         assert google_tools.allowed(ToolContext('ws', None, ''), 'mail') == 'owner_only'
-    # S23 - CONNECTIONS-LIST fix 2: every run carries its author; the door judges that author, so a run with no
+    # every run carries its author; the door judges that author, so a run with no
     # author is refused even for the owner's tool context, and the owner's own run reaches the next check
     with workspace_context('ws'):
         assert google_tools.allowed(ToolContext('ws', 'a', ''), 'calendar') == 'owner_only'

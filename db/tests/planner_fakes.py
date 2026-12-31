@@ -17,7 +17,7 @@ import httpx
 from db.tests.chat_stream_fakes import StreamingProvider
 
 ROOT = Path(__file__).resolve().parents[2]
-REPORT = ROOT / 'tools' / 'acceptance' / 'results' / 'b4-planner.json'
+REPORT = ROOT / 'tools' / 'acceptance' / 'results' / 'planner.json'
 
 
 # ------------------------------------------------------------------ the journey format
@@ -25,7 +25,7 @@ REPORT = ROOT / 'tools' / 'acceptance' / 'results' / 'b4-planner.json'
 SECRET_KEYS = frozenset({'token', 'stop_token', 'lease', 'lease_token', 'action_key', 'old_token', 'new_token'})
 SECRET_TEXT = re.compile(r'^[0-9a-f]{64}$')
 # a secret inside a text (a row printed as text, any case): its key (any word ending in a secret key name, so compound
-# names like planner_token, worker_lease or my_token count: P5 rebuild, N4), a separator (':', '=', ',' after a quoted
+# names like planner_token, worker_lease or my_token count), a separator (':', '=', ',' after a quoted
 # key as in a printed tuple, '->', '=>', 'is', 'was', a few words and a colon, a parenthesised value as in Postgres'
 # `Key (token)=(...)`, or a bare space), then its value (a uuid, dashless hex, or 64 hex)
 SECRET_IN_TEXT = re.compile(r"(?i)(['\"]?\b[a-z0-9_]*(?:token|lease|action_key)\b['\"]?"
@@ -33,20 +33,20 @@ SECRET_IN_TEXT = re.compile(r"(?i)(['\"]?\b[a-z0-9_]*(?:token|lease|action_key)\
                             r"[{(]?(?:UUID\()?b?['\"]?)[0-9a-f-]{32,64}")
 SECRET_HEX = re.compile(r'\b[0-9a-f]{64}\b')
 # texts that print a whole row with no key at all (Postgres' `Failing row contains (...)`, a `values (...)` list,
-# `Key (cols)=(vals)`): every token-shaped value in the row is masked (N4)
+# `Key (cols)=(vals)`): every token-shaped value in the row is masked
 ROW_TEXT = re.compile(r'(?i)(failing row contains \(|values\s*\(|key \([^)]*\)=\(|'
                       r'\b(?:select|perform|call)\s+[a-z0-9_.]+\s*\()[^)]*\)')
 ANY_TOKEN = re.compile(r'(?i)\b[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}\b')
 TOKEN_SHAPE = re.compile(r'^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-f]{64})$')
 NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
-# every secret value masked so far, by its key: masked again wherever it appears later, in any form (P5 fix round 1,
-# S6: the value is learned once by its key, then removed from every text, bytes, set or printed row by its value)
+# every secret value masked so far, by its key: masked again wherever it appears later, in any form
+# (the value is learned once by its key, then removed from every text, bytes, set or printed row by its value)
 _SEEN: set[str] = set()
 
 
 def _secret_key(k) -> bool:
     """A secret key by its name: one of SECRET_KEYS, or a compound name ending in one of them after an underscore
-    (p_lease, old_lease, planner_token: F4 of CONTRACT 18.57)."""
+    (p_lease, old_lease, planner_token)."""
     if not isinstance(k, str):
         return False
     k = k.lower()
@@ -74,7 +74,7 @@ def _keyed(seq, i) -> bool:
 
 def _learn(v) -> str:
     _SEEN.add(str(v))
-    try:                                   # a uuid is masked later also as dashless hex and as its 16 raw bytes (N4)
+    try:                                   # a uuid is masked later also as dashless hex and as its 16 raw bytes
         u = v if isinstance(v, uuid.UUID) else uuid.UUID(str(v))
         _SEEN.update({u.hex, u.bytes.decode('latin-1')})
     except (ValueError, AttributeError, TypeError):
@@ -93,13 +93,13 @@ def _scrub(text: str) -> str:
 
 def masked(value):
     """A check's detail as it is printed and reported: lease tokens, stop tokens and action keys masked (they are
-    secrets of the database even in a test; B4 fix round 1). Generations, states and every other value are kept.
-    A value is masked by its key, whatever holds the key (B5 P5-DESIGN R7): a dict key (any case), the item before it
+    secrets of the database even in a test). Generations, states and every other value are kept.
+    A value is masked by its key, whatever holds the key: a dict key (any case), the item before it
     in a list or a tuple (a row printed as pairs), a token-shaped item after a secret key in the same row, or the name
     before ':', '=', ',', '->' or 'is' in a text; never by its shape alone (a work item id is a uuid too). Every value
     masked by its key is learned and masked by its value wherever it appears later (texts, bytes, sets)."""
     if isinstance(value, dict):
-        # a name and value record ({'name': 'lease', 'value': ...}): the value is the name's (F4)
+        # a name and value record ({'name': 'lease', 'value': ...}): the value is the name's
         named = _secret_key(value.get('name')) or _secret_key(value.get('key'))
         return {k: (_learn(v) if (_secret_key(k) or (named and k == 'value')) and v is not None else masked(v))
                 for k, v in value.items()}
@@ -110,7 +110,7 @@ def masked(value):
         return type(value)(masked(v) for v in value)
     if isinstance(value, (bytes, bytearray)):
         if len(value) == 16:
-            return b'<masked>'             # a uuid's raw bytes: no key can say whose (N4)
+            return b'<masked>'             # a uuid's raw bytes: no key can say whose
         return _scrub(bytes(value).decode('latin-1')).encode('latin-1')
     if isinstance(value, str):
         if SECRET_TEXT.match(value):
@@ -126,7 +126,7 @@ class Missing(Exception):
 
 
 class Journey:
-    report = {'flow': 'new', 'suite': 'B4 planner acceptance', 'started': None, 'journeys': []}
+    report = {'flow': 'new', 'suite': 'planner acceptance', 'started': None, 'journeys': []}
 
     def __init__(self, id_: str, title: str, targets=()):
         self.id, self.title = id_, title
@@ -253,7 +253,7 @@ def is_server_search(request: httpx.Request) -> bool:
 def server_search_answer(request: httpx.Request, *, billed: int, out_tokens: int = 900,
                          url: str = 'https://tenders.example.org/port-office') -> httpx.Response:
     """Anthropic's answer to a server-side search, as its API sends it (a streamed or a whole message): one search ran,
-    one page found and quoted, and `billed` input tokens (the search results are billed as input, CONTRACT 18.10)."""
+    one page found and quoted, and `billed` input tokens (the search results are billed as input)."""
     import uuid
     body = json.loads(request.content or b'{}')
     mid = 'msg_' + uuid.uuid4().hex[:12]
@@ -399,7 +399,7 @@ def send_connectors():
     return SendConnectors()
 
 
-# ------------------------------------------------------------------ the estimate (DESIGN 5.1 and 5.3), the test's copy
+# ------------------------------------------------------------------ the estimate, the test's copy
 
 ESTIMATE = ROOT / 'backend' / 'services' / 'brain' / 'estimate.json'
 WORK_MODELS = ESTIMATE.parent / 'data' / 'models.json'
@@ -418,7 +418,7 @@ def _model_prices(model: str) -> dict | None:
 
 
 def estimate_inputs(model: str = 'claude-opus-5-5') -> tuple[dict | None, str]:
-    """The price inputs of DESIGN 5.1 from the repo's data files, per token: (inputs, '') or (None, why).
+    """The price inputs from the repo's data files, per token: (inputs, '') or (None, why).
     estimate.json: {"version", "provisional", "cache_write_multiplier", "auto_start_margin",
                     "tokens": {"prefix", "output_per_round", "search", "page", "vision", "closing_output",
                                "max_output", "max_added_per_call", "check_input", "check_output"},
@@ -446,14 +446,14 @@ def _ceil05(x: float) -> float:
 
 
 def closing_usd(h: float, inputs: dict) -> float:
-    """closing(H) = (P + H) x r_in + O_c x r_out (DESIGN 5.1)."""
+    """closing(H) = (P + H) x r_in + O_c x r_out."""
     t, r = inputs['tokens'], inputs['rates']
     return (t['prefix'] + h) * r['in'] + t['closing_output'] * r['out']
 
 
 def call_usd(inputs: dict, *, input_tokens: int, new_tokens: int = 0, max_output: int | None = None,
              max_searches: int = 0) -> float:
-    """amount(call) of a reservation (DESIGN 5.3)."""
+    """amount(call) of a reservation."""
     t, r = inputs['tokens'], inputs['rates']
     out = t['max_output'] if max_output is None else max_output
     return ((input_tokens - new_tokens) * r['in'] + new_tokens * r['cw'] + out * r['out']

@@ -4,8 +4,7 @@ The one set of parts every Kalmex screen is built from: the stage background, th
 chips, fields, number and label styles, the snap-grid window manager, toast and captions. Every color,
 the glass, the edge light, the shapes, the floating corners and the motion live **only** here.
 
-Source of the look: the approved reference page (design/kalmex-design.src.html, approved 22 Oct 2026
-with changes). Status, test results and open decisions: docs/kit/status.md.
+The look lives in `src/tokens.css` and `src/kit.css`; `demo/index.html` shows every part.
 
 ## The one rule for screens
 
@@ -139,7 +138,7 @@ with `onClick` (the app's tests refuse a bare click handler in a screen).
 Spacing is the kit's too: controls stacked in a form, a group or a window body are `--k-gap-row` apart,
 controls in a row `--k-gap-inline` apart, so two frames never touch.
 
-### A small window about one thing (owner, 26 Dec 2026)
+### A small window about one thing
 
 Every small window about one thing (a task, a fact, a question) has the same structure, and never a row of equal buttons:
 
@@ -168,10 +167,9 @@ role) is one `Choice` control: the current value with an arrow, a searchable lis
 of toggles or a separate Change button. A form is `FormRow`s: every control starts at the label column's
 end and fills the control column up to `--k-control-width`; nothing floats.
 
-## Parts and rules every screen uses (the owner's testing, rounds 1 to 3)
+## Parts and rules every screen uses
 
-These came from the owner using the test site. Every new screen and every session builds with them; the
-older layout (big button grids, native selects, a Close only at the bottom, hand-made menus) is gone.
+Every new screen is built with them; the older layout (big button grids, native selects, a Close only at the bottom, hand-made menus) is gone.
 
 Parts:
 
@@ -269,7 +267,7 @@ Rules (the "check" notes say what to look for; the browser checks that run them 
 
 - Demo (the 7-window test screen and every part): open `demo/index.html` straight from disk.
 - `npm test`: logic tests with Node's own test runner (no packages needed).
-- `npm run test:browser`: the go / no-go checks in a real Chrome or Edge (needs `npm install` in this
+- `npm run test:browser`: the checks in a real Chrome or Edge (needs `npm install` in this
   folder for the dev tools; set `KALMEX_BROWSER` to the browser if it is not found). Screenshots and
   measurements land in `test-results/`. Set `KALMEX_REFERENCE` to the built reference page
   (`kalmex-design.html`) to include the property-by-property comparison with it.
@@ -294,7 +292,7 @@ Every line says its parts (bold, italic, a link) and whether it reads from the r
 the painted pages of a PDF from it. `inlineTokens` (src/js/markdown.js) is the one reading of inline markdown for the
 screen, for print and for plain words.
 
-## Glass (approved 16 Nov 2026)
+## Glass
 
 Chat cards use `Panel glass`, a pending approval uses `Panel glass="gold"` or `Cluster glass="gold"`,
 and composers use `Field glass="input"` or `.k-glass.k-glass--input` on their existing box.
@@ -316,8 +314,8 @@ Nothing is written per frame. The orb's new ring (`orb-phase.css`) eases in CSS 
 | `--k-glass-head`, `--k-glass-placeholder` | Table headers and hint text on the glass (4.5 to 1 measured) |
 | `--k-light-cyan`, `--k-light-gold`, `--k-light-green` | The light's colour per orb state |
 | `--k-orb-e`, `--k-orb-e-peak`, `--k-orb-u` | The orb's energy, its pulse top, the new ring's scale |
-| `--k-orb-ring-a/b/c`, `--k-orb-halo`, `--k-orb-halo-outer`, `--k-orb-arc-c`, `--k-orb-arc-done`, `--k-orb-tick`, `--k-orb-tick-off` | The new ring's colours (chat-orb mock) |
-| `--k-ease-approach`, `--k-ease-light` | The mock's exponential approach as CSS curves |
+| `--k-orb-ring-a/b/c`, `--k-orb-halo`, `--k-orb-halo-outer`, `--k-orb-arc-c`, `--k-orb-arc-done`, `--k-orb-tick`, `--k-orb-tick-off` | The new ring's colours |
+| `--k-ease-approach`, `--k-ease-light` | The exponential approach as CSS curves |
 
 The filter-form `--k-glass-blur` is scoped to `.k-glass`; the existing numeric
 window token remains unchanged. `--k-frame-blur` resolves that numeric value at

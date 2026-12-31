@@ -1,16 +1,15 @@
-"""Feature 1.2: every row id a database function takes belongs to the caller's workspace.
+"""Every row id a database function takes belongs to the caller's workspace.
 
 The guard of each callable function (db/tools/function_guards.py) checks the workspace argument and
 then every row id argument (ID_ARGS). Here, for EVERY function and EVERY id argument, B calls the
-function for B's own workspace (p_user = B, or B's own spending session) with an id of A's row in
+function for B's own workspace (p_user = B) with an id of A's row in
 that one argument: the call must be refused with "row of another workspace" before the body runs.
 The same call with B's own row passes the check (so the check is not simply refusing everything).
 
 Functions members may call are called with B's own token; the server-only ledger functions with the
 service key acting for B (X-Kalmex-Workspace: B), the way the backend calls them.
 
-Also (W3): members cannot call the ledger functions at all (spending, receipts, guide history,
-mission progress, cost recovery), the service role is bound to the workspace its request names, and
+Also: members cannot call the ledger functions at all (paid calls, receipts, the work's money), the service role is bound to the workspace its request names, and
 the backend still reaches the ledger for the request's own workspace.
 """
 import json
@@ -45,7 +44,7 @@ def world(app_stack):
                           "values (%s, %s, %s, 'main') on conflict (id) do nothing",
                           (document['conversation_id'], workspace, plan.owner(c, workspace)))
         before = plan.checksum(c, wa)
-        # S123 - LIVE-L1: a member change writes notes (kalmex_live_notes, at commit, server only); the notes and
+        # a member change writes notes (kalmex_live_notes, at commit, server only); the notes and
         # members of A now, so test_a_is_unchanged can expect exactly the notes of a member added later
         notes_before = set(c.execute('select person_id, seq from public.kalmex_live_notes where user_id = %s',
                                      (wa,)).fetchall())
@@ -59,7 +58,7 @@ def world(app_stack):
             where n.nspname = 'public' and p.prokind = 'f' and p.prorettype <> 'trigger'::regtype
               and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
             order by p.proname, p.pronargs""").fetchall()]
-    # a name with overloads (B5 P5's open and close; CONTRACT 18.35: overloads differ in arity): the ID_ARGS cases
+    # a name with overloads (the open and close of a paid call; overloads differ in arity): the ID_ARGS cases
     # run on the overload that has the listed id argument; every overload's uuid arguments are classified below
     from db.tools.function_guards import ID_ARGS
     funcs = {}
@@ -105,17 +104,12 @@ def dummy(t: str, name: str):
 
 def args_for(world, fn, workspace_rows, workspace):
     names, types, _ = world['funcs'][fn]
-    session = (workspace_rows.get('kalmex_spend_sessions') or [{}])[0]
     out = {}
     for n, t in zip(names, types):
         if n in ANCHORS:
             out[n] = workspace
         elif n == 'p_period' and fn.startswith('kalmex_usage_') and t == 'text':
             out[n] = 'this_month'
-        elif n == 'p_session':
-            out[n] = session.get('id')
-        elif n == 'p_token' and 'p_session' in names:
-            out[n] = session.get('token')
         elif fn == 'kalmex_model_visible_ids' and n == 'p_kind':
             out[n] = 'request'
         elif fn == 'kalmex_picture_transcription_put' and n in ('p_person', 'p_kind', 'p_text'):
@@ -124,7 +118,7 @@ def args_for(world, fn, workspace_rows, workspace):
         elif n == 'p_facts' and fn == 'kalmex_fact_forget_soft' and (workspace_rows.get('kalmex_stated_facts') or [None])[0]:
             out[n] = [str(workspace_rows['kalmex_stated_facts'][0]['id'])]   # the workspace's own fact: the other ids are tried alone
         elif n == 'p_person' and fn in ('kalmex_fact_forget_soft', 'kalmex_fact_restore', 'kalmex_mind_facts_back'):
-            # S18.404: the caller names the signed-in person (the function checks it before it looks at any id)
+            # the caller names the signed-in person (the function checks it before it looks at any id)
             out[n] = (world['a'] if workspace == world['wa'] else world['b']).user_id
         elif n == 'p_person' and fn == 'kalmex_front_begin':
             # the server names the signed-in person: the author of the business's chat
@@ -169,7 +163,7 @@ def id_cases():
     from db.tools.function_guards import ID_ARGS, ID_ARGS_ALSO, RETIRED_FUNCTIONS, REVIEW_FUNCTIONS
     cases = [(fn, arg, table, column) for (fn, arg), (table, column) in sorted(ID_ARGS.items())]
     cases += [(fn, arg, table, column) for (fn, arg), (table, column) in sorted(ID_ARGS_ALSO.items())]
-    # functions waiting for the owner's review exist only where supabase/review/ is applied (the check's review step)
+    # functions waiting for the owner's review exist only where supabase/review/ is applied
     # a function a contract migration dropped keeps its entries for the part that made it, but this database lacks it
     return [c for c in cases if (migrate.with_review() or c[0] not in REVIEW_FUNCTIONS) and c[0] not in RETIRED_FUNCTIONS]
 
@@ -199,6 +193,8 @@ def test_every_id_argument_refuses_a_row_of_another_workspace(world):
             refused += 1
         else:
             problems.append(f'{fn}.{arg} with A\'s {table}.{column}: {r.status_code} {r.text[:160]}')
+        with psycopg.connect(s.stack.dsn(), autocommit=True) as c:      # a chat an earlier control put in the trash is B's again
+            c.execute('delete from public.kalmex_chat_trash where user_id = %s', (wb,))
         own = with_own_rows(world, fn, dict(attack))     # an id that must name an existing row: B's real one
         own[arg] = [str(b_row[column])] if is_array else str(b_row[column])
         if not still_there(world, own, fn):
@@ -220,22 +216,21 @@ def test_every_guarded_id_argument_is_tested(world):
     from db.tools.function_guards import ID_ARGS, NOT_ROW_IDS, PURE, WORKSPACE_API, WORKSPACE_HEADER_ACCOUNT_API
     unchecked = []
     for fn, (names, types, _) in world['every']:
-        if fn in PURE or fn in WORKSPACE_API or (fn not in WORKSPACE_HEADER_ACCOUNT_API and not any(n in names for n in ANCHORS + ('p_session',))):
+        if fn in PURE or fn in WORKSPACE_API or (fn not in WORKSPACE_HEADER_ACCOUNT_API and not any(n in names for n in ANCHORS)):
             continue
         if 'p_worker' in names:
             continue        # the job worker's own functions: service role only, never a person's call
         for n, t in zip(names, types):
-            anchor = n in ANCHORS or (n == 'p_session' and not any(x in names for x in ANCHORS))
-            if t in ('uuid', 'uuid[]') and not anchor \
+            if t in ('uuid', 'uuid[]') and n not in ANCHORS \
                     and (fn, n) not in ID_ARGS and (fn, n) not in NOT_ROW_IDS:
                 unchecked.append(f'{fn}.{n}')
     assert not unchecked, unchecked
 
 
 def test_members_cannot_call_the_ledger_functions(world):
-    from db.tools.function_guards import server_only_functions
+    from db.tools.function_guards import RETIRED_FUNCTIONS, server_only_functions
     s, wa = world['s'], world['wa']
-    ledger = sorted(server_only_functions())
+    ledger = sorted(server_only_functions() - RETIRED_FUNCTIONS)
     problems = []
     for fn in ledger:
         names, types, can_member = world['funcs'][fn]
@@ -253,34 +248,31 @@ def test_members_cannot_call_the_ledger_functions(world):
 def test_the_server_is_bound_to_the_workspace_its_request_names(world):
     s, wa, wb = world['s'], world['wa'], world['wb']
     # the backend acting for B cannot name A's workspace in the call
-    r = rpc(s, 'change_mission_progress', args_for(world, 'change_mission_progress', world['rows_a'], wa), workspace=wb)
-    assert r.status_code >= 400 and 'workspace access denied' in r.text, r.text[:200]
-    r = rpc(s, 'reserve_kalmex_session_spend', args_for(world, 'reserve_kalmex_session_spend', world['rows_a'], wa),
-            workspace=wb)
-    assert r.status_code >= 400 and 'workspace access denied' in r.text, r.text[:200]
+    for fn in ('reserve_kalmex_usage', 'settle_kalmex_usage'):
+        r = rpc(s, fn, args_for(world, fn, world['rows_a'], wa), workspace=wb)
+        assert r.status_code >= 400 and 'workspace access denied' in r.text, (fn, r.text[:200])
 
 
 def test_the_removed_model_card_route_reaches_nothing(world):
-    """S10.29: the old model chooser's cards were the last thing the backend wrote through this ledger for a business.
-    The route is gone for an owner and for a member, and no call uses the server's key."""
+    """The route of the old model chooser's cards is gone for an owner and for a member, and asking for it writes
+    nothing through the ledger with the server's key."""
     from services import supabase_client as db
     s, a, wa = world['s'], world['a'], world['wa']
-    card = world['rows_a']['ai_router_cards'][0]['id']
     member = s.sign_up()
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         c.execute("insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, 'member')",
                   (wa, member.user_id))
     db.reset_service_key_uses()
     for person in (a, member):
-        r = s.call('PATCH', f'/ai/router/cards/{card}', person.token, wa, json={'status': 'off'})
+        r = s.call('PATCH', f'/ai/router/cards/{uuid.uuid4()}', person.token, wa, json={'status': 'off'})
         assert r.status_code == 404, r.text
-    assert 'ledger:kalmex_ai_router_card_store' not in db.service_key_uses()
+    assert not [use for use in db.service_key_uses() if use.startswith('ledger:')]
 
 
 def test_a_is_unchanged(world):
     with psycopg.connect(world['s'].stack.dsn()) as c:
         after = world['plan'].checksum(c, world['wa'])
-    # every A table is untouched, its old model cards included. The test above
+    # every A table is untouched. The test above
     # adds a member to A itself: with supabase/review/ applied, A's change log records that
     # join, written by the server; nothing in it may come from B
     changed = [t for t in after if after[t] != world['before'][t]

@@ -1,4 +1,4 @@
-// The documents of an answer as document cards (S28 - CHAT-EXCHANGE-WINDOW, owner's pick of 6 Dec: a report or a long
+// The documents of an answer as document cards (a report or a long
 // work result is a document card: its title, its first lines, Open, Copy, PDF, Share), inside the request's exchange window. Each
 // card reads its saved result (GET /history/results/{id}, the same read as the History screen's result view and
 // the Open dialog): the first lines, Open and Share (PDF, JPG, the business-only link) all come from that one document.

@@ -1,10 +1,9 @@
-"""Test helpers for feature 1.2: run code as one workspace.
+"""Test helpers: run code as one workspace.
 
-Before feature 1.2, tests set a single owner-account setting to make code act for "the owner". That
-setting is gone: code now acts for the current workspace (services/tenancy.py). Since feature 1.3 each
+Code acts for the current workspace (services/tenancy.py). Each
 workspace reads its connections from its own settings and vault (services/connections.py); a test
 workspace made here reads them from the process environment instead (connections=True, the default),
-so tests keep setting INSTAGRAM_ACCESS_TOKEN and the like with monkeypatch.setenv. Its time zone,
+so tests keep setting ANTHROPIC_API_KEY and the like with monkeypatch.setenv. Its time zone,
 currency and language are the defaults table's unless the test pins them:
 
     use_settings(monkeypatch, 'owner', timezone='Asia/Jerusalem', currency='ILS')

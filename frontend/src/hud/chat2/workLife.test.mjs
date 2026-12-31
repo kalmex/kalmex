@@ -1,10 +1,8 @@
-// S18 - WORK-HANDOFF-S1, the chat screen's part of one work life (codex WORK-HANDOFF-S1.md acceptance 5 and 6; the
-// lifecycle attacks L7, L8, L9 and L15 of checks design-work-handoff DESIGN.md Part 6), on the real screen (the chat
+// The chat screen's part of one work life, on the real screen (the chat
 // column with its runtime, rendered by the test renderer) fed the stream's durable events.
-//
 //   case 5  a work result is drawn exactly once: as it arrives, after one, two and three newer exchanges, after a
 //           reload (a new screen reading the same stream from the start), on a second device open throughout, and when
-//           the stream drops and replays what it sent (L15: nothing drawn twice); plant P6
+//           the stream drops and replays what it sent (nothing drawn twice)
 //   case 6  "Stopped", "Stopping", "Working" and "Waiting for you" are drawn only when the record says so: moving on to
 //           another question never draws "Stopped" under running work; the recorded flag and state do
 import test, { afterEach } from 'node:test'
@@ -46,10 +44,10 @@ const resultRows = (s) => byTestId(s.ui, 'chat2-answer-text').filter(n =>
 const textIn = (node) => (node === null || node === undefined ? '' : typeof node === 'string' ? node : (node.children || []).map(textIn).join(' '))
 
 for (const newer of [0, 1, 2, 3]) {
-  test(`case 5 / L7: a work result is drawn once after ${newer} newer exchange(s), and stays once after a reload and on a second device`, async () => {
+  test(`case 5: a work result is drawn once after ${newer} newer exchange(s), and stays once after a reload and on a second device`, async () => {
     const stream = feed()
     const s = await screen({ stream })
-    const other = await screen({ stream })            // a second device open throughout (L9)
+    const other = await screen({ stream })            // a second device open throughout
     await s.push(WORK)
     let seq = 7
     for (let i = 0; i < newer; i++) { await s.push(exchange(seq, `n${i}`, `question ${i + 1}`)); seq += 4 }
@@ -59,10 +57,10 @@ for (const newer of [0, 1, 2, 3]) {
       assert.equal(times(x, RESULT), 1, `${name}: the result once`)
       assert.equal(resultRows(x).length, 1, `${name}: one answer row holds it`)
     }
-    // the stream drops and replays everything it sent (L15): nothing new is drawn
+    // the stream drops and replays everything it sent: nothing new is drawn
     await s.push([...WORK, ...RESULT_AT(seq)])
     assert.equal(times(s, RESULT), 1, 'a replayed result is not drawn again')
-    // a reload: a new screen reads the same stream from its start (L8)
+    // a reload: a new screen reads the same stream from its start
     const reloaded = await screen({ stream })
     assert.equal(times(reloaded, RESULT), 1, 'after a reload: the result once')
     // a later exchange after the result: still once
@@ -71,7 +69,7 @@ for (const newer of [0, 1, 2, 3]) {
   })
 }
 
-test('case 6 / remark 30: moving on to another question never draws Stopped under open work; the record does', async () => {
+test('case 6: moving on to another question never draws Stopped under open work; the record does', async () => {
   const s = await screen()
   await s.push(WORK)
   assert.equal(s.count('chat2-prior-work'), 1, 'work an earlier version left open')
@@ -85,7 +83,7 @@ test('case 6 / remark 30: moving on to another question never draws Stopped unde
   assert.equal(s.count('chat2-prior-work'), 0)
 })
 
-test('case 5 / L7, owner ruling of 26 Nov: a late result stands under its own question, a notice at the bottom jumps to it', async () => {
+test('case 5: a late result stands under its own question, a notice at the bottom jumps to it', async () => {
   const s = await screen()
   await s.push([...WORK, ...exchange(7, 'n1', 'something else'), ...RESULT_AT(11)])
   const order = byTestId(s.ui, 'chat2-request').map(n => n.props['data-request-id'])

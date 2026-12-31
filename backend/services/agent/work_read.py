@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 class ReadRefused(connectors.ToolFailed):
-    site: str | None = None     # the site of a held link that could not be read: the answer's line names it (L1)
+    site: str | None = None     # the site of a held link that could not be read: the answer's line names it
     connection_notice: dict | None = None
     code: str | None = None     # the reader's reason, when it gave one (`no_text...`: the page opened without text)
     fixed: bool = False         # its words are Kalmex's own (a connection's code-written sentence), never the source's
@@ -36,8 +36,8 @@ async def read(spec, args, links, *, conn, ctx, work=False, fresh=False, pages_l
     holds it carries that link's site, so the answer can name the source it could not read (never an address the
     ledger does not hold: that may be the model's own words).
 
-    An outside read marks the run when it is attempted, before the source is asked, whatever comes of it (S18 -
-    HELD-ACTION-CARD fix 3): a failure can carry the source's own words (a page's Content-Type in the page reader's
+    An outside read marks the run when it is attempted, before the source is asked, whatever comes of it:
+    a failure can carry the source's own words (a page's Content-Type in the page reader's
     refusal, a provider's error), and a run is marked by what may have reached it, never only by a success. What a
     failed read tells the model is `told(exc)`: Kalmex's own words only."""
     site = None
@@ -84,7 +84,7 @@ def told(exc: BaseException) -> str:
 
 
 def seen(ctx, spec, result, site: str | None = None) -> None:
-    """The one mark of an outside read (S18 - HELD-ACTION-CARD D1; its origin from services/agent/outside.py, the one
+    """The one mark of an outside read (its origin from services/agent/outside.py, the one
     list in data, fail closed): a read whose result can carry text written outside the business marks the run
     (`outside_read`, so every outward action after it is asked on its card) and records what it was, code-built: the
     catalogue's source words and who it came from when the result itself names it (an e-mail's sender address, the
@@ -128,7 +128,7 @@ async def _read(spec, args, links, *, conn, ctx, work, fresh, pages_left):
                 links.add_page_link(link['url'], page.get('final_url') or address, label=link['label'])
             for url in page.get('sitemap', ()):
                 links.add_page_link(url, page.get('final_url') or address, label='')
-            for shown in page.get('pictures', ()):       # S18.376: a picture the page lists may be read by its address
+            for shown in page.get('pictures', ()):       # a picture the page lists may be read by its address
                 links.add_page_link(shown['address'], page.get('final_url') or address, label=shown['alt'])
             return page
         if spec.name == 'web_search':

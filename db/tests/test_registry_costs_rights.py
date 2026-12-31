@@ -1,5 +1,5 @@
-"""S18 - REGISTRY-SLICE-1 on a database built with every migration in the real order (checks/design-registry DESIGN.md
-Part 4, Slice 1), through the real backend and PostgREST. Fakes only: no provider, no model, no network.
+"""The registry's cost reads on a database built with every migration in the real order through the real backend and
+PostgREST. Fakes only: no provider, no model, no network.
 
     case 2   ledger parity: `costs.charges one` of a request with two paid calls equals the sum of its ledger rows to
              the cent, lists both models, and equals what Usage and spending shows for those rows (GET /usage/ledger);
@@ -7,10 +7,10 @@ Part 4, Slice 1), through the real backend and PostgREST. Fakes only: no provide
     case 4   rights: a member's read of the owner's private reply answers exactly as nothing recorded (the lookup
              and GET /brain/v2/requests/{rid}/charge); `total this_month` gives the owner the business's total and the
              member their readable sum, each equal to their own Usage window (GET /usage/period)
-    line 5   the Usage window's figures do not change: GET /usage, /usage/period and /usage/ledger give, for an owner and
-             a member, exactly what the routes gave before the registry (their bodies before this change are kept
+    usage    the Usage window's figures do not change: GET /usage, /usage/period and /usage/ledger give, for an owner
+             and a member, exactly what the routes gave before the registry (their bodies before this change are kept
              below, verbatim, as the reference)
-    note     kalmex_request_note: only the request's writer, with its current lease, writes a note; never a person
+    note     kalmex_request_note_v2: only the request's writer, with its current lease, writes a note; never a person
              with a made-up lease, never another business, never another type
 """
 from __future__ import annotations
@@ -22,8 +22,8 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-from db.tests.test_b5_p3a_db import _as, trip  # noqa: F401
-from db.tests.test_b5_p5_merge_db import role_request
+from db.tests.test_begin_trip_db import _as, trip  # noqa: F401
+from db.tests.test_two_releases_together_db import role_request
 from db.tests.test_request_record import begin, db, team  # noqa: F401
 
 LEDGER_FIELDS = ('id,provider,model,feature,specialist,build,optional,status,basis,estimate_usd,cost_usd,units,'
@@ -64,7 +64,7 @@ def costs(team):
         first, _ = begin(c, t['owner'], t['ws'], owner_chat, 'Find solar tenders')
         second, _ = begin(c, t['owner'], t['ws'], owner_chat, 'What did that cost?')
         mine, _ = begin(c, t['member'], t['ws'], member_chat, 'Hello')
-        # each charge at its own time, in call order (L5 of the check: two rows written a moment apart can get the
+        # each charge at its own time, in call order (two rows written a moment apart can get the
         # same time on this clock, and the models of a reply are listed in call order)
         at = [datetime.now(timezone.utc) - timedelta(minutes=2) + timedelta(seconds=n) for n in range(6)]
         put(c, t['ws'], f'turn:{first}', '0.00412', at=at[0])
@@ -168,10 +168,10 @@ def test_case4_total_this_month_is_each_persons_usage_window_figure(costs, who, 
         assert Decimal(str(got['value_usd'])) == Decimal('0.76011')
 
 
-# ------------------------------------------------------------------ line 5: the Usage window does not change
+# ------------------------------------------------------------------ The Usage window does not change
 
 def _before_usage(client, user_id):
-    """GET /usage as it was before the registry (routers/usage.py at f14c6f3f), with the caller's client."""
+    """GET /usage as it was before the registry, with the caller's client."""
     from services.locale_defaults import PROVIDER_CURRENCY
     from services.usage.ledger import business_figures, default_cap, readable_summary
     got = client.rpc('kalmex_usage_summary', {'p_user': user_id, 'p_default_cap': str(default_cap())}).execute().data or {}
@@ -183,7 +183,7 @@ def _before_usage(client, user_id):
 def _before_period(client, user_id, period):
     from services.usage.ledger import default_cap
     args = {'p_user': user_id, 'p_period': period, 'p_start': None, 'p_end': None}
-    figures = client.rpc('kalmex_usage_figures_v2', args).execute().data   # S121: the period answer keeps its basis
+    figures = client.rpc('kalmex_usage_figures_v2', args).execute().data   # the period answer keeps its basis
     month = client.rpc('kalmex_usage_summary', {'p_user': user_id, 'p_default_cap': str(default_cap())}).execute().data or {}
     return {**figures, 'current_month': month, 'cost_currency': 'USD'}
 
@@ -234,12 +234,12 @@ def test_only_the_writer_with_its_lease_writes_a_note(costs):
     with db(t['s']) as c:
         rid, lease, cid, _ = role_request(c, t, cid=t['owner_chat'])
         data = {'item': 'costs.charges', 'op': 'one', 'asked': {'of': 'last'}, 'recorded': False, 'figures': {}}
-        got = _as(c, t, 'kalmex_request_note', t['ws'], rid, lease, 'lookup.done', data)
+        got = _as(c, t, 'kalmex_request_note_v2', t['ws'], rid, lease, 'lookup.done', data, str(uuid.uuid4()))
         assert got['seq'] > 0
 
         def refused(*args, person=None):
             try:
-                _as(c, t, 'kalmex_request_note', *args, person=person)
+                _as(c, t, 'kalmex_request_note_v2', *args, str(uuid.uuid4()), person=person)
             except psycopg.Error as exc:
                 return exc.sqlstate
             return None
@@ -260,7 +260,7 @@ def test_only_the_writer_with_its_lease_writes_a_note(costs):
     with db(t['s']) as c:
         other = {**t, 'owner': t['other']}
         try:
-            _as(c, other, 'kalmex_request_note', t['ws'], rid, lease, 'lookup.done', data)
+            _as(c, other, 'kalmex_request_note_v2', t['ws'], rid, lease, 'lookup.done', data, str(uuid.uuid4()))
             assert False, 'another business wrote a note'
         except psycopg.Error as exc:
             assert exc.sqlstate == '42501'

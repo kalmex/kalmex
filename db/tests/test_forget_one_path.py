@@ -1,23 +1,17 @@
-"""FORGET-F1-MERGE, one path: the forget's live functions stay in the database for one release
-beside their expanded twins (expand, then contract), and no code calls them any more. The contract release drops
-them; then this guard turns into "the old names exist nowhere".
+"""One path of a forget: the functions it replaced exist nowhere, neither in the database nor in the code.
 
-  kalmex_fact_forget/2            replaced by kalmex_fact_forget_v2 (the Facts window)
-  kalmex_chat_approval_propose/8  replaced by kalmex_chat_approval_propose_v2 (every proposal of an action)
-  kalmex_fact_forget_card/4       replaced by kalmex_fact_forget_card/2 (the card names its facts; no p_facts, p_terms)
-  fact_forget_core/5              called only by the old functions above
+  kalmex_chat_approval_propose    replaced by kalmex_chat_approval_propose_v2 (every proposal of an action)
   kalmex_fact_read and kalmex_fact_read_v2 replaced by public.kalmex_fact_read_v3
-  kalmex_fact_forget_v2           replaced by services/stated_facts/forget.forget_fact: begin, scan, finish (FORGET-F2). A
-                                  forget that skips the scan hides fewer requests than it should, so no code forgets
-                                  through the one-transaction twin; the contract step drops it
-
-backend/services/service_key_allowlist.py keeps the old proposal's name until the drop: the frozen generated guard of
-part 10 reads that list to stay server only.
+  kalmex_fact_forget, kalmex_fact_forget_v2, kalmex_fact_forget_card and fact_forget_core
+                                  replaced by services/stated_facts/forget.forget_fact: begin, scan, finish. A
+                                  forget that skips the scan hides fewer requests than it should
 """
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+from db.tools import final_schema
 
 ROOT = Path(__file__).resolve().parents[2]
 SCOPES = ('backend/', 'frontend/src/', 'packages/', 'tools/', 'deploy/')
@@ -31,7 +25,8 @@ RETIRED = {
     'kalmex_fact_read_v2': re.compile(r'''['"/:]kalmex_fact_read_v2['"]|\bkalmex_fact_read_v2\s*\('''),
     'a plain select of the facts': re.compile(r'''\.(?:table|from_)\(\s*['"]kalmex_stated_facts['"]'''),
 }
-KEEPS_THE_NAME = {'backend/services/service_key_allowlist.py'}
+RETIRED_FUNCTIONS = {'kalmex_fact_forget', 'kalmex_fact_forget_v2', 'kalmex_fact_forget_card', 'fact_forget_core',
+                     'kalmex_chat_approval_propose', 'kalmex_fact_read', 'kalmex_fact_read_v2'}
 
 
 def tracked():
@@ -43,7 +38,7 @@ def tracked():
         files = sorted(path.relative_to(ROOT).as_posix()
                        for scope in SCOPES for path in (ROOT / scope).rglob('*') if path.is_file())
     return [f for f in files if f.endswith(('.py', '.js', '.mjs', '.ts', '.tsx', '.jsx', '.json', '.sql'))
-            and f not in KEEPS_THE_NAME and '/node_modules/' not in f]
+            and '/node_modules/' not in f]
 
 
 def calls_of_retired(files):
@@ -57,6 +52,12 @@ def calls_of_retired(files):
             if rx.search(text):
                 found.append(f'{f}: {what}')
     return found
+
+
+def test_the_database_holds_no_retired_forget_function():
+    held = {name.split('.')[-1] for name in final_schema.functions()}
+    assert {'kalmex_fact_forget_begin', 'kalmex_fact_forget_finish', 'kalmex_fact_read_v3'} <= held
+    assert not held & RETIRED_FUNCTIONS
 
 
 def test_no_code_calls_a_retired_forget_function():

@@ -1,8 +1,8 @@
-"""N22 / N23: the database work sweep takes a bounded batch, so its locks and its time do not grow with the backlog.
+"""The database work sweep takes a bounded batch, so its locks and its time do not grow with the backlog.
 
 Why it failed: kalmex_work_sweep_v2 took the chat lock of every stuck item in one transaction and held them to the
-commit. A backlog of about 4,000 items overflowed the lock table ("out of shared memory", N23) and one of 30,000
-items ran past the caller's 20 s read limit (N22, the read timeout in work_mod.sweep_once()).
+commit. A backlog of about 4,000 items overflowed the lock table ("out of shared memory") and one of 30,000
+items ran past the caller's 20 s read limit (the read timeout in work_mod.sweep_once()).
 The general feature: one run of the sweep holds a bounded number of locks and runs in bounded time whatever the
 backlog; it says `more` and the caller runs it again until nothing is left.
 """
@@ -38,6 +38,9 @@ def stuck_item(s, t) -> str:
 def test_one_run_of_the_sweep_holds_a_bounded_number_of_locks_and_the_runs_clear_the_backlog(team):
     t = team
     s = t['s']
+    with db(s) as c:                                        # what other tests of this database left behind goes first
+        while c.execute('select public.kalmex_work_sweep_v2(true, true)').fetchone()[0]['more']:
+            pass
     mine = {stuck_item(s, t) for _ in range(ITEMS)}
     seen, runs, most_chat_locks = set(), 0, 0
     with db(s) as c:

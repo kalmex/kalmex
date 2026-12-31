@@ -1,20 +1,20 @@
-"""S18 - CAUSE-G-SHORT-ANSWERS: the person's answer rule is kept, read from one place and measured on every answer.
+"""The person's answer rule is kept, read from one place and measured on every answer.
 
-Offline: the fake model (tests/b5_fakes.FrontFake), no database. What each test pins:
-  - the reader: the kind and limit read from the person's own quoted words (weak point a), ordinary words make none
-  - the measure and the cut on the units the chat writes (weak point c): lists, a sentence under an item, a table, a
+Offline: the fake model (tests/chat_provider_fakes.FrontFake), no database. What each test pins:
+  - the reader: the kind and limit read from the person's own quoted words, ordinary words make none
+  - the measure and the cut on the units the chat writes: lists, a sentence under an item, a table, a
     figure reference, an abbreviation, a question; the cut never splits a unit, so never a reference
   - of(): only the person's own chat styles in force, read from source_quote, never the model's value
   - the chat: the rules in the context block; a broken answer is never shown, retried once, then cut; asked for more,
     it stands with the one line; unread rules leave the turn as before with a note; a retry spent by another check goes
-    straight to the cut (weak point e); nothing of a held answer is shown before it is measured
+    straight to the cut; nothing of a held answer is shown before it is measured
   - work: the rules in the first message; a broken work answer is cut
-  - one read: the business block and the rules come from one turn_context call (weak point d)
+  - one read: the business block and the rules come from one turn_context call
   - "when asked" mode keeps a chat style without the words "remember" or "from now on"
-  - check 1: what the message itself asks for (a length, a number of items, a list, a table) wins for that answer
-    with the one line, in the chat and in work (H1); a style change is confirmed in the chat through the one confirm
-    record and ends the rule (H2); a word in passing never asks for more (M1); "briefly" and a lines limit are read,
-    lines measured as lines (M2)
+  - what the message itself asks for (a length, a number of items, a list, a table) wins for that answer
+    with the one line, in the chat and in work; a style change is confirmed in the chat through the one confirm
+    record and ends the rule; a word in passing never asks for more; "briefly" and a lines limit are read,
+    lines measured as lines
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ import pytest
 from services.brain import answer_rules as ar
 from services.agent.evidence import sentences
 from services.stated_facts import store
-from tests.b5_fakes import outcome
+from tests.chat_provider_fakes import outcome
 
 PERSON = 'person-1'
 TWO = (ar.Rule('max_sentences', 2, 'From now on keep your answers short: two sentences at most.', 'f1'),)
@@ -63,7 +63,7 @@ WISHES = [
     ('a sentence or two is enough', {'max_sentences': 2}),
     ('Keep it brief and no bullet points.', {'max_sentences': 3, 'no_lists': None}),
     ('Max 2-3 sentences per answer.', {'max_sentences': 3}),
-    ('Reply briefly', {'max_sentences': 3}),                                   # check 1 M2
+    ('Reply briefly', {'max_sentences': 3}),
     ('Answer concisely from now on.', {'max_sentences': 3}),
     ('Do not write more than 5 lines', {'max_lines': 5}),
     ('Keep answers to three lines.', {'max_lines': 3}),
@@ -93,18 +93,18 @@ ASKS = ['Now give me a long, detailed answer: how does a turbocharger work, part
         'Give me 4 ideas for the window display', 'Make a table of prices for our breads.',
         'Put the opening hours in a table', 'Give me a list of suppliers in Haifa.', 'Write a detailed plan.',
         'Suggest 3 names for our new loaf.', 'Recommend two suppliers for rye flour.', 'Give me five ways to cut costs.',
-        # check 3 M3: a count of things asked for reads the same with an article, "I need" or "in N steps"
+        # A count of things asked for reads the same with an article, "I need" or "in N steps"
         'Give me the 3 best ways to save on flour.', 'I need 3 ideas for a party.',
         'Explain in 3 steps how to proof dough.',
-        # check 3 M3: seven of the builder's own
+        # Seven of the builder's own
         'Give me the 5 best recipes for rye bread.', 'I want 4 options for a new logo.',
         'We need 3 names for the new cake.', 'Walk me through it in 4 steps.', 'Describe the process in 5 points.',
         'Could you show me the 3 cheapest suppliers?', 'Tell me the 2 main risks of opening on Saturday.',
-        'Find the 3 invoices from May.',    # was in passing; "the" before a count is still a request (check 3 M3)
-        # check 1 L4: the same count after describe, draft, explain
+        'Find the 3 invoices from May.',    # was in passing; "the" before a count is still a request
+        # The same count after describe, draft, explain
         'Describe the 3 steps to bake a baguette.', 'Draft 4 quick answers for my FAQ page.',
         'Give me 3 longer answers to choose from.']
-# check 1 M1: a word in passing is no request about the answer's length or shape
+# A word in passing is no request about the answer's length or shape
 IN_PASSING = ['Is everything ready for tomorrow?', 'What is a long weekend?', 'Which is the longer route to Haifa?',
               'Give me the detailed opening hours', 'Can you check everything in my inbox?',
               'You can write longer answers again.', 'How long does bread take to rise?',
@@ -113,19 +113,19 @@ IN_PASSING = ['Is everything ready for tomorrow?', 'What is a long weekend?', 'W
               'We need a longer lease on the shop.', 'Is a full day enough for the open day?',
               'My list of suppliers is long.', 'Give me 10 minutes to check.', 'Tell me a story',
               'From now on give detailed answers', 'Yes, please replace the two-sentence rule.',
-              # check 2 M1: a number in passing, and a message that is itself a rule
+              # A number in passing, and a message that is itself a rule
               'Tell me why my two ovens keep breaking.', 'Tell me if my 2 deliveries arrived.',
               'Can you tell me how my 3 shops did this week?', 'Can you look at my 3 unpaid invoices?',
               'Find out why 2 customers asked for refunds.', 'Write no more than 3 sentences',
               'Do not write more than 5 lines',
-              # check 2: ten of the builder's own
+              # Ten of the builder's own
               'Tell me whether our 2 ovens are on.', 'Find out how 3 customers found us.',
               'Can you check my 4 open orders?', 'Tell me why the 2 deliveries were late.',
               'Show me what these 3 suppliers charge.', 'Keep it to two sentences from now on.',
               'Give me a reminder at 5.', 'Tell me when your 2 new features come out.',
               'Write two sentences about bread.',
               'Never use tables in your answers, a list of points is fine.',        # a rule, never an ask
-              # check 3 M3: five of the builder's own that stay no ask
+              # Five of the builder's own that stay no ask
               'I need to pay 3 suppliers by Friday, what should I do?', 'We need the 4 ovens repaired before Monday.',
               'I want to hire 2 bakers, is that wise?', 'I need 5 kilos of flour for tomorrow, is that enough?',
               'Why did the 3 deliveries arrive late?']
@@ -258,7 +258,7 @@ def test_when_asked_mode_keeps_a_chat_style_without_remember_words(monkeypatch):
     assert got.get('saved') is False and 'fn' not in called, 'a business fact still needs the words in this mode'
 
 
-# ------------------------------------------------------------------ check 1 H2: the rule ends in words, in the chat
+# ------------------------------------------------------------------ The rule ends in words, in the chat
 
 LONGER_AGAIN = 'You can write longer answers again.'
 
@@ -282,7 +282,7 @@ class _Q:
 class _ChatClient:
     """The person's client as the chat's remember reads it: the facts (the one reader), the chat's requests and their
     answers' notes (kalmex_requests, kalmex_request_answers: what the person's token reads), every fact write. The
-    old runtime's turns (kalmex_chat_turns) are not the person's to read: the chat never asks for them."""
+    earlier runtime's turns (kalmex_chat_turns) are not the person's to read: the chat never asks for them."""
 
     def __init__(self, record, rows):
         self.record, self.rows, self.calls = record, list(rows), []
@@ -303,7 +303,7 @@ class _ChatClient:
             return _Q(self.rows)
         if fn == 'kalmex_fact_trail':
             return _Q(list(params['p_facts']))
-        if fn == 'kalmex_chat_rows_for_model':           # the chat's history as the model reads it (F3), oldest first
+        if fn == 'kalmex_chat_rows_for_model':           # the chat's history as the model reads it, oldest first
             turns = list(self.record.turns.values())
             rows = [{'id': t['id'], 'message': t['message'], 'author_id': PERSON,
                      'answer': {'notes': (self.record.answer_of(t['id']) or {}).get('notes') or []}} for t in turns]
@@ -339,10 +339,7 @@ def test_the_models_result_never_carries_what_is_held_and_asked_collects_it(monk
     assert asked_metrics(asked) == {'style_confirm': [confirm]}, 'only what the confirming turn needs is kept'
 
 
-# ------------------------------------------------------------------ check 2: H1 in work through the real work path
-
-
-# ------------------------------------------------------------------ check 3 M1, M2: a held change exists only with its line
+# ------------------------------------------------------------------ A held change exists only with its line
 
 
 OTHER_OUTCOMES = {
@@ -354,12 +351,12 @@ OTHER_OUTCOMES = {
 }
 
 
-# ------------------------------------------------------------------ fix 2 (1): Kalmex's own lines never reach the model as its text
+# ------------------------------------------------------------------ Kalmex's own lines never reach the model as its text
 
 ITEMS = '1. Buy in bulk.\n2. Weigh every batch.\n3. Store flour dry.'
 
 
-# ------------------------------------------------------------------ fix 2 (2): a message about the standing rule is never an ask
+# ------------------------------------------------------------------ A message about the standing rule is never an ask
 
 RULE_CHANGES = ['Change my answer rule to longer answers, or maybe a word limit instead? You decide what is best.',
                 'Please make your answers longer and more detailed.', "I'd prefer longer answers with more detail.",
@@ -367,10 +364,7 @@ RULE_CHANGES = ['Change my answer rule to longer answers, or maybe a word limit 
                 'Change my rule to a detailed one.', 'Update my answer rule: in detail is better.']
 
 
-# ------------------------------------------------------------------ check 1 M1: one reader of the model's words of an answer
-
-
-# ------------------------------------------------------------------ check 1 M2: a business rule in a list request is still a request
+# ------------------------------------------------------------------ A business rule in a list request is still a request
 
 FIVE = '1. Unlock the doors.\n2. Turn on the ovens.\n3. Check the fridge temperatures.\n4. Wipe the counters.\n5. Set out the bread.'
 BUSINESS_RULE_ASKS = ['List the 5 steps of the rule for opening the shop.',
@@ -378,7 +372,7 @@ BUSINESS_RULE_ASKS = ['List the 5 steps of the rule for opening the shop.',
                       'What are 3 ways to make staff follow this rule?', 'Give me 3 ideas for my style of bakery.']
 
 
-# ------------------------------------------------------------------ check 1 inherited: a number in the wish is part of the wish
+# ------------------------------------------------------------------ Inherited: a number in the wish is part of the wish
 
 FIVE_WISH = 'From now on, answers of up to five sentences please.'
 
@@ -392,21 +386,18 @@ def test_a_number_on_yes_with_no_held_change_stays_refused():
     assert asyncio.run(accept('remember', dict(args), question='Yes', context={})) is None
 
 
-# ------------------------------------------------------------------ fix round 2, rule 1: one order for what a message asks
+# ------------------------------------------------------------------ one order for what a message asks
 
 ANSWER_RULE_COUNTS = ['Give me 3 options for my answer style.',
                       'Write 3 examples of a good answer rule for my support staff.']
 
 
-# ------------------------------------------------------------------ fix round 2, rule 2: Kalmex's lines are their own part in work too
-
-
-# ------------------------------------------------------------------ fix round 2, rule 3: only a yes confirms the held change
+# ------------------------------------------------------------------ only a yes confirms the held change
 
 CHANGED = 'Actually no, from now on just give me longer answers instead.'
 
 
-# ------------------------------------------------------------------ S18.339 part 1: a style is saved only on the person's own yes
+# ------------------------------------------------------------------ a style is saved only on the person's own yes
 
 @pytest.mark.parametrize('quote,yes', [
     (FIVE_WISH, True),                                   # the held message's own words

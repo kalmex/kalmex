@@ -10,7 +10,7 @@ default, Kalmex's recommendation), where the work starts. `run` takes that model
 the business's key, images only on a model that reads them) and sends and logs it; a model that cannot run raises
 ModelUnavailable, which names the model and says why, and nothing is sent. Never a silent switch, never a default.
 
-Keys: the business's own, from its vault (feature 1.3: ANTHROPIC_API_KEY, OPENAI_API_KEY,
+Keys: the business's own, from its vault (ANTHROPIC_API_KEY, OPENAI_API_KEY,
 GOOGLE_API_KEY through services/connections.py), never the server's environment.
 
 Which models a provider offers: each business's copy of the provider's model list (table
@@ -46,7 +46,6 @@ PROVIDER_NAMES = {'anthropic': 'Anthropic', 'openai': 'OpenAI', 'google': 'Googl
 # the business's own key of each provider (services/connections.py CATALOG, stored in its vault)
 KEY_NAMES = {'anthropic': 'ANTHROPIC_API_KEY', 'openai': 'OPENAI_API_KEY', 'google': 'GOOGLE_API_KEY'}
 LISTS_TABLE = 'ai_provider_models'
-LOG_TABLE = 'ai_request_log'
 RECORD_FUNCTION = 'kalmex_ai_request_record'
 CHOSEN_BY = ('request', 'job_type', 'default')
 DEFAULT_MAX_OUTPUT = 8000   # a request's output limit when its caller names none
@@ -89,16 +88,6 @@ class ModelUnavailable(RouterError):
         self.job_type, self.chosen_by = job_type, chosen_by
 
 
-class LedgerDown(RouterError):
-    """A local call whose usage ledger row could not be written: nothing was sent."""
-    code = 'ledger_unavailable'
-    status = 503
-
-    def __init__(self, job_type: str, model: str):
-        super().__init__('The usage ledger could not be written, so nothing was sent to the model on your computer. '
-                         'Try again in a moment.', job_type=job_type, model=model)
-
-
 class KeysUnread(RouterError):
     """The names of the business's keys could not be read now: which keys it holds is not known."""
     code = 'try_again'
@@ -109,14 +98,6 @@ class KeysUnread(RouterError):
         logger.warning('the vault of one business could not be listed: %s', why)
 
 
-class NoModelAvailable(RouterError):
-    code = 'no_model_available'
-
-    def __init__(self, job_type: str):
-        super().__init__('No AI model can run for this business yet: add a key for an AI provider in Settings.',
-                         job_type=job_type, offers=[])
-
-
 REASONS = {
     'no_key': 'this business has no key for its provider',
     'retired': 'its provider retired it',
@@ -124,7 +105,7 @@ REASONS = {
     'unpriced': 'it has no price in Kalmex yet, so its cost could not be counted',
     'no_images': 'it cannot read images',
     'unknown': 'Kalmex does not know this model',
-    # a model on the owner's own computer (S118 LOCAL-MODEL-BASIC, services/ai/local_models.py)
+    # a model on the owner's own computer (services/ai/local_models.py)
     'not_for_job': 'a model on your own computer takes replies only',
     'not_self_hosted': 'a model on your own computer works only on a self-hosted Kalmex',
     'cloud': 'it is a cloud model, not a model on your own computer',
@@ -135,7 +116,7 @@ REASONS = {
 
 def display_name(model: str) -> str:
     """The name people read for a model: its catalog label (services/ai/models.json `label`, the one home of model
-    names, S18 - FIGURES-F1); a model the catalog does not list by the web app's rule ('claude-opus-5-5' -> 'Claude
+    names); a model the catalog does not list by the web app's rule ('claude-opus-5-5' -> 'Claude
     Opus 5.5', 'gpt-6.1-sol' -> 'GPT 6.1 Sol'). A model on the owner's own computer keeps its own name:
     'local:qwen3:8b' -> 'qwen3:8b'."""
     import re
@@ -194,7 +175,7 @@ class Availability:
 
     def _can_run_local(self, model: str, kind: str | None) -> tuple[bool, str, str]:
         """A model on a person's own computer: replies only, a self-hosted install only, never a model marked cloud,
-        and only the one the requesting person set up for themselves (owner rule 4: nobody else's request ever reaches
+        and only the one the requesting person set up for themselves (nobody else's request ever reaches
         it; for them it is a model Kalmex does not know)."""
         from services.ai import local_models
         if kind is not None and kind != 'conversation':
@@ -204,7 +185,7 @@ class Availability:
         if local_models.is_cloud(model):
             return False, 'cloud', 'local'
         if not local_active(self):
-            # no local model of this person, or their role no longer allows one (checked on every request, round 4):
+            # no local model of this person, or their role no longer allows one (checked on every request):
             # a model Kalmex does not know, no hint of anyone else's
             return False, 'unknown', ''
         if self.local.model != model:
@@ -259,7 +240,7 @@ def _read_lists(ws: str) -> dict[str, dict[str, dict] | None]:
 
 
 def _read_local(ws: str):
-    """The requesting person's own local model (owner rule 4), never anyone else's."""
+    """The requesting person's own local model, never anyone else's."""
     from services.ai import local_models
     try:
         return local_models.setup_of(ws)
@@ -274,8 +255,8 @@ def availability_sync(workspace_id: str | None = None) -> Availability:
 
 
 def local_active(avail: Availability) -> bool:
-    """The requesting person has a local model and still holds a role that may set one up (owner rule 4, round 4:
-    the role is checked here, on every request, not only when the model was set up)."""
+    """The requesting person has a local model and still holds a role that may set one up (the
+    role is checked here, on every request, not only when the model was set up)."""
     local = avail.local
     return bool(local is not None and local.model and getattr(local, 'allowed', False))
 
@@ -324,7 +305,7 @@ class Answer:
 def _usage_scope(job: str, feature: str):
     """The usage ledger's tags when that module is present; nothing otherwise."""
     try:
-        from services.usage.tags import usage_tag       # noqa: PLC0415 - present once S11 is merged
+        from services.usage.tags import usage_tag       # noqa: PLC0415 - the usage tags
     except ImportError:
         return contextlib.nullcontext()
     return usage_tag(feature=feature or None, specialist=f'model_router:{job}')
@@ -427,7 +408,7 @@ async def run(kind: str, *, model: str, effort: str | None = None, chosen_by: st
     msgs = build_messages(prompt, image, messages)
     if str(model).startswith(LOCAL_PREFIX):
         # the conversation on a person's own model is the writer's own call (services/ai/local_models.stream); no kind
-        # of work runs here on one (S118 LOCAL-MODEL-CHECK removed the chat and writing jobs of a local setup)
+        # of work runs here on one
         raise ModelUnavailable(model, 'local', 'not_for_job', job_type=kind, chosen_by=chosen_by)
     try:
         info = catalog.model_info(model)

@@ -1,5 +1,5 @@
 {
-  "about": "S18 - B6-P1: the plain words of a tool's failure codes (CONTRACT 8.4), by the words key each tool's `failures` names (services/agent/tools.py). English only until the language system; the owner of en.json merges these keys into it. The raw service or database text never goes here, into an event or into a model prompt.",
+  "about": "The plain words of a tool's failure codes, by the words key each tool's `failures` names (services/agent/tools.py). English only until the language system; these keys are to be merged into en.json. The raw service or database text never goes here, into an event or into a model prompt.",
   "failure.default": "That did not work this time. You can ask again.",
   "failure.not_connected": "This is not connected for your business yet. The owner or an admin can connect it.",
   "failure.no_permission": "Kalmex is not allowed to do this with the access it has. The owner can check its access.",

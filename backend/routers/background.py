@@ -154,11 +154,10 @@ async def schedules(user_id: str = Depends(current_user)):
             continue
         cadence = (f'every {s.every // 60} min' if s.every and s.every < 3600 else
                    f'every {s.every // 3600} h' if s.every else
-                   (f'{"Sundays " if s.weekday == 6 else ""}{s.window[0]:02d}:00 to {s.window[1]:02d}:00'
-                    if s.window else 'twice a day'))
+                   f'{s.window[0]:02d}:00 to {s.window[1]:02d}:00' if s.window else 'twice a day')
         out.append({'key': s.key, 'what': s.what, 'cadence': cadence, 'every': s.every,
-                    'window': list(s.window) if s.window else None, 'weekday': s.weekday, 'outbound': s.outbound,
-                    'enabled': s.enabled, 'decision': s.decision, 'last': latest.get(s.key)})
+                    'window': list(s.window) if s.window else None, 'outbound': s.outbound,
+                    'enabled': s.enabled, 'last': latest.get(s.key)})
     return {'schedules': out}
 
 
@@ -169,7 +168,7 @@ def _settings(user_id: str) -> dict:
     hours = clock.hours_from_row(rows[0] if rows else None)
     now = clock.utcnow()
     quiet = clock.in_quiet_hours(user_id, now, hours)
-    # the business's own zone and S08's formatting helper
+    # the business's own zone and the formatting helper
     from services import locale_format as lf
     from services.workspace_settings import load
     settings = load(user_id)

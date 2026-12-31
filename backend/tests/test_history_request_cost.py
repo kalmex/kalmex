@@ -1,15 +1,15 @@
-"""S18 - WORK-HANDOFF-S1-FIX2 (codex WORK-HANDOFF-S1-FIX2.md design point M-A; check CHECK-S1-FIX.md M-A): a saved
+"""A saved
 result shows the one cost of its request. A document a work made is saved by kalmex_work_made_save as a job of its
-own, so the S13 trigger (kalmex_private.chat_result_cost, the job's own ledger rows only) saves it with cost 0, basis
+own, so the trigger (kalmex_private.chat_result_cost, the job's own ledger rows only) saves it with cost 0, basis
 none, while the work's charges sit under the request's tag. History and Results now read the request's settled ledger
 total through `ledger.request_cost`, the read behind the chat's price mark; never the saved row's own figure, and
 never 0 for no record. Fakes only: the saved row and the ledger's answer are given.
 
-  M-A  a result made by a request shows the request's ledger total, though its saved row says $0 / none
-  M-A  a charge of the request still open: no amount (not settled yet); no charge recorded: no amount (never 0)
-  M-A  a result older than the request record keeps its saved figure, and a saved none stays none (never 0)
-  M-A  the list shows no cost (each opened result reads its own)
-  plant S1F2-P4 (db/tools/work_life_mutations.py): the saved row's own cost shown again turns test_ma red
+  - a result made by a request shows the request's ledger total, though its saved row says $0 / none
+  - a charge of the request still open: no amount (not settled yet); no charge recorded: no amount (never 0)
+  - a result older than the request record keeps its saved figure, and a saved none stays none (never 0)
+  - the list shows no cost (each opened result reads its own)
+  - a planted change: the saved row's own cost shown again turns test_ma red
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from services.usage import ledger
 WS, ME, RID, RES = 'ws-1', 'person-1', 'req-1', '6f1e0a3c-0c4b-4d4e-9a52-2f6d0c1b7e01'
 SAVED = {'id': 'res-1', 'conversation_id': 'c-1', 'job_id': 'j-1', 'kind': 'report', 'title': 'Tender list',
          'answer': '# Tenders\n\nA, B and C.', 'model': 'claude-sonnet-5-5', 'provider': 'anthropic',
-         # what the S13 trigger saved for a work's document: the job's own ledger holds nothing
+         # what the trigger saved for a work's document: the job's own ledger holds nothing
          'cost_usd': 0, 'cost_basis': 'none', 'ledger_table': None, 'ledger_ref': None, 'details': {},
          'completed_at': '2026-11-27T10:00:00Z', 'author_id': ME, 'shared_at': None, 'conversation_title': 'Chat',
          'request_id': RID, 'request_seq': 3}

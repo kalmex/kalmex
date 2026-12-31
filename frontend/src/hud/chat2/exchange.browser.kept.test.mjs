@@ -1,4 +1,4 @@
-// S28 - CHAT-PANEL-NARROW fix 2 (check 2, M3): a layout switch keeps what the person is doing. The chat is drawn as the
+// A layout switch keeps what the person is doing. The chat is drawn as the
 // app draws its workspace (the phone page or the HUD by the app's one switch, shell/phone.js PHONE, each its own screen
 // and runtime, under the chat's one store, hud/chat2/chatKeep.js). The person reads above the newest line, types words
 // without sending them and opens the report (then, again, the model menu); the window crosses every edge of the phone

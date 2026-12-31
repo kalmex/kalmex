@@ -52,16 +52,6 @@ def direct(w, person, sql, params) -> str:
             c.rollback()
 
 
-def card(w, person, fid) -> str:
-    """An approved forget card of this person."""
-    chat = w['s'].call('POST', '/brain/v2/chats', person.token, w['ws']).json()['conversation_id']
-    with psycopg.connect(w['s'].stack.dsn(), autocommit=True) as c:
-        return str(c.execute(
-            'insert into public.kalmex_chat_approvals (user_id, conversation_id, author_id, kind, title, summary, payload, status, expires_at) '
-            "values (%s, %s, %s, 'agent.forget', 'Forget', 'Gate code', %s, 'approved', now() + interval '1 hour') returning id",
-            (w['ws'], chat, person.user_id, json.dumps({'tool': 'forget', 'content': {'ids': [fid]}}))).fetchone()[0])
-
-
 @pytest.mark.parametrize('role,scope,may', [('member', 'business', False), ('admin', 'business', True),
                                             ('owner', 'business', True), ('member', 'personal', True)])
 def test_who_deletes_for_good_on_the_route_and_on_every_direct_call(world, role, scope, may):
@@ -70,13 +60,8 @@ def test_who_deletes_for_good_on_the_route_and_on_every_direct_call(world, role,
     fid = fact(w, person, scope)
     seen = s.call('GET', f'/facts/{fid}', person.token, ws).json()
     assert (seen['can_change'], seen['can_erase']) == (True, may)
-    for call in ('kalmex_fact_forget_begin(%s, %s)', 'kalmex_fact_forget_v2(%s, %s)', 'kalmex_fact_forget(%s, %s)'):
-        got = direct(w, person, f'select public.{call}', (ws, fid))          # undone after each, so the fact stays for the next
-        assert got == ('done' if may else 'fact_forget_role'), call
-    approval = card(w, person, fid)
-    for sql, params in (('select public.kalmex_fact_forget_card(%s, %s)', (ws, approval)),
-                        ("select public.kalmex_fact_forget_card(%s, %s, %s::uuid[], '{}')", (ws, approval, [fid]))):
-        assert direct(w, person, sql, params) == ('done' if may else 'fact_forget_role'), sql
+    got = direct(w, person, 'select public.kalmex_fact_forget_begin(%s, %s)', (ws, fid))      # undone, so the fact stays for the route
+    assert got == ('done' if may else 'fact_forget_role')
     r = s.call('POST', f'/facts/{fid}/erase', person.token, ws)
     assert r.status_code == (200 if may else 403), r.text
     assert may or r.json()['code'] == 'role_required'

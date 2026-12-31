@@ -1,16 +1,15 @@
-// The Kalmex interface kit (packages/kalmex-ui, session S02) for this app: ONE place that reaches into
+// The Kalmex interface kit (packages/kalmex-ui) for this app: ONE place that reaches into
 // the package, so screens import kit parts from here and a later switch to the "@kalmex/ui" package
 // name changes only this file. The kit's settings and parts styles (tokens.css, kit.css) are loaded
 // once in main.jsx.
 import { useCallback, useRef } from 'react'
-import { frame, frameAll, unframe } from '../../../packages/kalmex-ui/src/js/frame.js'
+import { frameAll, unframe } from '../../../packages/kalmex-ui/src/js/frame.js'
 
 export {
-  Data, Button, IconButton, Chip, Dot, useOverlayFocus, Field, Label, Title, Text, Lead, Note, Hint, Meta, Row,
-  Page, Section, Stack, Cluster, Bar, Grid, List, Foot, Panel, Window, Menu, MenuItem, MenuFold, Table, TableRow, SectionHead, FormRow, KeyValue,
+  Data, Button, IconButton, Chip, Dot, useOverlayFocus, Field, Label, Title, Text, Lead, Note, Hint, Meta,
+  Page, Section, Stack, Cluster, Bar, List, Panel, Window, Menu, MenuItem, Table, TableRow, KeyValue,
 } from '../../../packages/kalmex-ui/src/react/parts.jsx'
-export { QuietButton, WindowFoot, Picks, Pick, Segments, Segment } from '../../../packages/kalmex-ui/src/react/SmallWindow.jsx'
-export { frame as frameKitPart, unframe as unframeKitPart }
+export { QuietButton, WindowFoot, Segments, Segment } from '../../../packages/kalmex-ui/src/react/SmallWindow.jsx'
 // the stage's moving waves, for a screen that takes over the whole page (the please-update screen)
 export { StageBackground } from '../../../packages/kalmex-ui/src/react/StageBackground.jsx'
 
@@ -46,5 +45,4 @@ export { ListLink, Document, DocumentLink, HistoryNav } from '../../../packages/
 // one exchange of a conversation and a document laid out for PDF and JPG
 export { Exchange, ExchangeLine, ExchangePart, ExchangeSteps, DocCard } from '../../../packages/kalmex-ui/src/react/Exchange.jsx'
 export { fromRight, listFromRight } from '../../../packages/kalmex-ui/src/js/markdown.js'
-export { PAGE, documentFaces, layoutDocument, paintPage } from '../../../packages/kalmex-ui/src/js/documentPages.js'
-export { markdownBlocks, inlinePlain } from '../../../packages/kalmex-ui/src/js/markdown.js'
+export { documentFaces, layoutDocument, paintPage } from '../../../packages/kalmex-ui/src/js/documentPages.js'

@@ -50,9 +50,9 @@ def test_pasted_number_keeps_its_provenance(facts_on):
 # The ability is now a field of the question, and the server reads it.
 
 
-# 17 Dec, the real model: "Remember delivery takes 3d" was answered "Got it" with no call of remember. The answer states in
-# its own field if the message asks to keep something, so no word of the message decides it. Since S18.387 the code makes
-# the save (one road, tests/test_facts_save.py); the model is never asked again for a free answer.
+# Seen with the real model: "Remember delivery takes 3d" was answered "Got it" with no call of remember. The answer states
+# in its own field if the message asks to keep something, so no word of the message decides it. The code
+# makes the save (one road, tests/test_facts_save.py); the model is never asked again for a free answer.
 
 
 def test_a_line_that_led_to_a_button_ends_there():

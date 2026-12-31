@@ -1,4 +1,4 @@
-// Feature 1.10 in the web app, rendered for real: the please-update screen (interface kit parts only), the
+// The version check in the web app, rendered for real: the please-update screen (interface kit parts only), the
 // version gate in front of the app, and the active workspace flag hook.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -22,7 +22,7 @@ async function bundle(contents, fakes = {}) {
     loader: { '.css': 'empty' },
     external: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/server'],
     plugins: [{ name: 'fakes', setup(b) {
-      // a fake replaces every relative import whose last path part is one of the names ('./api', '../../lib/backend')
+      // a fake replaces every relative import whose last path part is one of the names ('../../lib/backend')
       const names = Object.keys(fakes)
       if (!names.length) return
       b.onResolve({ filter: /^\.\.?\// }, (a) => {
@@ -54,7 +54,7 @@ const text = (tree) => JSON.stringify(tree.toJSON())
 // ------------------------------------------------------------------ the please-update screen
 
 test('the please-update screen is built from kit parts and says exactly what to do', async () => {
-  const code = await bundle(`export { default as UpdateRequired, updateWords } from './UpdateRequired.jsx'`)
+  const code = await bundle(`export { default as UpdateRequired } from './UpdateRequired.jsx'; export { updateWords } from './updateWords.js'`)
   const { mod } = load(code)
   const answer = { status: 'update_required', title: 'Please update Kalmex', platform: 'ios', version: '1.0.0',
     minimum_version: '1.2.0', update_url: 'https://apps.apple.com/app/kalmex/id000000000',
@@ -115,7 +115,7 @@ test('the release screens write no colors, glass, shapes or styles of their own 
 // ------------------------------------------------------------------ the version gate
 
 const FAKE_UPDATE = `export default function UpdateRequired({ answer }) { return <p data-update={answer.minimum_version}>update screen</p> }`
-const FAKE_BACKEND = `export const BACKEND = 'https://api.kalmex.test'; export const WS_URL = 'wss://api.kalmex.test/ws/chat'`
+const FAKE_BACKEND = `export const BACKEND = 'https://api.kalmex.test'`
 
 async function gate() {
   const code = await bundle(`export { default as VersionGate } from './VersionGate.jsx'`,
@@ -174,14 +174,12 @@ test('the app shows at once and stays when the server says ok, says nothing or f
 // ------------------------------------------------------------------ a feature behind a flag
 
 async function flagged(answer) {
-  const code = await bundle(`export { useFlag } from '../../hooks/useFlag'`, {
-    backend: FAKE_BACKEND,
-    api: `export const authFetch = (...a) => globalThis.__fetchFlags(...a)`,
+  const code = await bundle(`export { useFlag } from '../../hooks/useFlag'; export { setFlagFetcher } from '../../lib/flags'`, {
     workspace: `export const getWorkspaceId = () => 'ws-active'; export const subscribeWorkspace = () => () => {}`,
   })
   const calls = []
-  const sandbox = { __fetchFlags: async (url) => { calls.push(url); if (answer instanceof Error) throw answer; return answer } }
-  const { mod } = load(code.replace(/globalThis\.__fetchFlags/g, '__fetchFlags'), sandbox)
+  const { mod } = load(code)
+  mod.setFlagFetcher(async (path) => { calls.push(path); if (answer instanceof Error) throw answer; return answer })
   function FlagState({ flag }) { return mod.useFlag(flag).state }
   return { FlagState, calls }
 }
@@ -199,7 +197,7 @@ test('a feature shows only where its flag is on, and "coming soon" where it says
   })
   await settle()
   assert.deepEqual(tree.toJSON().children, ['on', 'coming_soon', 'off'])
-  assert.deepEqual(calls, ['https://api.kalmex.test/flags'])     // three screens, one request
+  assert.deepEqual(calls, ['/flags'])     // three screens, one request
   await act(async () => tree.unmount())
 })
 

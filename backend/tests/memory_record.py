@@ -1,4 +1,4 @@
-"""The request record in memory, with the database's rules (moved from services/brain/record.py, S18.330): the
+"""The request record in memory, with the database's rules: the
 tests' stand-in for `DbRecord`. Not part of the shipped backend."""
 from __future__ import annotations
 
@@ -9,12 +9,46 @@ import math
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 
-from services.brain import events as ev
-from services.brain.record import (Access, BUSY_RECEIVED, DEFAULT_BUDGET, EVENT_PAGE, FORM_PURPOSES, FRONT_CALL_KEYS, FRONT_MODELS, LEASE_SECONDS, REQUEST_ARROWS, RecordRefused, STALE_SECONDS, TAP_WORD_KEYS, TRIP_USD_CAP, WORK_ARROWS, WORK_LIMIT, WRITER_ALIVE, WRITER_PENDING, _now, _receipt_for_stream, asked_confirm, draft_note, kept_notes, own_spans, valid_title)
+from tests import record_events as ev
+from services.ai import catalog
+from services.brain.record import Access, EVENT_PAGE, RecordRefused, _receipt_for_stream, asked_confirm, draft_note, kept_notes, own_spans
 
 TERMINAL_WORK = ('done', 'failed', 'stopped')
+REQUEST_ARROWS = {'received': ('answered', 'working', 'failed'), 'working': ('done', 'stopped', 'failed')}
+WORK_ARROWS = {
+    'queued': ('planning', 'running', 'waiting_approval', 'waiting_info', 'stopped', 'failed'),
+    'planning': ('running', 'waiting_approval', 'waiting_info', 'stopped', 'failed'),
+    'running': ('waiting_approval', 'waiting_info', 'done', 'stopped', 'failed'),
+    'waiting_approval': ('planning', 'running', 'stopped', 'failed'),
+    'waiting_info': ('planning', 'running', 'stopped', 'failed'),
+}
+BUSY_RECEIVED = 4                 # requests of one chat waiting for their first words
+# a replayed begin (kalmex_request_begin): a writer that saved since it took the request within this many seconds is
+# alive; one taken less than WRITER_PENDING seconds ago that has not saved yet may still be starting
+WRITER_ALIVE = 12.0
+WRITER_PENDING = 3.0
+DEFAULT_BUDGET = {'think': 0.30, 'quick': 0.50, 'long': 3.00}
+LEASE_SECONDS = 30.0              # a writer's lease runs out after 30 s without a beat
+STALE_SECONDS = 45.0              # begin's stale rule: no lease serves and nothing was saved for 45 s
+WORK_LIMIT = 3                    # unfinished work items of one chat: the fourth is refused (work_limit)
+TRIP_USD_CAP = 5.0                # front_settings.trip_ceiling_usd: the most one begin trip reserves
+FRONT_MODELS = catalog.chat_models()      # the models a begin trip may name: the one rule of services/ai/models.json
+FRONT_CALL_KEYS = frozenset({'call_id', 'usd', 'model'})
+# the six plain lines a tap's answer may say, built by the server (kalmex_front_tap's p_words)
+TAP_WORD_KEYS = frozenset({'stopping', 'stopped', 'already_finished', 'steered', 'out_of_range', 'later'})
+FORM_PURPOSES = ('confirm', 'pick_target', 'work_limit')
+TITLE_MAX = 80
 STAMP = 'ladder'          # kalmex_request_answers.checked_by of an answer that older work wrote and checked
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def valid_title(title) -> bool:
+    return isinstance(title, str) and 3 <= len(title) <= TITLE_MAX and '\n' not in title and title == title.strip()
 
 
 def stamp_of(answer) -> str | None:
@@ -48,19 +82,18 @@ class MemoryRecord:
         self.turns: dict[str, dict] = {}
         self.jobs: dict[str, dict] = {}
         self.log: list[dict] = []
-        self.corrected: dict[int, dict] = {}   # kalmex_request_event_corrections: event seq -> {type, data}
-        # B5, P3a: the writer leases (kalmex_private.leases, subject request), the holders a route gave up on, the
-        # beats, the named refusals and the people whose access was taken away (P3A-DESIGN 3 and 5)
+        # the writer leases (kalmex_private.leases, subject request), the holders a route gave up on, the
+        # beats, the named refusals and the people whose access was taken away
         self.leases: dict[str, dict] = {}
         self.released: set[tuple[str, str]] = set()
         self.beats: list[dict] = []
         self.refusals: list[dict] = []
         self.revoked: set[str] = set()
-        # P3b (D2): who may read this chat besides its author; None: any person of the business (a shared chat in
+        # who may read this chat besides its author; None: any person of the business (a shared chat in
         # memory); a set: only those; `revoked` always wins
         self.readers: set[str] | None = None
         self.lease_seconds = LEASE_SECONDS
-        # S10 - MODEL-SELECTOR-M2: the model setting in memory, with the rules of kalmex_model_settings and
+        # the model setting in memory, with the rules of kalmex_model_settings and
         # kalmex_model_choice_inputs: (level, person, chat, kind) -> model; the allowance per kind; each person's role
         # (the chat's author owns the business unless a test says otherwise); the names of the provider keys held; the
         # providers' lists ({provider: {model: status}}, a provider absent: its list was never read)
@@ -240,7 +273,7 @@ class MemoryRecord:
                     'earlier_waiting': self.earlier_received(seq)}
 
     def answer(self, request_id, answer):
-        """B3's kalmex_request_answer: it asks no lease. The writer class and the stamp are never
+        """The lease-less kalmex_request_answer: it asks no lease. The writer class and the stamp are never
         taken from its caller: a work answer or a `checked_by` key is refused."""
         with self.lock:
             if (answer or {}).get('written_by', 'conversation') != 'conversation':
@@ -325,7 +358,7 @@ class MemoryRecord:
             kind = (outcome or {}).get('outcome')
             if kind not in ('answer', 'ask', 'cannot', 'control', 'delegate'):
                 raise RecordRefused('invalid', 'An outcome is answer, ask, cannot, control or delegate')
-            leased = lease is not None           # the leased overload; none: B3's 3-argument function
+            leased = lease is not None           # the leased overload; none: the 3-argument function
             if leased:
                 # The leased outcome: a routing the server owns written by
                 # someone else first refuses the outcome
@@ -351,8 +384,8 @@ class MemoryRecord:
                 raise RecordRefused('invalid', 'A delegate outcome needs its ack')
             if not valid_title(work.get('title')):
                 raise RecordRefused('invalid', 'a work item has a title of 3 to 80 characters on one line')
-            # O4: the fourth unfinished item of a chat is refused by the leased outcome only, under the record's lock
-            # (the database: under the chat's lock), whatever any board showed; B3's own function keeps B3's rule
+            # the fourth unfinished item of a chat is refused by the leased outcome only, under the record's lock
+            # (the database: under the chat's lock), whatever any board showed; the lease-less function keeps its own rule
             if leased and sum(1 for x in self.work.values() if x['state'] not in TERMINAL_WORK) >= WORK_LIMIT:
                 self.refusals.append({'request_id': r['id'], 'refusal': 'work_limit'})
                 raise RecordRefused('state', 'Three pieces of work are unfinished in this chat', hint='work_limit')
@@ -434,7 +467,7 @@ class MemoryRecord:
                 raise RecordRefused('invalid', 'The live part is ack or answer')
             if by not in ('conversation', 'work'):
                 raise RecordRefused('invalid', 'Live words are written by the conversation or by the work')
-            leased = lease is not None           # the leased overload; none: B3's 5-argument function
+            leased = lease is not None           # the leased overload; none: the 5-argument function
             if leased:
                 if by != 'conversation':
                     raise RecordRefused('invalid', "Leased live words are the conversation's")
@@ -448,12 +481,12 @@ class MemoryRecord:
                 return {'saved': False, 'state': None}
             gen = (self.leases.get(r['id']) or {}).get('generation') if leased else None
             if leased and r.get('live_generation') == gen and (r.get('live_attempt') or 0) > (attempt or 0):
-                return {'saved': False, 'state': None}      # an older attempt never comes back (A5)
+                return {'saved': False, 'state': None}      # an older attempt never comes back
             r['live_part'], r['live_text'], r['live_at'], r['live_t'] = part, str(text or '')[:200000], _now(), self.clock()
-            if leased:                       # the key; an empty text is the drop of that key (K4)
+            if leased:                       # the key; an empty text is the drop of that key
                 r['live_attempt'] = int(attempt) if attempt is not None else None
                 r['live_generation'] = gen
-            elif by == 'conversation':       # a stand-in of a record row that carries a key (tests); B3 writes none
+            elif by == 'conversation':       # a stand-in of a record row that carries a key (tests only)
                 r['live_attempt'] = int(attempt) if attempt is not None else None
                 r['live_generation'] = int(generation) if generation else None
             else:
@@ -562,7 +595,7 @@ class MemoryRecord:
                 raise RecordRefused('invalid', 'A note is 1 to 2,000 characters')
             if w['state'] in TERMINAL_WORK:
                 raise RecordRefused('state', 'This work already ended')
-            if w['state'] in ('waiting_approval', 'waiting_info'):      # the database's rule (M2): only the tap moves it
+            if w['state'] in ('waiting_approval', 'waiting_info'):      # the database's rule: only the tap moves it
                 raise RecordRefused('state', 'This work waits for the person who asked')
             w['steering'].append({'at': _now(), 'text': text.strip(), **({'request_id': str(request_id)} if request_id else {})})
             self._append(w['request_id'], 'notice', ev.notice(code='work_steered', data={
@@ -617,7 +650,7 @@ class MemoryRecord:
                 result_id=o['result_id'], revision_of=o['revision_of']))
             return dict(o)
 
-    # ---- the conversation role's writer (B5, P3A-DESIGN 3 and 5)
+    # ---- the conversation role's writer
     def form_open(self, form_id) -> bool:
         """kalmex_private.front_form_open: an ask is open while no tap request answers it, or
         every tap request that answered it failed before any outcome (a failed tap did nothing: it is born whole)."""
@@ -641,7 +674,7 @@ class MemoryRecord:
 
     def _form_once(self, origin, origin_ref) -> None:
         """A form answers an open ask (the request it names has an ask answer), never any other request; and a tap
-        stands once (A10): a second tap with another request id is refused (409) while a tap that did not fail before
+        stands once: a second tap with another request id is refused (409) while a tap that did not fail before
         any outcome answers it (form_open)."""
         if origin == 'form' and (self.answers.get(str(origin_ref)) or {}).get('kind') != 'ask':
             raise RecordRefused('state', 'A form answers an open ask', hint='not_a_form')
@@ -725,7 +758,7 @@ class MemoryRecord:
         return bool(lease and r and r['state'] == 'received' and lease['until'] > self.clock())
 
     def _front(self, request_id, lease) -> None:
-        """P3A-DESIGN 5: a leased call of the conversation's writer (the new overloads only) on a received request
+        """A leased call of the conversation's writer (the new overloads only) on a received request
         names the current token of the role's lease (renewed when it had lapsed and nobody took it)."""
         if lease is None:
             raise RecordRefused('invalid', 'A leased call names its lease')
@@ -740,7 +773,7 @@ class MemoryRecord:
         held['until'] = self.clock() + self.lease_seconds
 
     def _stale(self) -> None:
-        """B3's stale rule of kalmex_request_begin, unchanged: a received request is failed writer_gone when nothing
+        """The stale rule of kalmex_request_begin: a received request is failed writer_gone when nothing
         was saved and no writer took or beat it for 45 s (the role's beat keeps its writer_at fresh)."""
         now = self.clock()
         for q in list(self.requests.values()):
@@ -760,12 +793,12 @@ class MemoryRecord:
         with self.lock:
             rid, origin = str(request_id), origin or 'person'
             if call:
-                # K2: {call_id, usd, model} and nothing else; the model one of the routing data's, never a cap
+                # {call_id, usd, model} and nothing else; the model one of the routing data's, never a cap
                 usd = call.get('usd')
                 if (set(call) - FRONT_CALL_KEYS or isinstance(usd, bool) or not isinstance(usd, (int, float))
                         or not math.isfinite(usd) or not usd > 0 or call.get('model') not in FRONT_MODELS):
                     raise RecordRefused('invalid', 'A call names its id, its amount and a model of the routing data')
-            # K2: the person the server names is the chat's author and a member (revoked: no longer one). In memory a
+            # the person the server names is the chat's author and a member (revoked: no longer one). In memory a
             # call that names nobody is the record's own author (the tests' stand-in for the route; the database
             # refuses a call that names nobody)
             who = str(self.author_id if person is None else person)
@@ -831,7 +864,7 @@ class MemoryRecord:
                     'reserved_usd': reserved_usd, 'refusal': refusal, 'unfinished': unfinished, 'received': received}
 
     def counts(self, request_id):
-        """The ack rule's counts (P3A-DESIGN 6): the chat's unfinished work items and its other received requests."""
+        """The ack rule's counts: the chat's unfinished work items and its other received requests."""
         with self.lock:
             return {'unfinished': sum(1 for x in self.work.values() if x['state'] not in TERMINAL_WORK),
                     'received': sum(1 for q in self.requests.values()
@@ -891,13 +924,6 @@ class MemoryRecord:
             r['routing'] = {**r['routing'], **value}
             return {'request_id': r['id']}
 
-    def timing_add(self, request_id, value):
-        """Timing points only gain keys: a point already stored stays (client_free is stored once)."""
-        with self.lock:
-            r = self._request(request_id)
-            r['timing'] = {**{k: v for k, v in dict(value or {}).items()}, **r.get('timing', {})}
-            return {'request_id': r['id']}
-
     def work_answer(self, work_item_id, answer):
         """The work's answer (tests): the engine's kalmex_work_answer in memory."""
         with self.lock:
@@ -921,29 +947,8 @@ class MemoryRecord:
         return len(self.log)
 
     def events_after(self, after, limit=EVENT_PAGE):
-        from services.brain import corrections
         with self.lock:
-            return corrections.apply([dict(e) for e in self.log[int(after):int(after) + limit]], self.corrections())
-
-    def corrections(self, first=None, last=None):
-        with self.lock:
-            return {seq: copy.deepcopy(fix) for seq, fix in self.corrected.items()
-                    if (first is None or seq >= first) and (last is None or seq <= last)}
-
-    def correct_event(self, seq: int, data: dict) -> bool:
-        """kalmex_private.request_event_correct in memory: the event stays as it is; its correction is written once
-        (False when the event already has one)."""
-        from services.brain import corrections
-        with self.lock:
-            if not 1 <= int(seq) <= len(self.log):
-                raise RecordRefused('not_found', 'not found in this business')
-            event = self.log[int(seq) - 1]
-            if event['type'] not in corrections.CORRECTED_TYPES or not isinstance(data, dict):
-                raise RecordRefused('invalid', 'this event is not corrected')
-            if int(seq) in self.corrected:
-                return False
-            self.corrected[int(seq)] = {'type': event['type'], 'data': copy.deepcopy(data)}
-            return True
+            return [dict(e) for e in self.log[int(after):int(after) + limit]]
 
     def live_parts(self, every_open=False):
         with self.lock:
@@ -972,9 +977,6 @@ class MemoryRecord:
         a = self.answers.get(str(request_id))
         return dict(a) if a else None
 
-    def open_requests(self):
-        return sum(1 for r in self.requests.values() if r['state'] in ('received', 'working'))
-
     def earlier_received(self, seq, fresh_seconds=45.0):
         return any(r['state'] == 'received' and r['seq'] < seq for r in self.requests.values())
 
@@ -986,7 +988,7 @@ class MemoryRecord:
         w = self.work.get(str(work_item_id))
         return dict(w) if w else None
 
-    # ---- P3b
+    # ---- who may read
     def access(self, person):
         with self.lock:
             who = str(person) if person is not None else None

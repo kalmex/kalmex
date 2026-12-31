@@ -1,6 +1,6 @@
 """The backend's logs, kept in the EU.
 
-Railway's own logs stay short-lived and their storage location is not stated (docs/SUBPROCESSORS.md), so
+The host's own logs stay short-lived and their storage location is not stated, so
 with KALMEX_LOG_STORE=on (the deploy sets it) the backend also writes its log lines into the table
 kalmex_service_logs of the environment's own Supabase project (Frankfurt; migration
 20261024130000_service_logs.sql):
@@ -33,7 +33,7 @@ LEVELS = {'DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'}
 
 @contextmanager
 def _job_scope():
-    """The reviewed service-key scope of feature 1.2 for this background writer."""
+    """The reviewed service-key scope for this background writer."""
     from services import supabase_client
     service_scope = getattr(supabase_client, 'service_scope', None)
     if service_scope is None:

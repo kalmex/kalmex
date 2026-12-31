@@ -1,6 +1,6 @@
-"""S10 - MODEL-SELECTOR-M4: the model screens' own node tests (frontend/src/shell/workspace/models.test.mjs: the words
-of the view, the client's routes, what the quick select reads and writes), run here so each case has its own name (the
-planted mistakes of db/tools/model_screens_mutations.py name them). Needs node and the web app's packages; no network, no
+"""The model screens' own node tests (frontend/src/shell/workspace/models.test.mjs: the words
+of the view, the client's routes, what the quick select reads and writes), run here so each case has its own name.
+Needs node and the web app's packages; no network, no
 model. `tools/check.py --only frontend` runs the same file whole."""
 from __future__ import annotations
 
@@ -25,9 +25,9 @@ CASES = {
     'every_provider_listed': ('words', 'catalogue includes unconnected providers without offering them as defaults'),
     'local_never_offered': ('words', 'the model on this computer is never a choice'),
     'quick_select_writes_this_chat': ('words', 'the quick select reads the one view and saves through one chat endpoint'),
-    'your_default_names_what_runs': ('words', 'M-1: "Your default" with none set names what would run'),
+    'your_default_names_what_runs': ('words', '"Your default" with none set names what would run'),
     'rate_precision_for_w1': ('words', 'model comparisons and per-million prices keep the precision of each rate'),
-    'use_my_default_asks_first': ('words', 'L-5: Use my default in a warm chat asks first'),
+    'use_my_default_asks_first': ('words', 'Use my default in a warm chat asks first'),
 }
 
 

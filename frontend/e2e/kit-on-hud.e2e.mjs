@@ -1,20 +1,20 @@
 // Test 7: the kit's parts on the HUD are the kit's, exactly. The copied HUD keeps its own look, but its
-// base font and resets must never reach a kit part: the empty-workspace window (its title, text, More
+// base font and resets must never reach a kit part: the welcome window (its title, text, More
 // button and main action) is compared, computed style by computed style, with the same markup on a page
 // that has only the kit's own CSS. Then every kit text on the HUD (windows and notices) is measured
-// against what is really drawn behind it: at least 4.5 to 1. And the wake
-// toolbar mirrors right to left like the rest of the shell.
+// against what is really drawn behind it: at least 4.5 to 1.
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { newPerson, shot } from './helpers.mjs'
+import { newPerson, welcome, shot } from './helpers.mjs'
 
 const KIT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'packages', 'kalmex-ui', 'src')
-const KIT_CSS = readFileSync(join(KIT, 'tokens.css'), 'utf8') + '\n' + readFileSync(join(KIT, 'kit.css'), 'utf8')
+const css = (file) => readFileSync(join(KIT, file), 'utf8').replace(/^@import "\.\/([\w-]+\.css)";$/gm, (_, name) => css(name))
+const KIT_CSS = css('tokens.css') + '\n' + css('kit.css')
 
 test.beforeEach(async ({}, info) => {
-  test.skip(info.project.name === 'phone-webkit', 'the HUD is the computer screen; the phone workspace is a kit page')
+  test.skip(info.project.name === 'phone-webkit', 'the HUD is the computer screen; a phone starts on a kit page')
 })
 
 // the parts of a kit window, and the computed styles that make its type, color and buttons
@@ -118,12 +118,13 @@ async function kitTextContrast(page, roots) {
 test('a kit window on the HUD renders exactly as on the kit\'s own page, and the HUD keeps its own look', async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await newPerson(page)
+  await welcome(page)
   const hud = await compareWithKit(page, 'hud')
   // the kit's type, not the copied page's: Sora 300 text, the kit's body color, the main action's own type
   expect(hud.text['font-family']).toMatch(/Sora/)
   expect(hud.text['font-weight']).toBe('300')
   expect(hud['main action']['font-family']).toMatch(/Sora/)
-  // the copied HUD itself keeps the current product's base: Inter 400 at 16 / 24
+  // the HUD itself keeps its own base: Inter 400 at 16 / 24
   const base = await page.evaluate(() => { const cs = getComputedStyle(document.querySelector('[data-hud="root"]')); return [cs.fontFamily, cs.fontWeight, cs.fontSize, cs.lineHeight] })
   expect(base[0]).toMatch(/^"?Inter/)
   expect(base.slice(1)).toEqual(['400', '16px', '24px'])
@@ -135,21 +136,23 @@ test('every kit text on the HUD reaches 4.5 to 1 against what is behind it', asy
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await newPerson(page)
   const report = {}
-  await page.goto('/')
-  await expect(page.getByTestId('empty-workspace')).toBeVisible()
-  await page.getByTestId('empty-workspace').locator('[data-k-more]').click()   // its More text too
-  await page.getByTestId('work-launcher').click()                              // and the work center
+  const card = await welcome(page)
+  await card.locator('[data-k-more]').click()                                  // its More text too
+  await page.waitForTimeout(900)
+  report.welcome = await kitTextContrast(page, ['.hud-windows'])
+  await shot(page, `${info.project.name}-7-contrast`)
+  await page.getByTestId('work-launcher').click()                              // the work center takes its place
   await expect(page.locator('[data-hud="work-window"]')).toBeVisible()
   await page.waitForTimeout(900)
-  report.windows = await kitTextContrast(page, ['.hud-windows', '.hud-business'])
-  await shot(page, `${info.project.name}-7-contrast`)
-  // a kit notice over the HUD (chat mode: "the camera is not connected yet")
+  report.work = await kitTextContrast(page, ['.hud-windows'])
+  // a kit notice over the chat: the connection is gone
   await page.goto('/chat')
-  await page.getByTestId('chat-camera').click()
+  await expect(page.getByTestId('chat2-input')).toBeVisible()
+  await expect(page.locator('[data-entrance-part="core"] canvas')).toBeVisible()   // the last file of the screen is loaded
+  await page.context().setOffline(true)
   await expect(page.locator('.k-toast.is-on')).toBeVisible()
   await page.waitForTimeout(500)
   report.notice = await kitTextContrast(page, ['.k-toast.is-on'])
-  await page.goto('/')
   console.log(JSON.stringify(report))
   for (const [where, items] of Object.entries(report)) {
     expect(items.length, `${where}: kit texts found`).toBeGreaterThan(0)

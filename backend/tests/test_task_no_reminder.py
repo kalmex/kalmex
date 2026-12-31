@@ -1,4 +1,4 @@
-"""Release review 21 Dec: Core 0 keeps a task with a due day and never fires it, so a task is never called a reminder.
+"""Core 0 keeps a task with a due day and never fires it, so a task is never called a reminder.
 The tool text and the tool's own result say so; the answer reads it from the result, not from a word list."""
 from types import SimpleNamespace
 
@@ -30,7 +30,7 @@ def test_a_task_result_says_no_reminder_comes_and_keeps_the_supplied_time():
     assert 'due_time' not in store[2]
     assert 'no reminders' in made['note']
     assert 'Open Tasks to see it, or ask me for your tasks.' in made['note']
-    assert store[0]['created_by'] == 'member' and store[0]['agent'] == 'kalmex'
+    assert store[0]['created_by'] == 'member'
 
 
 def test_the_tool_never_offers_a_reminder():

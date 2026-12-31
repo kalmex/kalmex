@@ -1,4 +1,4 @@
-"""Go/no-go test 3: a connection lost halfway through a streamed answer.
+"""A connection lost halfway through a streamed answer.
 
 A real local socket server streams each provider's own event format and then either drops the connection
 or goes silent. Every run must end with StreamInterruptedError carrying exactly the text already passed

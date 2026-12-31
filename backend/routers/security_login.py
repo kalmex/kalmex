@@ -1,4 +1,4 @@
-"""Password sign-in through the shared account count (S87 login lock)."""
+"""Password sign-in through the shared account count."""
 from fastapi import APIRouter, Request
 
 from services.security_login import LoginRequest, LoginStatusRequest, password_login

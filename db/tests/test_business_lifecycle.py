@@ -1,4 +1,4 @@
-"""Build S06: a business comes only from an explicit action, a person's last business stays, and a restore is
+"""A business comes only from an explicit action, a person's last business stays, and a restore is
 never blocked by a name.
 
 The state "signed in with no business" cannot come from deleting (the last delete is refused), so it comes here

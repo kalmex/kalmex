@@ -1,14 +1,13 @@
-// B3 fix rounds 4 and 5: the screen's half of docs/evidence/b3/DELIVERY-DESIGN.md, row by row. The client's table
-// (POST_ENDS, classify, answerKind) is walked status by status and body by body; the outbox is played through every
+// The screen's half of message delivery, row by row. The client's table
+// (answerKind) is walked status by status and body by body; the outbox is played through every
 // row with a fake server and a clock the test moves; and the chat column is rendered for real (react-test-renderer)
 // to show that every row ends with something the person sees and can act on: "Sending" with Remove, "Waiting for the
 // reply", "Not sent" or "No reply came" with Retry and Remove, and a line when a Stop could not be saved. Every item
-// ends within its budget (round 5): outboxLife.test.mjs walks every sequence of answers. The server's half is
-// backend/tests/test_brain_record_fix4.py.
+// ends within its budget: outboxLife.test.mjs walks every sequence of answers. The server's half is
+// backend/tests/test_message_delivery_server.py.
 import test, { afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { BUDGET, POST_ENDS, TAKEOVERS, UNKNOWN_END, WATCH_MS, answerKind, classify, createOutbox, deliver, retryAfterMs }
-  from './requestStream.js'
+import { BUDGET, answerKind, createOutbox, retryAfterMs } from './requestStream.js'
 import { OUTBOX_PREFIX } from '../../lib/keptOutbox.js'
 import { byTestId, click, ev, feed, fold, loadBackendClient, loadColumn, memoryStorage, pass, received, render, routeAnswer,
   screenBackend, server, settle, shown, testClock, type } from './deliveryFakes.mjs'
@@ -43,7 +42,7 @@ async function until(clock, cond, what) {
 // ------------------------------------------------------------------ the table
 
 const STATUS_ROWS = [
-  [202, 'answer'], [200, 'answer'], [204, 'answer'],
+  [202, 'foreign'], [200, 'foreign'], [204, 'foreign'],          // a 2xx without the route's body is not its answer
   [429, 'busy'],
   [400, 'final'], [401, 'final'], [403, 'final'], [404, 'final'], [409, 'final'], [413, 'final'], [422, 'final'],
   [408, 'again'], [500, 'again'], [502, 'again'], [503, 'again'], [504, 'again'], [520, 'again'], [599, 'again'],
@@ -52,11 +51,7 @@ const STATUS_ROWS = [
 ]
 
 test('every row of the client table, a status nobody listed included', () => {
-  for (const [status, end] of STATUS_ROWS) assert.equal(classify(status), end, `status ${status}`)
-  assert.equal(UNKNOWN_END, 'again', 'the default is the safe one: an unknown end is posted again, never final')
-  const reached = new Set(STATUS_ROWS.map(([s]) => POST_ENDS.findIndex(([, match]) => match(typeof s === 'number' ? s : null))))
-  assert.deepEqual([...reached].sort((a, b) => a - b), [-1, ...POST_ENDS.map((_, i) => i)])
-  assert.equal(POST_ENDS.filter(([, , end]) => end === 'final').length, 1, 'final only by an explicit row')
+  for (const [status, event] of STATUS_ROWS) assert.equal(answerKind({ status }, { id: 'q1' }), event, `status ${status}`)
 })
 
 test('a 2xx is sent only when its body is the route\'s answer for this message (a wifi sign-in page is not)', () => {
@@ -68,8 +63,8 @@ test('a 2xx is sent only when its body is the route\'s answer for this message (
     { request_id: 'q1', writer: 'maybe' }]) {
     assert.equal(answerKind({ status: 200, body }, me), 'foreign', JSON.stringify(body))
   }
-  assert.equal(answerKind({ status: 200, body: { ok: true } }, { call: true }), 'ended')
-  assert.equal(answerKind({ status: 200, body: null }, { call: true }), 'foreign')
+  assert.equal(answerKind({ status: 200, body: { ok: true } }, { kind: 'stop' }), 'ended')
+  assert.equal(answerKind({ status: 200, body: null }, { kind: 'stop' }), 'foreign')
   assert.equal(answerKind({ status: 429 }, me), 'busy')
   assert.equal(answerKind({ status: 404 }, me), 'final')
   assert.equal(answerKind({ status: 404 }, { id: 'q1', adopted: true }), 'stranger')
@@ -82,7 +77,7 @@ test('a 2xx is sent only when its body is the route\'s answer for this message (
 
 // ------------------------------------------------------------------ the outbox, row by row
 
-test('row 1: a sent message is watched until its request moves, then leaves the outbox', async () => {
+test('a sent message is watched until its request moves, then leaves the outbox', async () => {
   const srv = server(() => 202)
   const { outbox, clock } = box(srv)
   const id = outbox.send('What is two plus two?')
@@ -97,13 +92,13 @@ test('row 1: a sent message is watched until its request moves, then leaves the 
 })
 
 for (const [row, ends] of [
-  ['2 and 3: a network drop before or after the send', ['drop', 'drop']],
-  ['4: a read timeout (the post never answers)', ['hang']],
-  ['5: gateway 502, 503, 504, 520 and 599', [502, 503, 504, 520, 599]],
-  ['6b and 7: a gateway timeout, the database passing fault', [408, 503]],
-  ['11: a status nobody listed, and a 200 that is not the route\'s answer', [418, 302, 0, 'html']],
+  ['a network drop before or after the send', ['drop', 'drop']],
+  ['a read timeout (the post never answers)', ['hang']],
+  ['gateway 502, 503, 504, 520 and 599', [502, 503, 504, 520, 599]],
+  ['a gateway timeout, the database passing fault', [408, 503]],
+  ['a status nobody listed, and a 200 that is not the route\'s answer', [418, 302, 0, 'html']],
 ]) {
-  test(`row ${row}: only a person can retry an uncertain send`, async () => {
+  test(`${row}: only a person can retry an uncertain send`, async () => {
     for (const end of ends) {
       const srv = server(n => n === 1 ? end : 202)
       const { outbox, clock } = box(srv)
@@ -119,7 +114,7 @@ for (const [row, ends] of [
   })
 }
 
-test('row 6: a 429 is counted, its Retry-After honoured up to the ceiling, and a 429 storm ends failed', async () => {
+test('a 429 is counted, its Retry-After honoured up to the ceiling, and a 429 storm ends failed', async () => {
   const at = []
   const asked = [30, 3600]
   const srv = server(n => { at.push(clock.now()); return n <= 2 ? { status: 429, retryAfter: asked[n - 1] } : 202 })
@@ -136,7 +131,7 @@ test('row 6: a 429 is counted, its Retry-After honoured up to the ceiling, and a
 })
 
 for (const status of [400, 401, 403, 404, 409, 413, 422]) {
-  test(`rows 8 to 10: ${status} is final at once, shown failed, and Retry posts the same id`, async () => {
+  test(`${status} is final at once, shown failed, and Retry posts the same id`, async () => {
     let refuse = true
     const srv = server(() => (refuse ? status : 202))
     const { outbox, clock, changes } = box(srv)
@@ -154,7 +149,7 @@ for (const status of [400, 401, 403, 404, 409, 413, 422]) {
   })
 }
 
-test('row 12: the budget: BUDGET.posts explicit rate refusals, then failed; Retry starts a fresh budget', async () => {
+test('the budget: BUDGET.posts explicit rate refusals, then failed; Retry starts a fresh budget', async () => {
   assert.equal(BUDGET.posts, 16)
   const srv = server(() => 429)
   const { outbox, clock } = box(srv)
@@ -171,7 +166,7 @@ test('row 12: the budget: BUDGET.posts explicit rate refusals, then failed; Retr
   assert.equal(first(outbox).status, 'failed')
 })
 
-test('row 12b: the time budget: an item held for BUDGET.lifeMs is failed, however its posts end', async () => {
+test('the time budget: an item held for BUDGET.lifeMs is failed, however its posts end', async () => {
   const srv = server(() => 'hang')
   const { outbox, clock } = box(srv)
   outbox.send('Hello')
@@ -180,7 +175,7 @@ test('row 12b: the time budget: an item held for BUDGET.lifeMs is failed, howeve
   assert.ok(srv.posts.length <= Math.ceil(BUDGET.lifeMs / BUDGET.postMs) + 1)
 })
 
-test('row 13: a reload draws what the outbox held and goes on with the budget each item has left', async () => {
+test('a reload draws what the outbox held and goes on with the budget each item has left', async () => {
   const storage = memoryStorage()
   const first1 = box(server(() => ({ status: 503, body: { detail: 'try_again' } })), { storage, budget: { ...BUDGET, posts: 2 } })
   const a = first1.outbox.send('Sent while the server was down')
@@ -200,7 +195,7 @@ test('row 13: a reload draws what the outbox held and goes on with the budget ea
   assert.equal(second.outbox.items().find(i => i.id === b).status, 'failed')
 })
 
-test('row 13b (the check\'s Y4): a kept message whose request ended long ago (older than the replay) is removed', async () => {
+test('a kept message whose request ended long ago (older than the replay) is removed', async () => {
   const storage = memoryStorage({ [`${OUTBOX_PREFIX}c1`]: JSON.stringify([
     { id: 'old-1', message: 'Asked before the phone took over', status: 'sent', confirmed: true, posts: 1 }]) })
   const srv = server((n, body) => ({ status: 202, body: routeAnswer(body.id, null) }))
@@ -228,15 +223,15 @@ test('a decision on a plan that an earlier version kept is dropped, never sent a
   assert.equal(outbox.items().some(i => i.id === 'p1'), false)
 })
 
-test('row 14: a silent writer is watched without taking it over', async () => {
-  assert.equal(WATCH_MS, 15000)
-  assert.equal(TAKEOVERS, 2)
+test('a silent writer is watched without taking it over', async () => {
+  assert.equal(BUDGET.watchMs, 15000)
+  assert.equal(BUDGET.takeovers, 2)
   const srv = server(() => 202)
   const { outbox, clock } = box(srv)
   const id = outbox.send('Find the solar tenders')
   await clock.settle()
   outbox.observe(fold([received(1, id, 'Find the solar tenders')]))
-  await clock.pass(2 * WATCH_MS)
+  await clock.pass(2 * BUDGET.watchMs)
   assert.equal(first(outbox).takeovers, 0)
   assert.equal(srv.posts.length, 1)
   await clock.pass(BUDGET.lifeMs)
@@ -246,7 +241,7 @@ test('row 14: a silent writer is watched without taking it over', async () => {
   assert.ok(srv.posts.every(p => p.body.id === id))
 })
 
-test('row 14b: a stream receipt beats a delayed preflight refusal', async () => {
+test('a stream receipt beats a delayed preflight refusal', async () => {
   const srv = server(() => ({ status: 503, body: { detail: 'auth_unavailable' } }))
   const { outbox, clock } = box(srv)
   const id = outbox.send('Hello')
@@ -257,20 +252,20 @@ test('row 14b: a stream receipt beats a delayed preflight refusal', async () => 
   assert.equal(srv.posts.length, 1)
 })
 
-test('row 15: a writer that is alive is not a take-over, and receives no nudges: the item ends within its budget', async () => {
+test('a writer that is alive is not a take-over, and receives no nudges: the item ends within its budget', async () => {
   const srv = server((n, body) => ({ status: 202, body: routeAnswer(body.id, n === 1 ? 'started' : 'alive') }))
   const { outbox, clock } = box(srv)
   const id = outbox.send('Think long about this')
   await clock.settle()
   outbox.observe(fold([received(1, id, 'Think long about this')]))
-  await clock.pass(5 * WATCH_MS)
+  await clock.pass(5 * BUDGET.watchMs)
   assert.equal(first(outbox).status, 'sent')
   assert.equal(first(outbox).takeovers, 0)
   assert.equal(srv.posts.length, 1)
   // words: progress, no nudge
-  await clock.pass(WATCH_MS - 1)
+  await clock.pass(BUDGET.watchMs - 1)
   outbox.observe(fold([received(1, id, 'Think long about this'), { type: 'text', request_id: id, part: 'answer', at: 0, text: 'Let me' }]))
-  await clock.pass(WATCH_MS - 1)
+  await clock.pass(BUDGET.watchMs - 1)
   assert.equal(srv.posts.length, 1)
   await clock.pass(BUDGET.lifeMs)
   assert.equal(first(outbox).status, 'failed')
@@ -283,7 +278,7 @@ test('a request of the chat sent elsewhere is held too; a reader of a shared cha
   const state = fold([received(1, 'q-other', 'Someone else asked')])
   outbox.observe(state)
   assert.equal(first(outbox).adopted, true)
-  await clock.pass(WATCH_MS)
+  await clock.pass(BUDGET.watchMs)
   assert.equal(srv.posts.length, 0)
   outbox.observe(state)
   await clock.pass(BUDGET.lifeMs)
@@ -291,27 +286,26 @@ test('a request of the chat sent elsewhere is held too; a reader of a shared cha
   assert.equal(first(outbox).reason, 'no_reply')
 })
 
-test('row 16: Stop and a decision follow the same budget and the same table', async () => {
-  const run = async (answer, extra = {}) => {
-    const clock = testClock()
-    const srv = server(answer)
-    const end = deliver({ backend: srv, path: '/brain/v2/actions/a1/job', init: { method: 'POST' }, sleep: clock.sleep, now: clock.now,
-      online: never, offline: () => false, ...extra })
-    let out = null
-    end.then(v => { out = v })
-    for (let i = 0; i < 1000 && out === null; i += 1) { if (!(await clock.next())) await clock.settle() }
-    await clock.settle()
-    return { out, posts: srv.posts.length }
-  }
-  assert.deepEqual(await run(n => (n < 3 ? 503 : { status: 200, body: { ok: true } })), { out: 'sent', posts: 3 })
-  assert.deepEqual(await run(() => 409), { out: 'failed', posts: 1 })
-  assert.deepEqual(await run(() => 'drop'), { out: 'failed', posts: BUDGET.posts })
-  assert.deepEqual(await run(() => 429), { out: 'failed', posts: BUDGET.posts }, 'a 429 storm ends')
-  assert.deepEqual(await run(() => 'html'), { out: 'failed', posts: BUDGET.posts }, 'a sign-in page is not a saved Stop')
-  const hung = await run(() => 'hang')
-  assert.equal(hung.out, 'failed')
-  assert.ok(hung.posts <= BUDGET.posts)
-})
+for (const [name, call] of [['Stop', { kind: 'stop', target: 'answer:q1' }], ['a decision', { kind: 'decide', target: 'a1', approve: true }]]) {
+  test(`${name} follows the same budget and the same table`, async () => {
+    const run = async (answer) => {
+      const srv = server(answer)
+      const { outbox, clock } = box(srv)
+      const id = outbox.send('', { id: 'call-1', ...call })
+      await clock.pass(BUDGET.lifeMs + BUDGET.postMs)
+      const left = outbox.items().find(i => i.id === id)
+      return { out: left ? left.status : outbox.ended().find(i => i.id === id).end, posts: srv.posts.length }
+    }
+    assert.deepEqual(await run(n => (n < 3 ? 503 : { status: 200, body: { ok: true } })), { out: 'ended', posts: 3 })
+    assert.deepEqual(await run(() => ({ status: 409, body: {} })), { out: 'failed', posts: 1 })
+    assert.deepEqual(await run(() => 'drop'), { out: 'failed', posts: BUDGET.posts })
+    assert.deepEqual(await run(() => 429), { out: 'failed', posts: BUDGET.posts }, 'a 429 storm ends')
+    assert.deepEqual(await run(() => 'html'), { out: 'failed', posts: BUDGET.posts }, 'a sign-in page is not a saved call')
+    const hung = await run(() => 'hang')
+    assert.equal(hung.out, 'failed')
+    assert.ok(hung.posts <= BUDGET.posts)
+  })
+}
 
 test('signing out forgets every kept outbox (they hold the person\'s words), here or in another tab', async () => {
   const { createBackend } = await loadBackendClient()
@@ -349,7 +343,7 @@ async function screen(post, extra = {}, storage = null) {
   return { ui, clock, ...parts }
 }
 
-test('screen, rows 8 and 10: a refused message is drawn "Not sent" with Retry and Remove, never vanishes', async () => {
+test('screen: a refused message is drawn "Not sent" with Retry and Remove, never vanishes', async () => {
   let refuse = true
   const { ui, clock, posts, stream } = await screen(() => (refuse ? 422 : 202))
   await type(ui, 'Find the solar tenders', clock)
@@ -375,7 +369,7 @@ test('screen: a message still sending can be removed once Checking shows, and is
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const { ui, clock, posts } = await screen(() => ({ status: 503, body: { detail: 'auth_unavailable' } }))
   await type(ui, 'Hello', clock)
-  // chat screen slice 1, the owner's Checking ruling: a message of this composer draws neither "Sending" nor
+  // A message of this composer draws neither "Sending" nor
   // "Waiting for the reply"; after 1,200 ms (the Checking line's own timer) Checking shows, with Remove
   assert.doesNotMatch(shown(ui), /Sending/)
   assert.equal(byTestId(ui, 'chat2-discard').length, 0)
@@ -391,7 +385,7 @@ test('screen: a message still sending can be removed once Checking shows, and is
   assert.equal(posts.length, before)
 })
 
-test('screen, row 12: the budget spent is drawn "Not sent" with Retry and Remove', async () => {
+test('screen: the budget spent is drawn "Not sent" with Retry and Remove', async () => {
   const { ui, clock, posts } = await screen(() => ({ status: 503, body: { detail: 'try_again' } }), { budget: { ...BUDGET, posts: 3 } })
   await type(ui, 'Hello', clock)
   await pass(clock, 60000)
@@ -402,7 +396,7 @@ test('screen, row 12: the budget spent is drawn "Not sent" with Retry and Remove
   assert.equal(byTestId(ui, 'chat2-discard').length, 1)
 })
 
-test('screen, rows 3, 5 and 12: a stored message whose replies were lost shows "No reply came" with Retry and Remove', async () => {
+test('screen: a stored message whose replies were lost shows "No reply came" with Retry and Remove', async () => {
   let up = false
   const { ui, clock, posts, stream } = await screen(() => (up ? 202 : 504), { budget: { ...BUDGET, posts: 3 } })
   await type(ui, 'Find the solar tenders', clock)
@@ -420,7 +414,7 @@ test('screen, rows 3, 5 and 12: a stored message whose replies were lost shows "
   assert.match(shown(ui), /Waiting for the reply/)
 })
 
-test('screen, row 13: after a reload the kept messages are drawn and delivered', async () => {
+test('screen: after a reload the kept messages are drawn and delivered', async () => {
   const storage = memoryStorage({ [`${OUTBOX_PREFIX}c1`]: JSON.stringify([
     { id: 'kept-1', message: 'Kept before the reload', status: 'waiting' },
     { id: 'kept-2', message: 'Refused before the reload', status: 'failed', reason: 'refused' }]) })
@@ -433,7 +427,7 @@ test('screen, row 13: after a reload the kept messages are drawn and delivered',
   assert.doesNotMatch(shown(ui), /Refused before the reload/)
 })
 
-test('screen, row 13b (the check\'s Y4): after a reload, a kept message older than the replay window ends', async () => {
+test('screen: after a reload, a kept message older than the replay window ends', async () => {
   // the person sent it, closed the tab while it waited, went on in the same chat on the phone, came back: the stream
   // replays only the newest events, so it never shows this request again
   const kept = () => memoryStorage({ [`${OUTBOX_PREFIX}c1`]: JSON.stringify([
@@ -462,7 +456,7 @@ test('screen, row 13b (the check\'s Y4): after a reload, a kept message older th
   assert.equal(b.posts.length, before)
 })
 
-test('screen, row 14: a request with no words is drawn waiting, and after dead writers failed with Retry', async () => {
+test('screen: a request with no words is drawn waiting, and after dead writers failed with Retry', async () => {
   const { ui, clock, posts, stream } = await screen(() => 202)
   const { act } = await import('react-test-renderer')
   await act(async () => stream.push([received(1, 'q1', 'Sent from my phone')]))
@@ -477,7 +471,7 @@ test('screen, row 14: a request with no words is drawn waiting, and after dead w
   assert.match(shown(ui), /Sent from my phone/)
 })
 
-test('screen, two tabs of one chat (the check\'s Y5): both hold the request, every writer dies, both end within budget', async () => {
+test('screen, two tabs of one chat: both hold the request, every writer dies, both end within budget', async () => {
   // one server for both tabs: the first post stores the request; a replay within 3 s of a take-over is 503, else the
   // replay takes over and starts a writer, which dies at once
   const storage = memoryStorage()
@@ -546,7 +540,7 @@ for (const detail of ['auth_unavailable', 'try_again']) {
     assert.equal(first(outbox).status, outage === 30000 ? 'sent' : 'failed')
   })
 }
-// S18.354: the database kept the message, the server gave up on it: the stream shows it and nobody writes its answer
+// The database kept the message, the server gave up on it: the stream shows it and nobody writes its answer
 for (const order of ['shown before the refusal', 'shown after the refusal']) {
   test('a kept message whose sending was refused is sent again at once: ' + order, async () => {
     const srv = server(() => (srv.posts.length > 1 ? 202 : { status: 503, body: { detail: 'try_again' } }))

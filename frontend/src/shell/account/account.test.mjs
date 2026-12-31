@@ -1,6 +1,6 @@
 // Account security in the web app: the device key, naming the device once per sign-in,
 // the two-step gate before a business opens, the "this was not me" link, and the new sign-in errors.
-// The screens themselves run in the browser journeys (tools/journeys/journeys.mjs).
+// The screens themselves run in the browser journeys.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { deviceKey, groupSecret, readAlertCode, registerDevice, sessionIdOf, twoStepStatus } from './accountSecurity.js'

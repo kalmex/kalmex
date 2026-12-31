@@ -72,7 +72,7 @@ RUN2 = ("I couldn't get the 3 newest emails from your other mailbox, **owner@mai
         '3. 9 Dec, 10:18: **the clinic**, "עדכון תור"')
 
 
-# one result text for the whole module (its observed_at fixed), so the check's reading of the sources is shared
+# one result text for the whole module (its observed_at fixed), so the reading of the sources is shared
 FOUND = envelope('search_email', {'query': 'in:inbox', 'messages': [_mail_view(m, 2000, ZONE) for m in RAW]})
 
 
@@ -123,9 +123,6 @@ def test_every_service_a_connection_can_have_is_a_system_field_of_the_context_ta
     tab = projection.table('context', 'en')
     keys = {k for p in registry.ADAPTERS for k in registry.adapter(p).services}
     assert keys and all(tab.get(k) == 'system' for k in keys | {'connected_accounts', 'new_calendar_blocks_go_to'}),         keys
-
-
-# ------------------------------------------------------------------ the answer as the engine stores it
 
 
 # ------------------------------------------------------------------ which read switches the figure check on

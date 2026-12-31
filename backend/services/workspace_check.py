@@ -64,7 +64,7 @@ class Result:
 class Sources:
     """Request-local sources. Every business read carries the explicit workspace.
 
-    Billing has no source yet. Worker health requires the additive S114 RPC.
+    Billing has no source yet. Worker health requires the additive RPC.
     Backups read only the operator-configured, published outside-copy manifest.
     """
     optional = frozenset()
@@ -191,7 +191,7 @@ class Sources:
         result = await self._connections(rows, store, health)
         if private_account_access.hidden_reason(self.role):
             # the asker may not see which accounts are connected (it may not be one of theirs): the line only says an
-            # owner must look; never a provider, a reason or which account (S18.315 M1). The accounts the asker may not
+            # owner must look; never a provider, a reason or which account. The accounts the asker may not
             # read are judged by the server's own yes or no on their stored states
             if result.state == FAIL or await blocking(store.owner_look, self.workspace):
                 return Result(FAIL, 'owner_look')

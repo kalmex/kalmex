@@ -1,5 +1,5 @@
-"""B4, the planner: the units that need no database (docs/evidence/b4/DESIGN.md 5, 9.4; the journeys are
-db/tests/test_b4_planner_acceptance.py). Offline: no model, no network."""
+"""The planner: the units that need no database. Offline: no
+model, no network."""
 from __future__ import annotations
 
 from tests.work_items import WORK_MODELS  # noqa: E402,F401

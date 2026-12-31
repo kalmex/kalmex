@@ -1,4 +1,4 @@
-"""Go/no-go test 1, offline: the same ten request kinds on all three providers return the shared shape.
+"""The same ten request kinds on all three providers return the shared shape.
 
 Anthropic answers are recorded live; OpenAI and Google answers are mocked from their documented shapes.
 The live run (tools/measure/ai_provider_check.py) repeats this against the real providers whose keys exist.

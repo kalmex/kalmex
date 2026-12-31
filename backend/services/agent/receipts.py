@@ -5,7 +5,7 @@ the sources read, with what each covered), every draft, every action waiting on 
 blocked (each its own, with its reason), every part that could not be done, and background work until it brings back
 its result or says it failed. Receipts are records of tool outcomes, never reply text; the chat shows them as cards.
 
-What every receipt states (RECEIPT-TRUTH), written once, where the receipt is written (`seal`, called by both stores):
+What every receipt states, written once, where the receipt is written (`seal`, called by both stores):
 
   detail.outcome      sent, done, waiting, failed or unknown: for an outward action, the word the connection read
                       from the provider's answer (services/agent/connectors.py `outcome_of`), never a better one
@@ -349,7 +349,7 @@ def cost_tags(receipt_id=None, turn_id=None, job_id=None, *, request_id=None, wo
     spent, the AI calls of the turn it belongs to, the background work it belongs to. Summed by
     services/usage/ledger.py `cost_by_tag`. Only tags that are written are named: inside background work every
     charge carries the job's tag (`carry_out`), so a job's receipt names `job` alone. A receipt of a work item of the
-    new flow names its request's tag alone: every paid call of the work is tagged turn:<request_id>
+    conversation names its request's tag alone: every paid call of the work is tagged turn:<request_id>
     (the handle job's tag is never written)."""
     if work_item_id and request_id:
         return {'receipt': None, 'turn': f'turn:{request_id}', 'job': None}

@@ -1,4 +1,4 @@
-"""S18 - CHAT-REMEMBER: the conversation's remember and forget say only what the fact store did. Fakes only;
+"""The conversation's remember and forget say only what the fact store did. Fakes only;
 the store's own rights are proven in db/tests/test_chat_remember_db.py."""
 from __future__ import annotations
 
@@ -63,10 +63,10 @@ def test_an_unreadable_setting_is_a_pause(on, monkeypatch):
     assert got['forgotten'] is False and got['note'] == chat.WORDS['paused']
 
 
-# ------------------------------------------------------------------ CHECK-REMEMBER fix round
+# ------------------------------------------------------------------ later fixes
 
-def test_rm1_an_amount_the_person_said_is_kept_as_their_words():
-    """RM1: the person's amount reaches the model as their quote id; remember takes it back as their own characters,
+def test_an_amount_the_person_said_is_kept_as_their_words():
+    """The person's amount reaches the model as their quote id; remember takes it back as their own characters,
     in any form the model writes it, and refuses an amount the person did not say."""
     from services.ai import arguments
     from services.agent import figures
@@ -102,18 +102,18 @@ FORGET_SAID = ['Done. I forgot the oven service fact.', 'Done. I deleted that fr
 
 
 @pytest.mark.parametrize('reply', KEEP_SAID + FORGET_SAID)
-def test_rm2_keeping_and_forgetting_words_need_the_stores_answer(reply):
+def test_keeping_and_forgetting_words_need_the_stores_answer(reply):
     assert unrecorded(reply), reply
     assert not unrecorded(reply, 'draft') and not unrecorded(reply, 'remember') and not unrecorded(reply, 'forget')
 
 
 @pytest.mark.parametrize('reply', ['I forgot to mention the price.', 'I kept the summary short.', 'Nothing was forgotten.',
                                    'I removed duplicates from the list.', "Got it, I'll keep that in mind.", 'I kept it short.'])
-def test_rm2_other_uses_of_the_same_words_are_no_report(reply):
+def test_other_uses_of_the_same_words_are_no_report(reply):
     assert not unrecorded(reply)
 
 
-def test_rl6_the_older_pause_switch_holds_a_forget_too(on, monkeypatch):
+def test_the_older_pause_switch_holds_a_forget_too(on, monkeypatch):
     monkeypatch.setattr(chat, '_delete_mode', lambda client, ws: 'auto')
 
     async def paused(ws, client=None):
@@ -125,7 +125,7 @@ def test_rl6_the_older_pause_switch_holds_a_forget_too(on, monkeypatch):
     assert got['forgotten'] is False and got['note'] == chat.WORDS['paused']
 
 
-def test_rl2_a_retry_of_the_same_request_keeps_one_fact(on, monkeypatch):
+def test_a_retry_of_the_same_request_keeps_one_fact(on, monkeypatch):
     from services.stated_facts import provider, store
     row = dict(id='abc12345-0000', source_turn_id='r-1', scope='business', status='active',
                subject='fact.x', label='X', value='Y')
@@ -137,14 +137,14 @@ def test_rl2_a_retry_of_the_same_request_keeps_one_fact(on, monkeypatch):
     assert got['saved'] is True and got['id'] == 'abc12345'
 
 
-# ------------------------------------------------------------------ CHECK-REMEMBER-FIX (fix round 2)
+# ------------------------------------------------------------------ further fixes
 
 def _rows(*facts):
     return [{'id': f'{n:08d}-0000-0000-0000-000000000000', 'scope': scope, 'label': label, 'value': value,
              'source_turn_id': rid, 'status': 'active'} for n, (scope, label, value, rid) in enumerate(facts, 1)]
 
 
-def test_rm3_the_retry_key_is_the_whole_fact_not_its_value(monkeypatch):
+def test_the_retry_key_is_the_whole_fact_not_its_value(monkeypatch):
     """RM3 (class: an identity narrower than the thing it identifies): what this request already kept is found by the
     whole fact (scope, label, value), so a second fact of the same message with the same price is another fact; the
     same fact asked again is the one already kept."""
@@ -164,7 +164,7 @@ def test_rm3_the_retry_key_is_the_whole_fact_not_its_value(monkeypatch):
     assert kept('', {'label': 'Gift wrapping price', 'value': '40 ILS'}, rid='r-2') is None
 
 
-def test_rm4_an_amount_is_kept_only_in_the_currency_the_person_said():
+def test_an_amount_is_kept_only_in_the_currency_the_person_said():
     """RM4 (class: an amount compared without its unit): 40 ILS said is never 40 USD kept; a sign several currencies
     share stays any of them."""
     from services.ai import arguments

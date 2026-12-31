@@ -44,8 +44,9 @@ def from_files(cluster):
 
 
 @pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_a_release_builds_the_same_database_as_the_migrations(new_db, from_files, tmp_path):
-    """Tables, functions, rules, triggers, rights, owners and rows, on a platform that gives its API roles more."""
+def test_a_release_builds_the_same_database_as_the_migrations(new_db, from_files, cluster, tmp_path):
+    """Tables, functions, rules, triggers, rights, owners and rows, on a platform that gives its API roles more. The
+    comments are the plain ones, and nothing but comments differs."""
     _, dsn = new_db
     with psycopg.connect(dsn, autocommit=True) as c:
         migrate._exec(c, migrate.SHIM.read_text(encoding='utf-8'))
@@ -53,7 +54,15 @@ def test_a_release_builds_the_same_database_as_the_migrations(new_db, from_files
             c.execute(f'alter default privileges in schema public grant all on {kind} to anon, authenticated')
     result = migrate.apply_release(dsn, release_copy(tmp_path), log=quiet)
     assert result.baseline and len(result.applied) == len(migrate.list_migrations())
-    assert make_baseline.compare(from_files, dsn) == []
+    plain = from_files.rsplit('/', 1)[1] + '_plain'
+    with psycopg.connect(cluster.dsn(), autocommit=True) as c:
+        c.execute(f'create database "{plain}" template "{from_files.rsplit("/", 1)[1]}"')
+    try:
+        with psycopg.connect(cluster.dsn(plain), autocommit=True) as c:
+            make_baseline.plain_words(c)
+        assert make_baseline.compare(cluster.dsn(plain), dsn) == []
+    finally:
+        cluster.drop_db(plain)
 
 
 @pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')

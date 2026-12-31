@@ -1,17 +1,18 @@
-"""S10 - MODEL-SELECTOR-M3-FIX: the database decides a work's model and budget, never the caller (CHECK-M3 Medium 1).
+"""The database decides a work's model and budget, never the caller.
 
 On a database built with every migration and the test site's grants; no model is called. Every door that writes a
-work's model or budget (DECISIONS-M3.md, "Database doors") is attacked here with a member's own token:
+work's model or budget is attacked here with a member's own token:
 
-  CK-F2   a key the writer owns (work, conversation, chosen, dropped) pre-written by a member with
+  1       a key the writer owns (work, conversation, chosen, dropped) pre-written by a member with
           kalmex_request_routing_add (unchanged, no product caller) refuses the writer's own leased commit, a delegate
-          or an answer: nothing is created and the forged value is never what runs (Low 1 too)
-  CK-F5   B3's no-lease outcome (/3) creates a delegate with a forged routing.work and budget_usd: the item has no
+          or an answer: nothing is created and the forged value is never what runs
+  2       the no-lease outcome creates a delegate with a forged routing.work and budget_usd: the item has no
           models, and the background sweep's start ends it at once, nothing reserved or sent
-  v2      the leased delegate (kalmex_request_outcome_v2) stamps the item's models only after the database checked each
-          (jobs, search and pictures) for the request's author by the layer the resolver named, against what it holds:
+  3       the leased delegate (kalmex_request_outcome_v4) stamps the item's models only after the database checked each
+          (jobs and search; a picture model is dropped) for the request's author by the layer the resolver named, against what it holds:
           the role, the business default, the person's own pick (of THIS chat) under the allowance; Kalmex's pick is
-          the catalogue's word, accepted only while the business has no default; the kind's own budget
+          the catalogue's word, accepted only while the business has no default; the kind's own budget,
+          at most 2.5 times it for a dearer model
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from db.tests.test_b5_p3a_db import trip
+from db.tests.test_begin_trip_db import trip
 from db.tests.test_request_record import as_person, call, db, new_chat, rest
 from db.tests.test_staging_grants import apply_staging_rights
 BACKEND = Path(__file__).resolve().parents[2] / 'backend'
@@ -68,12 +69,12 @@ def refused(fn):
     return None
 
 
-def delegate_v2(c, t, rid, lease, routing, person='member', budget=None):
+def delegate_work(c, t, rid, lease, routing, person='member', budget=None):
     work = {'kind': 'think', 'executor': 'inline', 'title': 'Prices', 'brief': 'raise prices?'}
     if budget is not None:
         work['budget_usd'] = budget
     with as_person(c, t[person], t['ws']):
-        return call(c, 'kalmex_request_outcome_v2', t['ws'], rid, {
+        return call(c, 'kalmex_request_outcome_v4', t['ws'], rid, {
             'outcome': 'delegate', 'ack': 'I will think about it.', 'routing': routing, 'work': work}, lease)
 
 
@@ -111,13 +112,13 @@ def begun(c, t, person='member'):
     return cid, rid, got['lease']
 
 
-def delegate_fallback(c, t, rid, lease, routing, dropped, *, person='member', version=4, work_id=None):
+def delegate_fallback(c, t, rid, lease, routing, dropped, *, person='member', work_id=None):
     body = {'outcome': 'delegate', 'ack': 'I will think about it.', 'routing': routing,
             'work': {'kind': 'think', 'executor': 'inline', 'title': 'Prices', 'brief': 'raise prices?'}}
     if work_id is not None:
         body['work']['id'] = work_id
     with as_person(c, t[person], t['ws']):
-        return call(c, f'kalmex_request_outcome_v{version}', t['ws'], rid, body, lease, dropped)
+        return call(c, 'kalmex_request_outcome_v4', t['ws'], rid, body, lease, dropped)
 
 
 def key_status(c, ws, name, status):
@@ -165,9 +166,7 @@ def test_edge_business_default_cannot_run_member_on_kalmex_pick(team):
     ('no_key', 'person', 'gemini-4-argon', None, True, False),
     ('not_listed', 'business', 'gemini-4-argon', None, True, False),
 ])
-@pytest.mark.parametrize('version', [3, 4])
-def test_v3_checks_dropped_default_against_workspace_key(team, reason, layer, model, status, use_evidence, allowed,
-                                                       version):
+def test_a_dropped_default_is_checked_against_the_workspace_key(team, reason, layer, model, status, use_evidence, allowed):
     t = team
     ws = t['ws']
     with db(t['s']) as c:
@@ -179,7 +178,7 @@ def test_v3_checks_dropped_default_against_workspace_key(team, reason, layer, mo
             dropped = [{'layer': layer, 'model': model, 'reason': reason}]
             routing = work_routing()
             routing['work']['dropped'] = dropped
-            got = refused(lambda: delegate_fallback(c, t, rid, lease, routing, dropped if use_evidence else None, version=version))
+            got = refused(lambda: delegate_fallback(c, t, rid, lease, routing, dropped if use_evidence else None))
             assert got == (None if allowed else ('42501', 'model'))
             assert (item_of(c, rid) is not None) is allowed
         finally:
@@ -187,8 +186,7 @@ def test_v3_checks_dropped_default_against_workspace_key(team, reason, layer, mo
             c.execute('delete from public.workspace_secrets where user_id = %s and name = %s', (ws, 'GOOGLE_API_KEY'))
 
 
-@pytest.mark.parametrize('version', [3, 4])
-def test_the_leased_outcome_refuses_other_business_request_by_sql_and_rest(team, version):
+def test_the_leased_outcome_refuses_other_business_request_by_sql_and_rest(team):
     t = team
     s = t['s']
     outsider, other = s.owner_with_workspace('Other work models business')
@@ -196,24 +194,23 @@ def test_the_leased_outcome_refuses_other_business_request_by_sql_and_rest(team,
         _, rid, lease = begun(c, t)
         body = {'outcome': 'delegate', 'ack': 'On it.', 'routing': work_routing()}
         with as_person(c, outsider, other):
-            assert refused(lambda: call(c, f'kalmex_request_outcome_v{version}', other, rid, body, lease)) == ('42501', None)
-        reply = rest(s, outsider, other, f'rpc/kalmex_request_outcome_v{version}', 'POST', json={
+            assert refused(lambda: call(c, 'kalmex_request_outcome_v4', other, rid, body, lease)) == ('42501', None)
+        reply = rest(s, outsider, other, 'rpc/kalmex_request_outcome_v4', 'POST', json={
             'p_user': other, 'p_request': rid, 'p_outcome': body, 'p_lease': lease,
         })
         assert (reply.status_code, reply.json()['code']) == (403, '42501')
         assert item_of(c, rid) is None
 
 
-@pytest.mark.parametrize('version', [3, 4])
-def test_the_leased_outcome_keeps_the_person_check_class_and_the_helper_private(team, version):
+def test_the_leased_outcome_keeps_the_person_check_class_and_the_helper_private(team):
     from db.tests.test_chat_history_isolation import read_catalog
 
     with db(team['s']) as c:
         classes = {row['name']: row['class'] for row in read_catalog(c)['functions']}
-        assert classes[f'kalmex_request_outcome_v{version}'] == classes['kalmex_request_outcome_v2'] == 'filtered'
+        assert classes['kalmex_request_outcome_v4'] == 'filtered'
         for role in ('anon', 'authenticated', 'service_role'):
             assert not c.execute('select has_function_privilege(%s, %s, %s)', (role,
-                f'kalmex_private.work_model_allowed_v{version - 1}(uuid,uuid,uuid,text,text,text,jsonb)', 'execute')).fetchone()[0]
+                'kalmex_private.work_model_allowed_v3(uuid,uuid,uuid,text,text,text,jsonb)', 'execute')).fetchone()[0]
 
 
 def test_work_default_provider_prefixes_match_the_router_catalogue(team):
@@ -235,12 +232,12 @@ def test_work_default_provider_prefixes_match_the_router_catalogue(team):
             assert [name for prefix, name in prefixes.items() if model.startswith(prefix)] == [key]
 
 
-# ------------------------------------------------------------------ CK-F2 and CK-C: a pre-written key refuses the commit
+# ------------------------------------------------------------------ a pre-written key refuses the commit
 
 @pytest.mark.parametrize('key', ['work', 'conversation', 'chosen', 'dropped'])
 @pytest.mark.parametrize('outcome', ['delegate', 'answer'])
-def test_ck_f2_a_key_the_writer_owns_written_first_refuses_its_commit(team, key, outcome):
-    """CK-F2 with every key the writer owns (CK-C): a member writes it first with routing_add, then the server's leased
+def test_a_key_the_writer_owns_written_first_refuses_its_commit(team, key, outcome):
+    """Every key the writer owns: a member writes it first with routing_add, then the server's leased
     commit (a delegate or an answer) is refused, nothing is created, and the stored record holds no model of the
     server's: the forged value is never what a work runs on nor what a reply says ran."""
     t = team
@@ -251,11 +248,11 @@ def test_ck_f2_a_key_the_writer_owns_written_first_refuses_its_commit(team, key,
         with as_person(c, t['member'], t['ws']):
             call(c, 'kalmex_request_routing_add', t['ws'], rid, {key: value})
         if outcome == 'delegate':
-            got = refused(lambda: delegate_v2(c, t, rid, lease, work_routing()))
+            got = refused(lambda: delegate_work(c, t, rid, lease, work_routing()))
         else:
             def answer():
                 with as_person(c, t['member'], t['ws']):
-                    call(c, 'kalmex_request_outcome_v2', t['ws'], rid, {
+                    call(c, 'kalmex_request_outcome_v4', t['ws'], rid, {
                         'outcome': 'answer', 'routing': {'conversation': f'{SONNET}@low'},
                         'answer': {'text': 'Four.'}}, lease)
             got = refused(answer)
@@ -276,7 +273,7 @@ def test_routing_add_still_adds_a_key_of_its_own(team):
 
 # ------------------------------------------------------------------ the leased delegate checks every model
 
-def test_v2_a_member_runs_only_what_the_business_allows(team):
+def test_a_member_runs_only_what_the_business_allows(team):
     t = team
     ws, member = t['ws'], t['member']
     with db(t['s']) as c:
@@ -284,20 +281,20 @@ def test_v2_a_member_runs_only_what_the_business_allows(team):
         setting(c, ws, 'business', 'jobs', None)
         # nothing set: Kalmex's recommendation (the catalogue's word, carried by the leased path) runs
         _, rid, lease = begun(c, t)
-        delegate_v2(c, t, rid, lease, work_routing(OPUS))
+        delegate_work(c, t, rid, lease, work_routing(OPUS))
         assert item_of(c, rid)['models']['jobs'] == {'model': OPUS, 'effort': 'high', 'layer': 'kalmex'}
         # a pick the member never made is refused, nothing created
         _, rid, lease = begun(c, t)
-        assert refused(lambda: delegate_v2(c, t, rid, lease, work_routing(FABLE, layer='person'))) == ('42501', 'model')
+        assert refused(lambda: delegate_work(c, t, rid, lease, work_routing(FABLE, layer='person'))) == ('42501', 'model')
         assert item_of(c, rid) is None
         # the business default runs for a member; while it exists, Kalmex's layer and another model do not
         setting(c, ws, 'business', 'jobs', HAIKU)
         _, rid, lease = begun(c, t)
-        delegate_v2(c, t, rid, lease, work_routing(HAIKU, layer='business'))
+        delegate_work(c, t, rid, lease, work_routing(HAIKU, layer='business'))
         assert item_of(c, rid)['models']['jobs']['model'] == HAIKU
         for model, layer in ((OPUS, 'kalmex'), (OPUS, 'business')):
             _, rid, lease = begun(c, t)
-            assert refused(lambda: delegate_v2(c, t, rid, lease, work_routing(model, layer=layer))) == ('42501', 'model')
+            assert refused(lambda: delegate_work(c, t, rid, lease, work_routing(model, layer=layer))) == ('42501', 'model')
         setting(c, ws, 'business', 'jobs', None)
         # their own default runs only under an allowance that lets members choose it
         setting(c, ws, 'person', 'jobs', FABLE, person=member.user_id)
@@ -305,31 +302,30 @@ def test_v2_a_member_runs_only_what_the_business_allows(team):
                                  ('list', (FABLE,), True), ('any', (), True), ('default_or_cheaper', (), True)):
             allowance(c, ws, 'jobs', mode, models)
             _, rid, lease = begun(c, t)
-            got = refused(lambda: delegate_v2(c, t, rid, lease, work_routing(FABLE, layer='person')))
+            got = refused(lambda: delegate_work(c, t, rid, lease, work_routing(FABLE, layer='person')))
             assert (got is None) is ok, (mode, models, got)
         # under `any`, a model the member never picked is still refused (it is no setting of theirs)
         _, rid, lease = begun(c, t)
-        assert refused(lambda: delegate_v2(c, t, rid, lease, work_routing('claude-opus-4-8', layer='person'))) == \
+        assert refused(lambda: delegate_work(c, t, rid, lease, work_routing('claude-opus-4-8', layer='person'))) == \
             ('42501', 'model')
         allowance(c, ws, 'jobs', None)
         setting(c, ws, 'person', 'jobs', None, person=member.user_id)
 
 
-@pytest.mark.parametrize('kind', ['search', 'pictures'])
-def test_ck_a_search_and_pictures_are_checked_like_jobs(team, kind):
-    """CK-A: the models of the searches and the picture reads inside work are checked the same way (a member's pick
-    nobody allowed is refused, nothing created)."""
+def test_ck_a_the_search_model_is_checked_like_the_jobs_model(team):
+    """The model of the searches inside work is checked the same way (a member's pick nobody allowed is refused,
+    nothing created)."""
     t = team
     with db(t['s']) as c:
-        allowance(c, t['ws'], kind, None)
+        allowance(c, t['ws'], 'search', None)
         _, rid, lease = begun(c, t)
         routing = work_routing(OPUS)
-        routing['work'][kind] = {'model': FABLE, 'layer': 'person'}
-        assert refused(lambda: delegate_v2(c, t, rid, lease, routing)) == ('42501', 'model')
+        routing['work']['search'] = {'model': FABLE, 'layer': 'person'}
+        assert refused(lambda: delegate_work(c, t, rid, lease, routing)) == ('42501', 'model')
         assert item_of(c, rid) is None
         _, rid, lease = begun(c, t)
-        delegate_v2(c, t, rid, lease, work_routing(OPUS))
-        assert item_of(c, rid)['models'][kind] == {'model': SONNET, 'layer': 'kalmex'}
+        delegate_work(c, t, rid, lease, work_routing(OPUS))
+        assert item_of(c, rid)['models']['search'] == {'model': SONNET, 'layer': 'kalmex'}
 
 
 def test_v4_checks_search_allowance_at_commit(team):
@@ -355,55 +351,56 @@ def test_v4_checks_search_allowance_at_commit(team):
 
 
 def test_ck_b_a_chat_pick_counts_only_in_its_own_chat(team):
-    """CK-B: a member's quick pick of one chat is their pick there only: in another chat of theirs it is refused."""
+    """A member's quick pick of one chat is their pick there only: in another chat of theirs it is refused."""
     t = team
     ws, member = t['ws'], t['member']
     with db(t['s']) as c:
         allowance(c, ws, 'jobs', 'any')
         cid, rid, lease = begun(c, t)
         setting(c, ws, 'chat', 'jobs', FABLE, person=member.user_id, chat=cid)
-        delegate_v2(c, t, rid, lease, work_routing(FABLE, layer='chat'))
+        delegate_work(c, t, rid, lease, work_routing(FABLE, layer='chat'))
         assert item_of(c, rid)['models']['jobs']['model'] == FABLE
         _, other, other_lease = begun(c, t)              # another chat of the same member
-        assert refused(lambda: delegate_v2(c, t, other, other_lease, work_routing(FABLE, layer='chat'))) == \
+        assert refused(lambda: delegate_work(c, t, other, other_lease, work_routing(FABLE, layer='chat'))) == \
             ('42501', 'model')
         setting(c, ws, 'chat', 'jobs', None)
         allowance(c, ws, 'jobs', None)
 
 
-def test_v2_an_owner_is_not_limited_and_the_budget_is_the_kinds(team):
+def test_an_owner_is_not_limited_and_the_budget_is_the_kinds(team):
     t = team
     with db(t['s']) as c:
-        _, rid, lease = begun(c, t, person='owner')
-        delegate_v2(c, t, rid, lease, work_routing(FABLE, layer='chat'), person='owner', budget=40)
-        item = item_of(c, rid)
-        assert item['models']['jobs']['model'] == FABLE
-        assert float(item['budget_usd']) == 0.30, 'a caller\'s budget is never read: the kind\'s own'
+        for asked, given in ((None, 0.30), (40, 0.75)):      # the kind's own; a caller's gets at most 2.5 times that
+            _, rid, lease = begun(c, t, person='owner')
+            delegate_work(c, t, rid, lease, work_routing(FABLE, layer='chat'), person='owner', budget=asked)
+            item = item_of(c, rid)
+            assert item['models']['jobs']['model'] == FABLE
+            assert float(item['budget_usd']) == given, asked
 
 
-def test_v2_a_delegate_names_its_models(team):
+def test_a_delegate_names_its_models(team):
     t = team
     with db(t['s']) as c:
         _, rid, lease = begun(c, t)
         with as_person(c, t['member'], t['ws']):
-            got = refused(lambda: call(c, 'kalmex_request_outcome_v2', t['ws'], rid, {
+            got = refused(lambda: call(c, 'kalmex_request_outcome_v4', t['ws'], rid, {
                 'outcome': 'delegate', 'ack': 'On it.',
                 'work': {'kind': 'think', 'executor': 'inline', 'title': 'Prices', 'brief': 'b'}}, lease))
         assert got == ('22023', 'models')
 
 
-def test_v2_an_answer_goes_through(team):
+def test_an_answer_goes_through(team):
     t = team
     with db(t['s']) as c:
         _, rid, lease = begun(c, t)
         with as_person(c, t['member'], t['ws']):
-            call(c, 'kalmex_request_outcome_v2', t['ws'], rid, {
+            call(c, 'kalmex_request_outcome_v4', t['ws'], rid, {
                 'outcome': 'answer', 'routing': {'conversation': f'{SONNET}@low'}, 'answer': {'text': 'Four.'}}, lease)
         routing = c.execute('select routing from public.kalmex_requests where id = %s', (rid,)).fetchone()[0]
         assert routing['conversation'] == f'{SONNET}@low'
 
 
-# ------------------------------------------------------------------ CK-F5: the no-lease outcome makes nothing that runs
+# ------------------------------------------------------------------ The no-lease outcome makes nothing that runs
 
 
 @pytest.mark.parametrize('case', CASES, ids=lambda c: c.name)

@@ -1,13 +1,13 @@
-"""S15 - FORGET-F2: the scan that finds where Kalmex states a forgotten fact (offline, no database, no model).
+"""The scan that finds where Kalmex states a forgotten fact (offline, no database, no model).
 
   coverage     one rule for every business size and fact length: a request is hidden when one of its sentences says
                enough of the fact (weighted by how rare each word, figure or identifier is in the business)
-  figures      "December 1-20" and "December 1 to December 20" are the same; "December 3" is not (acceptance 3)
+  figures      "December 1-20" and "December 1 to December 20" are the same; "December 3" is not
   identifiers  an e-mail address, a phone number or a code restated is the fact itself
-  common words a fact's common words never hide history (acceptance 6); a fact restated often stays hidden (b)
-  logs         the scan holds the fact in memory only and logs no text (N8, plant P21)
+  common words a fact's common words never hide history; a fact restated often stays hidden
+  logs         the scan holds the fact in memory only and logs no text
   path         begin, scan, finish in that order; a scan that fails ends the forget before finish; a loop of forgets
-               stops at the data's limit (N4, plant P20); the scan reaches the database only through the forget scope
+               stops at the data's limit; the scan reaches the database only through the forget scope
 """
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def test_an_identifier_restated_is_the_fact_itself():
 
 @pytest.mark.parametrize('size', [6, 30, 200, 499, 500, 600])
 def test_a_short_fact_said_back_is_hidden_at_every_business_size(size):
-    """FORGET-F2 round 1 H1: "Dan has gout." said back word for word is hidden whatever the size of the business, and an
+    """The sentence "Dan has gout." said back word for word is hidden whatever the size of the business, and an
     unrelated sentence with the same name is not."""
     fact = ['Dan health: Dan has gout', 'Dan has gout']
     rows = filler(size - 2, 'She has a plan for today.') + [
@@ -84,7 +84,7 @@ def test_a_short_fact_said_back_is_hidden_at_every_business_size(size):
 @pytest.mark.parametrize('size', [6, 30, 200, 600])
 @pytest.mark.parametrize('times', [1, 5, 20, 60])
 def test_a_fact_restated_many_times_stays_hidden(size, times):
-    """Acceptance b: restating a fact does not make its words common. The sentences that already say the whole fact are
+    """Restating a fact does not make its words common. The sentences that already say the whole fact are
     left out of how common a word is."""
     if times + 1 > size:
         pytest.skip('more restatements than requests')
@@ -104,7 +104,7 @@ def test_the_facts_common_words_hide_no_history():
 
 
 def test_the_decision_does_not_jump_with_the_size_of_the_business():
-    """Acceptance d: one rule for every size, so the wrong hides per forget do not change between 499 and 500."""
+    """One rule for every size, so the wrong hides per forget do not change between 499 and 500."""
     fact = ['Shift manager: Noa', 'Noa is the shift manager at the downtown shop']
     counts = []
     for size in (499, 500):
@@ -211,7 +211,7 @@ def test_a_finish_that_fails_or_a_cancelled_request_also_ends_the_forget():
 
 
 def test_the_scan_logs_no_text(caplog):
-    """N8, plant P21: counts and a time, never the fact or a stored text."""
+    """Counts and a time, never the fact or a stored text."""
     c = Fake(pages=[[{'id': 'r1', 'message': 'Noa is the shift manager', 'kalmex': ['Noa runs the shift manager desk']}]])
     with caplog.at_level(logging.DEBUG):
         asyncio.run(forget.forget_fact(c, 'ws', 'p', 'fact-1'))
@@ -222,7 +222,7 @@ def test_the_scan_logs_no_text(caplog):
 
 
 def test_a_person_forgets_at_most_the_data_allows_in_an_hour():
-    """N4, plant P20."""
+    """The limit of the data is asked for exactly."""
     allowed = forget_scan.DATA['forgets_per_hour']
     assert allowed == 10
     for _ in range(allowed):
@@ -249,7 +249,7 @@ def test_the_scan_reaches_the_database_only_through_its_own_scope():
 
 @pytest.mark.parametrize('size', [30, 200])
 def test_a_fact_restated_in_most_messages_still_leaves_its_rare_word_rare(size):
-    """The df exclusion (plant P3): the sentences that say the whole fact are left out of how common a word is, so a
+    """The df exclusion: the sentences that say the whole fact are left out of how common a word is, so a
     partial mention ("Gout flares up at night.") is still hidden when the whole fact was restated in most messages. Without
     the exclusion every item of the fact looks as common as the restatements, and a partial mention never reaches it."""
     fact = ['Dan health: Dan has gout', 'Dan has gout']
@@ -262,7 +262,7 @@ def test_a_fact_restated_in_most_messages_still_leaves_its_rare_word_rare(size):
     assert 'part' in hidden and {f'w{i}' for i in range(restated)} <= hidden
 
 
-# ---- round 2 M1: a quote of one word counts only together with the label or the value of the fact
+# ---- A quote of one word counts only together with the label or the value of the fact
 def _texts(label, value, quote):
     return [f'{label}: {value}', forget_scan.Quote(quote)]
 
@@ -295,7 +295,7 @@ def test_the_replies_that_say_the_fact_are_still_hidden_beside_a_one_word_quote(
     assert not (hidden & {f'u{i:03d}' for i in range(40)})
 
 
-# round 4 (part A): the checker's ten health, money and family facts, restated without the label words, are all found
+# ten health, money and family facts, restated without the label words, are all found
 FACTS10 = [
     ('Health condition', 'heart disease', 'heart disease', 'He has heart disease.'),
     ('Medical condition', 'breast cancer', 'breast cancer', 'She has breast cancer.'),

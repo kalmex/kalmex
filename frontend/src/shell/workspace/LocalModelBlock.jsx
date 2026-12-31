@@ -1,13 +1,12 @@
-// The model on this computer, as the AI models window's "On this computer" row and the first setup's entry show it
-// (S118 LOCAL-MODEL-BASIC, design section 5.1; S10.33 parts E4 to E8). Always the signed-in person's OWN model (owner rule 4:
-// a computer serves only the person who set it up; nobody else in the business reaches its address, tests it or runs on it).
-//
+// The model on this computer, as the AI models window's "On this computer" row and the first setup's entry show it.
+// Always the signed-in person's OWN model (a
+// computer serves only the person who set it up; nobody else in the business reaches its address, tests it or runs on it).
 // One hook, `useLocalModel`, holds what is known (the saved setup, what Detect found, the check's progress) and does the
 // work; the row reads its state from it (`localRow`), and `LocalModelBody` draws what the open row shows:
 //   - the models found on this computer (by default only those under Apache 2.0 or MIT; the others fold under "Other
 //     models on this computer"), each a whole row: a press takes it;
 //   - the person's one choice, "Use it as": Guide only (the default: it explains Kalmex and writes, it does not act) or
-//     Everything (E6: advice, never a lock; below the bar Kalmex measured one plain warning, pressed once);
+//     Everything (advice, never a lock; below the bar Kalmex measured one plain warning, pressed once);
 //   - under "More", closed: Test (one short fixed request, its reply, the time to the first word and the speed), Check this model (30 cases, advice, in the background), another address, the server's key,
 //     the cloud model when this one does not answer, remove.
 // The backend checks everything again (self-hosted only, local and private addresses only, cloud models refused, one usage
@@ -35,8 +34,14 @@ export function stateText(t, found) {
       : t('ws.ai.local.found', { count: found.count })
   }
   if (found.state === 'nothing') return t('ws.ai.local.nothing')
+  if (found.state === 'key') return t(found.code === 'key_wrong' ? 'ws.ai.local.keyWrong' : 'ws.ai.local.keyWanted')
+  if (found.state === 'failed') return t('refusal.fallback.localDetect')
   return ''
 }
+
+/** Looked, and there is no model to choose from: looking again and another address stay in reach. */
+export const noModels = (found) => !!found && !found.count
+const WANTS_KEY = 'key_wanted'
 
 /** Detect refused the address: the line of its code, else the address line. */
 export function detectRefusal(t, found) {
@@ -78,7 +83,7 @@ export function ModelRows({ models, chosen, busy, label, onUse }) {
 export function useLocalModel(client, { onSaved, look = false } = {}) {
   const { t } = useTranslation()
   const [state, setState] = useState(null)
-  const [address, setAddress] = useState('')
+  const [address, setAddressAlone] = useState('')
   const [found, setFound] = useState(null)
   const [busy, setBusy] = useState('')
   const [problem, setProblem] = useState(null)
@@ -86,12 +91,15 @@ export function useLocalModel(client, { onSaved, look = false } = {}) {
   const [keyDraft, setKeyDraft] = useState('')         // the typed key, kept here so the window can ask before it is lost
   const [result, setResult] = useState(null)
   const [failed, setFailed] = useState(null)        // a test that failed: its code and the refusal line chosen for it
+  // a key is for one server: what was typed goes with the address it was typed for
+  const setAddress = (next) => { setAddressAlone(next); setKeyDraft('') }
+  const atSaved = !!state?.saved && address.trim().replace(/\/+$/, '') === state.address
 
   useEffect(() => {
     let live = true
     client.local().then((s) => {
       if (!live) return
-      setState(s); setAddress(s.address || s.default_address || '')
+      setState(s); setAddressAlone(s.address || s.default_address || '')
     }).catch((e) => { if (live) setProblem(refusalOf(t, e, 'refusal.fallback.localLoad')) })
     return () => { live = false }
   }, [client, t])
@@ -109,11 +117,14 @@ export function useLocalModel(client, { onSaved, look = false } = {}) {
     if (!address.trim()) return
     if (!quiet) { setBusy('detect'); setProblem(null); setDone(''); setResult(null); setFailed(null) }
     try {
-      const r = await client.localDetect(address.trim())
+      const r = await client.localDetect(address.trim(), keyDraft.trim())
       setFound(r)
       // at the default address with nothing there, Docker's address for the host is tried second: show where it was found
-      if (r && r.state === 'found' && r.address) setAddress(r.address)
-    } catch (err) { if (!quiet) setProblem(refusalOf(t, err, 'refusal.fallback.localDetect')) } finally { if (!quiet) setBusy('') }
+      if (r && ['found', 'key'].includes(r.state) && r.address && r.address !== address.trim()) setAddress(r.address)
+    } catch (err) {
+      if (!quiet) setProblem(refusalOf(t, err, 'refusal.fallback.localDetect'))
+      else setFound((known) => known || { state: 'failed' })
+    } finally { if (!quiet) setBusy('') }
   }
   // it looks by itself: once the saved state is read, then again while nothing answers (Detect stays)
   const lookNow = useRef(detect)
@@ -121,7 +132,7 @@ export function useLocalModel(client, { onSaved, look = false } = {}) {
   const selfHosted = !state || state.self_hosted !== false
   useEffect(() => {
     if (!look || !state || !selfHosted || !address.trim() || busy) return undefined
-    const wait = !found ? 0 : found.state === 'nothing' ? LOOK_AGAIN_MS : -1
+    const wait = !found ? 0 : ['nothing', 'failed'].includes(found.state) || (found.state === 'found' && !found.count) ? LOOK_AGAIN_MS : -1
     if (wait < 0) return undefined
     const timer = setTimeout(() => lookNow.current(null, true), wait)
     return () => clearTimeout(timer)
@@ -130,8 +141,8 @@ export function useLocalModel(client, { onSaved, look = false } = {}) {
   async function use(m) {
     setBusy('save'); setProblem(null); setDone(''); setResult(null); setFailed(null)       // the last test was of another model
     try {
-      const s = await client.localSave(address.trim(), m.id)
-      setState(s)
+      const s = await client.localSave(address.trim(), m.id, keyDraft.trim())
+      setState(s); setKeyDraft('')
       if (!s.capabilities) {
         setBusy('test')
         try {
@@ -201,8 +212,28 @@ export function useLocalModel(client, { onSaved, look = false } = {}) {
     catch (err) { setFailed({ code: (err && err.code) || '', refused: testRefusal(t, err) }) } finally { setBusy('') }
   }
   const reread = () => client.local().then(setState).catch(() => {})
-  return { state, address, setAddress, found, busy, problem, done, keyDraft, setKeyDraft, result, failed, detect, use, remove, saveKey, removeKey,
+  // the key the server asked for. Of the server in use it is stored first; of another one it goes along with its address
+  const giveKey = async () => {
+    if (atSaved && !await saveKey(keyDraft)) return
+    await (found?.state === 'key' ? detect() : test())
+  }
+  const wantsKey = found?.state === 'key' || (atSaved && failed?.code === WANTS_KEY)
+  return { state, address, setAddress, atSaved, wantsKey, giveKey, found, busy, problem, done, keyDraft, setKeyDraft, result, failed, detect, use, remove, saveKey, removeKey,
     startCheck, stopCheck, setSwitch, test, reread }
+}
+
+/** The server answers, and only with its key: the one moment Kalmex asks for it. No form of its own: the first setup is one. */
+export function KeyAsk({ L }) {
+  const { t } = useTranslation()
+  const off = !!L.busy || !L.keyDraft.trim()
+  return (
+    <div data-local-key-ask="">
+      <FormRow label={t('ws.ai.local.key')} action={<Button variant="secondary" compact disabled={off} aria-busy={L.busy ? 'true' : undefined} onClick={L.giveKey}>{t('ws.ai.local.keyUse')}</Button>}>
+        <Field label={t('ws.ai.local.key')} name="local-key" type="password" value={L.keyDraft} autoComplete="off" spellCheck={false} revealLabel={t('ws.ai.local.keyReveal')}
+          onChange={(e) => L.setKeyDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!off) L.giveKey() } }} />
+      </FormRow>
+    </div>
+  )
 }
 
 /** The open part of the row in the AI models window. The first setup has a page of its own (selfHost/LocalSetup.jsx). */
@@ -216,10 +247,10 @@ export function LocalModelBody({ L, openMore = false }) {
   const [cases, setCases] = useState(false)
   if (!state) return <Refusal value={problem} />
   const chosen = state.model || ''
-  const line = stateText(t, found)
+  const line = found ? stateText(t, found) : t('ws.ai.local.looking')
   const refusedAddress = detectRefusal(t, found)
   if (state.saved && state.allowed === false) {
-    // round 4: the person's role no longer allows a local model; the row stays (it serves nothing) until removed
+    // The person's role no longer allows a local model; the row stays (it serves nothing) until removed
     return (
       <div role="region" aria-label={t('ws.ai.local.title')} data-local-block="" data-local-role="not-allowed">
         <div role="status" data-local-note="role"><Note><RefusalText value={refusal(t, 'ws.ai.local.roleNotAllowed')} /></Note></div>
@@ -239,8 +270,8 @@ export function LocalModelBody({ L, openMore = false }) {
       </FormRow>
     </form>
   )
-  const nothingYet = !found || found.state !== 'found'
-  const listed = !nothingYet && [...(found.models || []), ...(others ? found.other || [] : [])].some((m) => m.id === chosen)
+  const nothingYet = !found || !found.count
+  const listed = found?.state === 'found' && [...(found.models || []), ...(others ? found.other || [] : [])].some((m) => m.id === chosen)
   return (
     <div role="region" aria-label={t('ws.ai.local.title')} data-local-block="">
       {!state.self_hosted ? <div role="status" data-local-note="not_self_hosted"><Note><RefusalText value={refusal(t, 'ws.ai.local.refused.not_self_hosted')} /></Note></div> : null}
@@ -253,7 +284,8 @@ export function LocalModelBody({ L, openMore = false }) {
         </form>
       ) : null}
       {/^https:/i.test(address.trim()) ? <div role="note" data-local-note="https"><Hint>{t('ws.ai.local.httpsNote')}</Hint></div> : null}
-      {line && !(found.state === 'found' && found.count) ? <div role="status" data-local-state={found.state}><Note>{line}</Note></div> : null}
+      {line && nothingYet && state.self_hosted ? <div role="status" data-local-state={found?.state || 'looking'}><Note>{line}</Note></div> : null}
+      {found?.state === 'key' ? <KeyAsk L={L} /> : null}
       <Refusal value={refusedAddress} data-local-state="refused" />
       <Refusal value={problem} data-local-problem="" />
       {L.done ? <DoneLight>{L.done}</DoneLight> : null}
@@ -278,6 +310,7 @@ export function LocalModelBody({ L, openMore = false }) {
         </>
       ) : null}
       {failed ? <Refusal value={failed.refused} data-local-test="failed" data-code={failed.code} /> : null}
+      {L.wantsKey && found?.state !== 'key' ? <KeyAsk L={L} /> : null}
       {/* taking the model away stood behind "More", and the owner had to ask where (27 Dec) */}
       <WindowFoot plain remove={chosen ? { label: t('ws.ai.local.remove'), text: t('ws.settings.key.remove'), ask: t('ws.ai.local.removeAsk'), yes: t('ws.settings.key.remove'),
         no: t('ws.settings.key.keep'), onConfirm: L.remove, disabled: !!busy } : undefined}>
@@ -298,7 +331,8 @@ export function LocalModelBody({ L, openMore = false }) {
             </>
           ) : null}
           {addressField}
-          {chosen ? (
+          {/* of the server in use alone; another address asks for its own when it wants one */}
+          {chosen && L.atSaved && !L.wantsKey ? (
             <>
               <form noValidate aria-label={t('ws.ai.local.key')} data-local-key={state.key_set ? 'set' : 'not-set'}
                 onSubmit={async (e) => { e.preventDefault(); await L.saveKey(keyDraft) }}>
@@ -319,7 +353,7 @@ export function LocalModelBody({ L, openMore = false }) {
   )
 }
 
-/** What the model may do: Guide only (default) or Everything. No lock (E6): below the bar Kalmex measured, or never checked,
+/** What the model may do: Guide only (default) or Everything. No lock: below the bar Kalmex measured, or never checked,
  *  the first press of Everything shows one plain warning; pressed again it turns the model on, and after that no repeated
  *  warning (remembered for this model in this browser). */
 export function useChatChoice(L) {
@@ -365,7 +399,7 @@ export function UseAs({ L, choice, foot = true }) {
         <Segment on={!chatOn && !warning} disabled={off} onClick={choice.guide}>{t('ws.ai.local.useAsGuide')}</Segment>
         <Segment on={chatOn || warning} disabled={off} onClick={choice.everything}>{t('ws.ai.local.useAsEverything')}</Segment>
       </Segments>
-      {chatOn && state.others ? <div data-local-others=""><Note>{t('ws.ai.local.others')}</Note>
+      {chatOn && state.others ? <div data-local-others=""><Note>{t('ws.ai.local.othersRemain')}</Note>
         <Button compact variant="ghost" disabled={off} onClick={choice.everything}>{t('ws.ai.local.othersToo')}</Button></div> : null}
       {untold ? <div data-local-note=""><Note>{t('ws.ai.local.warn')}</Note></div> : null}
       {!chatOn && !warning && kind && kind !== 'both' ? <Note>{t(`ws.ai.local.measured.${kind}`)}</Note> : null}

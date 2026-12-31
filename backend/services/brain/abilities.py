@@ -1,4 +1,4 @@
-"""The conversation's self-model, from fresh gate inputs (B5 P2-SPEC)."""
+"""The conversation's self-model, from fresh gate inputs."""
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +19,7 @@ def _data(name):
 
 
 CONFIG = _data('abilities.json')
-# the ability words live in en.json since B5 piece P3a took them in (P2-SPEC 3, CONTRACT 18.18 item 5)
+# the ability words live in en.json
 WORDS = {k: v for k, v in _data('en.json').items() if k.startswith('ability.')}
 # a tool a developer added is an ability of its own, named by its own label
 for _spec in tools.CATALOG:
@@ -38,7 +38,7 @@ class LiveSources:
     async def absent(self, ws, person, chat):
         from services.agent.connectors import for_workspace
         from services.agent import tool_context
-        # no tool runs and no fact of the business is read here: which connections are missing (BR3's NO_BUSINESS)
+        # no tool runs and no fact of the business is read here: which connections are missing (NO_BUSINESS)
         return await asyncio.to_thread(for_workspace(ws).absent,
                                        tool_context.build(ws, person, 'chat' if chat else '', availability_only=True))
 
@@ -197,14 +197,14 @@ def connection_asks(provider, service):
 
 
 def _needs(names):
-    """The conversation's needs table today (B5-P2's interim, read by the front prompt): a recipient for a tool that
-    goes out to a recipient. A task's assignee is optional (dry run of 13 Dec: "Add a task" asked who it is for instead
-    of showing its card). S18 - B6-P5 generates the table from the declared needs (`contract_needs`) and removes this."""
+    """The conversation's needs table today (interim, read by the front prompt): a recipient for a tool that
+    goes out to a recipient. A task's assignee is optional ("Add a task" once asked who it is for instead
+    of showing its card)."""
     return ['recipient'] if any(tools.BY_NAME[n].recipients and tools.BY_NAME[n].kind == 'send' for n in names) else []
 
 
 def _tools_of(key):
-    """The tools of an ability row: those whose ToolSpec names it, in catalog order (B6-P1, one source)."""
+    """The tools of an ability row: those whose ToolSpec names it, in catalog order (one source)."""
     return [t.name for t in tools.CATALOG if t.ability == key]
 
 
@@ -242,7 +242,7 @@ def derive(inputs):
 
 
 def tool_facts():
-    """The facts of every tool of an ability row, read from its ToolSpec and from nothing else (CONTRACT 8.1, O15).
+    """The facts of every tool of an ability row, read from its ToolSpec and from nothing else.
     `needs` is the conversation's needs table today (`_needs`); `contract_needs` the needs the tool declares."""
     return {t.name: {'kind': t.kind, 'ability': t.ability, 'time_class': t.time_class, 'stop_point': t.stop_point,
                      'outputs': list(t.outputs), 'failures': dict(t.failures), 'needs': _needs([t.name]),
@@ -277,11 +277,6 @@ class Cache:
                 self._values[key] = (now, rows)
             return deepcopy(self._values[key][1])
 
-    def invalidate(self, workspace_id=None):
-        with self._lock:
-            self._values = {k: v for k, v in self._values.items()
-                            if workspace_id is not None and k[0] != workspace_id}
-
 
 CACHE = Cache()
 
@@ -294,7 +289,7 @@ def _normal(value):
     return '_'.join(''.join(c if c.isalnum() else ' ' for c in value.lower()).split())
 
 
-ALL = '*'          # the structural query for every row (B5-P3B DESIGN S9: an overview needs the whole list)
+ALL = '*'          # the structural query for every row (an overview needs the whole list)
 
 
 def lookup_ability(rows, query):
@@ -325,7 +320,6 @@ def row(rows, key):
 SCREENS = _data('local_guide.json')['screens']
 
 
-CUES = _data('local_guide.json')['window_cues']
 
 
 def _says(text, cues, name):
@@ -334,30 +328,6 @@ def _says(text, cues, name):
     if name is not None:
         return any(f' {c} {name} ' in text or f' {c} the {name} ' in text for c in cues)
     return any(f' {c} ' in text for c in cues)
-
-
-def window_note(question, screen=None, answer=None):
-    """A destination comes only from the shipped guide, never from a model URL. `window`: a plain link to a window, not
-    the local model's guide. The button stands only when it is needed: the whole message is the window's
-    name; or the person asked where or how to change something and named the window; or the answer tells them to go
-    there ("Open <window>"). A window named in passing (compared, quoted, read from) gets none; the cues are data
-    (local_guide.json `window_cues`)."""
-    query = ' ' + _normal(question).replace('_', ' ') + ' '
-    if not screen:
-        asked = _says(query, CUES['ask'], None)
-        told = ' ' + _normal(answer or '').replace('_', ' ') + ' '
-        matches = []
-        for k, info in SCREENS.items():
-            name = _normal(info['name']).replace('_', ' ')
-            if _normal(question) == _normal(info['name']) or (asked and f' {name} ' in query):
-                matches.append(k)
-        matches = matches or [k for k, info in SCREENS.items()
-                              if _says(told, CUES['go'], _normal(info['name']).replace('_', ' '))]
-        screen = max(matches, key=lambda k: len(SCREENS[k]['name']), default=None)
-    if screen in SCREENS:
-        entry = SCREENS[screen]
-        return {'key': 'local.guide', 'screen': screen, 'label': entry['name'], 'where': entry['where'],
-                'window': True}
 
 
 def features(rows):

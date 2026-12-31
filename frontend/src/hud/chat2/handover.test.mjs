@@ -1,5 +1,6 @@
-// S10 - MODEL-SELECTOR-M5 (design Part 8 and 3.5): when the chosen model's provider pauses, the reply is answered by the
-// handover model and says so under it ("Answered by X: Y could not answer just now."), read from the recorded routing only
+// When the chosen model's provider pauses, the reply is answered by the
+// handover model and says so under it ("Answered by X: Y could not answer just now."), read from the recorded routing
+// only
 // (reason fallback, fallback_from, conversation). A model skipped as paused is said once, by that line, never also as a
 // dropped pick. When a model was retired, the model screens say each move of the mover once, with what runs instead
 // (GET /models `moved`, frontend/test-fixtures/model-views.json, built by the backend). A screen that stops drawing a

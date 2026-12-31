@@ -1,4 +1,4 @@
-{"about": "Fixed expected answers of the one card size table (backend/services/deck_sizes.json): [kind, width, height, offered]. Written by hand, never computed from the code under test; read by the backend test (test_registry_work.py) and the editor test (frontend/src/shell/deck/model.test.mjs), so the two sides cannot drift. A change of the table changes this file.",
+{"about": "Fixed expected answers of the one card size table (backend/services/deck_sizes.json): [kind, width, height, offered]. Written by hand, never computed from the code under test; read by the backend test (test_registry_work.py) and the editor test, so the two sides cannot drift. A change of the table changes this file.",
  "cases": [
   ["number", 1, 1, false],
   ["number", 2, 1, false],

@@ -1,4 +1,4 @@
-"""The zone a word beside a time names (CONTRACT 6.1, B2 part A fix round 2).
+"""The zone a word beside a time names.
 
     from services.agent.evidence import zones
     found = zones.mentions(text, 'en', tz)     # every zone named in a text: (start, end, keys, how, free)
@@ -15,8 +15,8 @@ A zone is named by:
 
 A word that names more than one zone (an abbreviation several regions use, a country with several zones) keeps every
 candidate; `resolve` narrows them: the business's zone when it is one of them, else the zones the sources use, else
-the language file's own reading of the word, else every candidate is tried (CONTRACT 6.1: "zones tried", restricted
-to what the word can mean). Zones with the same rules all year are one candidate. Daylight saving comes from the zone
+the language file's own reading of the word, else every candidate is tried (only
+what the word can mean). Zones with the same rules all year are one candidate. Daylight saving comes from the zone
 database, never from a fixed offset. No zone, place or language word is written in this module.
 """
 from __future__ import annotations

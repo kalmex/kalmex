@@ -1,4 +1,4 @@
-"""Feature 12.1, test 2, SHORT (the whole check): a flood of one business is refused on every route and does not
+"""The short flood test (part of the whole check): a flood of one business is refused on every route and does not
 slow the other businesses, measured so that it holds on a shared, busy machine.
 
 The strict five-minute flood needs a machine of its own (db/load/test_flood.py: `python tools/check.py --only
@@ -8,7 +8,7 @@ flood`, the CI job "flood"). This one runs in the whole check, beside other work
     LIMIT a minute, counted in the database (kalmex_rate_hit);
   - business A first uses up its minute, then floods at ten times the limit, rotating over EVERY workspace GET
     route of the route inventory (db/tools/route_inventory.py): each request after the limit must be refused
-    with 429. A route that skips the limit answers something else and is named (VERIFY.md, V3);
+    with 429. A route that skips the limit answers something else and is named;
   - the flood comes in short bursts (BURST seconds on, BURST off) while other businesses (B1 to B6, each under
     its own limit) send requests all the time: B's time with A flooding and B's time with A quiet are taken
     seconds apart, so other work on the machine slows both alike, and each has more than a hundred samples;
@@ -20,8 +20,6 @@ The p90 of both is reported, not judged: on a saturated machine the tail is the 
 (a run at 92% load: median 1.11 times, p90 1.69 times). The strict test judges the tail on its own machine.
 Also: B cannot count requests against A (the function's guard), and the counters are
 not reachable through the REST API at all.
-
-Report: docs/evidence/s11/test-12.1-2c-short-flood.json (with KALMEX_EVIDENCE_DIR).
 """
 from __future__ import annotations
 
@@ -38,8 +36,8 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 import pytest
 
-from db.tests.s11_evidence import write
-from db.tests.s11_fakes import BACKEND, worker_env
+from db.tests.job_reports import write
+from db.tests.job_worker_fakes import BACKEND, worker_env
 from db.tools.route_inventory import fill_path
 
 pytestmark = pytest.mark.isolation

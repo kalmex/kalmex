@@ -1,4 +1,4 @@
-"""What became of a draft Kalmex saved, once the person deleted or sent it in Gmail itself (owner's test, 27 Dec 2026)."""
+"""What became of a draft Kalmex saved, once the person deleted or sent it in Gmail itself (seen in use, 27 Dec 2026)."""
 import asyncio
 from types import SimpleNamespace
 

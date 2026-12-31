@@ -1,7 +1,7 @@
 """The background job engine: the schedules, the dispatcher, the worker process, outside
 actions exactly once, quiet hours, and the database client bound to one job's business.
 
-    services/background/schedules.py   every schedule (the old main.py loops), per business
+    services/background/schedules.py   every schedule, per business
     services/background/dispatcher.py  queues the due schedules on each business's own clock
     services/background/worker.py      claims fairly, runs, retries, recovers (backend/worker.py runs it)
     services/background/actions.py     outside actions, recorded before they start, never repeated

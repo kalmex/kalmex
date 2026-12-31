@@ -19,7 +19,7 @@ and stored per business and provider (table ai_provider_models, kalmex_ai_models
 
 A retired model can no longer run (router.Availability.can_run): the one reader of the model setting
 (services/ai/selection.py) skips it at every level, names the skip and goes on to the next. Once the lists are stored,
-the mover (S10 - MODEL-SELECTOR-M5, design Part 3.5; kalmex_model_retired_move_v2) moves every level of the one setting
+the mover (kalmex_model_retired_move_v2) moves every level of the one setting
 off the models the business's lists mark retired: a chat's quick pick, a person's own default and the business default
 on one are cleared (each then falls to the next of the resolve order, ending at Kalmex's recommendation of a model
 still offered) and one notice is left for each. Only the server moves a person's own picks (the daily job); an owner's
@@ -28,10 +28,9 @@ default), shown once in the model screens. Kalmex's own pick moves by the resolv
 recommendation is skipped), and the screens say so while the catalogue still names it. A running work never changes
 model: its model is the item's own.
 
-The job: JOB_KIND below. Session S11's job worker (services/background) is not in core-dev yet; when it
-merges, add JOB_KIND to its schedules (daily, every business with an AI key, never paused at the spending
-cap: the list calls are free). Until then the model picker reads a list older than a day itself when it
-opens (GET /ai/models), and an owner or admin can read it again at once (POST /ai/models/refresh).
+The job: JOB_KIND below, a schedule of the job worker (services/background). The model picker also reads a list
+older than a day itself when it opens (GET /ai/models), and an owner or admin can read it again at once
+(POST /ai/models/refresh).
 """
 from __future__ import annotations
 
@@ -47,7 +46,7 @@ from services.ai.router import KEY_NAMES, PROVIDER_NAMES, PROVIDER_ORDER, Availa
 
 logger = logging.getLogger('kalmex.ai.model_lists')
 
-JOB_KIND = 'ai_model_lists'          # the background job kind (S11's worker): daily, per business with a key
+JOB_KIND = 'ai_model_lists'          # the background job kind: daily, per business with a key
 STORE_FUNCTION = 'kalmex_ai_models_store'
 # the mover off retired models, with the reach of its caller:
 # the server (the daily job) moves every level; an owner or admin the business default only; anyone else is refused
@@ -222,7 +221,7 @@ def _store_sync(ws: str, provider: str, models: list[dict]) -> dict:
 
 
 def move_retired_sync(ws: str) -> int:
-    """The mover (design 3.5): every level of the business's model setting off the models its stored lists mark
+    """The mover: every level of the business's model setting off the models its stored lists mark
     retired, one notice each; the client of the scope (the person's own token in a request, the job's in the worker).
     -> how many settings moved."""
     from services.supabase_client import get_supabase

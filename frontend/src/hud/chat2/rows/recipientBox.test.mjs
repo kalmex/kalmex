@@ -1,6 +1,6 @@
-// S18 - B6-P2-REDESIGN, acceptance line 2: the approval card draws every recipient in an isolated left-to-right box,
-// and the address or number sent is byte for byte the one drawn. The values include the independent check's M1 probe
-// strings (checks/check-b6-p0-p2: bidi paragraph separators U+001C to U+001E, U+0085, U+2029, Arabic and Hebrew
+// The approval card draws every recipient in an isolated left-to-right box,
+// and the address or number sent is byte for byte the one drawn. The values include probe
+// strings (bidi paragraph separators U+001C to U+001E, U+0085, U+2029, Arabic and Hebrew
 // context). Three layers: the units (node), the real box rendered to markup (react-dom/server over the real kit parts),
 // and the drawn order measured in a real browser (local Chrome or Edge, no network) with right-to-left text, Arabic
 // words and paragraph separators around the card. The browser part runs wherever a browser is installed (CI runners
@@ -11,11 +11,11 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
-import { recipientUnits, valueOfUnits } from './recipientUnits.js'
+import { recipientUnits } from './recipientUnits.js'
 
 const HE = '\u05e9\u05dc\u05d5\u05dd'          // a Hebrew word
 const AR = '\u0627\u062a\u0635\u0644'          // an Arabic word
-// recipient values as the action holds them: plain ones, the M1 probe strings themselves, and every hidden kind
+// recipient values as the action holds them: plain ones, strings made to mislead, and every hidden kind
 export const VALUES = [
   'ruth@example.com', '0501234567', '050-123-4567', '0501 234 567', '+972-50-123-4567', '12@34.example', 'ru%th@example.com',
   '1234567',
@@ -27,10 +27,10 @@ export const VALUES = [
 ]
 const HIDDEN = /[\p{C}\p{Z}\p{M}]/u
 
-test('2: the units hold every code point of the value, in order, and draw every hidden one as its code', () => {
+test('the units hold every code point of the value, in order, and draw every hidden one as its code', () => {
   for (const v of VALUES) {
     const units = recipientUnits(v)
-    assert.equal(valueOfUnits(units), v, JSON.stringify(v))
+    assert.equal(units.map(u => String.fromCodePoint(u.cp)).join(''), v, JSON.stringify(v))
     assert.deepEqual(units.map(u => u.cp), Array.from(v).map(c => c.codePointAt(0)))
     for (const u of units) {
       const ch = String.fromCodePoint(u.cp)
@@ -61,7 +61,7 @@ async function markupOf(recipients, approvalTitle = 'Send an e-mail') {
   return mod.exports.render(recipients, approvalTitle, en)
 }
 
-test('2: the real box holds each value exactly, unit by unit, with its label', async () => {
+test('the real box holds each value exactly, unit by unit, with its label', async () => {
   const recipients = VALUES.map((value, i) => ({ value, source: ['person', 'person_unplain', 'not_in_words'][i % 3] }))
   const html = await markupOf(recipients)
   // each box: from its own marker to the next one (the labels between hold no code point)
@@ -95,7 +95,7 @@ const CONTEXTS = [
   ['an override left open before', 'auto', '\u202e' + HE + ' ', ''],
 ]
 
-test('2: in a real browser the drawn order of every box is the order of the bytes sent', async (t) => {
+test('in a real browser the drawn order of every box is the order of the bytes sent', async (t) => {
   const exe = browserPath()
   if (!exe) {
     if (process.env.KALMEX_BROWSER_REQUIRED === '1') assert.fail('no browser found, and KALMEX_BROWSER_REQUIRED=1')

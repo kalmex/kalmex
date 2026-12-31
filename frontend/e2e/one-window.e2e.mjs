@@ -1,9 +1,9 @@
-// S10.33 point 8: two presses to an AI key from anywhere, and one window for keys and models.
+// Two presses to an AI key from anywhere, and one window for keys and models.
 // Against scripts/selfhost-standin.mjs, never a real AI. Run: npx playwright test -c playwright.selfhost.config.mjs
 import { test, expect } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 
-const PICS = process.env.SH_PICS || '../../../checks/any-provider/pics'
+const PICS = process.env.SH_PICS || './test-results/pics'
 mkdirSync(PICS, { recursive: true })
 let n = 0
 const dev = (request, body) => request.post('/__dev/set', { data: body })

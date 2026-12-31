@@ -1,4 +1,4 @@
-// S18 - WORK-HANDOFF-S3-FIX on the chat screen: an answer still being written shows the one Stop (as work's); a press
+// On the chat screen, an answer still being written shows the one Stop (as work's); a press
 // posts the request's stop route once and draws the Stop disabled while it is on its way; the record's answer (the
 // words shown, then "Stopped.") replaces the live words and no Stop is left; after a reload the same one final answer;
 // another person's streaming answer, or an answer already committed, never shows Stop. The real screen over a fake

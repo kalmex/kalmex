@@ -36,7 +36,7 @@ def test_every_route_has_an_effective_limit(app_stack,monkeypatch):
     for route in routes:
         assert route_limit(route['kind'])>0, (route['method'],route['path'])
         if f"{route['method']} {route['path']}" in security_rates.COUNTED_BY_ROUTE:
-            counted_by_route.append(route)      # S87 - SECURITY-LAND: counts itself, below
+            counted_by_route.append(route)      # counts itself, below
             continue
         monkeypatch.setattr(gate,'_match',lambda scope,r=route:(object(),r['path'],{}))
         scope={'type':'websocket' if route['method']=='WS' else 'http',

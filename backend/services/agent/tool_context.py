@@ -30,7 +30,7 @@ class ToolContext:
     page_menus: set = field(default_factory=set, repr=False)
     private_search: PrivateReads = field(default_factory=PrivateReads, repr=False)
     outside_read: bool = False
-    # what the outside reads of this run were (S18 - HELD-ACTION-CARD D1): code-built {source, from} entries, the card's line
+    # what the outside reads of this run were: code-built {source, from} entries, the card's line
     outside_seen: list = field(default_factory=list)
     connection_notices: list = field(default_factory=list)
     question: str = ''
@@ -81,16 +81,3 @@ def member_role(client, workspace_id, person_id) -> str | None:
         query = client.rpc('kalmex_workspace_members', {'p_workspace': workspace_id}).select('role')
     rows = query.eq('user_id', person_id).limit(1).execute().data or []
     return rows[0].get('role') if rows else None
-
-
-def can_read_work(client, workspace_id, person_id, conversation_id) -> bool:
-    """The database excludes trash and, for a signed-in person, the chats they may not read. The worker's read carries
-    the server's rights, so the author-or-shared rule is applied here to the one row."""
-    if not person_id or not conversation_id or not member_role(client, workspace_id, person_id):
-        return False
-    rows = client.rpc('kalmex_chat_read', {'p_user': workspace_id, 'p_chat': str(conversation_id)}) \
-        .select('id,author_id,shared_at').execute().data or []
-    if not rows or not worker_scope(client):
-        return bool(rows)
-    from uuid import UUID
-    return rows[0].get('shared_at') is not None or str(rows[0].get('author_id')) == str(UUID(str(person_id)))

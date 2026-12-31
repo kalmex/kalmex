@@ -1,11 +1,11 @@
 """Isolation sweep: one account never reads another account's data.
 
 The CI job `isolation` runs every isolation test in the repo (file name with "isolation", or marked
-`isolation`), each file in its own process. Session S06 adds the two-workspace suites
+`isolation`), each file in its own process. The two-workspace suites are
 (test_workspace_isolation_routes.py, test_isolation_negative_suite.py); this file is the baseline:
 two people, each with a business of their own.
 
-Two people sign up through the Supabase Auth API shape and each creates a business (feature 1.2: the
+Two people sign up through the Supabase Auth API shape and each creates a business (the
 web app sends the sign-in token in the Authorization header and the business in X-Kalmex-Workspace;
 a token in the URL is refused). Person A stores data through the app's own
 write routes, every value carrying a canary string. Then person B calls every GET route of the real
@@ -43,15 +43,14 @@ CALL_SECONDS = 60
 WORKERS = 2
 
 # Person A writes through these routes (method, path, JSON body); each value carries the canary. {ws} is A's business
-# and {cid} the chat the step before created. (S111: the projects and expenses routes went with their screens; the
-# business's name and a named chat take their place.)
+# and {cid} the chat the step before created.
 SEED = [
     ('PATCH', '/workspaces/{ws}', {'name': f'{CANARY} business'}),
     ('POST', '/brain/v2/chats', None),
     ('PATCH', '/chats/{cid}/title', {'title': f'{CANARY} chat'}),
 ]
 # A must see the canary here (proves the seed landed and the sweep can see a leak).
-OWN_LISTS = ['/workspaces', '/history/threads']      # the chat list moved from GET /chats (2be3e38e, old chat removal)
+OWN_LISTS = ['/workspaces', '/history/threads']
 # Routes the sweep does not call, each with the reason. Keep this list short: every route here is a
 # route nobody checks for leaks.
 SKIP = {
@@ -138,7 +137,7 @@ STREAM_SECONDS = 20
 
 
 def call_stream(app, path: str, person: dict):
-    """A GET route that declares an event stream (S123 - LIVE-L2: `response_class` a StreamingResponse, such as
+    """A GET route that declares an event stream (`response_class` a StreamingResponse, such as
     GET /brain/v2/live): it answers and then stays open, so it is opened on a served copy of the app, as a tab opens it,
     and its status and everything up to its first data frame are what the sweep checks for a leak. Returns (status,
     text, seconds); status 0 = no first frame within STREAM_SECONDS."""
@@ -208,7 +207,7 @@ def people(app, stack):
     for method, path, body in SEED:
         path = path.format(**named)
         status, text, _ = call(app, method, path, a, body)
-        # a create answers 201 since the chat screen's route (763b8006: POST /brain/v2/chats), every other seed 200
+        # a create answers 201 in POST /brain/v2/chats, every other seed 200
         want = 201 if method == 'POST' else 200
         assert status == want, f'seeding {method} {path} as person A failed: {status} (wanted {want}) {text[:300]}'
         try:

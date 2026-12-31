@@ -20,10 +20,11 @@ import { config } from './config.js'
 import { PHONE } from './phone.js'
 import { createAuthClient } from './auth/authClient.js'
 import { backendBaseFrom, createBackend } from './backend/backendClient.js'
-// feature 1.10: an outdated app sees "please update" first; flags read through the shell's backend
+// an outdated app sees "please update" first; flags read through the shell's backend
 import WebUpdate from '../hud/WebUpdate.jsx'
 import VersionGate from '../components/release/VersionGate.jsx'
 import { setFlagFetcher } from '../lib/flags.js'
+import { serverAnswers } from '../lib/serverReach.js'
 import { AuthProvider, useAuth } from './auth/AuthProvider.jsx'
 import { WorkspaceProvider, useWorkspace } from './workspace/WorkspaceProvider.jsx'
 // what a person is doing in the chat, outside both layouts; a small module, no HUD code
@@ -51,11 +52,11 @@ const HudScreen = lazy(() => import('../hud/HudScreen.jsx'))
 // the chat history, opened from the Businesses window
 const History = lazy(() => import('./screens/History.jsx'))
 const Recovery = lazy(() => import('./screens/Recovery.jsx'))
-// the phone's chat screen (feedback item 16): the chat fills the screen, no orb
+// the phone's chat screen: the chat fills the screen, no orb
 const PhoneChat = lazy(() => import('./workspace/PhoneChat.jsx'))
 
 const auth = createAuthClient({ url: config.authUrl, key: config.authKey, backendUrl: backendBaseFrom(config.backendWs) })
-// every backend request and socket names the person (token) and the open business
+// every backend request names the person (token) and the open business
 const backend = createBackend({ auth, base: backendBaseFrom(config.backendWs) })
 // useFlag() and <Flagged> (hooks/useFlag.js, components/release/Flagged.jsx) work in every shell screen
 setFlagFetcher((path, init) => backend.request(path, init))
@@ -90,17 +91,26 @@ function LanguageToKit() {
 const SIGN_IN_PATHS = ['/signup', '/check-email', '/login', '/reset', '/reset/new', '/confirm', '/auth/callback', '/not-me']
 
 /** Going offline or coming back is said once, as a notice; forms keep what was typed either way. On the
- *  sign-in screens the form's own message is enough, so going offline is not said twice there. */
+ *  sign-in screens the form's own message is enough, so going offline is not said twice there. A Kalmex on this
+ *  computer goes on without the internet: then there is nothing to say. */
 function OnlineNotice() {
   const online = useOnline()
   const { toast } = useKalmex()
   const { t } = useTranslation()
-  const last = useRef(true)   // start as online: only a change is worth saying
+  const told = useRef(false)   // offline was said: only then is coming back worth saying
   useEffect(() => {
-    if (last.current === online) return
-    last.current = online
-    if (!online && SIGN_IN_PATHS.includes(window.location.pathname.replace(/\/+$/, '') || '/')) return
-    toast(t(online ? 'app.online' : 'app.offline'))
+    if (online) {
+      if (told.current) toast(t('app.online'))
+      told.current = false
+      return undefined
+    }
+    let over = false
+    serverAnswers(backend).then(answers => {
+      if (over || answers) return
+      told.current = true
+      if (!SIGN_IN_PATHS.includes(window.location.pathname.replace(/\/+$/, '') || '/')) toast(t('app.offline'))
+    })
+    return () => { over = true }
   }, [online]) // eslint-disable-line react-hooks/exhaustive-deps
   return null
 }

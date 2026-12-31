@@ -1,4 +1,4 @@
-// S10 - MODEL-SELECTOR-M2-FIX: the one chat screen (hud/chat2/ChatScreen.jsx) with three replies whose recorded routing
+// The one chat screen (hud/chat2/ChatScreen.jsx) with three replies whose recorded routing
 // names a choice that could not be used (not_allowed, no_key, not_answering), each said under its reply. The real
 // screen and its stream reader; only the backend's answers are fixed here. No backend or provider call.
 import React from 'react'

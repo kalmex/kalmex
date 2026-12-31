@@ -104,12 +104,6 @@ def to_local(value, settings=None) -> Optional[datetime]:
     return dt.astimezone(zone(settings)) if dt else None
 
 
-def local_day(value, settings=None) -> Optional[date]:
-    """The workspace's calendar day of an instant."""
-    dt = to_local(value, settings)
-    return dt.date() if dt else None
-
-
 def at_local(day: date | str, hhmm: str | dtime = '09:00', settings=None) -> datetime:
     """The instant (aware, UTC) of a wall-clock time on a calendar day in the workspace's zone.
 
@@ -132,13 +126,6 @@ def at_local(day: date | str, hhmm: str | dtime = '09:00', settings=None) -> dat
     return local.astimezone(UTC)
 
 
-def wall_clock(value, settings=None) -> Optional[datetime]:
-    """The workspace's wall-clock digits of an instant as a NAIVE datetime (for code that compares
-    local hours and minutes). Prefer aware datetimes everywhere else."""
-    dt = to_local(value, settings)
-    return dt.replace(tzinfo=None) if dt else None
-
-
 def from_wall_clock(naive: datetime, settings=None) -> datetime:
     """A naive wall-clock datetime of the workspace's zone as an aware UTC instant (DST-correct)."""
     if naive.tzinfo is not None:
@@ -150,8 +137,8 @@ def from_wall_clock(naive: datetime, settings=None) -> datetime:
 def stored_instant(value, settings=None) -> Optional[str]:
     """A moment as the database stores it: an ISO instant in UTC ('2026-11-02T14:00:00+00:00').
 
-    A value WITHOUT an offset is the workspace's wall clock, which is what the web app and the Telegram
-    intake send ('2026-11-02T09:00:00' is 09:00 in the business's zone, by that day's rules); a value
+    A value WITHOUT an offset is the workspace's wall clock, which is what the web app
+    sends ('2026-11-02T09:00:00' is 09:00 in the business's zone, by that day's rules); a value
     with an offset is already an instant. None and '' stay None; text that is no date comes back
     unchanged, so the database refuses it as before."""
     if value is None or value == '':
@@ -166,15 +153,6 @@ def stored_instant(value, settings=None) -> Optional[str]:
     if dt.tzinfo is None:
         dt = from_wall_clock(dt, settings)
     return dt.astimezone(UTC).isoformat(timespec='seconds')
-
-
-def utc_offset(value=None, settings=None) -> str:
-    dt = to_local(value, settings) if value is not None else now(settings)
-    off = dt.utcoffset() or timedelta(0)
-    total = int(off.total_seconds() // 60)
-    sign = '+' if total >= 0 else '-'
-    total = abs(total)
-    return f'UTC{sign}{total // 60:02d}:{total % 60:02d}'
 
 
 def zone_city(settings=None) -> str:
@@ -255,17 +233,11 @@ def fmt_weekday_time(value, settings=None, language: Optional[str] = None) -> st
 
 def model_stamp(settings=None, at=None) -> str:
     """The authoritative 'now' line for a model prompt: weekday, date and time on the business clock, always English
-    month names so the model reads it the same way in every workspace. No zone name and no offset (owner, 9 Dec:
-    Kalmex never talks about time zones): a value the model is never given is a value it cannot repeat; every time it
+    month names so the model reads it the same way in every workspace. No zone name and no offset
+    (Kalmex never talks about time zones): a value the model is never given is a value it cannot repeat; every time it
     writes is on this clock and code places it. `at`: the instant to stamp (the business context's clock), else now."""
     dt = to_local(at, settings) if at is not None else now(settings)
     return f'{_WEEKDAYS["en"][dt.weekday()]}, {dt.day} {_MONTHS["en"][dt.month - 1]} {dt.year}, {_hm(dt)}'
-
-
-def iso_local(value, settings=None) -> str:
-    """ISO 8601 with the workspace's offset ('2026-10-24T09:00:00-04:00')."""
-    dt = to_local(value, settings)
-    return dt.isoformat(timespec='seconds') if dt else ''
 
 
 # ------------------------------------------------------------------ place
@@ -276,18 +248,6 @@ def where(prefix: str = ' in ', settings=None) -> str:
     city, country = s.local_place
     place = city or (defaults.COUNTRIES.get(country, country) if country else '')
     return f'{prefix}{place}' if place else ''
-
-
-def language_name(settings=None, language: Optional[str] = None) -> str:
-    """The business's language in English words ('English', 'Hebrew'), for briefs and ad copy."""
-    return defaults.LANGUAGES.get(lang(settings, language), {}).get('name', 'English')
-
-
-def business_line(settings=None) -> str:
-    """A short description of the business for prompts, from its settings: what it does and where."""
-    s = _settings(settings)
-    what = (s.business.get('about') or s.business.get('industry') or '').strip()
-    return ((what[:200] if what else 'the business') + where(settings=s)).strip()
 
 
 # ------------------------------------------------------------------ money
@@ -371,8 +331,8 @@ def _decimal(amount) -> Decimal:
 
 
 def fmt_cost(amount, code: str = 'USD', settings=None, language: Optional[str] = None, under=None) -> str:
-    """THE cost of AI work as every screen shows it: the server twin of lib/format.js formatCost (S18 - FIGURES-F1,
-    checks/design-figures-by-reference DESIGN.md 5.4). Zero, and from one cent up, whole cents (`fmt_money`, two
+    """THE cost of AI work as every screen shows it: the server twin of lib/format.js formatCost.
+    Zero, and from one cent up, whole cents (`fmt_money`, two
     places); under a cent two significant digits ($0.0041 for 0.00412, $0.005 for 0.005), never a row of zeros for
     work that cost something; under a hundredth of a cent `under(floor)` words it ("under $0.0001"), else
     "< $0.0001" as formatCost writes it with no words. Rounded half away from zero on the shortest decimal form (Intl's
@@ -409,7 +369,7 @@ def fmt_ceiling(amount, code: str = 'USD', settings=None, language: Optional[str
 
 
 def fmt_amount(amount, code: str = 'USD', settings=None, language: Optional[str] = None) -> str:
-    """An amount at the precision its size needs (money figures round 3, CHECK-R3 M1): zero, and from one unit of the
+    """An amount at the precision its size needs: zero, and from one unit of the
     currency's smallest coin up, `fmt_money` (the currency's places, '.00' dropped when whole); under that coin two
     significant digits with no floor ($0.0001, $0.002, $0.000035), so a value that is not zero is never written as
     zero. Rounded half away from zero on the shortest decimal form, as `fmt_cost`."""
@@ -479,10 +439,6 @@ def fmt_month(value: date, settings=None, language: Optional[str] = None) -> str
     return f'{_MONTHS[lang(settings, language)][value.month - 1]} {value.year}'
 
 
-def fmt_report_money(amount, settings=None, **kw) -> str:
-    return format_money('money', amount, report_currency(settings), settings, **kw)
-
-
 def known_code(text: str) -> Optional[str]:
     """The currency a sign, code or word names ('€', 'US$', 'euros', 'usd'), or None."""
     t = str(text or '').strip()
@@ -495,22 +451,6 @@ def known_code(text: str) -> Optional[str]:
         if up == code or up in (a.upper() for a in info.get('aliases', ())):
             return code
     return None
-
-
-def currency_signs() -> str:
-    """Every currency sign of the defaults table, for patterns that find amounts in text."""
-    return ''.join(sorted({c['sign'] for c in defaults.CURRENCIES.values() if len(c['sign']) == 1}))
-
-
-def currency_words() -> list[str]:
-    """Every code and word people use for a currency, longest first (for patterns)."""
-    words = set()
-    for code, info in defaults.CURRENCIES.items():
-        words.add(code)
-        words.update(info.get('aliases', ()))
-        for pair in (info.get('names') or {}).values():
-            words.update(pair)
-    return sorted(words, key=len, reverse=True)
 
 
 # ------------------------------------------------------------------ the workspace's zone as a tzinfo

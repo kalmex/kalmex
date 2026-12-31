@@ -1,4 +1,4 @@
-"""2.20 part 2 (level A, private data): results.results and chats.chats on a database built with every migration, through
+"""Private data: results.results and chats.chats on a database built with every migration, through
 the real backend and PostgREST. Each person's chats and what was made from them are private; a result or a chat
 shared by its author is readable by the business. Fakes only: no provider, no model, no network.
 
@@ -179,13 +179,13 @@ def test_r6_background_work_never_reads_them(world, slip):
     assert 'Supplier margins' not in out['_raw'] and OWNER_PRIVATE not in out['_raw']
 
 
-# ------------------------------------------------------------------ CHECK-P2 (the checker's attacks, kept: L-1, M-1)
+# ------------------------------------------------------------------ attacks on the count, the sharing and the readers
 
 SECRETS = (OWNER_PRIVATE, PRIVATE_ANSWER, 'Supplier margins')
 
 
 def test_r7_a_result_shared_alone_then_unshared_between_two_slips(world):
-    """The count under a filter is the rows the filter kept (checker plant M3); a private result shared on its own
+    """The count under a filter is the rows the filter kept; a private result shared on its own
     still does not name its private chat; unshared, it is gone at once."""
     w = world
     s = w['s']
@@ -205,7 +205,7 @@ def test_r7_a_result_shared_alone_then_unshared_between_two_slips(world):
 
 @pytest.mark.parametrize('reader', ['work', 'job', ''])
 def test_r8_every_reader_but_the_conversation_is_refused(world, reader):
-    """Not only the reader named work (checker plant M2)."""
+    """Not only the reader named work."""
     w = world
     for p in ('owner', 'member'):
         for slip in ({'item': 'chats.chats', 'op': 'list', 'filter': {'words': 'supplier'}},
@@ -216,7 +216,7 @@ def test_r8_every_reader_but_the_conversation_is_refused(world, reader):
 
 
 def test_r9_the_slip_record_holds_no_title_or_preview(world):
-    """The record kept with the reply (lookup.done) holds counts and places only (checker plant M1)."""
+    """The record kept with the reply (lookup.done) holds counts and places only."""
     from services.registry import look as lk
     w = world
     for slip in ({'item': 'results.results', 'op': 'list'}, {'item': 'results.results', 'op': 'one', 'of': 'last'},
@@ -229,7 +229,7 @@ def test_r9_the_slip_record_holds_no_title_or_preview(world):
 
 
 def test_r10_a_chat_behind_more_than_fifty_newer_ones_is_still_found(world):
-    """CHECK-P2 M-1: the search reads every chat the asker may read, page by page, not the newest 50."""
+    """The search reads every chat the asker may read, page by page, not the newest 50."""
     w = world
     s = w['s']
     old = new_chat(s, w['owner'], w['ws'])
@@ -251,7 +251,7 @@ def test_r10_a_chat_behind_more_than_fifty_newer_ones_is_still_found(world):
 
 
 def test_r11_two_thousand_chats_answer_within_the_lookup_time(world):
-    """CHECK-P2-FIX M-2: the worst case, 2000 chats named after a long first message (each at the title boundary, so
+    """The worst case, 2000 chats named after a long first message (each at the title boundary, so
     each page reads the chats' first messages), and a search that matches none: the lookup answers within its 2 s,
     with what it read (`cut` and how many it searched, or nothing recorded once every row was read), never
     `unavailable`; and the read stops by itself at its deadline (it does not go on after the answer)."""

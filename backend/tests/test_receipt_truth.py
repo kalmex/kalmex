@@ -1,4 +1,4 @@
-"""RECEIPT-TRUTH: every action receipt states what happened, who allowed it and what it cost. Offline: a scripted
+"""Every action receipt states what happened, who allowed it and what it cost. Offline: a scripted
 model (no AI call), the fictional business behind fake connectors, the in-memory store with single-use approvals.
 
   outcome      read from the provider's answer where the action is carried out (connectors.outcome_of, the typed
@@ -18,8 +18,8 @@ import pytest
 
 from services.agent import autonomy, connectors, handlers, receipts
 from services.agent.connectors import ActResult, outcome_of
-from services.agent.gate import approval_payload
 from services.agent.store import receipt_view
+from tests.card_payload import approval_payload
 from tests.memory_store import MemoryStore
 from services.agent.tools import CATALOG
 from services.background import clock
@@ -35,8 +35,8 @@ class World:
         self.ws = 'receipt-truth-' + uuid.uuid4().hex[:8]
         clock.pin_timezone(self.ws, 'Asia/Jerusalem')
         self.store = MemoryStore(self.ws, 'owner', 'thread', modes=modes)
-        # S18 - B6-P2-REDESIGN: an automatic send goes only to someone the person already sent to with their own
-        # approval (services/agent/auto_send.py); `known` are such earlier sends, of other chats
+        # An automatic send goes only to someone the person already sent to with their own
+        # approval; `known` are such earlier sends, of other chats
         handlers.use_memory_store(self.ws, self.store)
         autonomy.set_memory_pause(self.ws, False)
         self.fake = FakeWorld()
@@ -135,7 +135,7 @@ CONTENT = {
     'send_email': {'to': ['ruth@example.com'], 'subject': 'Order', 'text': 'Hello Ruth'},
 }
 # what the provider says -> (the outcome on the receipt, the state its readers get, the card's state): the state
-# follows the outcome everywhere (fix round 1): not confirmed is never "failed", handed over is never "done"
+# follows the outcome everywhere : not confirmed is never "failed", handed over is never "done"
 SAID = {
     'confirmed': (None, 'confirmed', 'done', 'done'),
     'queued': ({'status': 'queued'}, 'waiting', 'waiting', 'waiting'),
@@ -255,7 +255,7 @@ def test_a_receipt_of_an_outward_action_that_ran_is_refused_without_who_allowed_
 
 
 def test_a_done_without_the_providers_word_is_refused_and_an_unknown_one_is_kept_unknown(world):
-    """Whatever writes it: a status alone never makes an outward action done (fix round 1: it is refused when
+    """Whatever writes it: a status alone never makes an outward action done (it is refused when
     written), and a stated unknown is stored closed and read as unknown, never as failed."""
     allowed = by_rule('send')
     with pytest.raises(ValueError):
@@ -358,7 +358,7 @@ def test_an_older_receipt_stays_readable_and_guesses_nothing(status, outcome):
                                                             'receipt': {'id': 'send_email-1', 'at': 1.0}}})
     assert old['outcome'] == outcome and old['allowed_by'] == {'by': 'not recorded'}
     # the state its readers get follows the outcome: an old "done" send nobody confirmed reads "unknown", and so
-    # does one left "running" that no turn is working on (fix round 2: nothing says "Running" for ever)
+    # does one left "running" that no turn is working on (nothing says "Running" for ever)
     assert old['status'] == ('unknown' if outcome == 'unknown' else status)
     assert old['cost_tags'] == {'receipt': 'receipt:r1', 'turn': None, 'job': None}
     assert 'outcome' not in old['detail'], 'nothing is written back on an old receipt'

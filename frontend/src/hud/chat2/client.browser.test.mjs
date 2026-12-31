@@ -1,5 +1,5 @@
-// "[Client name]" in a text is the business's own list of customers (owner, 27 Dec 2026: "should be a list of them i can open and choose
-// the one, then save the PDF with its name"), in an answer and on a draft that goes to nobody yet, on a computer and a phone.
+// "[Client name]" in a text is the business's own list of customers (a list to open, choose
+// one from, then save the PDF with its name), in an answer and on a draft that goes to nobody yet, on a computer and a phone.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { browserSession } from './exchangeBrowser.mjs'
@@ -315,7 +315,7 @@ for (const [width, height] of [[1366, 900], [390, 844]]) {
   })
 }
 
-// what is typed in the window is the draft (owner, 28 Dec 2026: a picture was asked for, and the words they had typed were gone)
+// what is typed in the window is the draft, so asking for a picture does not lose the typed words
 for (const [width, height] of [[1366, 900], [390, 844]]) {
   test(`words typed into a draft are kept when the window is left, and an AI's other words can be taken back, at ${width}`, { timeout: limit(90000) }, async ({ signal }) => {
     const errors = [], phone = width === 390
