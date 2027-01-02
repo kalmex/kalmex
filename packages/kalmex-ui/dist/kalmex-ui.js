@@ -2,94 +2,10 @@
 (function (global) {
 "use strict";
 const __k = {};
-/* ---- src/js/store.js ---- */
-__k["store.js"] = (function () {
-// Saving per person: window layouts and accessibility settings. The storage is swappable
-// (browser storage by default; the app can pass its own that syncs to the person's account).
-
-const STORE_VERSION = "v1";
-
-/** A storage that keeps values in memory (tests, private windows, or when browser storage is blocked). */
-function memoryStorage() {
-  const m = new Map();
-  return {
-    getItem: (k) => (m.has(k) ? m.get(k) : null),
-    setItem: (k, v) => { m.set(k, String(v)); },
-    removeItem: (k) => { m.delete(k); }
-  };
-}
-
-/** The browser's storage when it works, memory otherwise. */
-function defaultStorage() {
-  try {
-    const s = globalThis.localStorage;
-    const probe = "__kalmex_probe__";
-    s.setItem(probe, "1");
-    s.removeItem(probe);
-    return s;
-  } catch {
-    return memoryStorage();
-  }
-}
-
-const clean = (v, fallback) => String(v ?? fallback).replace(/[^\w.@-]/g, "_") || fallback;
-
-/** Key for one person's layout of one screen. */
-function layoutKey({ screen = "home", person = "anon" } = {}) {
-  return `kalmex:layout:${STORE_VERSION}:${clean(screen, "home")}:${clean(person, "anon")}`;
-}
-
-/** Key for one person's accessibility settings. */
-function prefsKey(person = "anon") {
-  return `kalmex:prefs:${STORE_VERSION}:${clean(person, "anon")}`;
-}
-
-function readJSON(storage, key) {
-  try {
-    const raw = storage.getItem(key);
-    return raw == null ? null : JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-function writeJSON(storage, key, value) {
-  try {
-    storage.setItem(key, JSON.stringify(value));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function removeKey(storage, key) {
-  try {
-    storage.removeItem(key);
-  } catch {
-    /* storage blocked: nothing to remove */
-  }
-}
-
-/** Save only the grid fields of each window. */
-function saveLayout(storage, key, items) {
-  return writeJSON(storage, key, items.map(({ id, x, y, w, h }) => ({ id, x, y, w, h })));
-}
-
-function loadLayout(storage, key) {
-  const v = readJSON(storage, key);
-  return Array.isArray(v) ? v : null;
-}
-
-function clearLayout(storage, key) {
-  removeKey(storage, key);
-}
-return { STORE_VERSION, memoryStorage, defaultStorage, layoutKey, prefsKey, readJSON, writeJSON, removeKey, saveLayout, loadLayout, clearLayout };
-})();
-
 /* ---- src/js/i18n.js ---- */
 __k["i18n.js"] = (function () {
-// Language-ready: every word the kit itself shows or speaks goes through these messages, so a
-// language pack replaces them in one place. Right-to-left languages flip the whole layout.
+// Every word the kit itself shows goes through these messages, so the app supplies them from its own words file.
+// A right-to-left language flips the whole layout.
 
 const RTL_LANGS = ["ar", "arc", "ckb", "dv", "fa", "he", "iw", "ku", "ps", "sd", "ug", "ur", "yi"];
 
@@ -99,29 +15,14 @@ function dirFor(lang) {
   return RTL_LANGS.includes(base) ? "rtl" : "ltr";
 }
 
-/** The kit's own words in English. A language pack supplies the same keys. */
+/** The kit's own words. */
 const EN = {
   "window.more": "More about {title}",
   "window.close": "Close",
   "window.back": "Back",
   "menu.open": "Open {title}",
   "menu.close": "Close {title}",
-  "window.open": "Open {center}",
-  "window.move": "{title}, move or resize",
-  "deck.help": "To arrange a window, focus its title and press Enter. Arrow keys move it one cell, Shift and arrow keys resize it, Enter drops it, Escape puts it back.",
-  "deck.grabbed": "{title} picked up. Column {col}, row {row}, {w} columns wide, {h} rows tall.",
-  "deck.moved": "{title}: column {col}, row {row}.",
-  "deck.resized": "{title}: {w} columns wide, {h} rows tall.",
-  "deck.dropped": "{title} dropped. Layout saved.",
-  "deck.cancelled": "{title} is back where it was.",
-  "deck.saved": "Layout saved",
-  "deck.reset": "Back to the default layout",
-  "deck.resetButton": "Reset layout",
-  "captions.region": "What Kalmex says",
-  "captions.speaker": "Kalmex",
   "toast.region": "Notices",
-  "choice.earlier": "Earlier",
-  "choice.later": "Later",
   "field.reveal": "Show password",
   "link.newTab": "(opens in a new tab)",
   "code.checking": "Checking..."
@@ -139,111 +40,37 @@ function createMessages(pack = {}, fallback = EN) {
   t.table = table;
   return t;
 }
-
-/** Numbers in the person's language (thousands separators, decimals). */
-function formatNumber(n, lang = "en", opts = {}) {
-  try {
-    return new Intl.NumberFormat(lang, opts).format(n);
-  } catch {
-    return String(n);
-  }
-}
-return { RTL_LANGS, dirFor, EN, format, createMessages, formatNumber };
+return { RTL_LANGS, dirFor, EN, format, createMessages };
 })();
 
 /* ---- src/js/prefs.js ---- */
 __k["prefs.js"] = (function () {
-// Accessibility settings per person: text size, the calm high-contrast mode, reduced motion,
-// captions, language and direction. Pure rules first, then one function that applies them to the page.
+// What the page follows: its language, and what the person set on the device (less motion, more contrast).
 
 const { dirFor } = __k["i18n.js"];
-const { prefsKey, readJSON, writeJSON } = __k["store.js"];
-const TEXT_SCALES = [1, 1.25, 1.5, 1.75, 2];
-
-const DEFAULT_PREFS = Object.freeze({
-  textScale: 1,        // 1 = normal, 2 = 200%
-  calm: "system",      // "system" follows the device's more-contrast setting; "on" | "off"
-  motion: "system",    // "system" follows the device's reduced-motion setting; "reduce" | "full"
-  captions: true,      // show captions for everything Kalmex says
-  lang: "en",
-  dir: "auto"          // "auto" from the language; "ltr" | "rtl" to force
-});
-
-/** Clean any stored or passed value into a valid settings object. */
-function normalizePrefs(input = {}) {
-  const p = { ...DEFAULT_PREFS, ...(input && typeof input === "object" ? input : {}) };
-  let s = Number(p.textScale);
-  if (!Number.isFinite(s)) s = 1;
-  s = Math.max(1, Math.min(2, s));
-  return {
-    textScale: Math.round(s * 100) / 100,
-    calm: ["system", "on", "off"].includes(p.calm) ? p.calm : p.calm === true ? "on" : p.calm === false ? "off" : "system",
-    motion: ["system", "reduce", "full"].includes(p.motion) ? p.motion : "system",
-    captions: p.captions !== false,
-    lang: typeof p.lang === "string" && /^[a-z]{2,3}([-_][A-Za-z0-9]{2,8})*$/.test(p.lang) ? p.lang : "en",
-    dir: ["auto", "ltr", "rtl"].includes(p.dir) ? p.dir : "auto"
-  };
-}
-
-/** What the page should actually do, given the settings and the device. */
-function effectivePrefs(prefs, device = {}) {
-  const p = normalizePrefs(prefs);
-  return {
-    textScale: p.textScale,
-    calm: p.calm === "on" || (p.calm === "system" && !!device.moreContrast),
-    reduceMotion: p.motion === "reduce" || (p.motion === "system" && !!device.reduceMotion),
-    captions: p.captions,
-    lang: p.lang,
-    dir: p.dir === "auto" ? dirFor(p.lang) : p.dir
-  };
-}
-
-function loadPrefs(storage, person) {
-  return normalizePrefs(readJSON(storage, prefsKey(person)) || {});
-}
-
-function savePrefs(storage, person, prefs) {
-  return writeJSON(storage, prefsKey(person), normalizePrefs(prefs));
-}
-
-/** The device settings, read from the browser. */
-function readDevice(win = globalThis) {
-  const mq = (q) => { try { return !!win.matchMedia && win.matchMedia(q).matches; } catch { return false; } };
-  return {
-    reduceMotion: mq("(prefers-reduced-motion: reduce)"),
-    moreContrast: mq("(prefers-contrast: more)")
-  };
-}
+const MORE_CONTRAST = "(prefers-contrast: more)", LESS_MOTION = "(prefers-reduced-motion: reduce)";
+const asked = (query) => { try { return globalThis.matchMedia(query).matches; } catch { return false; } };
 
 /**
- * Apply settings to the page root. Sets data-k-calm, data-k-motion, data-k-captions, lang, dir and
- * --k-text-scale, then tells the kit's scripts (event "k:prefs" on the document).
+ * Write them on the page root: lang, dir, data-k-calm (the calm high-contrast mode) and data-k-motion. Then tell the
+ * kit's scripts (event "k:prefs" on the document).
  */
-function applyPrefs(prefs, { root = globalThis.document?.documentElement, device } = {}) {
-  if (!root) return null;
-  const e = effectivePrefs(prefs, device || readDevice());
-  if (e.calm) root.setAttribute("data-k-calm", ""); else root.removeAttribute("data-k-calm");
-  if (e.reduceMotion) root.setAttribute("data-k-motion", "reduce"); else root.removeAttribute("data-k-motion");
-  root.setAttribute("data-k-captions", e.captions ? "on" : "off");
-  root.setAttribute("lang", e.lang);
-  root.setAttribute("dir", e.dir);
-  root.style.setProperty("--k-text-scale", String(e.textScale));
-  const doc = root.ownerDocument;
-  if (doc && typeof doc.dispatchEvent === "function" && typeof CustomEvent === "function") {
-    doc.dispatchEvent(new CustomEvent("k:prefs", { detail: e }));
-  }
-  return e;
+function applyPrefs(lang, root = document.documentElement) {
+  root.toggleAttribute("data-k-calm", asked(MORE_CONTRAST));
+  if (asked(LESS_MOTION)) root.setAttribute("data-k-motion", "reduce"); else root.removeAttribute("data-k-motion");
+  root.setAttribute("lang", lang);
+  root.setAttribute("dir", dirFor(lang));
+  root.ownerDocument.dispatchEvent(new CustomEvent("k:prefs"));
 }
 
-/** Re-apply when the device settings change (someone turns on reduced motion while the app is open). */
-function watchDevice(onChange, win = globalThis) {
-  if (!win.matchMedia) return () => {};
-  const qs = ["(prefers-reduced-motion: reduce)", "(prefers-contrast: more)"].map((q) => win.matchMedia(q));
-  const h = () => onChange(readDevice(win));
-  qs.forEach((m) => m.addEventListener && m.addEventListener("change", h));
-  return () => qs.forEach((m) => m.removeEventListener && m.removeEventListener("change", h));
+/** Calls back when the person changes them on the device while the page is open. Returns the way to stop. */
+function watchDevice(onChange) {
+  if (!globalThis.matchMedia) return () => {};
+  const queries = [LESS_MOTION, MORE_CONTRAST].map((query) => globalThis.matchMedia(query));
+  queries.forEach((m) => m.addEventListener?.("change", onChange));
+  return () => queries.forEach((m) => m.removeEventListener?.("change", onChange));
 }
-return { TEXT_SCALES, DEFAULT_PREFS, normalizePrefs, effectivePrefs, loadPrefs, savePrefs, readDevice, applyPrefs, watchDevice };
+return { applyPrefs, watchDevice };
 })();
 
 /* ---- src/js/geometry.js ---- */
@@ -288,7 +115,7 @@ function boxOutline(w, h) {
   return [[0, 0], [w, 0], [w, h], [0, h]];
 }
 
-/** How deep the cut is for a part of this size (the reference rule). */
+/** How deep the cut is for a part of this size. */
 function cutDepth(cut, w, h) {
   return Math.max(0, Math.min(cut, h / 2.4, w / 3));
 }
@@ -362,7 +189,7 @@ function seedOf(id) {
   return seed;
 }
 
-/** Deterministic 0..1 value for this seed and slot (the reference formula). */
+/** Deterministic 0..1 value for this seed and slot. */
 function seeded(seed, k) {
   return ((Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1;
 }
@@ -383,23 +210,7 @@ function travel(lights, dt, hover, speeds) {
     b: lights.b + dt * (hover ? speeds.bHover : speeds.b)
   };
 }
-
-/**
- * One step of the click spin: the two lights run toward each other, faster and faster, until they meet.
- * spin: { v, trav, t0 }. cfg: { accel, max, travel, timeout }. Returns { a, b, spin, done }.
- */
-function spinStep(lights, spin, dt, now, cfg) {
-  const v = Math.min(cfg.max, spin.v + dt * cfg.accel);
-  const step = v * dt;
-  const ahead = wrap01(lights.b - lights.a);
-  const trav = (spin.trav || 0) + step;
-  if ((2 * step >= ahead && trav > cfg.travel) || now - spin.t0 > cfg.timeout) {
-    const a = lights.a + ahead / 2;
-    return { a, b: a, spin: null, done: true };
-  }
-  return { a: lights.a + step, b: lights.b - step, spin: { ...spin, v, trav }, done: false };
-}
-return { toward, roundedPath, mirrorPoints, cutOutline, boxOutline, cutDepth, cornerRadius, cornerPieces, frameGeometry, seedOf, seeded, initialLights, wrap01, travel, spinStep };
+return { toward, roundedPath, mirrorPoints, cutOutline, boxOutline, cutDepth, cornerRadius, cornerPieces, frameGeometry, seedOf, seeded, initialLights, wrap01, travel };
 })();
 
 /* ---- src/js/settings.js ---- */
@@ -529,24 +340,8 @@ const MOTION_SCHEMA = {
   b: ["--k-light-speed-2", "number", 0.012],
   aHover: ["--k-light-speed-hover", "number", 0.11],
   bHover: ["--k-light-speed-2-hover", "number", 0.075],
-  spinStart: ["--k-spin-start", "number", 0.4],
-  accel: ["--k-spin-accel", "number", 5],
-  max: ["--k-spin-max", "number", 2.2],
-  travel: ["--k-spin-travel", "number", 0.6],
-  timeout: ["--k-spin-timeout", "time", 1600],
   pressMs: ["--k-press-ms", "time", 120],
-  toastMs: ["--k-toast-ms", "time", 2300],
-  captionMs: ["--k-caption-ms", "time", 6000]
-};
-
-const DECK_SCHEMA = {
-  cols: ["--k-deck-cols", "number", 12],
-  row: ["--k-deck-row", "length", 66],
-  gap: ["--k-deck-gap", "length", 16],
-  stackBelow: ["--k-deck-stack-below", "length", 680],
-  minW: ["--k-deck-min-w", "number", 2],
-  minH: ["--k-deck-min-h", "number", 1],
-  maxH: ["--k-deck-max-h", "number", 8]
+  toastMs: ["--k-toast-ms", "time", 2300]
 };
 
 const BACKGROUND_SCHEMA = {
@@ -623,26 +418,7 @@ function readColor(el, name) {
 function isRtl(el) {
   return getComputedStyle(el).direction === "rtl";
 }
-return { parseNumber, parseTime, parseLength, parseWord, parseColor, toRgba, readSettings, FRAME_SCHEMA, MOTION_SCHEMA, DECK_SCHEMA, BACKGROUND_SCHEMA, toHsv, lightShift, rootFontPx, readFrom, resolveColor, readColor, isRtl };
-})();
-
-/* ---- src/js/glass.js ---- */
-__k["glass.js"] = (function () {
-/** The approved glass draws its own rim. Never install SVGs or travelling lights. */
-function glassFrame(el) {
-  if (!el.classList.contains("k-glass")) return false;
-  el.querySelectorAll(":scope > svg.k-fr, :scope > svg.k-bl").forEach((svg) => svg.remove());
-  const inner = el.querySelector(":scope > .k-in");
-  if (inner) inner.style.removeProperty("clip-path");
-  if (el._k) { el._k.lite = null; el._k.moves = false; el._k.hasPieces = false; }
-  return true;
-}
-
-/** glass: true (cyan glass), "input" (the message box) or "gold" (a pending approval only; a gold tone alone stays cyan). */
-function glassClass(glass) {
-  return glass ? " k-glass" + (glass === "input" ? " k-glass--input" : "") + (glass === "gold" ? " k-glass--gold" : "") : "";
-}
-return { glassFrame, glassClass };
+return { parseNumber, parseTime, parseLength, parseWord, parseColor, toRgba, readSettings, FRAME_SCHEMA, MOTION_SCHEMA, BACKGROUND_SCHEMA, toHsv, lightShift, rootFontPx, readFrom, resolveColor, readColor, isRtl };
 })();
 
 /* ---- src/js/path-points.js ---- */
@@ -697,7 +473,6 @@ __k["frame.js"] = (function () {
 
 const { frameGeometry, seedOf, initialLights, wrap01 } = __k["geometry.js"];
 const { readFrom, isRtl, FRAME_SCHEMA } = __k["settings.js"];
-const { glassFrame } = __k["glass.js"];
 const { cachedPath } = __k["path-points.js"];
 const NS = "http://www.w3.org/2000/svg";
 let counter = 0;
@@ -755,20 +530,13 @@ function writeLights(positions, force = false) {
 
 function placeLights(el) {
   // A freshly rebuilt SVG must initialize both coordinates, including an unchanged zero.
-  // Keep the original initial paint; only animation ticks omit redundant writes.
   writeLights(lightPositions(el), true);
 }
 
 /** What the drawing of one part needs from the browser: its size, its settings and its direction. Reads only. */
 function measure(el) {
-  if (el.classList.contains("k-glass")) return null;      // it draws its own rim
   const w = el.offsetWidth, h = el.offsetHeight;
   return w && h ? { w, h, cfg: readFrom(el, FRAME_SCHEMA), rtl: isRtl(el) } : null;
-}
-
-/** Draw (or redraw) the frame of one part. Returns false when the part has no size yet. */
-function drawFrame(el) {
-  return paint(el, measure(el));
 }
 
 /**
@@ -787,8 +555,7 @@ function drawFrames(els) {
 
 /** Writes only: nothing in here may ask the page for a size. */
 function paint(el, size) {
-  if (glassFrame(el)) return true;
-  if (!size) return false;
+  if (!size) return;
   const { w, h, cfg, rtl } = size;
   const s = partState(el);
   const shape = cfg.shape === "round" ? "round" : "cut";
@@ -831,10 +598,9 @@ function paint(el, size) {
     if (inner) inner.style.clipPath = `path("${d}")`;
     s.lite = null;
     s.moves = false;
-    s.hasPieces = g.pieces.length > 0;
-    s.w = w; s.h = h; s.rtl = rtl;
+    s.w = w; s.h = h;
     listeners.forEach((fn) => fn(el));
-    return true;
+    return;
   }
   const pieces = g.pieces.map((pc, i) => {
     const cls = `k-piece k-piece--${i ? "b" : "a"} k-piece--${pc.kind}`;
@@ -894,11 +660,9 @@ function paint(el, size) {
   };
   if (!s.lights) s.lights = initialLights(seedOf(id));
   s.moves = cfg.moves >= 1;
-  s.hasPieces = g.pieces.length > 0;
-  s.w = w; s.h = h; s.rtl = rtl;
+  s.w = w; s.h = h;
   placeLights(el);
   listeners.forEach((fn) => fn(el));
-  return true;
 }
 
 let ro = null, io = null, mo = null;
@@ -906,7 +670,7 @@ let ro = null, io = null, mo = null;
 function observers() {
   if (!ro && typeof ResizeObserver === "function") {
     ro = new ResizeObserver((entries) => drawFrames(entries.map(({ target }) => target).filter((target) => {
-      // frame() already drew the initial size. The observer's initial notification must not
+      // frameAll() already drew the initial size. The observer's initial notification must not
       // rebuild both SVGs (and force their layout) again for every newly mounted control.
       // Token, font and direction changes still explicitly redraw through refreshFrames().
       const state = partState(target);
@@ -933,11 +697,6 @@ function frameAll(els) {
     if (io) io.observe(el);
   }
   drawFrames(fresh);
-}
-
-/** Start framing one part (idempotent). */
-function frame(el) {
-  frameAll([el]);
 }
 
 /** Stop framing one part (its drawing stays until the part is removed). */
@@ -981,7 +740,7 @@ function stopWatching() {
   mo = null;
   framedParts.forEach(unframe);
 }
-return { framedParts, onFrameDrawn, partState, lightPositions, writeLights, placeLights, drawFrame, drawFrames, frameAll, frame, unframe, refreshFrames, watchFrames, stopWatching };
+return { framedParts, onFrameDrawn, partState, lightPositions, writeLights, placeLights, drawFrames, frameAll, unframe, refreshFrames, watchFrames, stopWatching };
 })();
 
 /* ---- src/js/lights.js ---- */
@@ -991,7 +750,7 @@ __k["lights.js"] = (function () {
 // One shared animation loop for the whole page. Nothing moves when reduced motion is on.
 
 const { framedParts: parts, lightPositions, writeLights, partState, onFrameDrawn } = __k["frame.js"];
-const { travel, spinStep } = __k["geometry.js"];
+const { travel } = __k["geometry.js"];
 const { readFrom, MOTION_SCHEMA } = __k["settings.js"];
 let motion = null;
 let rafId = 0;
@@ -1022,7 +781,6 @@ function needsLoop() {
   for (const el of parts) {
     const s = el._k;
     if (!s || !s.lite) continue;
-    if (s.spin) return true;
     if (s.moves && !s.off && !reduce) return true;
   }
   return false;
@@ -1031,26 +789,16 @@ function needsLoop() {
 function tick(t) {
   rafId = 0;
   const m = motionSettings();
-  const dt = Math.min(0.05, Math.max(0, (t - last) / 1000));
   last = t;
   const reduce = reducedMotion();
   const positions = [];
-  for (const el of parts) {
-    const s = el._k;
-    if (!s || !s.spin) continue;
-    const r = spinStep(s.lights, s.spin, dt, t, m);
-    s.lights = { a: r.a, b: r.b };
-    s.spin = r.spin;
-    positions.push(...lightPositions(el));
-    if (r.done && s.onSpinDone) { const done = s.onSpinDone; s.onSpinDone = null; done(); }
-  }
   const every = 1000 / Math.max(1, m.fps || 30);
   if (!reduce && t - lastTravel >= every - 1 && !(globalThis.document && document.hidden)) {
     const step = Math.min(0.1, (t - lastTravel) / 1000);
     lastTravel = t;
     for (const el of parts) {
       const s = el._k;
-      if (!s || !s.lite || s.spin || !s.moves || s.off) continue;
+      if (!s || !s.lite || !s.moves || s.off) continue;
       s.lights = travel(s.lights, step, el.matches(":hover"), m);
       positions.push(...lightPositions(el));
     }
@@ -1085,8 +833,7 @@ onFrameDrawn(() => startLights());
 
 /**
  * Click: a brief pressed look (--k-press-ms, about 120 ms) and the action at once. The part never hides,
- * fades or moves: it stays fully visible at its size and place (parts used to vanish
- * into their action and come back 1.4 s later). Returns false if the part is still showing its press.
+ * fades or moves: it stays fully visible at its size and place. Returns false if the part is still showing its press.
  */
 function fire(el, action) {
   if (!el) return false;
@@ -1101,60 +848,75 @@ function fire(el, action) {
 return { readMotion, motionSettings, reducedMotion, startLights, stopLights, fire };
 })();
 
+/* ---- src/js/notices.js ---- */
+__k["notices.js"] = (function () {
+// The toast: a short notice.
+
+const { motionSettings } = __k["lights.js"];
+const { createMessages } = __k["i18n.js"];
+/**
+ * A toast. Returns { show(text, ms), el }. It stands at the bottom of the screen, over the page; a screen whose words or
+ * buttons are there gives it a place of its own: an empty element with data-k-notice-place. The newest place wins (an
+ * open dialog brings one), and there the toast takes room of its own while it shows, so it lies over nothing.
+ */
+function createToast({ parent = document.body, t = createMessages() } = {}) {
+  const box = document.createElement("div"), inner = document.createElement("div");
+  box.className = "k k-toast";
+  inner.className = "k-in";
+  box.setAttribute("role", "status");
+  box.setAttribute("aria-live", "polite");
+  box.setAttribute("aria-label", t("toast.region"));
+  // the kit's own frame over the page, there before anyone acts (the chat's browser test reads this mark, never the class)
+  for (const part of [box, inner]) part.setAttribute("data-k-overlay", "notice");
+  box.append(inner);
+  parent.append(box);
+  let timer = 0;
+  return {
+    el: box,
+    show(text, ms) {
+      const place = [...document.querySelectorAll("[data-k-notice-place]")].at(-1) || parent;
+      if (box.parentNode !== place) place.append(box);
+      inner.textContent = text;
+      box.classList.add("is-on");
+      clearTimeout(timer);
+      timer = setTimeout(() => box.classList.remove("is-on"), ms || motionSettings().toastMs || 2300);
+    },
+    hide() { clearTimeout(timer); box.classList.remove("is-on"); },
+    destroy() { clearTimeout(timer); box.remove(); }
+  };
+}
+return { createToast };
+})();
+
 /* ---- src/js/waves-shader.js ---- */
 __k["waves-shader.js"] = (function () {
-// The moving wave background of the stage, copied from the main-screen HUD waves (shader unchanged;
-// only comments and the violet-mode uniform name were cleaned up). Kept as its own file so the HUD
-// session can compare it line by line with the original.
+// The drawing of the moving waves behind every screen (background.js runs it).
 //
-// One addition: the cyan and gold the lines are drawn in follow the kit's two lights.
-// iCyanShift / iGoldShift turn each drawn color by the difference between the light now and the light
-// the colors were drawn for (tokens.css --k-bg-cyan / --k-bg-cyan-drawn, the same for gold). With the
-// shipped settings both are (0, 1, 1) and the colors are used exactly as drawn.
+// The cyan and gold the lines are drawn in follow the kit's two lights: iCyanShift / iGoldShift turn each drawn color
+// by the difference between the light now and the light the colors were drawn for (tokens.css --k-bg-cyan /
+// --k-bg-cyan-drawn, the same for gold). With the shipped settings both are (0, 1, 1): the colors as drawn.
 
 const WAVES_VS = "attribute vec4 aVertexPosition;void main(){gl_Position=aVertexPosition;}";
 
 const WAVES_FS = `
   precision highp float;
   uniform vec2 iResolution;
-  uniform float iFlow;
-  uniform float iShineTime;
-  uniform float iVoiceIntensity;
-  uniform float iGold;            // 0 = cyan (command center), 1 = gold (original)
-  uniform float iViolet;          // 0..1 violet mode: everything above mixed toward violet
-  uniform float iAccents;         // gold lines and intermittent light along each line
-  uniform float iOpacity;         // base field opacity when accents are enabled
-  uniform float iCyanCount, iGoldCount, iWaveThickness, iWaveGlow, iShaderStrength;
-  uniform float iWaveDefinition, iWaveAmplitude, iWaveSpread;
-  uniform float iSparkleDensity, iSparkleBrightness;
-  uniform float iDustAmount, iDustSize, iDustDistance, iDustSpeed;
-  uniform float iWaveOrbRadius;   // measured orb radius in screen pixels
+  uniform float iFlow;            // the lines' own time
+  uniform float iShineTime;       // seconds, for the light bursts along the lines
+  uniform float iOpacity;         // the field's opacity; only light bursts are stronger
+  uniform float iCyanCount, iGoldCount;
+  uniform vec2  iOrbCenter;       // where the orb is, in uv, and its radius in screen pixels: no burst shines over it
+  uniform float iOrbRadius;
   uniform vec3  iCyanShift;       // hue turn, saturation factor, value factor of the cyan light (0,1,1 = as drawn)
   uniform vec3  iGoldShift;       // the same for the gold light
-  // -- SYSTEM CHECK - radial waves ---
-  // The waves must be MADE by the core, not faded up: the first ring sits close in and each one
-  // that follows reaches further, until the horn throws one across the whole screen. Inert unless
-  // a check is running (level and burst both 0 -> the rings term evaluates to nothing).
-  uniform vec2  iWaveCenter;      // where the orb is, in uv
-  uniform float iWaveLevel;       // 0..1 how far the field has reached
-  uniform float iWaveBurst;       // 0..1 the horn, decaying across the call
-  uniform float iWavePhase;       // accumulated ring travel
-  uniform float iWaveActive;      // 1 while a check owns the field, 0 otherwise
-  uniform float iWaveRing;       // ring strength - fades out across the settle, separate from the field
-  uniform float iFieldOpen;      // 0..1 - the field handed back to normal across the settle
 
   const float overallSpeed    = 0.11;
   const float gridSmoothWidth = 0.015;
-  const float axisWidth       = 0.05;
-  const float majorLineWidth  = 0.025;
-  const float minorLineWidth  = 0.0125;
-  const float majorLineFreq   = 5.0;
-  const float minorLineFreq   = 1.0;
   const float scale           = 5.0;
   const float minLineWidth    = 0.025;
   const float maxLineWidth    = 0.32;
   const float lineSpeed       = 1.0 * overallSpeed;
-  const float baseAmplitude   = 0.65;
+  const float lineAmplitude   = 0.65;
   const float lineFrequency   = 0.14;
   const float warpSpeed       = 0.3 * overallSpeed;
   const float warpFrequency   = 0.4;
@@ -1165,12 +927,8 @@ const WAVES_FS = `
   const float maxOffsetSpread = 2.4;
   const int   linesPerGroup   = 24;
 
-  // line colors are mixed per-frame from iGold (see main): cyan <-> gold
-
-  #define drawCircle(pos, radius, coord) smoothstep(radius + gridSmoothWidth, radius, length(coord - (pos)))
   #define drawSmoothLine(pos, halfWidth, t) smoothstep(halfWidth, 0.0, abs(pos - (t)))
   #define drawCrispLine(pos, halfWidth, t) smoothstep(halfWidth + gridSmoothWidth, halfWidth, abs(pos - (t)))
-  #define drawPeriodicLine(freq, width, t) drawCrispLine(freq / 2.0, width, abs(mod(t, freq) - (freq) / 2.0))
 
   vec3 rgb2hsv(vec3 c) {
     vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -1199,27 +957,19 @@ const WAVES_FS = `
     return (cos(t) + cos(t * 1.3 + 1.3) + cos(t * 1.4 + 1.4)) / 3.0;
   }
 
-  float getPlasmaY(float x, float horizontalFade, float offset, float amp) {
-    return random(x * lineFrequency + iFlow * lineSpeed) * horizontalFade * amp + offset;
+  float getPlasmaY(float x, float horizontalFade, float offset) {
+    return random(x * lineFrequency + iFlow * lineSpeed) * horizontalFade * lineAmplitude + offset;
   }
 
   void main() {
     vec2 fragCoord = gl_FragCoord.xy;
     vec2 uv = fragCoord.xy / iResolution.xy;
 
-    // Voice intensity - clearly reactive when Kalmex speaks (amplitude + brightness + flow)
-    float voiceBoost = iVoiceIntensity;
     // the drawn cyan and gold, following the kit's lights
     vec3 cyLine = follow(vec3(0.06, 0.45, 0.55), iCyanShift), cyCool = follow(vec3(0.03, 0.28, 0.38), iCyanShift);
-    vec3 cyShine = follow(vec3(0.20, 0.85, 1.0), iCyanShift), cyDust = follow(vec3(0.22, 0.83, 1.0), iCyanShift);
-    vec3 cyGloss = follow(vec3(0.06, 0.42, 0.55), iCyanShift), cyRing = follow(vec3(0.05, 0.52, 0.70), iCyanShift);
+    vec3 cyShine = follow(vec3(0.20, 0.85, 1.0), iCyanShift), cyGloss = follow(vec3(0.06, 0.42, 0.55), iCyanShift);
     vec3 gdLine = follow(vec3(0.62, 0.40, 0.06), iGoldShift), gdCool = follow(vec3(0.42, 0.27, 0.04), iGoldShift);
-    vec3 gdShine = follow(vec3(1.0, 0.72, 0.20), iGoldShift), gdDust = follow(vec3(1.0, 0.73, 0.27), iGoldShift);
-    vec3 gdRing = follow(vec3(0.80, 0.52, 0.10), iGoldShift);
-    vec4 lineColorBase = mix(mix(vec4(cyLine, 1.0), vec4(gdLine, 1.0), iGold), vec4(0.50, 0.20, 0.78, 1.0), iViolet);
-    vec4 lineColorCool = mix(mix(vec4(cyCool, 1.0), vec4(gdCool, 1.0), iGold), vec4(0.26, 0.08, 0.50, 1.0), iViolet);
-    float lineAmplitude = baseAmplitude * iWaveAmplitude * (1.0 + voiceBoost * 2.8);
-    float brightnessBoost = (1.0 + voiceBoost * 2.2) * (1.0 + iViolet * 0.45);   // violet ribbons run brighter
+    vec3 gdShine = follow(vec3(1.0, 0.72, 0.20), iGoldShift);
 
     vec2 space = (fragCoord - iResolution.xy / 2.0) / iResolution.x * 2.0 * scale;
 
@@ -1227,64 +977,48 @@ const WAVES_FS = `
     float verticalFade   = 1.0 - (cos(uv.y * 6.28) * 0.5 + 0.5);
 
     // Warp
-    space.y += random(space.x * warpFrequency + iFlow * warpSpeed) * warpAmplitude * iShaderStrength * (0.5 + horizontalFade);
-    space.x += random(space.y * warpFrequency + iFlow * warpSpeed + 2.0) * warpAmplitude * iShaderStrength * horizontalFade;
+    space.y += random(space.x * warpFrequency + iFlow * warpSpeed) * warpAmplitude * (0.5 + horizontalFade);
+    space.x += random(space.y * warpFrequency + iFlow * warpSpeed + 2.0) * warpAmplitude * horizontalFade;
 
-    // -- Depth: radial darkening at center (orb area), gold edge glow --
-    // UV-space distance from center
+    // Depth: darkest at the center (the orb), a little light at the edges and at the bottom
     vec2 centerUv = uv - vec2(0.5, 0.48);
     float centerDist = length(centerUv * vec2(1.0, iResolution.x / iResolution.y));
-    // Center stays very dark; edges pick up warm gold
     float edgeGlow  = smoothstep(0.15, 0.55, centerDist);
-    // Bottom vertical glow - ground-level warmth
     float bottomGlow = smoothstep(0.65, 0.0, uv.y) * 0.35;
-    // Upper-corner vignette - slightly cooler/darker
-    float cornerDark = smoothstep(0.4, 0.8, length((uv - vec2(0.5, 0.5)) * 1.6));
 
-    // Background: near-pure black, barely warm at edges
     vec4 bgCenter = vec4(0.001, 0.002, 0.003, 1.0);
-    vec4 bgEdge   = mix(mix(vec4(0.001, 0.006, 0.010, 1.0), vec4(0.009, 0.005, 0.001, 1.0), iGold), vec4(0.014, 0.004, 0.024, 1.0), iViolet);
+    vec4 bgEdge   = vec4(0.001, 0.006, 0.010, 1.0);
     vec4 fragColor = mix(bgCenter, bgEdge, edgeGlow * 0.45 + bottomGlow * 0.6);
     fragColor *= verticalFade * 0.92 + 0.08;
     fragColor.a = 1.0;
 
-    // -- Lines --
+    // Lines
     vec4 lines = vec4(0.0);
     vec3 shineAcc = vec3(0.0);
     float shineMask = 0.0;
-    vec3 dustAcc = vec3(0.0);
-    float dustMask = 0.0;
     for (int l = 0; l < linesPerGroup; l++) {
       if (float(l) >= iCyanCount + iGoldCount) break;
       float normalizedIdx = float(l) / max(iCyanCount + iGoldCount, 1.0);
       float offsetTime     = iFlow * offsetSpeed;
       float offsetPos      = float(l) + space.x * offsetFrequency;
       float rand = random(offsetPos + offsetTime) * 0.5 + 0.5;
-      float halfWidth = mix(minLineWidth, maxLineWidth, rand * horizontalFade) * iWaveThickness / 2.0;
-      float offset    = random(offsetPos + offsetTime * (1.0 + normalizedIdx)) * mix(minOffsetSpread, maxOffsetSpread, horizontalFade) * iWaveSpread;
-      float linePos   = getPlasmaY(space.x, horizontalFade, offset, lineAmplitude);
+      float halfWidth = mix(minLineWidth, maxLineWidth, rand * horizontalFade) / 2.0;
+      float offset    = random(offsetPos + offsetTime * (1.0 + normalizedIdx)) * mix(minOffsetSpread, maxOffsetSpread, horizontalFade);
+      float linePos   = getPlasmaY(space.x, horizontalFade, offset);
       float line = drawSmoothLine(linePos, halfWidth, space.y) / 2.0
-                 + drawCrispLine(linePos, halfWidth * 0.15 / iWaveDefinition, space.y) * iWaveDefinition;
+                 + drawCrispLine(linePos, halfWidth * 0.15, space.y);
 
-      if (iAccents < 0.5) {
-        float circleX = mod(float(l) + iFlow * lineSpeed, 25.0) - 12.0;
-        vec2 circlePos = vec2(circleX, getPlasmaY(circleX, horizontalFade, offset, lineAmplitude));
-        line += drawCircle(circlePos, 0.01, space) * 4.0;
-      }
-
-      // Depth-tinted color: warmer near bottom, cooler near top-center
+      // Depth-tinted color: brighter near the top, cooler near the bottom; some lines are gold
       float depthTint = uv.y * 0.4 + normalizedIdx * 0.3;
-      vec4  lineColor = mix(lineColorCool, lineColorBase, depthTint);
-      float goldLine = iAccents * ((iCyanCount == 7.0 && iGoldCount == 3.0) ? ((l == 1 || l == 5 || l == 8) ? 1.0 : 0.0) : floor((float(l) + 1.0) * iGoldCount / max(iCyanCount + iGoldCount, 1.0)) - floor(float(l) * iGoldCount / max(iCyanCount + iGoldCount, 1.0)));
+      vec4  lineColor = mix(vec4(cyCool, 1.0), vec4(cyLine, 1.0), depthTint);
+      float goldLine = (iCyanCount == 7.0 && iGoldCount == 3.0) ? ((l == 1 || l == 5 || l == 8) ? 1.0 : 0.0) : floor((float(l) + 1.0) * iGoldCount / max(iCyanCount + iGoldCount, 1.0)) - floor(float(l) * iGoldCount / max(iCyanCount + iGoldCount, 1.0));
       vec4 goldColor = mix(vec4(gdCool, 1.0), vec4(gdLine, 1.0), depthTint);
-      vec4 violetColor = mix(vec4(0.26, 0.08, 0.50, 1.0), vec4(0.50, 0.20, 0.78, 1.0), depthTint);
-      goldColor = mix(goldColor, violetColor, iViolet);
       lineColor = mix(lineColor, goldColor, goldLine);
       lines += line * lineColor * rand;
 
-      if (iAccents > 0.5 && iOpacity > 0.0 && iSparkleDensity > 0.001) {
+      if (iOpacity > 0.0) {
         // Separate clocks and positions make each line flash independently.
-        float shineClock = iShineTime * (0.17 + mod(float(l), 3.0) * 0.012) * iSparkleDensity + float(l) * 0.47;
+        float shineClock = iShineTime * (0.17 + mod(float(l), 3.0) * 0.012) + float(l) * 0.47;
         float shineCycle = floor(shineClock);
         float shineLife = fract(shineClock);
         float shineOn = step(0.18, hash(shineCycle * 3.1 + float(l) * 9.7));
@@ -1295,118 +1029,37 @@ const WAVES_FS = `
         float along = (space.x - shineX) / shineLen;
         float shineTime = smoothstep(0.0, 0.08, shineLife) * (1.0 - smoothstep(0.28, 0.50, shineLife));
         float shine = exp(-along * along) * shineTime * shineOn;
-        if (iSparkleDensity > 1.5) {
-          float clock2 = iShineTime * (0.21 + mod(float(l), 4.0) * 0.013) * iSparkleDensity + float(l) * 0.73;
-          float life2 = fract(clock2);
-          float side2 = hash(floor(clock2) * 2.1 + float(l) * 6.7) < 0.5 ? -1.0 : 1.0;
-          float x2 = side2 * mix(0.35, 2.7, hash(floor(clock2) + float(l) * 3.7));
-          float along2 = (space.x - x2) / shineLen;
-          shine += exp(-along2 * along2) * smoothstep(0.0, 0.08, life2) * (1.0 - smoothstep(0.24, 0.48, life2)) * min(1.0, iSparkleDensity - 1.5);
-        }
         float lineDist = abs(linePos - space.y);
         float shineCore = smoothstep(2.2 * px, 0.0, lineDist);
         float shineGlow = smoothstep(12.0 * px, 0.0, lineDist) * 0.55;
-        vec3 shineColor = mix(cyShine, gdShine, max(iGold, goldLine));
-        shineColor = mix(shineColor, vec3(0.72, 0.40, 1.0), iViolet);
-        shineAcc += (shineColor * shineGlow + mix(shineColor, vec3(1.0), 0.75) * shineCore) * shine * iSparkleBrightness;
-        shineMask += (shineGlow + shineCore) * shine * iSparkleBrightness;
-      }
-      if (iAccents > 0.5 && iOpacity > 0.0 && iDustAmount > 0.0) {
-        // Wave dust follows its own wave in every voice mode. Background star
-        // points are drawn separately and stay independent of the orb.
-        float dustPx = 2.0 * scale / iResolution.x;
-        if (abs(space.y - linePos) > (iDustDistance + iDustSize * 5.0) * dustPx) continue;
-        for (int d = 0; d < 3; d++) {
-            float seed = float(l) * 17.13 + float(d) * 41.71;
-            if (hash(seed + 2.4) * 100.0 >= iDustAmount) continue;
-            float rate = 0.05 * iDustSpeed * mix(0.72, 1.28, hash(seed + 8.1));
-            float dustX = (fract(hash(seed + 3.7) + iShineTime * rate) * 2.0 - 1.0) * scale;
-            float side = hash(seed + 5.2) < 0.5 ? -1.0 : 1.0;
-            float offsetY = side * hash(seed + 6.6) * iDustDistance * dustPx;
-            float radius = max(0.5, iDustSize) * dustPx;
-            if (abs(space.x - dustX) > radius * 5.0) continue;
-            float dx = (space.x - dustX) / radius;
-            float dy = (space.y - linePos - offsetY) / radius;
-            float distance2 = dx * dx + dy * dy;
-            float point = exp(-distance2 * 1.8);
-            float halo = exp(-distance2 * 0.11) * 0.24;
-            vec3 dustColor = mix(cyDust, gdDust, max(iGold, goldLine));
-            dustColor = mix(dustColor, vec3(0.72, 0.40, 1.0), iViolet);
-            dustAcc += (dustColor * halo + mix(dustColor, vec3(1.0), 0.68) * point);
-            dustMask += halo + point;
-        }
+        vec3 shineColor = mix(cyShine, gdShine, goldLine);
+        shineAcc += (shineColor * shineGlow + mix(shineColor, vec3(1.0), 0.75) * shineCore) * shine;
+        shineMask += (shineGlow + shineCore) * shine;
       }
     }
 
-    // Very subtle glossy ring - barely visible
+    // A very subtle glossy ring around the center
     float glossRing = smoothstep(0.38, 0.42, centerDist) * smoothstep(0.58, 0.42, centerDist);
-    fragColor += mix(mix(vec4(cyGloss, 0.0), vec4(gdLine, 0.0), iGold), vec4(0.55, 0.25, 0.85, 0.0), iViolet) * glossRing * 0.03;
+    fragColor += vec4(cyGloss, 0.0) * glossRing * 0.03;
+    fragColor += lines;
 
-    // radial geometry, shared by the field mask and the rings
-    float aspect = iResolution.x / max(iResolution.y, 1.0);
-    float wdist = length((uv - iWaveCenter) * vec2(aspect, 1.0));
-
-    // -- THE FIELD SPREADS OUT OF THE CORE ---
-    // Fading the waves up gives them no origin: they simply appear, which is the one thing that
-    // still showed. Masking them to a radius that GROWS from the orb gives them a start - the
-    // field is pushed outward across the screen by the same energy that made everything else.
-    float fieldMask = 1.0;
-    if (iWaveActive > 0.5) {
-      float rr = 0.05 + iWaveLevel * 1.55 + iWaveBurst * 0.55;
-      fieldMask = mix(smoothstep(rr + 0.22, rr - 0.06, wdist), 1.0, iFieldOpen);
-    }
-    fragColor += lines * brightnessBoost * fieldMask * iWaveGlow * iShaderStrength;
-
-    // -- RADIAL WAVES, leaving the core ---
-    if (iWaveRing > 0.001 || iWaveBurst > 0.001) {
-      float dist = wdist;
-      // how far the field has got. The first ring is close in; the horn pushes the frontier out
-      // past the corners of the screen.
-      float reach = 0.10 + iWaveLevel * 0.85 + iWaveBurst * 1.35;
-      float env = smoothstep(reach, reach * 0.30, dist);          // nothing exists beyond the front
-      float ring = pow(max(sin(dist * 26.0 - iWavePhase * 3.6), 0.0), 3.0) * env;
-      // the leading edge is brighter than the rings trailing it - that is what reads as travel
-      ring += smoothstep(0.085, 0.0, abs(dist - reach * 0.93)) * (0.55 + iWaveBurst * 1.1);
-      ring *= (0.30 + iWaveRing * 0.75 + iWaveBurst * 2.4) * min(1.0, iWaveRing * 3.0 + iWaveBurst);
-      fragColor += mix(mix(vec4(cyRing, 0.0), vec4(gdRing, 0.0), iGold), vec4(0.62, 0.30, 0.95, 0.0), iViolet) * ring * 0.15 * iWaveGlow * iShaderStrength;
-    }
-
-    // the violet field takes over as this one fades away.
-    float violetFade = 1.0 - iViolet;
-    if (iAccents > 0.5) {
-      // The base keeps its old opacity. Only light bursts gain opacity.
-      float orbDistance = length(fragCoord - iWaveCenter * iResolution);
-      float clearOfOrb = smoothstep(iWaveOrbRadius + 18.0, iWaveOrbRadius + 60.0, orbDistance);
-      float burstMask = fieldMask * clearOfOrb * violetFade;
-      vec3 field = fragColor.rgb * iOpacity * violetFade;
-      float dustField = fieldMask * violetFade;
-      float alpha = clamp(iOpacity + shineMask * burstMask * 0.78 + dustMask * dustField * 0.9, 0.0, 1.0);
-      gl_FragColor = vec4(field + shineAcc * burstMask * 0.95 * iWaveGlow * iShaderStrength + dustAcc * dustField * iWaveGlow * iShaderStrength, alpha);
-    } else {
-      fragColor.rgb *= violetFade;
-      gl_FragColor = fragColor;
-    }
+    float orbDistance = length(fragCoord - iOrbCenter * iResolution);
+    float clearOfOrb = smoothstep(iOrbRadius + 18.0, iOrbRadius + 60.0, orbDistance);
+    float alpha = clamp(iOpacity + shineMask * clearOfOrb * 0.78, 0.0, 1.0);
+    gl_FragColor = vec4(fragColor.rgb * iOpacity + shineAcc * clearOfOrb * 0.95, alpha);
   }`;
 return { WAVES_VS, WAVES_FS };
 })();
 
 /* ---- src/js/background.js ---- */
 __k["background.js"] = (function () {
-// The stage background: the moving waves from the main-screen HUD, drawn behind every screen.
-// Same shader and the same controls as the original component (voice, gold, accents, opacity,
-// frame budget, system-check rings, orb center). Its strength and speed come from tokens.css.
-// It pauses (one still frame) when reduced motion or the calm mode is on and while the tab is hidden.
-// Software WebGL uses the no-waves fallback: even one full-screen shader can block the controls.
+// The stage background: the moving waves behind every screen. Strength, speed and colors come from tokens.css.
+// It stands still (one frame) when reduced motion or the calm mode is on, and stops while the tab is hidden or the
+// canvas is off the screen. With software graphics there are no waves: even one full-screen shader can block the controls.
 
 const { WAVES_VS, WAVES_FS } = __k["waves-shader.js"];
 const { readFrom, BACKGROUND_SCHEMA, readColor, parseColor, lightShift } = __k["settings.js"];
-const UNIFORMS = [
-  "iResolution", "iFlow", "iShineTime", "iVoiceIntensity", "iGold", "iViolet", "iAccents", "iOpacity",
-  "iCyanCount", "iGoldCount", "iWaveThickness", "iWaveGlow", "iShaderStrength", "iWaveDefinition",
-  "iWaveAmplitude", "iWaveSpread", "iSparkleDensity", "iSparkleBrightness", "iDustAmount", "iDustSize",
-  "iDustDistance", "iDustSpeed", "iWaveOrbRadius", "iWaveCenter", "iWaveLevel", "iWaveBurst",
-  "iWavePhase", "iWaveActive", "iWaveRing", "iFieldOpen", "iCyanShift", "iGoldShift"
-];
+const UNIFORMS = ["iResolution", "iFlow", "iShineTime", "iOpacity", "iCyanCount", "iGoldCount", "iOrbCenter", "iOrbRadius", "iCyanShift", "iGoldShift"];
 
 /** How far the kit's cyan and gold lights are from the colors the waves were drawn for (tokens.css). */
 function readLightShifts(root) {
@@ -1416,15 +1069,6 @@ function readLightShifts(root) {
     gold: lightShift(color("--k-bg-gold-drawn"), color("--k-bg-gold"))
   };
 }
-
-/** The look the original used when no design overrides are given. */
-const WAVE_DESIGN = Object.freeze({
-  waveThickness: 1, waveGlow: 1, shaderStrength: 1, waveDefinition: 1, waveAmplitude: 1, waveSpread: 1,
-  waveSparkleDensity: 1, waveSparkleBrightness: 1, waveDustAmount: 0, waveDustSize: 1.5,
-  waveDustDistance: 0, waveDustSpeed: 1, waveIdleSpeed: 1, waveListeningSpeed: 1, waveSpeakingSpeed: 1
-});
-
-const IDLE_STAGE = Object.freeze({ live: false, level: 0, burst: 0, ring: 0, open: 1 });
 
 function compile(gl, type, src) {
   const sh = gl.createShader(type);
@@ -1439,13 +1083,6 @@ function compile(gl, type, src) {
   return sh;
 }
 
-/**
- * Start the waves on a canvas. Options (all optional):
- *   voiceActive, gold, accents, violet (0..1), visualState ("idle" | "listening" | "speaking"),
- *   design (overrides of WAVE_DESIGN), waveStage() -> { live, level, burst, ring, open },
- *   orb() -> { cx, cy, r } in screen pixels, root (element whose tokens are read).
- * Returns a controller; when WebGL is missing it returns a controller that does nothing.
- */
 /** true when this WebGL context is drawn in software (SwiftShader, llvmpipe, ...). */
 function softwareRenderer(gl) {
   try {
@@ -1461,43 +1098,42 @@ function knownSoftwareRenderer(doc) {
   return rendererByDocument.get(doc) ?? null;
 }
 
-function createWaves(canvas, options = {}) {
-  const o = { voiceActive: false, gold: false, accents: true, violet: 0, visualState: "idle", ...options };
-  const root = o.root || canvas.ownerDocument.documentElement;
-  const noop = {
-    ok: false, set() {}, pause() {}, resume() {}, refresh() {}, destroy() {},
-    isRunning: () => false, stats: () => ({ frames: 0 })
-  };
-  const fallback = () => {
+/**
+ * Start the waves on a canvas. orb() -> { cx, cy, r } in screen pixels, or null: no light burst shines over the orb.
+ * Returns the way to stop them, or null where there are none (no WebGL, a lost context, software graphics).
+ */
+function createWaves(canvas, orb) {
+  const doc = canvas.ownerDocument, root = doc.documentElement;
+  const without = () => {
     root.setAttribute("data-k-waves", "unavailable-software");
     if (canvas.style) canvas.style.visibility = "hidden";
-    return noop;
+    return null;
   };
   // A previous stage on this page already checked the device. Do not allocate another context.
-  if (!o.moving && knownSoftwareRenderer(canvas.ownerDocument) === true) return fallback();
+  if (knownSoftwareRenderer(doc) === true) return without();
   const gl = canvas.getContext("webgl", { premultipliedAlpha: true });
   // no WebGL, or a lost context (a browser keeps only so many): the screen goes on without waves
-  if (!gl || (gl.isContextLost && gl.isContextLost())) return noop;
-  const detectedSoftware = softwareRenderer(gl);
-  rendererByDocument.set(canvas.ownerDocument, detectedSoftware);
-  if (detectedSoftware && !o.moving) {
+  if (!gl || (gl.isContextLost && gl.isContextLost())) return null;
+  const software = softwareRenderer(gl);
+  rendererByDocument.set(doc, software);
+  if (software) {
     // Hide before releasing: a lost WebGL canvas can otherwise paint white. No shader is compiled
     // or submitted; software graphics must never queue decoration ahead of the screen's controls.
-    const result = fallback();
+    without();
     try { gl.getExtension("WEBGL_lose_context")?.loseContext?.(); } catch { /* already lost */ }
-    return result;
+    return null;
   }
   const vs = compile(gl, gl.VERTEX_SHADER, WAVES_VS);
   const fs = compile(gl, gl.FRAGMENT_SHADER, WAVES_FS);
-  if (!vs || !fs) return noop;
+  if (!vs || !fs) return null;
   const prog = gl.createProgram();
-  if (!prog) return noop;
+  if (!prog) return null;
   gl.attachShader(prog, vs);
   gl.attachShader(prog, fs);
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
     console.error("Kalmex waves: link error", gl.getProgramInfoLog(prog));
-    return noop;
+    return null;
   }
   const buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -1508,14 +1144,10 @@ function createWaves(canvas, options = {}) {
 
   let tokens = readFrom(root, BACKGROUND_SCHEMA);
   let lights = readLightShifts(root);
-  let paused = false, rafId = 0, destroyed = false, frames = 0;
-  const doc = canvas.ownerDocument;
-  let offscreen = false;
+  let rafId = 0, destroyed = false, offscreen = false;
   const t0 = Date.now();
-  let lastFrame = Date.now(), lastDraw = 0, frameNo = 0;
-  let flow = 0, voice = 0, goldNow = o.gold ? 1 : 0, phase = 0;
-  const center = [0.5, 0.5];
-  let orbRadius = 120;
+  let lastFrame = Date.now(), lastDraw = 0, frameNo = 0, flow = 0;
+  let center = [0.5, 0.5], orbRadius = 120;
 
   const resize = () => {
     canvas.width = innerWidth;
@@ -1525,28 +1157,17 @@ function createWaves(canvas, options = {}) {
   };
 
   const still = () => tokens.run < 1 || root.getAttribute("data-k-motion") === "reduce";
-  function running() { return !destroyed && !paused && !doc.hidden && !offscreen && !still(); }
+  const running = () => !destroyed && !doc.hidden && !offscreen && !still();
 
   function draw(force) {
     const now = Date.now();
-    const dt = force ? 0 : Math.min((now - lastFrame) / 1000, 0.05);
+    flow += force ? 0 : Math.min((now - lastFrame) / 1000, 0.05);
     lastFrame = now;
-    const rate = (o.voiceActive ? 1 : 0) > voice ? dt * 2.0 : dt * 0.67;
-    voice += ((o.voiceActive ? 1 : 0) - voice) * Math.min(rate * 4, 1);
-    const st = (o.waveStage && o.waveStage()) || IDLE_STAGE;
-    const drive = st.live ? Math.min(1.6, (st.ring ?? 0) * 0.55 + (st.burst || 0) * 1.45) : 0;
-    const intensity = Math.max(voice, drive);
-    const d = { ...WAVE_DESIGN, ...(o.design || {}) };
-    const flowSpeed = o.visualState === "speaking" ? d.waveSpeakingSpeed : o.visualState === "listening" ? d.waveListeningSpeed : d.waveIdleSpeed;
-    flow += dt * (1.0 + intensity * 2.4) * flowSpeed;
-    goldNow += ((o.gold ? 1 : 0) - goldNow) * Math.min(dt * 3, 1);
-    phase += dt * (0.55 + (st.ring ?? 0) * 1.3 + (st.burst || 0) * 3.2);
-    if (o.orb && (frameNo++ % 10) === 0) {
-      const orb = o.orb();
-      if (orb) {
-        center[0] = orb.cx / innerWidth;
-        center[1] = 1.0 - orb.cy / innerHeight;
-        orbRadius = orb.r;
+    if (orb && (frameNo++ % 10) === 0) {
+      const at = orb();
+      if (at) {
+        center = [at.cx / innerWidth, 1.0 - at.cy / innerHeight];
+        orbRadius = at.r;
       }
     }
     gl.clearColor(0, 0, 0, 0);
@@ -1555,33 +1176,24 @@ function createWaves(canvas, options = {}) {
     gl.uniform2f(U.iResolution, canvas.width, canvas.height);
     gl.uniform1f(U.iFlow, flow);
     gl.uniform1f(U.iShineTime, (now - t0) / 1000);
-    const f = {
-      iVoiceIntensity: intensity, iGold: goldNow, iViolet: o.violet || 0, iAccents: o.accents ? 1 : 0,
-      iOpacity: tokens.opacity, iCyanCount: tokens.cyanLines, iGoldCount: tokens.goldLines,
-      iWaveThickness: d.waveThickness, iWaveGlow: d.waveGlow, iShaderStrength: d.shaderStrength,
-      iWaveDefinition: d.waveDefinition, iWaveAmplitude: d.waveAmplitude, iWaveSpread: d.waveSpread,
-      iSparkleDensity: d.waveSparkleDensity, iSparkleBrightness: d.waveSparkleBrightness,
-      iDustAmount: d.waveDustAmount, iDustSize: d.waveDustSize, iDustDistance: d.waveDustDistance,
-      iDustSpeed: d.waveDustSpeed, iWaveOrbRadius: orbRadius,
-      iWaveLevel: st.live ? st.level || 0 : 0, iWaveBurst: st.live ? st.burst || 0 : 0, iWavePhase: phase,
-      iWaveActive: st.live ? 1 : 0, iWaveRing: st.live ? st.ring ?? 0 : 0, iFieldOpen: st.live ? st.open ?? 0 : 1
-    };
-    for (const k in f) gl.uniform1f(U[k], f[k]);
-    gl.uniform2f(U.iWaveCenter, center[0], center[1]);
+    gl.uniform1f(U.iOpacity, tokens.opacity);
+    gl.uniform1f(U.iCyanCount, tokens.cyanLines);
+    gl.uniform1f(U.iGoldCount, tokens.goldLines);
+    gl.uniform2f(U.iOrbCenter, center[0], center[1]);
+    gl.uniform1f(U.iOrbRadius, orbRadius);
     gl.uniform3f(U.iCyanShift, lights.cyan[0], lights.cyan[1], lights.cyan[2]);
     gl.uniform3f(U.iGoldShift, lights.gold[0], lights.gold[1], lights.gold[2]);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
     gl.enableVertexAttribArray(pos);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    frames++;
   }
 
   function loop() {
     rafId = 0;
     if (!running()) return;
     const budget = 1000 / Math.max(1, tokens.fps);
-    if (!document.hidden && performance.now() - lastDraw >= budget - 1) {
+    if (performance.now() - lastDraw >= budget - 1) {
       lastDraw = performance.now();
       draw(false);
     }
@@ -1596,7 +1208,7 @@ function createWaves(canvas, options = {}) {
 
   const onPrefs = () => { tokens = readFrom(root, BACKGROUND_SCHEMA); lights = readLightShifts(root); kick(); };
   addEventListener("resize", resize);
-  canvas.ownerDocument.addEventListener("k:prefs", onPrefs);
+  doc.addEventListener("k:prefs", onPrefs);
   doc.addEventListener('visibilitychange', kick);
   const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
     offscreen = !entries[0].isIntersecting;
@@ -1605,239 +1217,32 @@ function createWaves(canvas, options = {}) {
   if (observer) observer.observe(canvas);
   resize();
 
-  return {
-    ok: true,
-    /** Change any option: voiceActive, gold, accents, violet, visualState, design, waveStage, orb. */
-    set(next) { Object.assign(o, next); if (!running()) draw(true); },
-    pause() { paused = true; kick(); },
-    resume() { paused = false; kick(); },
-    /** Re-read tokens.css values (after a settings change). */
-    refresh: onPrefs,
-    isRunning: running,
-    stats: () => ({ frames }),
-    destroy() {
-      destroyed = true;
-      if (rafId) cancelAnimationFrame(rafId);
-      removeEventListener("resize", resize);
-      canvas.ownerDocument.removeEventListener("k:prefs", onPrefs);
-      doc.removeEventListener('visibilitychange', kick);
-      if (observer) observer.disconnect();
-      // Give the WebGL context back once the canvas has left the page: a browser keeps only a few, and an
-      // old one held on to makes it drop a newer one (Safari's engine first). A canvas still on the page
-      // (React starting the same component again) keeps its context for the next start.
-      setTimeout(() => {
-        if (canvas.isConnected === false) {
-          try { const lose = gl.getExtension("WEBGL_lose_context"); if (lose) lose.loseContext(); } catch { /* already gone */ }
-        }
-      }, 0);
-    }
+  return () => {
+    destroyed = true;
+    if (rafId) cancelAnimationFrame(rafId);
+    removeEventListener("resize", resize);
+    doc.removeEventListener("k:prefs", onPrefs);
+    doc.removeEventListener('visibilitychange', kick);
+    if (observer) observer.disconnect();
+    // Give the WebGL context back once the canvas has left the page: a browser keeps only a few, and an
+    // old one held on to makes it drop a newer one (Safari's engine first). A canvas still on the page
+    // (React starting the same component again) keeps its context for the next start.
+    setTimeout(() => {
+      if (canvas.isConnected === false) {
+        try { const lose = gl.getExtension("WEBGL_lose_context"); if (lose) lose.loseContext(); } catch { /* already gone */ }
+      }
+    }, 0);
   };
 }
-return { readLightShifts, WAVE_DESIGN, softwareRenderer, knownSoftwareRenderer, createWaves };
-})();
-
-/* ---- src/js/grid.js ---- */
-__k["grid.js"] = (function () {
-// The snap grid behind the window manager. Pure functions over plain items { id, x, y, w, h }
-// (x and w in columns counted from the start side, y and h in rows). No DOM, tested in Node.
-
-const DEFAULT_LIMITS = { cols: 12, minW: 2, minH: 1, maxH: 8 };
-
-const int = (n) => Math.round(Number(n) || 0);
-const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-
-function pick(item) {
-  return { id: String(item.id), x: int(item.x), y: int(item.y), w: int(item.w), h: int(item.h) };
-}
-
-function copyLayout(items) {
-  return items.map(pick);
-}
-
-/** Do two items share any cell? */
-function overlaps(a, b) {
-  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-}
-
-/** Keep an item inside the grid and its size limits. */
-function clampItem(item, limits = DEFAULT_LIMITS) {
-  const { cols, minW, minH, maxH } = { ...DEFAULT_LIMITS, ...limits };
-  const w = clamp(int(item.w), Math.min(minW, cols), cols);
-  const h = clamp(int(item.h), minH, maxH);
-  const x = clamp(int(item.x), 0, cols - w);
-  const y = Math.max(0, int(item.y));
-  return { ...item, id: String(item.id), x, y, w, h };
-}
-
-/**
- * Auto-arrange (gravity): windows are taken in reading order (top to bottom, then from the start
- * side) and each one drops into the highest free place in its own columns. Nothing overlaps and
- * nothing floats in empty space, so what is shown after a drop is exactly what comes back after a
- * reload (arranging an arranged layout changes nothing).
- * firstId: the window just moved or resized; where it ties with another window it goes first, so a
- * window dropped onto another takes that place and the other makes room.
- * Returns a new array in the same order as the input.
- */
-function settle(items, firstId = null) {
-  const list = items.map((o) => ({ ...o }));
-  const order = [...list].sort((a, b) => a.y - b.y || (a.id === firstId ? -1 : b.id === firstId ? 1 : 0) || a.x - b.x);
-  const placed = [];
-  for (const o of order) {
-    let y = 0;
-    while (placed.some((p) => overlaps({ ...o, y }, p))) y++;
-    o.y = y;
-    placed.push(o);
-  }
-  return list;
-}
-
-/** True when no two items overlap and all are inside the grid. */
-function isValidLayout(items, limits = DEFAULT_LIMITS) {
-  const { cols } = { ...DEFAULT_LIMITS, ...limits };
-  for (let i = 0; i < items.length; i++) {
-    const a = items[i];
-    if (a.x < 0 || a.y < 0 || a.w < 1 || a.h < 1 || a.x + a.w > cols) return false;
-    for (let j = i + 1; j < items.length; j++) if (overlaps(a, items[j])) return false;
-  }
-  return true;
-}
-
-/** Rows used by the layout. */
-function rowsUsed(items) {
-  return items.reduce((m, o) => Math.max(m, o.y + o.h), 0);
-}
-
-/** Reading order (top to bottom, then from the start side): the phone stack and the tab order. */
-function readingOrder(items) {
-  return [...items].sort((a, b) => a.y - b.y || a.x - b.x).map((o) => o.id);
-}
-
-/**
- * Put one window at a target cell (where the pointer dropped it), then auto-arrange. The target row
- * decides its place in the reading order; gravity then sets the final row, the same rule as loading.
- */
-function place(items, next, limits = DEFAULT_LIMITS) {
-  const target = clampItem(next, limits);
-  return settle(items.map((o) => (o.id === target.id ? target : o)), target.id);
-}
-
-/**
- * Keyboard move by whole cells. Sideways moves one column. Up or down moves to the next place where the
- * window really lands higher or lower (past the window above or below it); at the end nothing changes.
- */
-function moveBy(items, id, dx, dy, limits = DEFAULT_LIMITS) {
-  const o = items.find((q) => q.id === id);
-  if (!o) return items;
-  if (!dy) return place(items, { ...o, x: o.x + dx }, limits);
-  const far = rowsUsed(items) + o.h + 1;
-  for (let step = 1; step <= far; step++) {
-    const ty = o.y + dy * step;
-    if (ty < 0) break;
-    const next = place(items, { ...o, x: o.x + dx, y: ty }, limits);
-    const n = next.find((q) => q.id === id);
-    if (dy > 0 ? n.y > o.y : n.y < o.y) return next;
-  }
-  return items;
-}
-
-/** Keyboard resize by whole cells. */
-function resizeBy(items, id, dw, dh, limits = DEFAULT_LIMITS) {
-  const o = items.find((q) => q.id === id);
-  if (!o) return items;
-  const L = { ...DEFAULT_LIMITS, ...limits };
-  const w = clamp(o.w + dw, Math.min(L.minW, L.cols), L.cols - o.x);
-  return place(items, { ...o, w, h: o.h + dh }, limits);
-}
-
-/** Size of one column in pixels. m: { width, cols, gap } */
-function columnWidth(m) {
-  return (m.width - m.gap * (m.cols - 1)) / m.cols;
-}
-
-/**
- * Where an item sits on screen. m: { width, cols, gap, row }. rtl mirrors the columns.
- * Returns { left, top, width, height } in pixels.
- */
-function toRect(item, m, rtl = false) {
-  const cw = columnWidth(m);
-  const col = rtl ? m.cols - item.x - item.w : item.x;
-  return {
-    left: col * (cw + m.gap),
-    top: item.y * (m.row + m.gap),
-    width: item.w * cw + (item.w - 1) * m.gap,
-    height: item.h * m.row + (item.h - 1) * m.gap
-  };
-}
-
-/** Height of the whole grid in pixels. */
-function gridHeight(items, m) {
-  const rows = rowsUsed(items);
-  return rows ? rows * (m.row + m.gap) - m.gap : 0;
-}
-
-/**
- * Pointer drag to grid cells. start: the item when the drag began; mode: "move" | "size";
- * dx, dy: pointer travel in pixels (dx already flipped for right to left); m: metrics.
- */
-function fromPointer(start, mode, dx, dy, m, limits = DEFAULT_LIMITS) {
-  const L = { ...DEFAULT_LIMITS, ...limits, cols: m.cols };
-  const cw = columnWidth(m);
-  if (mode === "move") {
-    return {
-      ...start,
-      x: clamp(Math.round(start.x + dx / (cw + m.gap)), 0, L.cols - start.w),
-      y: Math.max(0, Math.round(start.y + dy / (m.row + m.gap)))
-    };
-  }
-  return {
-    ...start,
-    w: clamp(Math.round(start.w + dx / (cw + m.gap)), Math.min(L.minW, L.cols), L.cols - start.x),
-    h: clamp(Math.round(start.h + dy / (m.row + m.gap)), L.minH, L.maxH)
-  };
-}
-
-/**
- * Bring a saved layout back safely: known windows keep their saved place (kept inside the grid),
- * windows that no longer exist are dropped, new windows take their default place, then auto-arrange.
- * Anything malformed falls back to the defaults.
- */
-function restoreLayout(saved, defaults, limits = DEFAULT_LIMITS) {
-  const base = copyLayout(defaults).map((o) => clampItem(o, limits));
-  if (!Array.isArray(saved)) return settle(base);
-  const byId = new Map();
-  for (const s of saved) {
-    if (!s || typeof s !== "object" || s.id == null) continue;
-    const nums = ["x", "y", "w", "h"].every((k) => Number.isFinite(Number(s[k])));
-    if (nums) byId.set(String(s.id), s);
-  }
-  const merged = base.map((d) => (byId.has(d.id) ? clampItem({ ...pick(byId.get(d.id)), id: d.id }, limits) : d));
-  return settle(merged);
-}
-
-/** Are two layouts the same? */
-function sameLayout(a, b) {
-  if (a.length !== b.length) return false;
-  const m = new Map(a.map((o) => [o.id, o]));
-  return b.every((o) => {
-    const p = m.get(o.id);
-    return p && p.x === o.x && p.y === o.y && p.w === o.w && p.h === o.h;
-  });
-}
-return { DEFAULT_LIMITS, pick, copyLayout, overlaps, clampItem, settle, isValidLayout, rowsUsed, readingOrder, place, moveBy, resizeBy, columnWidth, toRect, gridHeight, fromPointer, restoreLayout, sameLayout };
+return { knownSoftwareRenderer, createWaves };
 })();
 
 /* ---- src/js/icons.js ---- */
 __k["icons.js"] = (function () {
-// The kit's icons (thin line icons from the reference page). Arrows carry k-ico--arrow so they
-// mirror in right-to-left layouts.
+// The kit's icons: thin lines. Arrows carry k-ico--arrow so they mirror in right-to-left layouts.
 
 /** Inner SVG markup of each icon (24 x 24, drawn with the current text color). */
 const ICON_BODY = Object.freeze({
-  'widget-number': '<path d="M8 3 6 21M18 3l-2 18M3 9h18M2 15h18"/>',
-  'widget-chart': '<path d="M3 3v18h18M5 17l5-6 4 2 6-8"/>',
-  'widget-list': '<path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/>',
-  'widget-table': '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M11 3v18"/>',
-  'widget-action': '<path d="m13 2-9 12h7l-1 8 10-13h-7z"/>',
   open: '<path d="M7 17 17 7M9 7h8v8"/>',
   // a window's More: a fold that opens its note under the body (a plus only adds)
   more: '<path d="m6 9 6 6 6-6"/>',
@@ -1872,7 +1277,6 @@ const ICON_BODY = Object.freeze({
   place: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="10" r="2.5"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
-  megaphone: '<path d="M3 10v4h3l8 4V6l-8 4H3zM17 9a4 4 0 0 1 0 6"/>',
   share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.6M8.2 13.2l7.6 4.6"/>',
   dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
   // the main screen's corner controls and the chat's composer
@@ -1887,7 +1291,6 @@ const ICON_BODY = Object.freeze({
   camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
   attach: '<path d="M21 11.5 12.5 20a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.5 3.5 0 0 1 5 5l-8.5 8.5a1.5 1.5 0 0 1-2.1-2.1L15.5 7"/>',
   folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
-  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   save: '<path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 3v5h6V3"/><rect x="7" y="13" width="10" height="6" rx="1"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
@@ -1896,744 +1299,37 @@ const ICON_BODY = Object.freeze({
   usage: '<path d="M3.5 17a8.5 8.5 0 1 1 17 0"/><path d="M12 17l4.2-5.2M3.5 17h17"/>',
   brain: '<path d="M9 4a3 3 0 0 0-3 3v1a3 3 0 0 0-2 5 3 3 0 0 0 2 5v0a3 3 0 0 0 3 3h1V4zM15 4a3 3 0 0 1 3 3v1a3 3 0 0 1 2 5 3 3 0 0 1-2 5v0a3 3 0 0 1-3 3h-1V4z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
-  waves: '<path d="M3 8c3-3 6 3 9 0s6-3 9 0M3 16c3-3 6 3 9 0s6-3 9 0"/>',
-  sound: '<path d="M4 10v4h4l5 4V6L8 10zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>'
+  waves: '<path d="M3 8c3-3 6 3 9 0s6-3 9 0M3 16c3-3 6 3 9 0s6-3 9 0"/>'
 });
 
 /** Icons that point somewhere and so turn around in right-to-left layouts. */
 const ICON_ARROWS = Object.freeze(["open", "back", "forward", "previous", "next", "logout", "undo"]);
 
 const iconClass = (name) => "k-ico" + (ICON_ARROWS.includes(name) ? " k-ico--arrow" : "");
-
-const svg = (name) =>
-  `<svg class="${iconClass(name)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false">${ICON_BODY[name]}</svg>`;
-
-const ICONS = Object.freeze(Object.fromEntries(Object.keys(ICON_BODY).map((n) => [n, svg(n)])));
-
-/** An icon's markup by name (empty string for unknown names). */
-function icon(name) {
-  return ICONS[name] || "";
-}
-return { ICON_BODY, ICON_ARROWS, iconClass, ICONS, icon };
-})();
-
-/* ---- src/js/parts.js ---- */
-__k["parts.js"] = (function () {
-// Builders for the kit's parts, so plain-script screens never hand-write part markup.
-// The React components (src/react) render exactly the same markup.
-
-const { createMessages } = __k["i18n.js"];
-const { icon } = __k["icons.js"];
-const defaultT = createMessages();
-
-function el(tag, attrs = {}, children = []) {
-  const n = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v == null || v === false) continue;
-    if (k === "class") n.className = v;
-    else if (k === "text") n.textContent = v;
-    else n.setAttribute(k, v === true ? "" : String(v));
-  }
-  for (const c of [].concat(children)) if (c != null) n.append(c);
-  return n;
-}
-
-function iconNode(name) {
-  const t = document.createElement("template");
-  t.innerHTML = icon(name);
-  return t.content.firstChild;
-}
-
-/** Safe id part from any string. */
-const idPart = (s) => String(s).toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
-
-/**
- * A glass window with a title bar (dot, title, More, Open) and a body that scrolls inside.
- * spec: { id, title, center, tone: "cyan" | "gold", more, html (trusted markup) or content (Node),
- *         movable (true inside the window grid), corners (default true), back (a function: a Back arrow
- *         at the start of the bar returns to the window this one was opened from) }
- */
-function buildWindow(spec, { t = defaultT } = {}) {
-  const id = idPart(spec.id);
-  const titleId = `k-win-${id}-title`, moreId = `k-win-${id}-more`;
-  const gold = spec.tone === "gold";
-  const cls = ["k", "k-win"];
-  if (gold) cls.push("k-tone-gold");
-  if (spec.corners === false) cls.push("k-win--plain");
-  const win = el("section", { class: cls.join(" "), "data-k-id": spec.id, ...(spec.center ? { "data-k-opens": "true" } : {}), "aria-labelledby": titleId });
-  const label = el("span", { class: "k-label", id: titleId, text: spec.title });
-  const dot = el("i", { class: "k-dot", "aria-hidden": "true" });
-  const handle = spec.movable === false
-    ? el("div", { class: "k-win__handle" }, [dot, label])
-    : el("button", { type: "button", class: "k-win__handle", "aria-pressed": "false" }, [dot, label]);
-  const bar = el("div", { class: "k-win__bar" }, [handle]);
-  if (typeof spec.back === "function") {
-    const back = el("button", { type: "button", class: "k k-ibtn", "data-k-back": true, "aria-label": t("window.back") },
-      [el("span", { class: "k-in" }, [iconNode("back")])]);
-    back.addEventListener("click", spec.back);
-    bar.prepend(back);
-  }
-  if (spec.more) {
-    bar.append(el("button", {
-      type: "button", class: "k k-ibtn", "data-k-more": true, "aria-expanded": "false",
-      "aria-controls": moreId, "aria-label": t("window.more", { title: spec.title })
-    }, [el("span", { class: "k-in" }, [iconNode("more")])]));
-  }
-  if (spec.center) {
-    bar.append(el("button", {
-      type: "button", class: "k k-ibtn", "data-k-open": true,
-      "aria-label": t("window.open", { center: spec.center })
-    }, [el("span", { class: "k-in" }, [iconNode("open")])]));
-  }
-  const body = el("div", { class: "k-win__body", tabindex: "0" });
-  if (spec.content) body.append(spec.content);
-  else if (spec.html) body.innerHTML = spec.html;
-  if (spec.more) body.append(el("p", { class: "k-win__more", id: moreId, hidden: true, text: spec.more }));
-  win.append(el("div", { class: "k-in" }, [bar, body]));
-  if (spec.movable !== false) win.append(el("div", { class: "k-win__grip", "aria-hidden": "true" }));
-  return win;
-}
-
-/**
- * A compact menu: one row per place, a small icon and the name. spec: { label, items: [{ icon, name,
- * note, pressed, tone: "bad", onClick }] }. A row without onClick only shows.
- */
-function buildMenu(spec) {
-  const list = el("ul", { class: "k-menu", role: "list", "aria-label": spec.label });
-  for (const it of spec.items || []) {
-    const cls = "k-menu__item" + (it.tone === "bad" ? " k-menu__item--bad" : "");
-    const parts = [
-      el("span", { class: "k-menu__icon", "aria-hidden": "true" }, it.icon ? [iconNode(it.icon)] : []),
-      el("span", { class: "k-menu__name", text: it.name })
-    ];
-    if (it.note) parts.push(el("span", { class: "k-menu__note", text: it.note }));
-    let row;
-    if (it.onClick) {
-      row = el("button", { type: "button", class: cls, ...(it.pressed ? { "aria-current": "true" } : {}) }, parts);
-      row.addEventListener("click", it.onClick);
-    } else row = el("div", { class: cls }, parts);
-    list.append(el("li", {}, [row]));
-  }
-  return list;
-}
-
-/** A panel: a glass window without a title bar. */
-function buildPanel(content, { tone } = {}) {
-  const p = el("div", { class: "k k-panel" + (tone === "gold" ? " k-tone-gold" : "") });
-  const inner = el("div", { class: "k-in" });
-  if (content) inner.append(content);
-  p.append(inner);
-  return p;
-}
-
-/**
- * A button. variant: "main" (the one gold action per screen) | "secondary" | "ghost".
- * pressed: true/false makes it a toggle (aria-pressed); icon: an icon name shown after the words.
- */
-function buildButton({ label, variant = "secondary", icon: ic, pressed, type = "button", onClick } = {}) {
-  const cls = ["k", "k-btn"];
-  if (variant === "main") cls.push("k-btn--main");
-  if (variant === "ghost") cls.push("k-btn--ghost");
-  const inner = el("span", { class: "k-in" }, [document.createTextNode(label)]);
-  if (ic) inner.append(iconNode(ic));
-  const b = el("button", { type, class: cls.join(" "), "aria-pressed": pressed == null ? null : String(!!pressed) }, [inner]);
-  if (onClick) b.addEventListener("click", onClick);
-  return b;
-}
-
-/** A small round icon button. label is required: it is what screen readers say. */
-function buildIconButton({ label, icon: ic, onClick } = {}) {
-  if (!label) throw new Error("Kalmex icon buttons need a label");
-  const b = el("button", { type: "button", class: "k k-ibtn", "aria-label": label }, [el("span", { class: "k-in" }, [iconNode(ic)])]);
-  if (onClick) b.addEventListener("click", onClick);
-  return b;
-}
-
-const CHIP_STATES = ["info", "needs", "done", "failed", "paused"];
-
-/** A state chip: a neutral tag with a small colored dot. */
-function buildChip({ text, state = "info" } = {}) {
-  const s = CHIP_STATES.includes(state) ? state : "info";
-  return el("span", { class: "k-chip" + (s === "info" ? "" : ` k-chip--${s}`), text });
-}
-
-/** A text field in a glass frame. label is required (screen readers); placeholder is optional. */
-function buildField({ label, placeholder = "", name, type = "text", value = "" } = {}) {
-  if (!label) throw new Error("Kalmex fields need a label");
-  const input = el("input", { type, name, placeholder, "aria-label": label });
-  input.value = value;
-  return el("label", { class: "k k-field" }, [el("span", { class: "k-in" }, [input])]);
-}
-return { idPart, buildWindow, buildMenu, buildPanel, buildButton, buildIconButton, CHIP_STATES, buildChip, buildField };
-})();
-
-/* ---- src/js/deck.js ---- */
-__k["deck.js"] = (function () {
-// The snap-grid window manager: drag a title bar, pull the lower corner, everything snaps to the grid
-// and makes room (auto-arrange); the layout is saved per person and screen; one reset; on a phone
-// the windows stack in one column. Full keyboard use: focus a title, Enter, arrows (Shift resizes),
-// Enter drops, Escape puts it back. Every window opens its own center.
-
-const { copyLayout, settle, place, moveBy, resizeBy, toRect, gridHeight, fromPointer, restoreLayout, readingOrder, sameLayout } = __k["grid.js"];
-const { defaultStorage, layoutKey, loadLayout, saveLayout, clearLayout } = __k["store.js"];
-const { readFrom, DECK_SCHEMA, isRtl } = __k["settings.js"];
-const { createMessages } = __k["i18n.js"];
-const { fire } = __k["lights.js"];
-let deckCount = 0;
-
-/**
- * container: the element holding the windows (each a .k-win with data-k-id).
- * options:
- *   layout: [{ id, x, y, w, h }] default layout (columns from the start side, rows from the top)
- *   screen, person: which saved layout to use
- *   storage: where layouts are saved (browser storage by default)
- *   t: messages (i18n createMessages), announce(text): optional extra announcer
- *   onOpen(id, windowEl): open the window's center; onChange(layout); onSaved(layout); onReset(layout)
- *   clicks: false when the windows handle More and Open themselves (the React components do)
- */
-function createDeck(container, options = {}) {
-  const o = { screen: "home", person: "anon", t: createMessages(), ...options };
-  const t = o.t;
-  const storage = o.storage || defaultStorage();
-  const key = layoutKey({ screen: o.screen, person: o.person });
-  const uid = `k-deck-${++deckCount}`;
-  container.classList.add("k-deck");
-
-  const ghost = document.createElement("div");
-  ghost.className = "k-deck__ghost";
-  ghost.setAttribute("aria-hidden", "true");
-  const live = document.createElement("div");
-  live.className = "k-sr";
-  live.setAttribute("aria-live", "polite");
-  const help = document.createElement("p");
-  help.className = "k-sr";
-  help.id = `${uid}-help`;
-  help.textContent = t("deck.help");
-  container.prepend(help, live);
-  container.append(ghost);
-
-  const defaults = copyLayout(o.layout || []);
-  let m = metrics();
-  let items = restoreLayout(loadLayout(storage, key), defaults, m);
-  let stacked = false;
-  let drag = null;   // pointer drag
-  let grab = null;   // keyboard move: { id, snapshot }
-
-  function metrics() {
-    const s = readFrom(container, DECK_SCHEMA);
-    return { ...s, width: container.clientWidth };
-  }
-  const wins = () => [...container.querySelectorAll(":scope > .k-win[data-k-id]")];
-  const winById = (id) => container.querySelector(`:scope > .k-win[data-k-id="${CSS.escape(id)}"]`);
-  const itemById = (id) => items.find((q) => q.id === id);
-  const titleOf = (id) => {
-    const w = winById(id);
-    const l = w && w.querySelector(".k-win__bar .k-label");
-    return l ? l.textContent : id;
-  };
-  const say = (text) => {
-    live.textContent = "";
-    setTimeout(() => { live.textContent = text; }, 30);
-    if (o.announce) o.announce(text);
-  };
-
-  function wire() {
-    for (const w of wins()) {
-      const h = w.querySelector(".k-win__handle");
-      if (h && h.tagName === "BUTTON") h.setAttribute("aria-describedby", help.id);
-    }
-  }
-
-  function orderDom() {
-    const order = readingOrder(items);
-    const now = wins().map((w) => w.dataset.kId);
-    if (order.length === now.length && order.every((id, i) => id === now[i])) return;
-    const active = document.activeElement;
-    for (const id of order) {
-      const w = winById(id);
-      if (w) container.insertBefore(w, ghost);
-    }
-    if (active && container.contains(active) && document.activeElement !== active) active.focus({ preventScroll: true });
-  }
-
-  function layout() {
-    m = metrics();
-    const rtl = isRtl(container);
-    stacked = m.width < m.stackBelow;
-    container.classList.toggle("is-stacked", stacked);
-    orderDom();
-    for (const w of wins()) {
-      const h = w.querySelector(".k-win__handle");
-      if (h && h.tagName === "BUTTON") h.tabIndex = stacked ? -1 : 0;
-    }
-    if (stacked) {
-      for (const w of wins()) w.style.left = w.style.top = w.style.width = w.style.height = "";
-      container.style.height = "";
-      return;
-    }
-    for (const it of items) {
-      const w = winById(it.id);
-      if (!w) continue;
-      w.classList.toggle("is-single-row", it.h === 1);
-      if (w.classList.contains("is-moving")) continue;
-      const r = toRect(it, m, rtl);
-      w.style.left = r.left + "px";
-      w.style.top = r.top + "px";
-      w.style.width = r.width + "px";
-      w.style.height = r.height + "px";
-    }
-    container.style.height = gridHeight(items, m) + "px";
-  }
-
-  function showGhost(it) {
-    if (!it) { ghost.classList.remove("is-on"); return; }
-    const r = toRect(it, m, isRtl(container));
-    Object.assign(ghost.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
-    ghost.classList.add("is-on");
-  }
-
-  function commit(silent) {
-    saveLayout(storage, key, items);
-    if (o.onChange) o.onChange(copyLayout(items));
-    if (!silent && o.onSaved) o.onSaved(copyLayout(items));
-  }
-
-  /* ---------- pointer: drag the title bar, pull the lower corner ---------- */
-  function onDown(e) {
-    if (stacked || grab || e.button > 0) return;
-    const w = e.target.closest(".k-win");
-    if (!w || w.parentElement !== container) return;
-    const grip = e.target.closest(".k-win__grip");
-    const bar = e.target.closest(".k-win__bar");
-    if (!grip && (!bar || e.target.closest(".k-ibtn, a, input, select, textarea"))) return;
-    const it = itemById(w.dataset.kId);
-    if (!it) return;
-    drag = {
-      it: { ...it }, start: { ...it }, w, mode: grip ? "size" : "move", sx: e.clientX, sy: e.clientY,
-      px: w.offsetLeft, py: w.offsetTop, pw: w.offsetWidth, ph: w.offsetHeight, rtl: isRtl(container), id: e.pointerId
-    };
-    w.classList.add("is-moving");
-    try { w.setPointerCapture(e.pointerId); } catch { /* old browsers */ }
-    e.preventDefault();
-  }
-  function onMove(e) {
-    if (!drag || e.pointerId !== drag.id) return;
-    const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
-    const dxl = drag.rtl ? -dx : dx;
-    const cw = (m.width - m.gap * (m.cols - 1)) / m.cols;
-    if (drag.mode === "move") {
-      drag.w.style.left = drag.px + dx + "px";
-      drag.w.style.top = drag.py + dy + "px";
-    } else {
-      const width = Math.max(cw * m.minW, drag.pw + dxl);
-      drag.w.style.width = width + "px";
-      if (drag.rtl) drag.w.style.left = drag.px + drag.pw - width + "px";
-      drag.w.style.height = Math.max(m.row, drag.ph + dy) + "px";
-    }
-    drag.it = fromPointer(drag.start, drag.mode, dxl, dy, m, m);
-    // the ghost shows where the window will really land (after auto-arrange), the same place a reload shows
-    const landed = place(items, drag.it, m).find((q) => q.id === drag.it.id);
-    showGhost(landed);
-  }
-  function onUp(e) {
-    if (!drag || (e && e.pointerId !== drag.id)) return;
-    const d = drag;
-    drag = null;
-    d.w.classList.remove("is-moving");
-    showGhost(null);
-    const before = copyLayout(items);
-    items = place(items, d.it, m);
-    layout();
-    if (!sameLayout(before, items)) {
-      commit(false);
-      say(t("deck.dropped", { title: titleOf(d.it.id) }));
-    }
-  }
-
-  /* ---------- keyboard ---------- */
-  function position(id) {
-    const it = itemById(id);
-    return { title: titleOf(id), col: it.x + 1, row: it.y + 1, w: it.w, h: it.h };
-  }
-  function startGrab(id, handle) {
-    grab = { id, snapshot: copyLayout(items), handle };
-    handle.setAttribute("aria-pressed", "true");
-    winById(id).classList.add("is-grabbed");
-    showGhost(itemById(id));
-    say(t("deck.grabbed", position(id)));
-  }
-  function endGrab(keep) {
-    if (!grab) return;
-    const g = grab;
-    grab = null;
-    g.handle.setAttribute("aria-pressed", "false");
-    const w = winById(g.id);
-    if (w) w.classList.remove("is-grabbed");
-    showGhost(null);
-    if (!keep) {
-      items = g.snapshot;
-      layout();
-      say(t("deck.cancelled", { title: titleOf(g.id) }));
-      return;
-    }
-    if (!sameLayout(g.snapshot, items)) commit(false);
-    say(t("deck.dropped", { title: titleOf(g.id) }));
-  }
-  function nudge(dx, dy, resize) {
-    const id = grab.id;
-    items = resize ? resizeBy(items, id, dx, dy, m) : moveBy(items, id, dx, dy, m);
-    layout();
-    showGhost(itemById(id));
-    say(t(resize ? "deck.resized" : "deck.moved", position(id)));
-  }
-  function onKey(e) {
-    const handle = e.target.closest(".k-win__handle");
-    if (handle && handle.tagName === "BUTTON" && !stacked) {
-      const w = handle.closest(".k-win");
-      const id = w && w.dataset.kId;
-      const enter = e.key === "Enter" || e.key === " " || e.key === "Spacebar";
-      if (!grab && enter) { e.preventDefault(); startGrab(id, handle); return; }
-      if (grab && grab.id === id) {
-        const rtl = isRtl(container);
-        const map = { ArrowLeft: [rtl ? 1 : -1, 0], ArrowRight: [rtl ? -1 : 1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-        if (map[e.key]) { e.preventDefault(); nudge(map[e.key][0], map[e.key][1], e.shiftKey); return; }
-        if (enter) { e.preventDefault(); endGrab(true); return; }
-        if (e.key === "Escape") { e.preventDefault(); endGrab(false); return; }
-      }
-      return;
-    }
-    const body = e.target.classList && e.target.classList.contains("k-win__body") ? e.target : null;
-    if (body && o.clicks !== false && (e.key === "Enter" || e.key === " ")) {
-      e.preventDefault();
-      open(body.closest(".k-win"));
-    }
-  }
-  function onFocusOut(e) {
-    if (!grab || e.target !== grab.handle) return;
-    // moving a window in the page order can blur its title for a moment; only a real focus move drops it
-    setTimeout(() => { if (grab && document.activeElement !== grab.handle) endGrab(true); }, 0);
-  }
-
-  /* ---------- clicks: More, Open, the body opens the center ---------- */
-  function open(w) {
-    if (!w) return;
-    const id = w.dataset.kId;
-    fire(w, () => { if (o.onOpen) o.onOpen(id, w); });
-  }
-  function onClick(e) {
-    const w = e.target.closest(".k-win");
-    if (!w || w.parentElement !== container) return;
-    const more = e.target.closest("[data-k-more]");
-    if (more) {
-      const box = w.querySelector(".k-win__more");
-      if (box) {
-        box.hidden = !box.hidden;
-        more.setAttribute("aria-expanded", String(!box.hidden));
-      }
-      return;
-    }
-    if (e.target.closest("[data-k-open]")) { open(w); return; }
-    const body = e.target.closest(".k-win__body");
-    if (body && !e.target.closest("a, button, input, select, textarea, label, [data-k-no-open]")) open(w);
-  }
-
-  container.addEventListener("pointerdown", onDown);
-  container.addEventListener("pointermove", onMove);
-  container.addEventListener("pointerup", onUp);
-  container.addEventListener("pointercancel", onUp);
-  if (o.clicks !== false) container.addEventListener("click", onClick);
-  container.addEventListener("keydown", onKey);
-  container.addEventListener("focusout", onFocusOut);
-  const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (!drag) layout(); }) : null;
-  if (ro) ro.observe(container);
-  const onPrefs = () => layout();
-  document.addEventListener("k:prefs", onPrefs);
-
-  items = settle(items);
-  wire();
-  layout();
-
-  return {
-    /** The current layout (a copy). */
-    get layout() { return copyLayout(items); },
-    get stacked() { return stacked; },
-    /** Back to the default layout; forgets the saved one. */
-    reset() {
-      if (grab) endGrab(false);
-      items = settle(copyLayout(defaults));
-      clearLayout(storage, key);
-      layout();
-      say(t("deck.reset"));
-      if (o.onChange) o.onChange(copyLayout(items));
-      if (o.onReset) o.onReset(copyLayout(items));
-    },
-    /** Set a layout from code (it is auto-arranged and saved). */
-    setLayout(next) {
-      items = restoreLayout(next, defaults, m);
-      layout();
-      commit(true);
-    },
-    /** Re-measure (after windows were added or text size changed). */
-    refresh() { wire(); layout(); },
-    open(id) { open(winById(id)); },
-    destroy() {
-      container.removeEventListener("pointerdown", onDown);
-      container.removeEventListener("pointermove", onMove);
-      container.removeEventListener("pointerup", onUp);
-      container.removeEventListener("pointercancel", onUp);
-      container.removeEventListener("click", onClick);
-      container.removeEventListener("keydown", onKey);
-      container.removeEventListener("focusout", onFocusOut);
-      document.removeEventListener("k:prefs", onPrefs);
-      if (ro) ro.disconnect();
-      ghost.remove(); live.remove(); help.remove();
-      container.classList.remove("k-deck", "is-stacked");
-    }
-  };
-}
-return { createDeck };
-})();
-
-/* ---- src/js/notices.js ---- */
-__k["notices.js"] = (function () {
-// Toast (short notices) and captions (everything Kalmex says, written on screen).
-
-const { motionSettings } = __k["lights.js"];
-const { createMessages } = __k["i18n.js"];
-function framedBox(className, attrs) {
-  const box = document.createElement("div");
-  box.className = `k ${className}`;
-  for (const [k, v] of Object.entries(attrs)) box.setAttribute(k, v);
-  // a notice layer of the page (the toast, the captions): the kit's own frame over the page, there before anyone acts
-  // (the chat's browser test reads this mark, never the class)
-  box.setAttribute("data-k-overlay", "notice");
-  const inner = document.createElement("div");
-  inner.className = "k-in";
-  inner.setAttribute("data-k-overlay", "notice");
-  box.append(inner);
-  return { box, inner };
-}
-
-/**
- * A toast. Returns { show(text, ms), el }. It stands at the bottom of the screen, over the page; a screen whose words or
- * buttons are there gives it a place of its own: an empty element with data-k-notice-place. The newest place wins (an
- * open dialog brings one), and there the toast takes room of its own while it shows, so it lies over nothing.
- */
-function createToast({ parent = document.body, t = createMessages() } = {}) {
-  const { box, inner } = framedBox("k-toast", { role: "status", "aria-live": "polite", "aria-label": t("toast.region") });
-  parent.append(box);
-  let timer = 0;
-  return {
-    el: box,
-    show(text, ms) {
-      const place = [...document.querySelectorAll("[data-k-notice-place]")].at(-1) || parent;
-      if (box.parentNode !== place) place.append(box);
-      inner.textContent = text;
-      box.classList.add("is-on");
-      clearTimeout(timer);
-      timer = setTimeout(() => box.classList.remove("is-on"), ms || motionSettings().toastMs || 2300);
-    },
-    hide() { clearTimeout(timer); box.classList.remove("is-on"); },
-    destroy() { clearTimeout(timer); box.remove(); }
-  };
-}
-
-/**
- * Captions for everything Kalmex says. say(text) shows the words on screen (and reads them to
- * screen readers unless live is false, for when the voice is already audible).
- */
-function createCaptions({ parent = document.body, t = createMessages(), live = true, keep = 2 } = {}) {
-  const { box, inner } = framedBox("k-captions", { role: "log", "aria-live": live ? "polite" : "off", "aria-label": t("captions.region") });
-  const who = document.createElement("span");
-  who.className = "k-label";
-  who.textContent = t("captions.speaker");
-  inner.append(who);
-  parent.append(box);
-  let timer = 0;
-  return {
-    el: box,
-    say(text, { speaker, ms } = {}) {
-      if (speaker) who.textContent = speaker;
-      const line = document.createElement("p");
-      line.className = "k-captions__line";
-      line.textContent = text;
-      inner.append(line);
-      const lines = inner.querySelectorAll(".k-captions__line");
-      for (let i = 0; i < lines.length - keep; i++) lines[i].remove();
-      box.classList.add("is-on");
-      clearTimeout(timer);
-      const dwell = ms || Math.max(motionSettings().captionMs || 6000, text.split(/\s+/).length * 420);
-      timer = setTimeout(() => box.classList.remove("is-on"), dwell);
-    },
-    clear() { clearTimeout(timer); box.classList.remove("is-on"); inner.querySelectorAll(".k-captions__line").forEach((n) => n.remove()); },
-    destroy() { clearTimeout(timer); box.remove(); }
-  };
-}
-return { createToast, createCaptions };
-})();
-
-/* ---- src/js/spark.js ---- */
-__k["spark.js"] = (function () {
-// The small trend line inside a window (the reference Money window). Colors come from tokens.css.
-
-const { readColor } = __k["settings.js"];
-/** Value range with a little room above and below (matches the reference: 31..48.2 -> 30..49). */
-function sparkRange(values) {
-  const lo = Math.min(...values), hi = Math.max(...values);
-  const span = hi - lo || 1;
-  return { lo: lo - span * 0.06, hi: hi + span * 0.05 };
-}
-
-/** Pixel points for the line inside a box w x h (the reference's 2px start, 8px end and 3px top room). */
-function sparkPoints(values, w, h, range = sparkRange(values)) {
-  const ih = h - 6;
-  const n = values.length;
-  return values.map((v, i) => [
-    (n > 1 ? i / (n - 1) : 0) * (w - 8) + 2,
-    3 + ih - ((v - range.lo) / (range.hi - range.lo)) * ih
-  ]);
-}
-
-/** Draw the trend line on a canvas (sized to its box, sharp on high-density screens). */
-function drawSpark(canvas, values, { range } = {}) {
-  const r = canvas.getBoundingClientRect();
-  if (!r.width || !values || values.length < 2) return false;
-  const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
-  canvas.width = Math.round(r.width * dpr);
-  canvas.height = Math.round(r.height * dpr);
-  const c = canvas.getContext("2d");
-  if (!c) return false;
-  c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const pts = sparkPoints(values, r.width, r.height, range || sparkRange(values));
-  const g = c.createLinearGradient(0, 0, r.width, 0);
-  g.addColorStop(0, readColor(canvas, "--k-cyan-deep"));
-  g.addColorStop(0.7, readColor(canvas, "--k-cyan"));
-  g.addColorStop(1, readColor(canvas, "--k-spark-end"));
-  c.shadowColor = readColor(canvas, "--k-spark-shadow");
-  c.shadowBlur = 8;
-  c.beginPath();
-  pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
-  c.strokeStyle = g;
-  c.lineWidth = 1.4;
-  c.stroke();
-  const [ex, ey] = pts[pts.length - 1];
-  c.beginPath();
-  c.arc(ex, ey, 2.6, 0, Math.PI * 2);
-  c.fillStyle = readColor(canvas, "--k-white");
-  c.fill();
-  return true;
-}
-
-/** Keep a trend line drawn as its box changes size. Returns a stop function. */
-function watchSpark(canvas, values, opts) {
-  const draw = () => drawSpark(canvas, values, opts);
-  draw();
-  if (typeof ResizeObserver !== "function") return () => {};
-  const ro = new ResizeObserver(draw);
-  ro.observe(canvas);
-  const onPrefs = () => draw();
-  document.addEventListener("k:prefs", onPrefs);
-  return () => { ro.disconnect(); document.removeEventListener("k:prefs", onPrefs); };
-}
-return { sparkRange, sparkPoints, drawSpark, watchSpark };
+return { ICON_BODY, ICON_ARROWS, iconClass };
 })();
 
 /* ---- src/js/marks.js ---- */
 __k["marks.js"] = (function () {
-// Provider marks: the small sign next to a company's or a service's name in a list (AI keys, Connections,
-// AI models). One entry per provider key; a new service adds one line. Each mark is decorative (the name is
-// always written next to it, and screen readers read only the name).
+// Provider marks: the small sign next to a service's name in a list (Connections). Each mark is decorative: the name is
+// always written next to it, and screen readers read only the name.
 //
-// A mark is the brand's own logo (svg: path data on a 24 x 24 grid), a kit icon for a service that is not a
-// company (a phone line), or a neutral letter tile for a brand without a usable logo and for any unknown key.
-// The brands' own drawings, monochrome (simple-icons 16.35.0, CC0; the trademarks stay with their owners;
-// sources in ../../LOGOS.md). Generated from src/logos/*.svg (the test keeps them equal); drawn in the kit's
-// text colour on the mark's tile, never stretched, always next to the name.
-const LOGO = Object.freeze({
-  anthropic: '<path d="M17.3041 3.541h-3.6718l6.696 16.918H24Zm-10.6082 0L0 20.459h3.7442l1.3693-3.5527h7.0052l1.3693 3.5528h3.7442L10.5363 3.5409Zm-.3712 10.2232 2.2914-5.9456 2.2914 5.9456Z"/>',
-  facebook: '<path d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z"/>',
+// The brands' own drawings, monochrome (simple-icons 16.35.0, CC0; the trademarks stay with their owners; sources in
+// ../../LOGOS.md), path data on a 24 x 24 grid. The test keeps them equal to src/logos/*.svg. They are drawn in the kit's
+// text colour on the mark's tile, never stretched. A service without a logo here gets a tile with its first letter.
+const LOGOS = Object.freeze({
   gmail: '<path d="M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.91 1.528-1.145C21.69 2.28 24 3.434 24 5.457z"/>',
   google: '<path d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"/>',
   googlecalendar: '<path d="M18.316 5.684H24v12.632h-5.684V5.684zM5.684 24h12.632v-5.684H5.684V24zM18.316 5.684V0H1.895A1.894 1.894 0 0 0 0 1.895v16.421h5.684V5.684h12.632zm-7.207 6.25v-.065c.272-.144.5-.349.687-.617s.279-.595.279-.982c0-.379-.099-.72-.3-1.025a2.05 2.05 0 0 0-.832-.714 2.703 2.703 0 0 0-1.197-.257c-.6 0-1.094.156-1.481.467-.386.311-.65.671-.793 1.078l1.085.452c.086-.249.224-.461.413-.633.189-.172.445-.257.767-.257.33 0 .602.088.816.264a.86.86 0 0 1 .322.703c0 .33-.12.589-.36.778-.24.19-.535.284-.886.284h-.567v1.085h.633c.407 0 .748.109 1.02.327.272.218.407.499.407.843 0 .336-.129.614-.387.832s-.565.327-.924.327c-.351 0-.651-.103-.897-.311-.248-.208-.422-.502-.521-.881l-1.096.452c.178.616.505 1.082.977 1.401.472.319.984.478 1.538.477a2.84 2.84 0 0 0 1.293-.291c.382-.193.684-.458.902-.794.218-.336.327-.72.327-1.149 0-.429-.115-.797-.344-1.105a2.067 2.067 0 0 0-.881-.689zm2.093-1.931l.602.913L15 10.045v5.744h1.187V8.446h-.827l-2.158 1.557zM22.105 0h-3.289v5.184H24V1.895A1.894 1.894 0 0 0 22.105 0zm-3.289 23.5l4.684-4.684h-4.684V23.5zM0 22.105C0 23.152.848 24 1.895 24h3.289v-5.184H0v3.289z"/>',
-  googlegemini: '<path d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"/>',
-  instagram: '<path d="M7.0301.084c-1.2768.0602-2.1487.264-2.911.5634-.7888.3075-1.4575.72-2.1228 1.3877-.6652.6677-1.075 1.3368-1.3802 2.127-.2954.7638-.4956 1.6365-.552 2.914-.0564 1.2775-.0689 1.6882-.0626 4.947.0062 3.2586.0206 3.6671.0825 4.9473.061 1.2765.264 2.1482.5635 2.9107.308.7889.72 1.4573 1.388 2.1228.6679.6655 1.3365 1.0743 2.1285 1.38.7632.295 1.6361.4961 2.9134.552 1.2773.056 1.6884.069 4.9462.0627 3.2578-.0062 3.668-.0207 4.9478-.0814 1.28-.0607 2.147-.2652 2.9098-.5633.7889-.3086 1.4578-.72 2.1228-1.3881.665-.6682 1.0745-1.3378 1.3795-2.1284.2957-.7632.4966-1.636.552-2.9124.056-1.2809.0692-1.6898.063-4.948-.0063-3.2583-.021-3.6668-.0817-4.9465-.0607-1.2797-.264-2.1487-.5633-2.9117-.3084-.7889-.72-1.4568-1.3876-2.1228C21.2982 1.33 20.628.9208 19.8378.6165 19.074.321 18.2017.1197 16.9244.0645 15.6471.0093 15.236-.005 11.977.0014 8.718.0076 8.31.0215 7.0301.0839m.1402 21.6932c-1.17-.0509-1.8053-.2453-2.2287-.408-.5606-.216-.96-.4771-1.3819-.895-.422-.4178-.6811-.8186-.9-1.378-.1644-.4234-.3624-1.058-.4171-2.228-.0595-1.2645-.072-1.6442-.079-4.848-.007-3.2037.0053-3.583.0607-4.848.05-1.169.2456-1.805.408-2.2282.216-.5613.4762-.96.895-1.3816.4188-.4217.8184-.6814 1.3783-.9003.423-.1651 1.0575-.3614 2.227-.4171 1.2655-.06 1.6447-.072 4.848-.079 3.2033-.007 3.5835.005 4.8495.0608 1.169.0508 1.8053.2445 2.228.408.5608.216.96.4754 1.3816.895.4217.4194.6816.8176.9005 1.3787.1653.4217.3617 1.056.4169 2.2263.0602 1.2655.0739 1.645.0796 4.848.0058 3.203-.0055 3.5834-.061 4.848-.051 1.17-.245 1.8055-.408 2.2294-.216.5604-.4763.96-.8954 1.3814-.419.4215-.8181.6811-1.3783.9-.4224.1649-1.0577.3617-2.2262.4174-1.2656.0595-1.6448.072-4.8493.079-3.2045.007-3.5825-.006-4.848-.0608M16.953 5.5864A1.44 1.44 0 1 0 18.39 4.144a1.44 1.44 0 0 0-1.437 1.4424M5.8385 12.012c.0067 3.4032 2.7706 6.1557 6.173 6.1493 3.4026-.0065 6.157-2.7701 6.1506-6.1733-.0065-3.4032-2.771-6.1565-6.174-6.1498-3.403.0067-6.156 2.771-6.1496 6.1738M8 12.0077a4 4 0 1 1 4.008 3.9921A3.9996 3.9996 0 0 1 8 12.0077"/>',
 });
 
-const PROVIDER_MARKS = Object.freeze({
-  anthropic: { svg: LOGO.anthropic },
-  openai: { letter: "O" },              // not in simple-icons (removed at the brand's request): a letter tile
-  google: { svg: LOGO.google },         // Google as a service (Gmail and Calendar)
-  googleai: { svg: LOGO.googlegemini }, // Google's AI (Gemini): AI keys and AI models
-  gmail: { svg: LOGO.gmail },
-  googlecalendar: { svg: LOGO.googlecalendar },
-  mistral: { letter: "M" },
-  local: { icon: "models" },
-  linkedin: { letter: "in" },           // not in simple-icons (removed at the brand's request): a letter tile
-  facebook: { svg: LOGO.facebook },
-  instagram: { svg: LOGO.instagram },
-  phone: { icon: "phone" }
-});
-
-/** The mark of a provider key: its entry, or a letter tile from the key's first letter (never empty: an entry
- *  without a drawing, an icon or a letter also falls back to the tile). */
+/** The mark of a provider key: { svg } or { letter }, never empty. */
 function providerMark(key) {
   const k = String(key || "").toLowerCase();
-  const m = PROVIDER_MARKS[k];
-  if (m && (m.svg || m.icon || m.letter)) return m;
+  if (LOGOS[k]) return { svg: LOGOS[k] };
   return { letter: (k.replace(/[^a-z0-9]/g, "")[0] || "?").toUpperCase() };
 }
-return { PROVIDER_MARKS, providerMark };
-})();
-
-/* ---- src/js/perf.js ---- */
-__k["perf.js"] = (function () {
-// Frame-rate measurement, used by the speed check (at least 50 frames a second while scrolling with
-// the live background running). Pure summary math plus a small browser runner.
-
-/** Summarize frame intervals (ms). */
-function summarizeFrames(intervals) {
-  const n = intervals.length;
-  if (!n) return { frames: 0, fps: 0, avgMs: 0, p95Ms: 0, worstMs: 0, slowFrames: 0 };
-  const total = intervals.reduce((a, b) => a + b, 0);
-  const sorted = [...intervals].sort((a, b) => a - b);
-  const p95 = sorted[Math.min(n - 1, Math.floor(n * 0.95))];
-  return {
-    frames: n,
-    fps: Math.round((1000 * n / total) * 10) / 10,
-    avgMs: Math.round((total / n) * 100) / 100,
-    p95Ms: Math.round(p95 * 100) / 100,
-    worstMs: Math.round(sorted[n - 1] * 100) / 100,
-    slowFrames: intervals.filter((x) => x > 1000 / 50).length
-  };
-}
-
-/**
- * Measure frames for duration ms. If scroll is true the page scrolls down and up while measuring;
- * scrollTargets (elements) are scrolled too. Resolves with summarizeFrames(...).
- */
-function measureFrames({ duration = 4000, scroll = true, scrollTargets = [] } = {}) {
-  return new Promise((resolve) => {
-    const intervals = [];
-    let start = 0, prev = 0;
-    const maxY = Math.max(0, document.documentElement.scrollHeight - innerHeight);
-    const step = (t) => {
-      if (!start) { start = prev = t; requestAnimationFrame(step); return; }
-      intervals.push(t - prev);
-      prev = t;
-      const k = (t - start) / duration;
-      if (scroll) {
-        const wave = 0.5 - 0.5 * Math.cos(k * Math.PI * 2);
-        scrollTo(0, Math.round(maxY * wave));
-        for (const el of scrollTargets) el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) * wave);
-      }
-      if (t - start < duration) requestAnimationFrame(step);
-      else resolve(summarizeFrames(intervals));
-    };
-    requestAnimationFrame(step);
-  });
-}
-return { summarizeFrames, measureFrames };
+return { LOGOS, providerMark };
 })();
 
 /* ---- src/js/index.js ---- */
@@ -2650,81 +1346,46 @@ __k["index.js"] = (function () {
 
 
 
-
-
-
-
-
-
-const { defaultStorage } = __k["store.js"];
-const { loadPrefs, savePrefs, normalizePrefs, applyPrefs, watchDevice } = __k["prefs.js"];
+const { applyPrefs, watchDevice } = __k["prefs.js"];
 const { watchFrames, refreshFrames, stopWatching } = __k["frame.js"];
 const { readMotion, startLights, stopLights } = __k["lights.js"];
-const { createWaves } = __k["background.js"];
-const KIT_VERSION = "0.1.0";
-
 /**
- * Start the kit on a page: applies the person's accessibility settings, frames every ".k" part (now
- * and later), runs the travelling lights and, when a canvas is given, the wave background.
- * options: { person, storage, background: canvas element | null, prefs: overrides, waves: options }
- * Returns { prefs, setPrefs(patch), refresh(), waves, destroy() }.
+ * Start the kit on a page: applies the language and the device's settings, frames every ".k" part (now and later) and
+ * runs the travelling lights. Returns the way to stop it.
  */
-function mountKit(options = {}) {
-  const doc = options.document || document;
-  const storage = options.storage || defaultStorage();
-  const person = options.person || "anon";
-  let prefs = normalizePrefs({ ...loadPrefs(storage, person), ...(options.prefs || {}) });
-
+function mountKit(lang = "en") {
+  const doc = document;
+  const apply = () => applyPrefs(lang);
   const onPrefs = () => {
     readMotion();
     refreshFrames();
     startLights();
   };
-  doc.addEventListener("k:prefs", onPrefs);
   const visibility = () => {
     doc.documentElement.toggleAttribute('data-k-hidden', doc.hidden);
     if (doc.hidden) stopLights(); else startLights();
   };
+  doc.addEventListener("k:prefs", onPrefs);
   doc.addEventListener('visibilitychange', visibility);
-  applyPrefs(prefs, { root: doc.documentElement });
+  apply();
   watchFrames(doc);
   startLights();
-  const unwatchDevice = watchDevice(() => applyPrefs(prefs, { root: doc.documentElement }));
+  const unwatchDevice = watchDevice(apply);
   if (doc.fonts && doc.fonts.ready) doc.fonts.ready.then(() => refreshFrames());
-
-  const canvas = options.background || null;
-  const waves = canvas ? createWaves(canvas, options.waves || {}) : null;
-
-  if (options.checkMainAction !== false) {
-    queueMicrotask(() => {
-      const mains = [...doc.querySelectorAll(".k-btn--main")].filter((b) => b.offsetParent !== null);
-      if (mains.length > 1) console.warn(`Kalmex kit: ${mains.length} main (gold) actions on this screen; the rule is one.`);
-    });
-  }
-
-  return {
-    get prefs() { return { ...prefs }; },
-    /** Change the person's settings (saved per person) and apply them everywhere. */
-    setPrefs(patch) {
-      prefs = normalizePrefs({ ...prefs, ...patch });
-      savePrefs(storage, person, prefs);
-      return applyPrefs(prefs, { root: doc.documentElement });
-    },
-    /** Re-read every kit setting after tokens.css values changed while the page is open. */
-    refresh() { return applyPrefs(prefs, { root: doc.documentElement }); },
-    waves,
-    destroy() {
-      doc.removeEventListener("k:prefs", onPrefs);
-      doc.removeEventListener('visibilitychange', visibility);
-      doc.documentElement.removeAttribute('data-k-hidden');
-      unwatchDevice();
-      stopLights();
-      stopWatching();
-      if (waves) waves.destroy();
-    }
+  queueMicrotask(() => {
+    const mains = [...doc.querySelectorAll(".k-btn--main")].filter((b) => b.offsetParent !== null);
+    if (mains.length > 1) console.warn(`Kalmex kit: ${mains.length} main (gold) actions on this screen; the rule is one.`);
+  });
+  return () => {
+    doc.removeEventListener("k:prefs", onPrefs);
+    doc.removeEventListener('visibilitychange', visibility);
+    doc.documentElement.removeAttribute('data-k-hidden');
+    unwatchDevice();
+    stopLights();
+    stopWatching();
   };
 }
-return Object.assign({}, __k["geometry.js"], __k["settings.js"], __k["grid.js"], __k["store.js"], __k["i18n.js"], __k["prefs.js"], __k["frame.js"], __k["lights.js"], __k["parts.js"], __k["deck.js"], __k["notices.js"], __k["spark.js"], __k["background.js"], __k["icons.js"], __k["marks.js"], __k["perf.js"], { KIT_VERSION, mountKit });
+return Object.assign({}, __k["geometry.js"], __k["settings.js"], __k["i18n.js"], __k["prefs.js"], __k["frame.js"], __k["lights.js"], __k["notices.js"], __k["background.js"], __k["icons.js"], __k["marks.js"], { mountKit });
 })();
 global.KalmexUI = __k["index.js"];
 })(typeof window !== "undefined" ? window : globalThis);

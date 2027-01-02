@@ -4,7 +4,6 @@
 **/__pycache__
 **/.env*
 .cache
-docs/evidence
 **/dist
 .self-host
 backups

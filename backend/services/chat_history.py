@@ -25,17 +25,14 @@ PAGE_TURNS = 25                 # one page: up to 25 turns = up to 50 messages
 MAX_PAGE_TURNS = 100
 THREAD_PAGE = 20
 RESULT_PAGE = 20
-STALE_SECONDS = 240             # a reply still "working" after this long has stopped (as kalmex_chat_begin)
+STALE_SECONDS = 240             # a reply still "working" after this long has stopped
 TURN_FIELDS = 'id,author_id,message,reply,status,metrics,created_at,started_at,retried_by,partial_reply,partial_at'
-THREAD_FIELDS = 'id,kind,title,title_custom,summary,summary_status,started_at,last_message_at,closed_at,author_id,shared_at,shared_by,title_source_turn_id'
+THREAD_FIELDS = 'id,kind,title,title_custom,started_at,last_message_at,author_id,shared_at,shared_by,title_source_turn_id'
 # a list shows no cost: the one cost a saved result shows is read when it is opened
 RESULT_LIST_FIELDS = ('id,conversation_id,job_id,kind,title,model,provider,completed_at,'
                       'author_id,shared_at,details')
-RESULT_FIELDS = ('id,conversation_id,job_id,work_id,work_revision,kind,title,answer,details,inputs,model,provider,'
+RESULT_FIELDS = ('id,conversation_id,job_id,kind,title,answer,details,inputs,model,provider,'
                  'usage,cost_usd,cost_basis,ledger_table,ledger_ref,completed_at,created_at,author_id,shared_at,shared_by')
-
-# Turns this backend process is answering right now.
-_answering: set[str] = set()
 
 
 class NotFound(ValueError):
@@ -50,19 +47,6 @@ def clean_id(value) -> str:
 
 
 # ------------------------------------------------------------------ turns this process is answering
-
-def answering(turn_id: str):
-    """Context manager: this process is writing the reply of this turn."""
-    from contextlib import contextmanager
-
-    @contextmanager
-    def mark():
-        _answering.add(str(turn_id))
-        try:
-            yield
-        finally:
-            _answering.discard(str(turn_id))
-    return mark()
 
 
 # ------------------------------------------------------------------ cursors
@@ -90,8 +74,6 @@ def _stamp(value) -> datetime:
 
 # ------------------------------------------------------------------ messages
 
-METER_FIELDS = ('used_tokens', 'budget_tokens', 'window_tokens', 'percent', 'turns', 'turns_summarized', 'summarized_at',
-                'summarizing')
 WAITING_STALE_SECONDS = 15 * 60     # as the database closes a message left waiting (kalmex_chat_begin_queued)
 
 
@@ -104,9 +86,6 @@ def turn_state(turn: dict, now: float | None = None) -> str:
     status = turn.get('status')
     if status in ('done', 'failed'):
         return status
-    tid = str(turn.get('id'))
-    if tid in _answering:
-        return 'working'
     now = time.time() if now is None else now
     if status == 'waiting':
         # A message sent while the reply before it was still being written; it starts by itself
@@ -155,9 +134,6 @@ def messages_of(turn: dict, me: str | None, writable: bool, now: float | None = 
             'model_calls': metrics.get('model_calls'), 'path': metrics.get('path'),
             # only the two records the reply details read: the rest of the row's figures stay on the server
             'metrics': {k: metrics[k] for k in ('routing', 'stages') if metrics.get(k)},
-            # the chat's meter: how full the conversation was at this reply, when it was summarized
-            **({'context': {k: metrics['context'].get(k) for k in METER_FIELDS}}
-               if isinstance(metrics.get('context'), dict) else {}),
         })
     elif state == 'failed':
         out.append({
@@ -197,7 +173,7 @@ def stored_message_count(client, workspace: str, cid: str) -> int:
 
 # ------------------------------------------------------------------ threads
 
-TITLE_CUT = 90      # the database names a chat after its first message, cut at this many letters (20261024140000)
+TITLE_CUT = 90      # the database names a chat after its first message, cut at this many letters
 
 
 def shown_title(title, custom: bool = False, *, first_message: str | None = None) -> str:
@@ -251,7 +227,6 @@ def _thread(row: dict, me: str | None, first_message=None) -> dict:
         'id': row['id'], 'title': shown_title(row.get('title'), bool(row.get('title_custom')), first_message=first_message) or 'New chat', 'kind': row.get('kind'),
         'title_custom': bool(row.get('title_custom')),
         'started_at': row.get('started_at'), 'last_message_at': row.get('last_message_at'),
-        'closed_at': row.get('closed_at'), 'summary': row.get('summary') or '',
         'author_id': row.get('author_id'), 'mine': mine,
         'shared': row.get('shared_at') is not None, 'shared_at': row.get('shared_at'),
         'can_write': mine,
@@ -326,7 +301,7 @@ def thread(client, workspace: str, me: str | None, cid: str, *, compact=False) -
 
 def _runtime_head(client, workspace, me, row):
     # The runtime draws the transcript from events. Only legacy chat detection
-    # needs a turn, never its words, a total, the results or a continuity note.
+    # needs a turn, never its words, a total or the results.
     cid = str(row['id'])
     turns = (client.table('kalmex_chat_turns').select('id').eq('user_id', workspace)
              .eq('conversation_id', cid).limit(1).execute().data)
@@ -336,8 +311,6 @@ def _runtime_head(client, workspace, me, row):
 
 
 def _with_context(client, workspace, cid, head):
-    from services.brain.chat_context import read
-
     try:
         head['open_items'] = client.rpc('kalmex_open_item_rows', {
             'p_user': workspace, 'p_chat': cid,
@@ -347,18 +320,14 @@ def _with_context(client, workspace, cid, head):
         pass
     head['marks'] = (client.table('kalmex_turn_marks').select('turn_id,role,kind,fact_id,label,at')
                      .eq('user_id', workspace).eq('conversation_id', cid).order('at').execute().data or [])
-    context = read(client, workspace, cid)
-    head['context'] = {key: value for key, value in context.items() if key not in ('figures', 'source_requests')}
+    head['context'] = client.rpc('kalmex_chat_context', {'p_user': workspace, 'p_chat': cid}).execute().data or {}
     return head
 
 
 def _thread_head(client, workspace: str, me: str | None, row: dict, message_count: int) -> dict:
     cid = str(row['id'])
-    session = client.table('kalmex_chat_sessions').select('id,note,created_at').eq('user_id', workspace) \
-        .eq('id', cid).limit(1).execute().data or []
     head = _thread(row, me, _title_source(client, workspace, row))
-    head.update(continuity_note=(session[0]['note'] if session else ''),
-                message_count=message_count,
+    head.update(message_count=message_count,
                 results=list_results(client, workspace, me, conversation=cid, limit=10)['results'])
     return head
 
@@ -452,15 +421,6 @@ def _result(client, workspace: str, row: dict, me: str | None, full: bool) -> di
     out = {k: row.get(k) for k in row if k not in ('cost_usd', 'cost_basis')}
     out.update(mine=mine, shared=row.get('shared_at') is not None, can_share=mine)
     out.update(_cost_of(client, workspace, row) if full else {})
-    inputs = out.get('inputs') or {}
-    brief = dict(inputs.get('brief') or {})
-    if full and 'search_proof' in brief:
-        from services.brain.search_proof import shared
-        evidence = brief.pop('search_proof')
-        out['search_proof'] = shared(evidence)
-        if mine and not out['shared'] and any(r.get('private') for r in evidence):
-            out['search_proof'].append({'private': True})
-        out['inputs'] = {**inputs, 'brief': brief}
     if not full:
         details = row.get('details') or {}
         out['details'] = {k: details.get(k) for k in ('format', 'specialist', 'checked', 'sources_read',

@@ -1,5 +1,5 @@
-"""An own model picked where nothing else can answer is switched on at once (a stranger's walk through a fresh installation, 27 Dec 2026: they
-chose their model in the first setup, and their first message was told that Kalmex has no AI key)."""
+"""An own model picked where nothing else can answer is switched on at once (on a fresh
+installation somebody chose their model in the first setup, and their first message was told that Kalmex has no AI key)."""
 import pytest
 
 from routers import ai_models

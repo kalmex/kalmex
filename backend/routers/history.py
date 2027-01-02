@@ -88,13 +88,6 @@ async def messages(cid: UUID, before: str | None = Query(None, max_length=200),
     return await _run(history.messages_page, get_supabase(), ws, me, str(cid), before=before, limit=limit)
 
 
-@router.get('/threads/{cid}/results')
-async def thread_results(cid: UUID, offset: int = Query(0, ge=0, le=100000),
-                         who: Principal = Depends(current_principal)):
-    ws, me = _who(who)
-    return await _run(history.list_results, get_supabase(), ws, me, conversation=str(cid), offset=offset)
-
-
 @router.post('/threads/{cid}/share')
 async def share_thread(cid: UUID, value: Share, who: Principal = Depends(current_principal)):
     ws, _ = _who(who)

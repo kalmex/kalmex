@@ -5,10 +5,9 @@
 // the
 // answer says from which side it reads; each paragraph finds its own side, the lists stand where the answer does
 // (kit.css).
-import { useTranslation } from 'react-i18next'
 import { SourceNames, Markdown, fromRight } from '../../../lib/kit.js'
 import { ListBody, TableBody } from '../../chat/cards/CardParts.jsx'
-import { replyBlocks, withoutTypedFigures } from '../answerBlocks.js'
+import { replyBlocks } from '../answerBlocks.js'
 
 export const TEXT_STYLE = { fontSize: 'var(--k-exchange-size)', lineHeight: '1.75', fontFamily: "'Inter', sans-serif", fontWeight: 400,
   color: 'var(--k-exchange-text)', userSelect: 'text', cursor: 'text' }
@@ -30,8 +29,6 @@ export function OneLine({ children, end = null }) {
 /** The words of a reply as its blocks; `writing`: the caret after the last words while they are written. While words
  *  are written they stay one text block (a table half written is not drawn as a table yet). */
 export function KalmexWords({ text, testid, writing = false }) {
-  const { t } = useTranslation()
-  text = withoutTypedFigures(text, t('hud.chat2.figureMissing'))
   const blocks = writing ? [{ type: 'answer', text: String(text || '') }] : replyBlocks(text)
   const dir = fromRight(text) ? 'rtl' : 'ltr'
   const lastText = blocks.map(b => b.type).lastIndexOf('answer')

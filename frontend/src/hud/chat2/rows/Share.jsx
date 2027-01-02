@@ -6,7 +6,7 @@
 import { useContext, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Popover, useKalmex } from '@kalmex/ui/react'
-import { Button, IconButton, Hint, Menu, MenuItem, Stack } from '../../../lib/kit.js'
+import { IconButton, Hint, Menu, MenuItem, Stack } from '../../../lib/kit.js'
 import { createHistoryApi } from '../../../lib/historyApi.js'
 import { refusal } from '../../../shell/backend/refusal.js'
 import { toastRefusal } from '../../../shell/ui/refusal.jsx'

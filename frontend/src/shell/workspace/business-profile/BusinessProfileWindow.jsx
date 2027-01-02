@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { DoneLight, WordList, NumberField, Data, Actions, Button, Choice, Cluster, Field, FormRow, IconButton, KeyValue, Menu, MenuFold, MenuItem, Note, SectionHead, Stack, Window, WindowFoot, QuietButton, Segments, Segment } from '@kalmex/ui/react'
+import { DoneLight, WordList, NumberField, Data, Actions, Button, Choice, Cluster, Field, FormRow, IconButton, KeyValue, Menu, MenuFold, MenuItem, Note, SectionHead, Stack, Window, QuietButton, Segments, Segment } from '@kalmex/ui/react'
 import { useWorkspace } from '../WorkspaceProvider.jsx'
 import { currencyRows } from '../currencyRows.js'
 import { Problems } from '../../ui/pieces.jsx'
@@ -48,8 +48,7 @@ function ProfileFields({ schema, path, value, onChange, editable, issues = [], c
   const optionsOf = (values, format = optionLabel) => values.map((item) => ({ value: String(item), label: format(item) }))
   const choice = (title, selected, options, choose) => (
     <Choice label={title} value={selected === null || selected === undefined ? '' : String(selected)} options={options}
-      empty={t('businessProfile.none')} searchLabel={t('businessProfile.search')} noMatch={t('ws.settings.noMatch')}
-      more={(count) => t('ws.settings.more', { count })} onChange={choose} />
+      empty={t('businessProfile.none')} searchLabel={t('businessProfile.search')} noMatch={t('ws.settings.noMatch')} onChange={choose} />
   )
   const issue = issues.find(i => i.group + '.' + i.field === path)
   const row = (control, action) => <FormRow label={label} data-profile-field={path} action={action} data-invalid={issue ? '' : undefined}
@@ -89,7 +88,7 @@ function ProfileFields({ schema, path, value, onChange, editable, issues = [], c
       <Stack>
         {items.map((item, index) => {
           const title = item.name || t('businessProfile.entry', { count: index + 1 })
-          const removeItem = editable ? <IconButton icon="trash" vanish={false} label={t('businessProfile.removeItem', { item: title })} onClick={() => remove(index)} /> : null
+          const removeItem = editable ? <IconButton icon="trash" label={t('businessProfile.removeItem', { item: title })} onClick={() => remove(index)} /> : null
           return (
             <Stack key={index} data-entry="">
               <SectionHead title={item.name ? <Data of="business">{item.name}</Data> : title} action={removeItem} />
@@ -129,24 +128,6 @@ function ProfileFields({ schema, path, value, onChange, editable, issues = [], c
   }
   return row(<Field label={label} value={value ?? ''} aria-invalid={!!issue} minLength={schema.min} maxLength={path === 'services.name' ? undefined : schema.max}
     onChange={(e) => onChange(e.target.value)} />)
-}
-
-function ProfileSuggestion({ suggestion, schema, editable, disabled, onDecide }) {
-  const { t } = useTranslation()
-  const [group, field] = suggestion.field.split('.')
-  const spec = field ? schema[group].fields[field] : schema[group]
-  const label = t(field ? `businessProfile.field.${suggestion.field}` : `businessProfile.group.${group}`)
-  return (
-    <Stack>
-      <SectionHead title={t('businessProfile.suggests', { field: label })} note={suggestion.source_note ? <Data of="business">{suggestion.source_note}</Data> : null} />
-      {hasValue(suggestion.value)
-        ? <ProfileFields schema={spec} path={suggestion.field} value={suggestion.value} editable={false} />
-        : <Note>{t('businessProfile.suggestClear')}</Note>}
-      {editable ? <WindowFoot plain away={<QuietButton disabled={disabled} onClick={() => onDecide(suggestion.id, false)}>{t('businessProfile.dismiss')}</QuietButton>}>
-   <Button variant="main" disabled={disabled} onClick={() => onDecide(suggestion.id, true)}>{t('businessProfile.accept')}</Button>
- </WindowFoot> : null}
-    </Stack>
-  )
 }
 
 function changes(schema, saved, draft) {
@@ -197,7 +178,6 @@ export function BusinessProfileWindow({ onBack, onClose, group: asked }) {
   const { backend } = useWorkspace()
   const [view, setView] = useState(null)
   const [draft, setDraft] = useState(null)
-  const [suggestions, setSuggestions] = useState([])
   const [groupsOpen, setGroupsOpen] = usePlaceState('open', asked ? { [asked]: true } : {})
   const [found, setFound] = usePlaceState('found', false)      // the asked group was shown once: Back leaves the scroll alone
   const loaded = !!view
@@ -229,15 +209,14 @@ export function BusinessProfileWindow({ onBack, onClose, group: asked }) {
   const [reload, setReload] = useState(0)
   useEffect(() => {
     let active = true
-    Promise.all([backend.json(PATH), backend.json(`${PATH}/suggestions`)])
-      .then(([next, list]) => {
+    backend.json(PATH)
+      .then((next) => {
         if (!active) return
         // words typed before the window was built again stand on the version they were typed over, so a save over
         // someone else's change is refused as always
         const before = next.can_change && typed.before
         setView(before ? { ...before.view, can_change: true } : next)
         setDraft(before ? before.draft : positioned(next.profile))
-        setSuggestions(list.suggestions)
         setProblem(null)
       })
       .catch((e) => { if (active) setProblem(refusalOf(t, e, 'businessProfile.loadError')) })
@@ -275,7 +254,6 @@ export function BusinessProfileWindow({ onBack, onClose, group: asked }) {
       setView(next)
       setFormRevision(n => n + 1)
       setDraft(updated)
-      if (next.decision) setSuggestions(current => current.filter(item => item.id !== next.decision.id))
       setSaved(!next.refused)
       return !errors.length
     } catch (e) {
@@ -316,10 +294,6 @@ export function BusinessProfileWindow({ onBack, onClose, group: asked }) {
   const words = useMemo(() => view && { view, draft }, [view, draft])
   const exit = useFormExit(dirty, busy, save, onClose, onBack, { draft: typed, words })
 
-  function decide(id, accept) {
-    store(() => backend.json(`${PATH}/suggestions/${encodeURIComponent(id)}`, send('POST', { accept })), (e) => refusalOf(t, e, 'businessProfile.decisionError'))
-  }
-
   const title = t('businessProfile.title')
   return (
     <Window id="business-profile" title={title} onBack={exit.back} onClose={exit.close} data-testid="business-profile">
@@ -338,17 +312,13 @@ export function BusinessProfileWindow({ onBack, onClose, group: asked }) {
               {t('businessProfile.group.customers')}
             </MenuItem>
             {Object.entries(view.schema).map(([group, spec]) => {
-              const pending = suggestions.filter((item) => item.field.split('.')[0] === group)
               const showPrompt = spec.type === 'object' && !hasValue(draft[group]) &&
                 (view.can_change || !Object.values(spec.fields).some(field => field.type === 'array'))
               return (
                 <MenuFold key={group} id={`profile-${group}`} title={t(group === 'customers' ? 'businessProfile.audience' : `businessProfile.group.${group}`)}
                   open={!!groupsOpen[group]} onToggle={(open) => setGroupsOpen((current) => ({ ...current, [group]: open }))}
-                  note={pending.length ? t('businessProfile.pending', { count: pending.length }) : undefined} data-profile-group={group === 'customers' ? 'audience' : group}>
+                  data-profile-group={group === 'customers' ? 'audience' : group}>
                   {groupsOpen[group] ? <Stack>
-                    {pending.map((item) => <ProfileSuggestion key={item.id} suggestion={item} schema={view.schema} editable={view.can_change}
-                      disabled={busy || dirty} onDecide={decide} />)}
-                    {pending.length && dirty ? <Note>{t('businessProfile.saveBeforeDeciding')}</Note> : null}
                     {showPrompt ? <Note>{t(view.can_change ? `businessProfile.empty.${group}` : 'businessProfile.emptyReadOnly')}</Note> : null}
                     <ProfileFields key={formRevision} schema={spec} path={group} value={draft[group]} editable={view.can_change} issues={issues.filter(i => i.group === group)}
                       onChange={next => {
@@ -367,7 +337,7 @@ export function BusinessProfileWindow({ onBack, onClose, group: asked }) {
         {view.can_change ? <>
           <Problems items={[problem || issues.find(i => !groupsOpen[i.group] || Number.isInteger(i.index))?.problem]} />
           <Actions>
-          <Button type="submit" variant="main" vanish={false} disabled={busy || !dirty}>{t('businessProfile.save')}</Button>
+          <Button type="submit" variant="main" disabled={busy || !dirty}>{t('businessProfile.save')}</Button>
           {dirty ? <QuietButton disabled={busy} onClick={() => { setIssues([]); setFormRevision(n => n + 1); setDraft(positioned(view.profile)); setSaved(false); setProblem(null) }}>{t('ws.settings.discard')}</QuietButton> : null}
           {saved ? <DoneLight>{t(issues.length ? 'form.partial' : 'ws.settings.savedShort')}</DoneLight> : null}
         </Actions></> : null}

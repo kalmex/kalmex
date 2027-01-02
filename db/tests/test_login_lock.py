@@ -1,8 +1,6 @@
 """Login lock: the shared password count per account, on the full local stack with fakes only.
 
-The route tests run in both password count modes (`counting`): "hook" (the auth stand-in runs
-Kalmex's password verification hook, the one writer) and "route" (no password hook: the route counts and the
-stand-in runs Kalmex's custom access token hook, which refuses a password token while paused). The tests that call
+The auth stand-in runs Kalmex's password verification hook, the one writer. The tests that call
 kalmex_password_state check the one function of the count itself: a wrong try, the state, the clean-up.
 """
 import hashlib
@@ -16,7 +14,7 @@ from db.tests.appstack import PASSWORD
 
 HTTP = httpx.Client(timeout=30)
 WRONG = {'error': 'invalid_credentials'}
-NEW_TABLES = ('session_activity', 'password_attempts', 'password_proofs')
+TABLES = ('session_activity', 'password_attempts')
 
 
 def key_of(email):
@@ -28,13 +26,13 @@ def sign_in(s, email, password=PASSWORD):
 
 
 def wrong_try(c, account):
-    """A wrong password of this account counted, as the route counts it; the state after it."""
-    return c.execute("select public.kalmex_password_state(%s, 'route', false)", (account,)).fetchone()[0]
+    """A wrong password of an address without an account, as the route counts it; the state after it."""
+    return c.execute("select public.kalmex_password_state(%s, true, false)", (account,)).fetchone()[0]
 
 
 def clean_up(c):
     """One round of the clean-up; how many rows it removed."""
-    return c.execute('select public.kalmex_password_state(null, null, true)').fetchone()[0]
+    return c.execute('select public.kalmex_password_state(null, false, true)').fetchone()[0]
 
 
 def move_window(s, email, minutes):
@@ -43,20 +41,8 @@ def move_window(s, email, minutes):
                   'where account_hash=%s', (minutes, key_of(email)))
 
 
-@pytest.fixture(params=['hook', 'route'])
-def counting(app_stack, request, monkeypatch):
-    """The auth service's hooks as a deployment has them, and the backend's KALMEX_PASSWORD_COUNT to match."""
-    saved = app_stack.stack.hooks, app_stack.stack.token_hook
-    app_stack.stack.hooks, app_stack.stack.token_hook = request.param == 'hook', request.param == 'route'
-    monkeypatch.setenv('KALMEX_PASSWORD_COUNT', request.param)
-    try:
-        yield app_stack
-    finally:
-        app_stack.stack.hooks, app_stack.stack.token_hook = saved
-
-
-def test_ten_wrong_then_the_right_password_is_refused_until_the_window_ends(counting):
-    s = counting
+def test_ten_wrong_then_the_right_password_is_refused_until_the_window_ends(app_stack):
+    s = app_stack
     person, ws = s.owner_with_workspace('Login lock')
     for n in range(10):
         r = sign_in(s, person.email, f'wrong password {n}')
@@ -74,8 +60,8 @@ def test_ten_wrong_then_the_right_password_is_refused_until_the_window_ends(coun
     assert s.call('GET', '/workspaces', r.json()['access_token'], ws).status_code == 200
 
 
-def test_the_count_is_per_account_ignores_case_and_spaces_and_lives_in_the_database(counting):
-    s = counting
+def test_the_count_is_per_account_ignores_case_and_spaces_and_lives_in_the_database(app_stack):
+    s = app_stack
     a, _ = s.owner_with_workspace('Count A')
     b, _ = s.owner_with_workspace('Count B')
     variants = (f'  {a.email.upper()}  ', a.email.title(), a.email)
@@ -90,8 +76,8 @@ def test_the_count_is_per_account_ignores_case_and_spaces_and_lives_in_the_datab
     assert rows == [(key_of(a.email), 10)], rows
 
 
-def test_answers_do_not_show_whether_an_address_has_an_account(counting):
-    s = counting
+def test_answers_do_not_show_whether_an_address_has_an_account(app_stack):
+    s = app_stack
     real, _ = s.owner_with_workspace('Enumeration')
     unknown = f'nobody-{uuid.uuid4().hex[:8]}@example.com'
     for n in range(9):
@@ -101,8 +87,8 @@ def test_answers_do_not_show_whether_an_address_has_an_account(counting):
         )
 
 
-def test_the_email_sign_in_link_works_during_the_lock(counting):
-    s = counting
+def test_the_email_sign_in_link_works_during_the_lock(app_stack):
+    s = app_stack
     person, ws = s.owner_with_workspace('Link during lock')
     for _ in range(10):
         sign_in(s, person.email, 'wrong')
@@ -114,11 +100,10 @@ def test_the_email_sign_in_link_works_during_the_lock(counting):
     assert s.call('GET', '/workspaces', r.json()['access_token'], ws).status_code == 200
 
 
-def test_the_auth_service_lockout_is_also_a_pause_at_the_route(app_stack, monkeypatch):
+def test_the_auth_service_lockout_is_also_a_pause_at_the_route(app_stack):
     # the auth service's hook now counts in the route's own count, so the route knows the time
     # left and sends it: if the route's own lock knows the time left, it sends that number
     s = app_stack
-    monkeypatch.setenv('KALMEX_PASSWORD_COUNT', 'hook')
     person, _ = s.owner_with_workspace('Provider lockout')
     for _ in range(10):
         s.auth('token', {'email': person.email, 'password': 'incorrect'}, params={'grant_type': 'password'})
@@ -135,7 +120,7 @@ def test_the_count_is_server_only(app_stack):
     member = {**anon, 'Authorization': f'Bearer {person.token}'}
     state = f'{s.stack.url}/rest/v1/rpc/kalmex_password_state'      # the one door to the count
     for headers in (anon, member, {**member, 'X-Kalmex-Workspace': ws}):
-        r = HTTP.post(state, headers=headers, json={'p_account': account, 'p_wrong': 'route', 'p_prune': False})
+        r = HTTP.post(state, headers=headers, json={'p_account': account, 'p_wrong': True, 'p_prune': False})
         assert r.status_code in (401, 403) and 'permission denied' in r.text, (headers.keys(), r.status_code, r.text)
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         for role in ('anon', 'authenticated'):
@@ -147,19 +132,19 @@ def test_the_count_is_server_only(app_stack):
                          (account,)).fetchone()[0] == 0
     server = {'apikey': s.stack.service_key, 'Authorization': f'Bearer {s.stack.service_key}'}
     r = HTTP.post(state, headers={**server, 'X-Kalmex-Workspace': ws},
-                  json={'p_account': account, 'p_wrong': None, 'p_prune': False})
+                  json={'p_account': account, 'p_wrong': False, 'p_prune': False})
     assert r.status_code >= 400 and 'workspace access denied' in r.text, r.text
-    r = HTTP.post(state, headers=server, json={'p_account': account, 'p_wrong': 'route', 'p_prune': False})
+    r = HTTP.post(state, headers=server, json={'p_account': account, 'p_wrong': True, 'p_prune': False})
     assert r.status_code == 200 and r.json() == {'tries_left': 9, 'retry_after_seconds': 0}, r.text
 
 
-def test_the_route_uses_the_server_role_for_the_count_only(counting):
+def test_the_route_uses_the_server_role_for_the_count_only(app_stack):
     from services import supabase_client as db
-    s = counting
+    s = app_stack
     person, _ = s.owner_with_workspace('Count scope')
     db.reset_service_key_uses()
     assert sign_in(s, person.email).status_code == 200
-    uses = {k: v for k, v in db.service_key_uses().items() if k != 'job:socket_access_events'}
+    uses = {k: v for k, v in db.service_key_uses().items() if k != 'job:access_events'}
     assert uses == {'login:kalmex_password_state': 1}, uses       # one read; no reservation
 
 
@@ -170,15 +155,11 @@ def test_rows_outside_the_window_are_removed(app_stack):
         with c.cursor() as cur:
             cur.executemany("insert into kalmex_private.password_attempts values (%s, now()-interval '16 minutes', 5)",
                             [(k,) for k in old])
-            cur.executemany("insert into kalmex_private.password_proofs(account_hash,created_at) "
-                            "values (%s, now()-interval '16 minutes')", [(k,) for k in old])
         account = uuid.uuid4().hex + uuid.uuid4().hex
         for _ in range(30):
             wrong_try(c, account)
             clean_up(c)
         assert c.execute('select count(*) from kalmex_private.password_attempts where account_hash=any(%s)',
-                         (old,)).fetchone()[0] == 0
-        assert c.execute('select count(*) from kalmex_private.password_proofs where account_hash=any(%s)',
                          (old,)).fetchone()[0] == 0
         # one account keeps one count, which stops at the ten that pause it, however often it is tried
         assert c.execute('select count(*), max(attempts) from kalmex_private.password_attempts where account_hash=%s',
@@ -225,12 +206,10 @@ def test_no_member_business_or_signed_out_caller_reads_the_new_tables(app_stack)
     a = s.log_in(a.email)
     assert s.call('GET', '/workspaces', a.token, wa).status_code == 200
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        # a proof as an earlier version left it: nothing writes one any more, the clean-up removes them
-        c.execute('insert into kalmex_private.password_proofs(account_hash) values (%s)', (key_of(a.email),))
-        for table in NEW_TABLES:
+        for table in TABLES:
             assert c.execute(f'select count(*) from kalmex_private.{table}').fetchone()[0] > 0, table
         for role, who, ws in (('anon', None, None), ('authenticated', b, wb), ('authenticated', a, wa)):
-            for table in NEW_TABLES:
+            for table in TABLES:
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
                     with c.transaction():
                         c.execute('set local role ' + role)
@@ -242,7 +221,7 @@ def test_no_member_business_or_signed_out_caller_reads_the_new_tables(app_stack)
     for token, ws in ((None, None), (b.token, wb), (a.token, wa)):
         headers = {'apikey': s.stack.anon_key, **({'Authorization': f'Bearer {token}', 'X-Kalmex-Workspace': ws}
                                                   if token else {})}
-        for table in NEW_TABLES:
+        for table in TABLES:
             r = HTTP.get(f'{s.stack.url}/rest/v1/{table}', headers=headers)
             assert r.status_code >= 400 and a.email not in r.text, (table, r.status_code)
     r = HTTP.post(f'{s.stack.url}/rest/v1/rpc/kalmex_session_touch', json={}, headers={'apikey': s.stack.anon_key})
@@ -258,10 +237,10 @@ def attempts_of(s, email):
     return row[0] if row else None
 
 
-def test_only_wrong_passwords_count(counting):
+def test_only_wrong_passwords_count(app_stack):
     """Eleven right passwords in a row all sign in and count nothing; earlier wrong ones stay counted, so the
     lock after ten wrong ones in the window still holds."""
-    s = counting
+    s = app_stack
     person, _ = s.owner_with_workspace('Right passwords')
     for n in range(11):
         r = sign_in(s, person.email)
@@ -278,7 +257,7 @@ def test_only_wrong_passwords_count(counting):
 
 
 def test_one_call_cleans_up_a_bounded_number_of_expired_rows(app_stack):
-    """After a flood, one round of the clean-up removes at most 100 expired rows, proofs before counts."""
+    """After a flood, one round of the clean-up removes at most 100 expired rows."""
     with psycopg.connect(app_stack.stack.dsn(), autocommit=True) as c:
         for _ in range(50):                                      # earlier tests' leftovers first
             if clean_up(c) == 0:
@@ -287,17 +266,10 @@ def test_one_call_cleans_up_a_bounded_number_of_expired_rows(app_stack):
         with c.cursor() as cur:
             cur.executemany("insert into kalmex_private.password_attempts values (%s, now()-interval '16 minutes', 5)",
                             [(k,) for k in old])
-            cur.executemany("insert into kalmex_private.password_proofs(account_hash,created_at) "
-                            "values (%s, now()-interval '16 minutes')", [(k,) for k in old])
 
         def left():
-            return (c.execute('select count(*) from kalmex_private.password_proofs where account_hash=any(%s)',
-                              (old,)).fetchone()[0],
-                    c.execute('select count(*) from kalmex_private.password_attempts where account_hash=any(%s)',
-                              (old,)).fetchone()[0])
-        assert clean_up(c) == 100
-        proofs, counts = left()
-        assert (proofs, counts) == (150, 250)
+            return c.execute('select count(*) from kalmex_private.password_attempts where account_hash=any(%s)', (old,)).fetchone()[0]
+        assert clean_up(c) == 100 and left() == 150
         for _ in range(5):
             assert clean_up(c) <= 100
-        assert left() == (0, 0)
+        assert left() == 0

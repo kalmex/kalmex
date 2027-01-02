@@ -28,7 +28,7 @@ from services.ai.errors import (BadRequestError, InvalidResponseError, NetworkEr
 from services.ai.google_adapter import GoogleAdapter
 from services.ai.local_adapter import LocalAdapter
 from services.ai.openai_adapter import OpenAIAdapter
-from services.ai.retry import NO_RETRIES, RetryPolicy
+from services.ai.retry import RetryPolicy
 from services.ai.types import Image, Request, Response, StreamEvent, TOOL_CHOICES
 from services.ai.wire import parse_json
 
@@ -114,6 +114,20 @@ def with_time_limit(request: Request) -> Request:
         request.model, request.max_output_tokens, request.thinking_timeout))
 
 
+# The longest silence of a company that may be writing a call unseen: 9,000 tokens at the planned speed. Longer, a person only waits for a
+# connection that is dead. Not measured with a real Gemini yet.
+UNSEEN_CALL_SECONDS = 180.0
+
+
+def _silence(request: Request, state) -> float | None:
+    """Seconds without a sign of life that are still work: before the answer and while it is written, and as long as writing a tool call
+    takes where one may be under way unseen (StreamState.unseen_call), within UNSEEN_CALL_SECONDS."""
+    limit = request.thinking_timeout if state.waiting else request.idle_timeout
+    if limit is None or not (request.tools and request.tool_choice != 'none' and state.unseen_call):
+        return limit
+    return max(limit, min(UNSEEN_CALL_SECONDS, catalog.writing_seconds(request.model, request.max_output_tokens)))
+
+
 def _encode(body: dict) -> bytes:
     return json.dumps(body, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
 
@@ -180,8 +194,6 @@ async def complete(request: Request, *, http: httpx.AsyncClient | None = None, r
                    progress=None, on_text: Callable[[str], Awaitable[None]] | None = None,
                    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep) -> Response:
     """One finished answer. With stream=True (or on_text) the answer is streamed and on_text gets each piece."""
-    if request.outcome_wire:
-        retry = NO_RETRIES          # every attempt is the caller's, with its own call id
     if stream or on_text is not None:
         final = None
         async for event in stream_events(request, http=http, retry=retry, key=key, base_url=base_url,
@@ -240,10 +252,10 @@ async def stream_events(request: Request, *, http: httpx.AsyncClient | None = No
     A failure before the first event is retried like complete(). After the first event a failure raises
     StreamInterruptedError carrying the partial text, so the caller never sees a piece twice. A silent
     connection is given up after request.idle_timeout seconds while the answer is written and after
-    request.thinking_timeout before it starts or while the model thinks (the first byte included), the
+    request.thinking_timeout before it starts or while the model thinks (the first byte included; `_silence`), the
     whole attempt after request.timeout (default: catalog.attempt_seconds).
     """
-    retry = NO_RETRIES if request.outcome_wire else (retry or DEFAULT_RETRY)   # the caller owns each attempt
+    retry = retry or DEFAULT_RETRY
     adapter, info = prepare(request, key=key, base_url=base_url)
     request = with_time_limit(request)
     url, headers, body = adapter.build(request, info, stream=True)
@@ -263,8 +275,8 @@ async def stream_events(request: Request, *, http: httpx.AsyncClient | None = No
         deadline = loop.time() + request.timeout
         # the answer's first byte counts as silence before the answer: a provider that says
         # nothing at all is given up after thinking_timeout, not only after the whole attempt
-        first_byte = deadline if request.thinking_timeout is None else min(
-            deadline, loop.time() + request.thinking_timeout)
+        silence = _silence(request, state)
+        first_byte = deadline if silence is None else min(deadline, loop.time() + silence)
         try:
             try:
                 built = client.build_request('POST', url, headers=headers, content=content, timeout=httpx.Timeout(
@@ -274,8 +286,7 @@ async def stream_events(request: Request, *, http: httpx.AsyncClient | None = No
                 async with asyncio.timeout_at(first_byte):
                     response = await client.send(built, stream=True)
             except (TimeoutError, httpx.TransportError) as exc:
-                silent = (request.thinking_timeout if first_byte < deadline and not isinstance(exc, httpx.TransportError)
-                          else None)
+                silent = silence if first_byte < deadline and not isinstance(exc, httpx.TransportError) else None
                 raise _transport_error(adapter, exc, request, silence=silent) from None
             request_id = adapter.request_id(response.headers)
             if progress is not None:
@@ -291,8 +302,8 @@ async def stream_events(request: Request, *, http: httpx.AsyncClient | None = No
             lines = response.aiter_lines().__aiter__()
             while True:
                 remaining = deadline - loop.time()
-                silence = request.idle_timeout if not state.waiting else request.thinking_timeout
-                wait = remaining if silence is None else min(silence, remaining)
+                silence = _silence(request, state)
+                wait, since = remaining if silence is None else min(silence, remaining), loop.time()
                 try:
                     if wait <= 0:
                         raise TimeoutError
@@ -303,6 +314,8 @@ async def stream_events(request: Request, *, http: httpx.AsyncClient | None = No
                 except (TimeoutError, httpx.TimeoutException) as exc:
                     if state.finished:
                         break   # everything arrived; the connection just stayed open
+                    if progress is not None:
+                        progress.silent = loop.time() - since
                     raise _transport_error(adapter, exc, request,
                                            silence=wait if wait < remaining else None) from None
                 except httpx.TransportError as exc:

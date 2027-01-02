@@ -4,7 +4,6 @@ import asyncio
 import base64
 import hashlib
 from datetime import date, datetime, time, timedelta, timezone
-from services.mail_people import parseaddr
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -150,49 +149,6 @@ async def entries(ctx, row, lo, hi) -> list[dict]:
     return out
 
 
-def _busy(items, zone, lo, hi):
-    bounds = []
-    for event in items:
-        if event.get('transparency') == 'transparent':
-            continue
-        start = _read_time(event.get('start') or {}, zone)
-        end = _read_time(event.get('end') or {}, zone)
-        start = max(lo.astimezone(UTC), _parse(start, zone).astimezone(UTC))
-        end = min(hi.astimezone(UTC), _parse(end, zone).astimezone(UTC))
-        if start < end:
-            bounds.append((start, end))
-    merged = []
-    for start, end in sorted(bounds):
-        if merged and start <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
-        else:
-            merged.append((start, end))
-    return [{'start': start.astimezone(zone).isoformat(), 'end': end.astimezone(zone).isoformat()}
-            for start, end in merged]
-
-
-async def free_busy(ctx, person, start, end):
-    rows = await asyncio.to_thread(tools.connections, ctx, 'calendar')
-    zone = _zone(ctx)
-    lo, hi = _window(start, end, zone, read=True)
-    owner, other, shared = [], [], False
-    _, email = parseaddr(str(person or ''))
-    async with httpx.AsyncClient(verify=tls(), timeout=12) as client:
-        for row in rows:
-            box = await tools.GoogleRequest(ctx, row, 'calendar').open()
-            owner.extend(await _list(client, box, zone, lo, hi))
-            if email and '@' in email and not shared:
-                items = await _list(client, box, zone, lo, hi, email, other=True)
-                if items is not None:
-                    other, shared = items, True
-    result = {'owner_busy': _busy(owner, zone, lo, hi)}     # times carry their offset; no zone name for the model
-    if person:
-        result.update(person=email, shared=shared)
-    if shared:
-        result['other_busy'] = _busy(other, zone, lo, hi)
-    return result
-
-
 async def _calendar(ctx, name=''):
     """The calendar the card names, or the one rule for a block that names none."""
     rows = await asyncio.to_thread(tools.connections, ctx, 'calendar')
@@ -236,6 +192,27 @@ async def _arrived(client, box, row, eid, zone) -> dict:
     if response is not None and response.status_code in (404, 410):
         raise ToolFailed('Google did not answer, and the block is not in the calendar.')
     raise NoAnswer('Google did not say whether the block was added.')
+
+
+def _busy(items, zone, lo, hi):
+    bounds = []
+    for event in items:
+        if event.get('transparency') == 'transparent':
+            continue
+        start = _read_time(event.get('start') or {}, zone)
+        end = _read_time(event.get('end') or {}, zone)
+        start = max(lo.astimezone(UTC), _parse(start, zone).astimezone(UTC))
+        end = min(hi.astimezone(UTC), _parse(end, zone).astimezone(UTC))
+        if start < end:
+            bounds.append((start, end))
+    merged = []
+    for start, end in sorted(bounds):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return [{'start': start.astimezone(zone).isoformat(), 'end': end.astimezone(zone).isoformat()}
+            for start, end in merged]
 
 
 async def add_event(ctx, content, key):

@@ -10,11 +10,12 @@ import uuid
 import psycopg
 import pytest
 
+from db.tests import chat_state, chat_words
 from db.tests.test_mind_db import MAIL, as_person, chat, decide, say, sql, state, world  # noqa: F401
 
 SCREENS = ('/facts', '/background/actions?limit=100&fold=false', '/background/actions?limit=100', '/background/jobs',
-           '/background/open-items', '/background/outbox', '/history/threads', '/history/resume', '/history/results',
-           '/tasks', '/chats/trash', '/recovery/items', '/ai/requests')
+           '/background/open-items', '/history/threads', '/history/resume', '/history/results',
+           '/tasks', '/chats/trash', '/recovery/items')
 
 
 def tables(w, needle: str) -> dict:
@@ -31,14 +32,18 @@ def tables(w, needle: str) -> dict:
 def screens(w, needle: str, cids=()) -> dict:
     """{address: what stands around the needle} of every read of a screen."""
     out = {}
-    paths = [*SCREENS, *(p.format(c) for c in cids for p in ('/brain/v2/chats/{}/state', '/history/threads/{}',
-                                                            '/history/threads/{}/messages', '/history/threads/{}/results'))]
+    paths = [*SCREENS, *(p.format(c) for c in cids for p in ('/history/threads/{}', '/history/threads/{}/messages'))]
     for path in paths:
         r = w['api'].get(path, headers=w['h'])
         assert r.status_code in (200, 404), (path, r.status_code, r.text[:200])
         if needle.lower() in r.text.lower():
             at = r.text.lower().index(needle.lower())
             out[path] = r.text[max(0, at - 90):at + 40]
+    for cid in cids:
+        built = json.dumps(chat_state.of(w['h'], cid), ensure_ascii=False)
+        if needle.lower() in built.lower():
+            at = built.lower().index(needle.lower())
+            out[f'the events of {cid}'] = built[max(0, at - 90):at + 40]
     return out
 
 
@@ -115,8 +120,7 @@ def test_a_forgotten_value_stands_only_where_it_was_said_and_a_deleted_one_nowhe
 
     # forget: it can be restored, so it stays in What Kalmex knows and in the chats that hold it, and nowhere else
     assert w['api'].post(f'/facts/{fid}/forget', headers=w['h']).status_code == 200
-    own = [f'/{a}/{c}' for a in ('brain/v2/chats', 'history/threads') for c in (cid, second, third)]
-    elsewhere = {p for p in screens(w, value, (cid, second, third)) if not any(p.startswith(o) for o in own)}
+    elsewhere = {p for p in screens(w, value, (cid, second, third)) if not any(str(c) in p for c in (cid, second, third))}
     assert elsewhere == {'/facts', '/history/results'}, 'its own list, and the list of the documents themselves'
     for c in (cid, second, third):
         assert value not in read_by_ai(w, c)
@@ -213,20 +217,16 @@ CODES = {
     'kalmex_conversation_sources': None, 'kalmex_picture_transcriptions': None,       # a file the person attached stays their file
     'kalmex_turn_marks': None,              # "a fact was forgotten here": its label is never the value
     'kalmex_mail_drafts': None,             # deleted whole, or sent
-    'kalmex_outbox': None, 'kalmex_job_actions': None,        # what went out, and what a provider answered
     'kalmex_stated_facts': None}
 NOT_WORDS = {'status', 'state', 'kind', 'type', 'origin', 'outcome', 'basis', 'live_part', 'routing', 'timing', 'failure', 'written_by',
-             'checked_by', 'reason_code', 'executor', 'waiting_for', 'models', 'rule', 'click', 'last_period', 'legacy_key', 'action',
-             'summary_error', 'summary_model', 'summary_status', 'first_message_id', 'last_message_id', 'work_ids', 'agent', 'role',
-             'answer_scope', 'request_hash', 'part', 'event_type', 'reason', 'scope', 'key', 'period', 'schedule_key', 'worker_id', 'counts',
-             'checkpoint', 'chat_id', 'waiting'}
+             'rule', 'action', 'role', 'part', 'reason',
+             'scope', 'period', 'schedule_key', 'worker_id', 'waiting'}
 
 
 def test_every_column_with_words_of_a_chat_is_in_the_one_list(world):
     """A new table with a chat's words fails here until it says where they stand (kalmex_private.word_places)."""
     listed = {(t, c) for t, cs in sql(world, 'select table_name, columns from kalmex_private.word_places') for c in cs}
-    kept = sql(world, "select schema_name, table_name, column_name from kalmex_private.chat_erase_sources where treatment in ('D', 'W')")
-    missing = [(t, c) for s, t, c in kept if s not in CODES and t not in CODES and (t, c) not in listed and c not in NOT_WORDS]
+    missing = [(t, c) for s, t, c in sorted(chat_words.listed('goes', 'wiped')) if s not in CODES and t not in CODES and (t, c) not in listed and c not in NOT_WORDS]
     assert missing == []
     for table, column in listed:
         assert sql(world, "select 1 from information_schema.columns where table_schema = 'public' and table_name = %s and column_name = %s "

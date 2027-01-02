@@ -3,7 +3,6 @@
 The database parts (row rules, saved results, the 5,000-message history, retries) run against a
 real database in db/tests/test_chat_history.py and db/tests/test_chat_history_isolation.py.
 """
-import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
@@ -60,12 +59,6 @@ class MessagesTests(unittest.TestCase):
         self.assertEqual(out[0]['state'], 'stopped')
         self.assertTrue(out[0]['can_retry'])
         self.assertEqual(len(out), 1, 'no reply message: the stored count stays turns + ended turns')
-
-    def test_this_process_knows_a_reply_it_is_writing(self):
-        old = turn('working', age=history.STALE_SECONDS + 60)
-        with history.answering(old['id']):
-            self.assertEqual(history.turn_state(old), 'working')
-        self.assertEqual(history.turn_state(old), 'stopped')
 
 
 class CursorTests(unittest.TestCase):

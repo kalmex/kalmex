@@ -117,10 +117,12 @@ class AnthropicAdapter(Adapter):
         if output:
             body['output_config'] = output
         if request.tools:
+            # streamed: the text a tool is given comes while it is written. Without that field Anthropic keeps each argument back until it is
+            # whole, and a long letter is a silence nobody can tell from a dead connection. It is not checked then: base.tool_call does
             tools = [{'name': t.name, 'description': t.description,
                       'input_schema': claude_schema(dict(t.parameters)) if t.strict else dict(t.parameters),
                       **({'strict': True} if t.strict else {}),
-                      **({'eager_input_streaming': True} if t.eager else {})} for t in request.tools]
+                      **({'eager_input_streaming': True} if stream else {})} for t in request.tools]
             if request.cache and not system:
                 tools[-1]['cache_control'] = dict(stable)
             body['tools'] = tools
@@ -159,17 +161,15 @@ class AnthropicAdapter(Adapter):
         stop = data.get('stop_reason') or ''
         usage = self.usage(data.get('usage') or {})
         text = ''.join(b.get('text', '') for b in content if b.get('type') == 'text')
-        # outcome_wire: the caller judges the stop reason and the tool input itself (its parser read every block as it
-        # streamed), so a refusal or an unparseable input still gives a Response with the usage, never an error
-        judged = request.outcome_wire
-        if stop == 'refusal' and not judged:
+        if stop == 'refusal':
             details = data.get('stop_details') or {}
             raise self.error(RefusalError, 'the model declined this request', code='refusal',
                              provider_message=details.get('explanation') or '', partial_text=text,
                              category=str(details.get('category') or ''), usage=usage)
         finish_reason = FINISH.get(stop, 'stop')
         truncated = finish_reason == 'length'
-        calls = [tool_call(self, b.get('id', ''), b.get('name', ''), b.get('input'), truncated=truncated or judged)
+        # the call the limit fell into can look whole: one that had no argument yet has none
+        calls = [None if truncated and b is content[-1] else tool_call(self, b.get('id', ''), b.get('name', ''), b.get('input'), truncated=truncated)
                  for b in content if b.get('type') == 'tool_use']
         if not data.get('id'):
             raise self.error(InvalidResponseError, 'the answer had no message id')
@@ -224,7 +224,6 @@ class _Stream(StreamState):
         self.delta: dict[str, Any] = {}
         self.texts: list[str] = []
         self.calls: list[ToolCall] = []
-        self.streamed = 0                # bytes of every streamed piece: text, tool input, thinking
 
     @property
     def partial_text(self) -> str:
@@ -242,23 +241,15 @@ class _Stream(StreamState):
         if kind == 'message_start':
             self.message = dict(ev.get('message') or {})
             self.usage.update(self.message.get('usage') or {})
-            if self.request.outcome_wire:
-                return [self._counts()]
         elif kind == 'content_block_start':
             block = dict(ev.get('content_block') or {})
             if block.get('type') in ('tool_use', 'server_tool_use'):
                 self.arguments[ev['index']] = ''
             self.blocks[ev['index']] = block
             self.waiting = block.get('type') in ('thinking', 'redacted_thinking')
-            if self.request.outcome_wire:
-                kind_of = str(block.get('type') or '')
-                name = block.get('name', '') if kind_of in ('tool_use', 'server_tool_use') else kind_of
-                return [StreamEvent('block_start', block=str(name or ''), kind=kind_of)]
         elif kind == 'content_block_delta':
             index, delta = ev.get('index'), ev.get('delta') or {}
             self.count_piece(delta.get('text') or delta.get('partial_json') or delta.get('thinking'))
-            if self.request.outcome_wire:
-                return self._piece(index, delta)
             block = self.blocks.setdefault(index, {'type': 'text', 'text': ''})
             dtype = delta.get('type')
             if dtype == 'text_delta':
@@ -270,8 +261,6 @@ class _Stream(StreamState):
             elif dtype == 'input_json_delta':
                 piece = delta.get('partial_json', '')
                 self.arguments[index] = self.arguments.get(index, '') + piece
-                if self.request.outcome_wire and piece:
-                    return [StreamEvent('tool_input', text=piece)]
             elif dtype == 'thinking_delta':
                 block['thinking'] = block.get('thinking', '') + delta.get('thinking', '')
             elif dtype == 'signature_delta':
@@ -281,8 +270,7 @@ class _Stream(StreamState):
         elif kind == 'content_block_stop':
             index = ev.get('index')
             block = self.blocks.get(index) or {}
-            self.waiting = False
-            ended = [StreamEvent('block_end')] if self.request.outcome_wire else []
+            self.waiting = block.get('type') == 'server_tool_use'          # it looks that up now, and sends nothing meanwhile
             if index in self.arguments:
                 raw = self.arguments.pop(index)
                 parsed = loads_arguments(raw) if raw else block.get('input') or {}
@@ -290,55 +278,15 @@ class _Stream(StreamState):
                 if block.get('type') == 'tool_use' and parsed is not None:
                     call = ToolCall(block.get('id', ''), block.get('name', ''), parsed)
                     self.calls.append(call)
-                    return ended + [StreamEvent('tool_call', tool_call=call)]
+                    return [StreamEvent('tool_call', tool_call=call)]
                 if block.get('type') == 'server_tool_use' and isinstance(parsed, dict):
-                    return ended + [StreamEvent('search', text=str(parsed.get('query') or parsed.get('url') or ''))]
-            return ended
+                    return [StreamEvent('search', text=str(parsed.get('query') or parsed.get('url') or ''))]
         elif kind == 'message_delta':
             self.usage.update(ev.get('usage') or {})
             self.billed = 'output_tokens' in (ev.get('usage') or {})
             self.delta.update({k: v for k, v in (ev.get('delta') or {}).items() if v is not None})
-            stop = (ev.get('delta') or {}).get('stop_reason')
-            if self.request.outcome_wire:
-                # the provider's final counts: output_tokens here is the whole output, thinking billed
-                # but streamed only as a summary included; a Stop after this charges by them, not by the bytes seen
-                final = StreamEvent('usage', usage={**self.usage, 'streamed_bytes': self.streamed, 'final': True})
-                return [final, *([StreamEvent('stop', text=str(stop))] if stop else [])]
         elif kind == 'message_stop':
             self.finished = True
-        return []
-
-    def _counts(self) -> StreamEvent:
-        return StreamEvent('usage', usage={**self.usage, 'streamed_bytes': self.streamed})
-
-    def _piece(self, index, delta) -> list[StreamEvent]:
-        """One delta on the outcome wire: its own events, then the counts with the bytes streamed so far (a token is at
-        least one byte, so these bytes bound what a cancelled call was billed for its output)."""
-        piece = delta.get('text') or delta.get('partial_json') or delta.get('thinking') or ''
-        self.streamed += len(str(piece).encode('utf-8'))
-        events = self._delta(index, delta)
-        return events + [self._counts()]
-
-    def _delta(self, index, delta) -> list[StreamEvent]:
-        block = self.blocks.setdefault(index, {'type': 'text', 'text': ''})
-        dtype = delta.get('type')
-        if dtype == 'text_delta':
-            piece = delta.get('text', '')
-            block['text'] = block.get('text', '') + piece
-            if piece:
-                self.texts.append(piece)
-                return [StreamEvent('text', text=piece)]
-        elif dtype == 'input_json_delta':
-            piece = delta.get('partial_json', '')
-            self.arguments[index] = self.arguments.get(index, '') + piece
-            if piece:
-                return [StreamEvent('tool_input', text=piece)]
-        elif dtype == 'thinking_delta':
-            block['thinking'] = block.get('thinking', '') + delta.get('thinking', '')
-        elif dtype == 'signature_delta':
-            block['signature'] = block.get('signature', '') + delta.get('signature', '')
-        elif dtype == 'citations_delta':
-            block.setdefault('citations', []).append(delta.get('citation'))
         return []
 
     def result(self) -> Response:

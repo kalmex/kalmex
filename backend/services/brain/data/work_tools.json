@@ -1,8 +1,0 @@
-{
-  "chat_exceptions": {
-    "read_video": "Media analysis needs the work source cache.",
-    "transcribe_audio": "Transcription produces a separate artifact.",
-    "transcribe_recording": "Meeting transcription produces a separate artifact."
-  },
-  "page_limit": 5
-}

@@ -83,8 +83,8 @@ const ROWS = [
 ]
 test('a kept fact needed no permission, so nothing is said about who gave it', () => {
   const fact = row(7, 'Opening hours: 9 to 17', 'done', { kind: 'kept', allowed_by: undefined })
-  assert.equal(actionText('done', 'owner', fact).by, null)
-  assert.equal(actionText('done', 'owner', { ...fact, kind: 'record', allowed_by: 'not recorded' }).by, 'unrecorded')
+  assert.equal(actionText('done', fact).by, null)
+  assert.equal(actionText('done', { ...fact, kind: 'record', allowed_by: 'not recorded' }).by, 'unrecorded')
 })
 const COUNTS = { done: 3, waiting: 1, failed: 0, rejected: 1, not_confirmed: 1 }
 
@@ -214,7 +214,7 @@ test('home lines: waiting counts the individual cards even when the log groups t
 })
 
 test('refused work and mixed actions only attribute the successful receipt', async () => {
-  const rows = [row(1, 'Check', 'done', { kind: 'work' }), row(2, 'A', 'failed', { state: 'rejected' }),
+  const rows = [row(2, 'A', 'failed', { state: 'rejected' }),
     row(3, 'B', 'done'), row(4, 'C', 'failed', { state: 'expired' }), row(5, 'D', 'failed', { state: 'stopped' })]
   const workspace = { workspace: { id: 'ws1' }, backend: backendOf(() => ({ rows, counts: COUNTS }), []) }
   const x = load(workspace)
@@ -222,7 +222,7 @@ test('refused work and mixed actions only attribute the successful receipt', asy
   await act(async () => { ui = mount(x, workspace) })
   await flush()
   await openAll(ui)
-  assert.deepEqual(shown(ui).map(n => words(n).includes(en['ws.actions.by.request'])), [false, false, true, false, false])
+  assert.deepEqual(shown(ui).map(n => words(n).includes(en['ws.actions.by.request'])), [false, true, false, false])
   assert.ok(words(rowOf(ui, 'receipt:r2')).includes(en['ws.actions.by.declined']))
 })
 
@@ -267,19 +267,17 @@ test('approval in either tab hides old numbers and both home lines recount withi
 
 test('every log state and reader has a sentence without attributing a private or unfinished action', async () => {
   const { actionText } = await import('../../hud/chat2/actionText.js')
-  for (const role of ['owner', 'admin', 'member']) {
-    for (const mine of [true, false]) for (const readable of [true, false]) {
-      for (const key of Object.keys(en).filter(k => /^ws[.]actions[.]state[.][a-z_]+$/.test(k))) {
-        const code = key.split('.').pop()
-        const line = actionText(code, role, { readable, mine, kind: 'record', group: 'done', outcome: 'done', allowed_by: 'request' })
-        const words = en['ws.actions.state.' + line.state]
-        assert.ok(words, key)
-        if (!mine) assert.doesNotMatch(words, /your/i)
-        if (!readable) assert.equal(line.by, null)
-        if (line.by) {
-          assert.ok(en['ws.actions.by.' + line.by], line.by)
-          if (code !== 'done') assert.doesNotMatch(en['ws.actions.by.' + line.by], /Done|Allowed|said yes/)
-        }
+  for (const mine of [true, false]) for (const readable of [true, false]) {
+    for (const key of Object.keys(en).filter(k => /^ws[.]actions[.]state[.][a-z_]+$/.test(k))) {
+      const code = key.split('.').pop()
+      const line = actionText(code, { readable, mine, kind: 'record', group: 'done', outcome: 'done', allowed_by: 'request' })
+      const words = en['ws.actions.state.' + line.state]
+      assert.ok(words, key)
+      if (!mine) assert.doesNotMatch(words, /your/i)
+      if (!readable) assert.equal(line.by, null)
+      if (line.by) {
+        assert.ok(en['ws.actions.by.' + line.by], line.by)
+        if (code !== 'done') assert.doesNotMatch(en['ws.actions.by.' + line.by], /Done|Allowed|said yes/)
       }
     }
   }

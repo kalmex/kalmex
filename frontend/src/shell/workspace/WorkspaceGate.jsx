@@ -13,7 +13,6 @@ import { useAuth } from '../auth/AuthProvider.jsx'
 import { useWorkspace } from './WorkspaceProvider.jsx'
 import { Labelled, Loading, Problems, LanguageSwitch, Refusal } from '../ui/pieces.jsx'
 import { TwoStepConfirm, TwoStepSetup } from '../screens/TwoStep.jsx'
-import { config } from '../config.js'
 import './access-notice.css'
 import Setup from '../selfHost/Setup.jsx'
 
@@ -51,7 +50,7 @@ function Onboarding() {
         </Labelled>
         <Problems items={problems} />
         <WindowFoot plain away={<QuietButton onClick={() => auth.signOut()}>{t('ws.signOut')}</QuietButton>}>
-          <Button variant="main" type="submit" vanish={false} disabled={busy} aria-busy={busy ? 'true' : undefined}>{busy ? t('ws.gate.creating') : t('ws.gate.create')}</Button>
+          <Button variant="main" type="submit" disabled={busy} aria-busy={busy ? 'true' : undefined}>{busy ? t('ws.gate.creating') : t('ws.gate.create')}</Button>
         </WindowFoot>
       </AuthScreen>
     </div>
@@ -106,7 +105,7 @@ export function WorkspaceGate({ children }) {
           </List>
           {loadError ? <Refusal value={refusalOf(t, loadError, 'refusal.fallback.workspaceLoad')} look="hint" /> : null}
           <WindowFoot plain away={<QuietButton onClick={() => auth.signOut()}>{t('ws.signOut')}</QuietButton>}>
-            <Button variant="main" vanish={false} onClick={() => retry()}>{t('ws.gate.retry')}</Button>
+            <Button variant="main" onClick={() => retry()}>{t('ws.gate.retry')}</Button>
           </WindowFoot>
         </Panel>
       </Screen>

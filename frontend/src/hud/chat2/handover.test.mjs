@@ -1,6 +1,5 @@
 // When the chosen model's provider pauses, the reply is answered by the
-// handover model and says so under it ("Answered by X: Y could not answer just now."), read from the recorded routing
-// only
+// handover model and says so under it ("Answered by X: Y could not answer just now."), read from the recorded routing only
 // (reason fallback, fallback_from, conversation). A model skipped as paused is said once, by that line, never also as a
 // dropped pick. When a model was retired, the model screens say each move of the mover once, with what runs instead
 // (GET /models `moved`, frontend/test-fixtures/model-views.json, built by the backend). A screen that stops drawing a
@@ -25,7 +24,7 @@ function reply(routing) {
   let s = initialState()
   for (const e of [
     ev(1, 'request.received', 'q1', { message: 'Hi', origin: 'person', request_seq: 1 }),
-    ev(2, 'request.outcome', 'q1', { outcome: 'answer', basis: 'social', routing }),
+    ev(2, 'request.outcome', 'q1', { outcome: 'answer', basis: 'chat', routing }),
     ev(3, 'answer.committed', 'q1', { kind: 'answer', text: 'Hello.', outputs: [] }),
     ev(4, 'request.state', 'q1', { state: 'answered' }),
   ]) s = applyEvent(s, e)

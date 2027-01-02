@@ -16,11 +16,10 @@ import secrets
 
 import pytest
 
-from db.tests.job_reports import write
 
 pytestmark = pytest.mark.isolation
 
-STATUS_PATHS = {'/health', '/brain/health'}
+STATUS_PATHS = {'/health'}
 PATH_SHAPES = [re.compile(p) for p in (r'[A-Za-z]:\\', r'(?<![\w.])/(?:home|app|usr|tmp|var|opt|Users)/',
                                        r'\.py\b', r'Traceback', r'File "')]
 ERROR_WORDS = re.compile(r'\b(?:error|errors|exception|failed|traceback|last_errors)\b', re.I)
@@ -87,9 +86,6 @@ def test_public_routes_say_status_and_version_only(app_stack):
     admin = s.client.get('/health', headers={'X-Admin-Token': s.admin_token}).json()
     assert 'errors_since_deploy' in admin and admin['status'] == 'ok'
 
-    write('test-12.1-3-public-health.json', {
-        'public_routes_called': len(report), 'status_routes': sorted(STATUS_PATHS),
-        'routes': report, 'problems': len(problems), 'admin_details_still_available': True})
     called = {e['route'] for e in report}
     assert STATUS_PATHS <= called, called
     assert not problems, json.dumps(problems, indent=1)

@@ -1,4 +1,4 @@
-// The cost under the steps of an answer (27 Dec 2026: a line of Kalmex itself said "cost not settled yet" for good).
+// The cost under the steps of an answer.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { costOf } from './flow.js'

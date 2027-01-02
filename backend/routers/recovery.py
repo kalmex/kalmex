@@ -26,13 +26,6 @@ async def items(who: Principal = Depends(current_principal)):
     return {'documents': documents}
 
 
-@router.delete('/recovery/documents/{document_id}')
-async def delete_document(document_id: UUID, who: Principal = Depends(current_principal)):
-    enabled('soft_delete', who)
-    await _rpc('kalmex_recover_document', {'p_user': who.workspace_id, 'p_document': str(document_id), 'p_restore': False})
-    return {'deleted': True}
-
-
 @router.post('/recovery/documents/{document_id}/restore')
 async def restore_document(document_id: UUID, who: Principal = Depends(current_principal)):
     enabled('soft_delete', who)

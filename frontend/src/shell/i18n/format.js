@@ -4,11 +4,11 @@
 // businessFormats() feeds them with the business's own time zone, currency and country (lib/format.js
 // holds the settings).
 //   numbers, money, numeric dates   the country's own locale    (Germany: 1.234,56 / 1.234,56 EUR sign / 22.10.2026)
-//   clock and weekday + date words  the language in that country when the browser knows it (en-DE: 13:06, Thu 22 Oct)
+//   clock and weekday + date words  the language in that country when the browser knows it (en-DE: "13:06, Thu 22 Oct")
 
 import { countryName, formatMoneyByKind } from '../../lib/format.js'
 import { browserHints, guessCountry, regionFor } from '../workspace/regions.js'
-import { testLocales } from '#test-locales'
+import { testLanguages } from './testLanguages.js'
 
 function supported(tag) {
   try { return Intl.DateTimeFormat.supportedLocalesOf([tag]).length > 0 } catch { return false }
@@ -48,27 +48,17 @@ export function createFormats({ language = 'en', country, currency, timeZone, co
     year: (d) => Number(fmt('d', 'en', { year: 'numeric', calendar: 'gregory' }).format(toDate(d))),
     locales: { numbers, words },
     /** 22.10.2026 (DE), 10/22/2026 (US), 22.10.2026 (IL) */
-    calendarDate: (d) => new Intl.DateTimeFormat(numbers, { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC' }).format(new Date(d + 'T00:00:00Z')),
     date: (d) => fmt('d', numbers, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(toDate(d)),
     /** 13:06 or 1:06 PM, as the country tells the time (a 24-hour clock keeps two digits: 00:46, as the HUD did) */
     time: (d) => decorate(fmt('d', words, { hour: /h2[34]/.test(hourCycle) ? '2-digit' : 'numeric', minute: '2-digit', hourCycle }).format(toDate(d))),
-    monthName: (month) => decorate(fmt('d', words, { month: 'long', timeZone: 'UTC' })
-      .format(new Date(Date.UTC(2000, month - 1, 1)))),
-    /** 5 Nov (en-DE), Nov 5 (en-US): a day this year in short form */
-    dayMonth: (d) => decorate(fmt('d', words, { month: 'short', day: 'numeric' }).format(toDate(d))),
-    /** Thu, Oct 22 (en-US), Thu 22 Oct (en-DE): the HUD clock's date line */
+    /** "Thu, Oct 22" (en-US), "Thu 22 Oct" (en-DE): the HUD clock's date line */
     weekdayDate: (d) => decorate(fmt('d', words, { weekday: 'short', month: 'short', day: 'numeric' }).format(toDate(d))),
     /** 1,234.5 (US), 1.234,5 (DE) */
     number: (n, opts = {}) => fmt('n', numbers, opts).format(Number(n)),
     /** $1,234.50 (US), 1.234,50 EUR sign (DE), CHF 1'234.50 (CH) */
     money: (n, currencyCode = cur) => formatMoneyByKind('money', Number(n), currencyCode, { locale: numbers }),
     rate: (n, currencyCode = cur) => formatMoneyByKind('rate', n, currencyCode, { locale: numbers }),
-    /** a ceiling (the most that may be spent), rounded up to the currency's smallest shown unit, never below it:
-     *  0.823716 is $0.83 */
-    ceiling: (n, currencyCode = cur) => formatMoneyByKind('approval', Number(n), currencyCode, { locale: numbers }),
     percent: (n) => fmt('n', numbers, { style: 'percent', maximumFractionDigits: 1 }).format(Number(n)),
-    /** the calendar day of an instant on this clock, as YYYY-MM-DD (is it today here?)*/
-    dayKey: (d) => fmt('d', 'en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(toDate(d)),
     /** the hour of the day on this clock (the HUD's greeting) */
     hour: (d) => { const h = parseInt(fmt('d', 'en-GB', { hour: '2-digit', hourCycle: 'h23' }).format(toDate(d)), 10); return Number.isNaN(h) ? toDate(d).getHours() : h % 24 },
     /** A country's name in the person's language (Intl.DisplayNames), e.g. "Germany". */
@@ -82,7 +72,7 @@ export function createFormats({ language = 'en', country, currency, timeZone, co
 
 /** The formatters the app uses: createFormats, with the test languages' words marked. */
 export function createAppFormats(options = {}) {
-  return createFormats({ ...options, words: testLocales[options.language]?.words })
+  return createFormats({ ...options, words: testLanguages[options.language]?.words })
 }
 
 /**

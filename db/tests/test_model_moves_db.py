@@ -6,11 +6,12 @@ lists are the recorded ones (db/tests/chat_stream_fakes.py StreamingProvider): n
             own default and a chat pick are cleared, one notice each; nothing else moves; no request runs on it
   door      the list store of POST /ai/models/refresh runs the mover with the caller's own token
   CAS       a setting changed to another model in between is never touched; a second run moves nothing
-  work      a model retired while a work runs on it: the mover touches only the settings and its notices
+  reach     the mover touches only the settings and its notices
   rights    a notice is read and closed only by its person (the business default's by the managers); nobody adds,
             removes or rewrites one; another business reads none and cannot run the mover for this one
   view      GET /models shows the person's notices with the model that runs instead; closing one hides it; a notice
             of someone else answers 404
+  handover  a message whose model paused goes to the next level and never back to one that paused in the same message
 """
 from __future__ import annotations
 
@@ -32,24 +33,11 @@ def w(app_stack):
     admin, member = s.sign_up(), s.sign_up()
     other, other_ws = business_with_a_key(s, 'Other mover business')
     with db(s) as c:
-        own_grants(c)
         for p, role in ((admin, 'admin'), (member, 'member')):
             c.execute('insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, %s)',
                       (ws, p.user_id, role))
     return {'s': s, 'ws': ws, 'owner': owner, 'admin': admin, 'member': member, 'other': other,
             'other_ws': other_ws}
-
-
-def own_grants(c) -> None:
-    """Another suite of the run may apply the test site's rights snapshot (db/tests/test_staging_grants.py), which
-    predates this table and takes back its grants; they are given again here exactly as the database text gives them
-    (read from it, never a copied list)."""
-    import re
-    from db.tools import final_schema
-    grants = re.findall(r'^grant [^;]+ on (?:table )?public\.kalmex_model_moves to [^;]*authenticated[^;]*;', final_schema.text(), re.M | re.I)
-    assert grants
-    for grant in grants:
-        c.execute(grant)
 
 
 def db(s):
@@ -198,9 +186,8 @@ def test_cas_a_setting_changed_in_between_is_never_touched(w, planted):
         settings_of(w, w['ws'])
 
 
-def test_work_the_mover_touches_only_the_settings_and_its_notices(w):
-    """A model retired while a work runs on it: the work's own model (kalmex_work_items.models) is never moved; the
-    mover's body writes only the setting and its notices (read from the database)."""
+def test_reach_the_mover_touches_only_the_settings_and_its_notices(w):
+    """The mover's body writes only the setting and its notices (read from the database)."""
     with db(w['s']) as c:
         body = c.execute("select pg_get_functiondef('kalmex_private.kalmex_model_retired_move_v2(uuid)'::regprocedure) "
                          "as d").fetchone()['d']
@@ -272,3 +259,15 @@ def test_view_the_notices_in_the_model_screens_and_closing_one(w, planted):
     with db(w['s']) as c:
         assert c.execute('select count(*) as n from public.kalmex_model_moves where user_id = %s and seen_at is null',
                          (w['ws'],)).fetchone()['n'] == 2
+
+
+def test_a_handover_never_returns_to_a_model_that_paused_in_this_message():
+    from services.ai import selection
+    haiku = 'claude-haiku-5-5'
+    read = selection.Inputs.of({'role': 'owner', 'chat_author': True, 'chat': SONNET, 'person': haiku, 'business': None,
+                                'keys': ['ANTHROPIC_API_KEY'], 'listed': [], 'lists': [],
+                                'answer_models': [SONNET, haiku]})
+    first = selection.handover(selection.decide('conversation', read), [SONNET])
+    assert first.model == haiku
+    second = selection.handover(first, [SONNET, haiku])
+    assert second.model is None and ('chat', SONNET, 'paused') in second.dropped

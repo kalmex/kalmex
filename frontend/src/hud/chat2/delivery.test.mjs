@@ -212,9 +212,9 @@ test('a kept message whose request ended long ago (older than the replay) is rem
   assert.ok(!(storage.getItem(`${OUTBOX_PREFIX}c1`) || '').includes('old-1'))
 })
 
-test('a decision on a plan that an earlier version kept is dropped, never sent as an empty message', async () => {
+test('a kept item of a kind this screen does not know is dropped, never sent as an empty message', async () => {
   const storage = memoryStorage({ [`${OUTBOX_PREFIX}c1`]: JSON.stringify([
-    { id: 'p1', kind: 'plan', message: '', target: 'plan-1', originRef: 'w1', approve: true, status: 'waiting', posts: 0 },
+    { id: 'p1', kind: 'other', message: '', target: 'x1', approve: true, status: 'waiting', posts: 0 },
     { id: 'm1', message: 'Still to be sent', status: 'waiting', posts: 0 }]) })
   const srv = server((n, body) => ({ status: 202, body: routeAnswer(body.id) }))
   const { outbox, clock } = box(srv, { storage })
@@ -225,14 +225,12 @@ test('a decision on a plan that an earlier version kept is dropped, never sent a
 
 test('a silent writer is watched without taking it over', async () => {
   assert.equal(BUDGET.watchMs, 15000)
-  assert.equal(BUDGET.takeovers, 2)
   const srv = server(() => 202)
   const { outbox, clock } = box(srv)
   const id = outbox.send('Find the solar tenders')
   await clock.settle()
   outbox.observe(fold([received(1, id, 'Find the solar tenders')]))
   await clock.pass(2 * BUDGET.watchMs)
-  assert.equal(first(outbox).takeovers, 0)
   assert.equal(srv.posts.length, 1)
   await clock.pass(BUDGET.lifeMs)
   assert.equal(first(outbox).status, 'failed')
@@ -248,11 +246,10 @@ test('a stream receipt beats a delayed preflight refusal', async () => {
   outbox.observe(fold([received(1, id, 'Hello')]))
   await clock.pass(BUDGET.lifeMs)
   assert.equal(first(outbox).reason, 'no_reply')
-  assert.equal(first(outbox).takeovers, 0)
   assert.equal(srv.posts.length, 1)
 })
 
-test('a writer that is alive is not a take-over, and receives no nudges: the item ends within its budget', async () => {
+test('a writer that is alive is never posted to again: the item ends within its budget', async () => {
   const srv = server((n, body) => ({ status: 202, body: routeAnswer(body.id, n === 1 ? 'started' : 'alive') }))
   const { outbox, clock } = box(srv)
   const id = outbox.send('Think long about this')
@@ -260,9 +257,8 @@ test('a writer that is alive is not a take-over, and receives no nudges: the ite
   outbox.observe(fold([received(1, id, 'Think long about this')]))
   await clock.pass(5 * BUDGET.watchMs)
   assert.equal(first(outbox).status, 'sent')
-  assert.equal(first(outbox).takeovers, 0)
   assert.equal(srv.posts.length, 1)
-  // words: progress, no nudge
+  // words: progress, no post
   await clock.pass(BUDGET.watchMs - 1)
   outbox.observe(fold([received(1, id, 'Think long about this'), { type: 'text', request_id: id, part: 'answer', at: 0, text: 'Let me' }]))
   await clock.pass(BUDGET.watchMs - 1)
@@ -286,31 +282,29 @@ test('a request of the chat sent elsewhere is held too; a reader of a shared cha
   assert.equal(first(outbox).reason, 'no_reply')
 })
 
-for (const [name, call] of [['Stop', { kind: 'stop', target: 'answer:q1' }], ['a decision', { kind: 'decide', target: 'a1', approve: true }]]) {
-  test(`${name} follows the same budget and the same table`, async () => {
-    const run = async (answer) => {
-      const srv = server(answer)
-      const { outbox, clock } = box(srv)
-      const id = outbox.send('', { id: 'call-1', ...call })
-      await clock.pass(BUDGET.lifeMs + BUDGET.postMs)
-      const left = outbox.items().find(i => i.id === id)
-      return { out: left ? left.status : outbox.ended().find(i => i.id === id).end, posts: srv.posts.length }
-    }
-    assert.deepEqual(await run(n => (n < 3 ? 503 : { status: 200, body: { ok: true } })), { out: 'ended', posts: 3 })
-    assert.deepEqual(await run(() => ({ status: 409, body: {} })), { out: 'failed', posts: 1 })
-    assert.deepEqual(await run(() => 'drop'), { out: 'failed', posts: BUDGET.posts })
-    assert.deepEqual(await run(() => 429), { out: 'failed', posts: BUDGET.posts }, 'a 429 storm ends')
-    assert.deepEqual(await run(() => 'html'), { out: 'failed', posts: BUDGET.posts }, 'a sign-in page is not a saved call')
-    const hung = await run(() => 'hang')
-    assert.equal(hung.out, 'failed')
-    assert.ok(hung.posts <= BUDGET.posts)
-  })
-}
+test('Stop follows the same budget and the same table', async () => {
+  const run = async (answer) => {
+    const srv = server(answer)
+    const { outbox, clock } = box(srv)
+    const id = outbox.send('', { id: 'call-1', kind: 'stop', target: 'answer:q1' })
+    await clock.pass(BUDGET.lifeMs + BUDGET.postMs)
+    const left = outbox.items().find(i => i.id === id)
+    return { out: left ? left.status : outbox.ended().find(i => i.id === id).end, posts: srv.posts.length }
+  }
+  assert.deepEqual(await run(n => (n < 3 ? 503 : { status: 200, body: { ok: true } })), { out: 'ended', posts: 3 })
+  assert.deepEqual(await run(() => ({ status: 409, body: {} })), { out: 'failed', posts: 1 })
+  assert.deepEqual(await run(() => 'drop'), { out: 'failed', posts: BUDGET.posts })
+  assert.deepEqual(await run(() => 429), { out: 'failed', posts: BUDGET.posts }, 'a 429 storm ends')
+  assert.deepEqual(await run(() => 'html'), { out: 'failed', posts: BUDGET.posts }, 'a sign-in page is not a saved call')
+  const hung = await run(() => 'hang')
+  assert.equal(hung.out, 'failed')
+  assert.ok(hung.posts <= BUDGET.posts)
+})
 
 test('signing out forgets every kept outbox (they hold the person\'s words), here or in another tab', async () => {
   const { createBackend } = await loadBackendClient()
   const storage = memoryStorage({ [`${OUTBOX_PREFIX}c1`]: '[{"id":"a","message":"private words"}]',
-    [`${OUTBOX_PREFIX}c2`]: '[]', 'kalmex.chat.outbox.default': '[{"text":"old chat words"}]', 'kalmex.workspace': 'w1' })
+    [`${OUTBOX_PREFIX}c2`]: '[]', 'kalmex.workspace': 'w1' })
   const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
   try {
@@ -318,7 +312,7 @@ test('signing out forgets every kept outbox (they hold the person\'s words), her
     createBackend({ auth: { onChange: (fn) => { tell = fn }, accessToken: async () => null }, base: 'https://api.example',
       fetch: async () => ({ status: 200 }) })
     tell({ access_token: 't2' }, 'TOKEN_REFRESHED')
-    assert.equal(storage.data.size, 4, 'a refreshed token forgets nothing')
+    assert.equal(storage.data.size, 3, 'a refreshed token forgets nothing')
     tell(null, 'SIGNED_OUT')
     assert.deepEqual([...storage.data.keys()], ['kalmex.workspace'])
   } finally {
@@ -516,18 +510,6 @@ test('screen, two tabs of one chat: both hold the request, every writer dies, bo
   const after = shared.length
   await pass(clock, BUDGET.lifeMs)
   assert.equal(shared.length, after, 'an answered request is never posted again')
-})
-
-test('an unfinished plan from an earlier release has no live controls', async () => {
-  const { ui, clock, stream } = await screen(() => 202, { stop: () => 409 })
-  const { act } = await import('react-test-renderer')
-  await act(async () => stream.push([received(1, 'q1', 'Find the tenders'), ev(2, 'request.outcome', 'q1', { outcome: 'delegate' }),
-    ev(3, 'ack.committed', 'q1', { text: 'On it.' }), ev(4, 'work.created', 'q1', { work_item_id: 'w1', title: 'Solar tenders' }),
-    ev(5, 'request.state', 'q1', { state: 'working' })]))
-  await settle(clock)
-  assert.equal(byTestId(ui, 'chat2-stop').length, 0)
-  assert.match(shown(ui), /earlier version/)
-  await act(async () => ui.unmount())
 })
 
 for (const detail of ['auth_unavailable', 'try_again']) {

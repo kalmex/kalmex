@@ -10,7 +10,7 @@ import { refusal, refusalOf } from '../backend/refusal.js'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
-import { Button, Cluster, Hint, Panel, Text, WindowFoot, QuietButton } from '@kalmex/ui/react'
+import { Button, Cluster, Hint, Text, WindowFoot, QuietButton } from '@kalmex/ui/react'
 import { useAuth } from '../auth/AuthProvider.jsx'
 import { useWorkspace } from '../workspace/WorkspaceProvider.jsx'
 import { Loading, Problems } from '../ui/pieces.jsx'
@@ -87,7 +87,7 @@ export function AuthCallback() {
     return (
       <AuthScreen label={t('auth.social.label')} title={t('auth.social.failedTitle')}>
         <Problems items={[why]} />
-        <Cluster><Button variant="main" vanish={false} onClick={() => navigate('/login', { replace: true })}>{t('auth.social.back')}</Button></Cluster>
+        <Cluster><Button variant="main" onClick={() => navigate('/login', { replace: true })}>{t('auth.social.back')}</Button></Cluster>
       </AuthScreen>
     )
   }
@@ -134,7 +134,7 @@ export function NotMe() {
           <Text>{t(address === 'taken' ? 'sec.notMe.taken' : 'sec.notMe.done')}</Text>
           {address === 'restored' ? <Text>{t('sec.notMe.restored')}</Text> : null}
           {address === 'taken' ? null
-            : <Cluster><Button variant="main" vanish={false} onClick={() => navigate('/reset')}>{t('sec.notMe.newPassword')}</Button></Cluster>}
+            : <Cluster><Button variant="main" onClick={() => navigate('/reset')}>{t('sec.notMe.newPassword')}</Button></Cluster>}
         </>
       ) : !code ? (
         <>
@@ -146,7 +146,7 @@ export function NotMe() {
           <Text>{t('sec.notMe.lead')}</Text>
           {state === 'failed' ? <Problems items={[problem]} /> : null}
           <WindowFoot plain away={<QuietButton onClick={() => navigate('/login')}>{t('auth.social.back')}</QuietButton>}>
-            <Button variant="main" vanish={false} disabled={state === 'busy'} aria-busy={state === 'busy' ? 'true' : undefined}
+            <Button variant="main" disabled={state === 'busy'} aria-busy={state === 'busy' ? 'true' : undefined}
               onClick={endAll}>{t('sec.notMe.submit')}</Button>
           </WindowFoot>
           <Hint>{t('sec.notMe.hint')}</Hint>

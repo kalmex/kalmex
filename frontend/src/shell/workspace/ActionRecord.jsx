@@ -10,8 +10,6 @@ import { Bar, Button, IconButton, Chip, Cluster, Data, Dialog, DocumentLink, Hin
 import { actionText, outcomeWord } from '../../hud/chat2/actionText.js'
 import { gmailLink } from '../../hud/chat2/actionOutcome.js'
 import { ResultView } from '../../hud/chat2/rows/OpenRows.jsx'
-import { FoundSoFar } from '../../hud/chat2/SearchProof.jsx'
-import { createWorkClient } from '../../hud/work/workClient.js'
 import { chatHref } from '../../lib/chatOutcome.js'
 import { includesPhrase } from '../../lib/factText.js'
 import { formatDateTime, formatMoneyByKind } from '../../lib/format.js'
@@ -26,7 +24,7 @@ import { FactReview } from './FactReview.jsx'
 const AT_ONCE = 30            // rows of a line read when it opens, and with each "Show more"
 const SAVED = ['kept', 'rule', 'confirmed', 'restored']
 const ICONS = { update_task: 'tasks', kept: 'brain', rule: 'brain', confirmed: 'brain', restored: 'brain', undone: 'undo', forgotten: 'trash', erased: 'trash', refused: 'close',
-  create_task: 'tasks', save_customer: 'person', add_calendar_block: 'clock', move_calendar_block: 'clock', remove_calendar_block: 'clock', send: 'mail', draft: 'mail', delete: 'trash', work: 'clock', approval: 'chat',
+  create_task: 'tasks', save_customer: 'person', add_calendar_block: 'clock', move_calendar_block: 'clock', remove_calendar_block: 'clock', send: 'mail', draft: 'mail', delete: 'trash', approval: 'chat',
   several: 'dots', blind: 'lock' }
 const post = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
@@ -49,7 +47,7 @@ function sinceOf(row) {
 function End({ row, t }) {
   const since = sinceOf(row)
   const word = since ? t(`ws.actions.since.${since}`) : outcomeWord(t, row)
-  const state = actionText(row.state, null, row).chip
+  const state = actionText(row.state, row).chip
   return row.needs_you || state === 'failed' || row.group === 'not_confirmed'
     ? <Chip state={state}>{word}</Chip> : <span data-testid="action-outcome">{word}</span>
 }
@@ -92,7 +90,6 @@ function Acts({ row, backend, onOpenChat, after, t }) {
   const [busy, setBusy] = useState('')
   const [problem, setProblem] = useState(null)
   const [dialog, setDialog] = useState(null)             // { change | forget | review: fact } | { result: id } | { remove: task }
-  const [finds, setFinds] = useState(false)
   const pressed = useRef(false)
   const can = row.can || []
   async function run(name, act) {
@@ -123,7 +120,6 @@ function Acts({ row, backend, onOpenChat, after, t }) {
   const task = change => backend.json(`/tasks/${encodeURIComponent(row.task.id)}`, change)
   const finish = () => run('done', async () => { await task({ ...post({ status: 'done' }), method: 'PATCH' }); await after() })
   const remove = () => run('delete', async () => { await task({ ...post({ confirm: true }), method: 'DELETE' }); setDialog(null); await after() })
-  const stop = () => run('stop', async () => { await createWorkClient({ backend }).stop(row.work); await after() })
   const retry = () => run('retry', async () => {
     await backend.json(`/brain/v2/chats/${encodeURIComponent(row.message.chat)}/requests`,
       post({ id: row.retry, origin: 'retry', origin_ref: row.message.request }))
@@ -131,11 +127,11 @@ function Acts({ row, backend, onOpenChat, after, t }) {
     else await after()
   })
   const done = async () => { setDialog(null); await after() }
-  const main = new Set(['undo', 'restore', 'card', 'task', 'result', 'retry', 'stop'])
+  const main = new Set(['undo', 'restore', 'card', 'task', 'result', 'retry'])
   const press = { undo, change: () => ask('change', ['active']), forget: () => ask('forget', ['active', 'unconfirmed']),
-    restore: () => ask('restore', ['forgotten']), stop, retry, done: finish, delete: () => setDialog({ remove: row.task }),
+    restore: () => ask('restore', ['forgotten']), retry, done: finish, delete: () => setDialog({ remove: row.task }),
     task: () => open('/tasks?task=' + encodeURIComponent(row.task.id)),
-    found: () => setFinds(!finds), result: () => setDialog({ result: row.result }), card: onOpenChat && (() => onOpenChat(row.message.chat, row.message.request)) }
+    result: () => setDialog({ result: row.result }), card: onOpenChat && (() => onOpenChat(row.message.chat, row.message.request)) }
   const buttons = can.filter(name => press[name])
   const primary = buttons.find(name => main.has(name)) || buttons.find(name => name !== 'delete' && name !== 'forget')
   const mail = can.includes('mail') && gmailLink({ kind: 'send', told: row.mail })
@@ -152,7 +148,6 @@ function Acts({ row, backend, onOpenChat, after, t }) {
         onClick={() => onOpenChat ? onOpenChat(row.message.chat, row.tried) : leaveTo(chatHref(row.message.chat, row.tried))}>{t('ws.actions.tried')}</Button> : null}
     </Bar></div> : null}
     <Refusal value={problem} />
-    {finds ? <FoundSoFar backend={backend} chat={row.message.chat} request={row.message.request} /> : null}
     {dialog?.change ? <CorrectDialog fact={dialog.change} client={facts} onDone={done} onClose={done} /> : null}
     {dialog?.forget ? <ForgetDialog fact={dialog.forget} client={facts} onDone={done} onClose={done} /> : null}
     {dialog?.restore ? <FactReview fact={dialog.restore} client={facts} onDone={done} onClose={done} /> : null}
@@ -178,7 +173,7 @@ function One({ action, message, ...rest }) {
 }
 
 function About({ row, t }) {
-  const { by } = actionText(row.state, null, row)
+  const { by } = actionText(row.state, row)
   return <>
     {row.fact ? <FactNow fact={row.fact} kind={row.kind} t={t} /> : null}
     {by ? <Hint data-wrap data-testid="action-by">{t(`ws.actions.by.${by}`)}</Hint> : null}

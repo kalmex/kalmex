@@ -1,18 +1,11 @@
 {
-  "about": "What Kalmex measured on its own prompt. Written only by the measurement runs, through services/ai/catalog.record_measure: the speed probe (tools/measure/speed_probe.py) after a paid run, for the kind conversation; the daily journey run for jobs when it writes here (not yet). Read only through services/ai/catalog.py. Per model and kind: the date, effort, phases and evidence of the run; first token and first visible word on answers (median, p90, n); the decision (right of total) and committed share; notes shown and lookups; USD per reply and its token mix (null when the run did not record it: runs before probe version 6). Seeded only from the 22 Nov 2026 probe run for Claude Sonnet 5.5.",
+  "about": "What Kalmex measured on its own prompt. Written by hand after a paid run of 157 questions. Read only through services/ai/catalog.py. Per model and kind: the date, effort and evidence of the run; first token and first visible word on answers (median, p90, n); the decision (right of total) and committed share; notes shown and lookups; the token mix of a reply (null when the run did not record it).",
   "models": {
     "claude-sonnet-5-5": {
       "conversation": {
         "measured_on": "2026-11-22",
         "effort": "low",
-        "evidence": "speed probe of 22 Nov 2026 (tools/measure/speed_probe.py)",
-        "probe_version": 5,
-        "prompt_sha256": "dbf337d151e8f44c28227417b74300133520439eb97d290dda52a4306cdce449",
-        "phases": [
-          "new",
-          "scripted",
-          "facts"
-        ],
+        "evidence": "run of 22 Nov 2026",
         "partial": false,
         "first_token_ms": {
           "median": 778.5,
@@ -34,7 +27,6 @@
         },
         "notes_shown_share": 0.0,
         "lookups_share": 0.8333,
-        "usd_per_reply": 0.001758,
         "token_mix": null
       }
     }

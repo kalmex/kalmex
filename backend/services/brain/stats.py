@@ -1,15 +1,13 @@
 """Conversation statistics: caller-scoped RPC and a closed, numbers-only boundary."""
-import json
 import math
 from datetime import date
-from pathlib import Path
 
 from services.supabase_client import get_supabase
 
-_DATA = json.loads((Path(__file__).parent / 'data' / 'stats_keys.json').read_text())
-KEYS, OUTCOMES, FLOWS = _DATA['keys'], _DATA['outcomes'], _DATA['flows']
-_SHAPE = json.loads((Path(__file__).parent / 'data' / 'stats_row.json').read_text())
-ROW_FIELDS, BODY_FIELDS = tuple(_SHAPE['row_fields']), frozenset(_SHAPE['body_fields'])
+# the figures of a row, in the order of the page (frontend/src/shell/workspace/brainStats.js); the outcomes a row is made for
+KEYS = ('count', 'first_words_ms_p50', 'first_words_ms_p90', 'complete_ms_p50', 'complete_ms_p90', 'fallback_share', 'failed_share',
+        'note_share', 'usd_total', 'usd_mean')
+OUTCOMES = ('all', 'answer', 'ask')
 
 
 class StatsShapeError(ValueError):
@@ -38,21 +36,21 @@ def _day(value):
 
 
 def check(body):
-    if type(body) is not dict or set(body) != BODY_FIELDS:
+    if type(body) is not dict or set(body) != {'from', 'to', 'rows'}:
         raise StatsShapeError('body')
     start, end = _day(body['from']), _day(body['to'])
     if not range_ok(start, end) or type(body['rows']) is not list:
         raise StatsShapeError('range')
     seen = set()
     for row in body['rows']:
-        if type(row) is not dict or set(row) != set(ROW_FIELDS) | set(KEYS):
+        if type(row) is not dict or set(row) != {'day', 'outcome', 'small', *KEYS}:
             raise StatsShapeError('fields')
-        if row['flow'] not in FLOWS or row['outcome'] not in OUTCOMES or type(row['small']) is not bool:
+        if row['outcome'] not in OUTCOMES or type(row['small']) is not bool:
             raise StatsShapeError('enum')
         if row['day'] is not None and not start <= _day(row['day']) <= end:
             raise StatsShapeError('day')
-        cell = (row['flow'], row['day'], row['outcome'])
-        if cell in seen or (row['flow'] == FLOWS[1] and row['outcome'] != OUTCOMES[0]):
+        cell = (row['day'], row['outcome'])
+        if cell in seen:
             raise StatsShapeError('cell')
         seen.add(cell)
         for key in KEYS:
@@ -67,7 +65,7 @@ def check(body):
             raise StatsShapeError('suppression')
         if any(row[k] is not None and row[k] > 1 for k in KEYS if k.endswith('_share')):
             raise StatsShapeError('share')
-    if not all((flow, None, OUTCOMES[0]) in seen for flow in FLOWS):
+    if (None, 'all') not in seen:
         raise StatsShapeError('totals')
     return body
 

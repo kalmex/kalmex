@@ -4,8 +4,8 @@
 //   formats.date(d), formats.time(d), formats.number(n), formats.money(n)
 // Once the open business's settings are loaded (GET /workspace/settings, held by
 // lib/format.js), its times and amounts follow THEM: its time zone, currency and country, with the
-// formatters' own look; `settings` is the client the Settings and My preferences windows use. Until then,
-// and outside a business, the formatters follow the sign-up country in the browser's zone, as before.
+// formatters' own look; `settings` is the client the Settings window uses. Until then,
+// and outside a business, the formatters follow the sign-up country in the browser's zone.
 // The open business's live reader (live/liveChannel.js): one per person and business, mounted here
 // and given to every screen through useLive (live/useLive.js); it is closed before another business's reader opens
 // (a business switch) and when the person signs out.
@@ -22,8 +22,7 @@ import { createStanding, keepWhy, takeWhy } from './standing.js'
 import { readAiAgain } from './aiState.js'
 import { formatsFor } from '../i18n/format.js'
 import { createSettingsClient, loadLocale } from './settingsClient.js'
-import { personLanguage, saveLanguage } from '../i18n/index.js'
-import { installDateDefaults, localeSettings, resetLocale, setPersonLanguage, subscribeLocale } from '../../lib/format.js'
+import { installDateDefaults, localeSettings, resetLocale, subscribeLocale } from '../../lib/format.js'
 import { clearWorkspace, getWorkspaceState, setWorkspacePerson, subscribeWorkspace } from '../../lib/workspace.js'
 import { forgetKeptOutboxes } from '../../lib/keptOutbox.js'
 import { createLiveReader } from '../../live/liveChannel.js'
@@ -109,21 +108,13 @@ export function WorkspaceProvider({ backend, children }) {
   useEffect(() => {
     if (!openId) { resetLocale(); setLocaleFor(''); return undefined }
     let alive = true
-    loadLocale(settings).then(async (view) => {
+    loadLocale(settings).then((view) => {
       if (!alive || !view) return
       installDateDefaults()        // a date written with toLocale*String shows the business's zone too
       setLocaleFor(openId)
-      // the app's language is the person's own: their saved choice when it is enabled,
-      // else the business's language, else what is on; a test language and ?lang= are left alone
-      if (/-(XA|XB)$/i.test(i18n.language)) return
-      let person = ''
-      try { person = ((await settings.preferences()) || {}).language || '' } catch { person = '' }
-      if (!alive) return
-      const next = personLanguage({ person, business: (view.settings || {}).language || '', current: i18n.language, search: window.location.search })
-      if (next !== i18n.language) { saveLanguage(next); i18n.changeLanguage(next) }
     })
     return () => { alive = false }
-  }, [openId, settings]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [openId, settings])
   // the live line of this person in this business: the old reader stops (its line closes) before the next one starts
   const [live, setLive] = useState(null)
   const liveAfter = useRef(null)
@@ -136,10 +127,6 @@ export function WorkspaceProvider({ backend, children }) {
     setLive(reader)
     return () => reader.stop()
   }, [backend, personId, openId])
-  // dates and amounts are written in the language the person reads the app in (test languages: English rules)
-  useEffect(() => {
-    setPersonLanguage(/-(XA|XB)$/i.test(i18n.language) ? 'en' : String(i18n.language || 'en').split(/[-_]/)[0])
-  }, [i18n.language])
 
   const formats = useMemo(() => formatsFor({ language: i18n.language, workspace, locale, localeFor }),
     [workspace, i18n.language, locale, localeFor])

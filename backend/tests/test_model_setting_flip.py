@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from tests.memory_record import MemoryRecord
 import pytest
 
-SONNET, HAIKU, OPUS, FABLE = 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-fable-5-1'
+SONNET, HAIKU, OPUS = 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5'
 
 
 class _Rpc:
@@ -111,17 +111,3 @@ def test_jobs_chat():
     chosen = jobs._choice(first, first.author_id)
     assert chosen.model == HAIKU                            # background work goes with the replies, so the chat's own pick counts
     assert jobs._choice(other, other.author_id).model != HAIKU
-
-
-def test_jobs_allowance():
-    from services.mind import jobs
-    record = MemoryRecord(author_id='member')
-    record.roles['member'] = 'member'
-    record.set_model('chat', 'conversation', HAIKU)
-    record.model_allowance['conversation'] = {'mode': 'only_default', 'models': []}
-    denied = jobs._choice(record, record.author_id)
-    assert denied.model != HAIKU                            # a member never gets more by asking for it in the background
-    record.model_allowance['conversation'] = {'mode': 'any', 'models': []}
-    assert jobs._choice(record, record.author_id).model != HAIKU        # free for replies alone says nothing about background work
-    record.model_allowance['jobs'] = {'mode': 'any', 'models': []}
-    assert jobs._choice(record, record.author_id).model == HAIKU

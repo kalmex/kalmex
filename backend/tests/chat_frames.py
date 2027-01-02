@@ -19,22 +19,6 @@ SERVER = SCHEMA['server_frames']
 DURABLE = SCHEMA['durable_events']
 MESSAGES = SCHEMA['screen_messages']
 
-
-def language_problems(node, where: str = 'schema') -> list[str]:
-    """Misuses of the schema's language: a `receiver_enum` on a field with no `enum` (the reader refuses to load)."""
-    if isinstance(node, list):
-        return [p for i, item in enumerate(node) for p in language_problems(item, f'{where}[{i}]')]
-    if not isinstance(node, dict):
-        return []
-    misused = 'receiver_enum' in node and not isinstance(node.get('enum'), list)
-    own = [f'{where}: receiver_enum without an enum'] if misused else []
-    return own + [p for key, value in node.items() for p in language_problems(value, f'{where}.{key}')]
-
-
-_MISUSED = language_problems({k: v for k, v in SCHEMA.items() if k != 'language'})  # `language` only describes
-if _MISUSED:
-    raise ValueError('frames.schema.json: ' + '; '.join(_MISUSED))
-
 _TYPES = {
     'string': lambda v: isinstance(v, str),
     'integer': lambda v: isinstance(v, int) and not isinstance(v, bool),
@@ -56,11 +40,8 @@ def _field(where: str, spec: dict, value, mode: str, out: list) -> None:
         return
     if 'const' in spec and value != spec['const']:
         out.append(f'{where}: must be {spec["const"]!r}')
-    if 'enum' in spec:
-        # receiver_enum: values only the screen accepts (a live writer stores them; no sender may send them)
-        allowed = spec['enum'] + (spec.get('receiver_enum', []) if mode == 'receiver' else [])
-        if value not in allowed:
-            out.append(f'{where}: {value!r} not one of {allowed}')
+    if 'enum' in spec and value not in spec['enum']:
+        out.append(f'{where}: {value!r} not one of {spec["enum"]}')
     if kind in ('integer', 'number'):
         if 'min' in spec and value < spec['min']:
             out.append(f'{where}: below {spec["min"]}')
@@ -155,7 +136,6 @@ def message_kind(method: str, path: str, body) -> str | None:
 
 # ------------------------------------------------------------------ the routes' answers (`screen_answers`)
 
-ORDER_RULES = SCHEMA['order_rules']
 _SHAPES = ('writer started', 'writer alive', 'writer null', 'object', 'other')
 
 

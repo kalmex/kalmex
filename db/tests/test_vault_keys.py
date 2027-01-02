@@ -142,7 +142,7 @@ def test_3_a_canary_key_never_leaks(app_stack, closed_network, captured_logs):
             responses.append(r.text)
         called += 1
     # the settings screens' reads
-    for path in ('/workspace/connections', '/workspace/settings', '/me/preferences'):
+    for path in ('/workspace/connections', '/workspace/settings'):
         responses.append(s.call('GET', path, owner.token, ws).text)
     # a response that would carry the key is masked by the response guard (outermost layer)
     from starlette.applications import Starlette

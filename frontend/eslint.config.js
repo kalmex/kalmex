@@ -2,6 +2,7 @@ import js from '@eslint/js'
 import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import { defineConfig, globalIgnores } from 'eslint/config'
+import { tags } from './eslint-tags.mjs'
 
 // Lint finds mistakes, not style: undefined names, unused code and hooks called in the wrong place.
 export default defineConfig([
@@ -9,7 +10,7 @@ export default defineConfig([
   {
     files: ['**/*.{js,jsx,mjs}'],
     extends: [js.configs.recommended],
-    plugins: { 'react-hooks': reactHooks },
+    plugins: { 'react-hooks': reactHooks, tags },
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
@@ -17,9 +18,8 @@ export default defineConfig([
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
     rules: {
-      // Without a JSX-aware plugin, a component or namespace used only as a tag looks unused.
-      // Leftovers are warnings: they are worth cleaning and do not break the screen.
-      'no-unused-vars': ['warn', { varsIgnorePattern: '^([A-Z_]|motion$)', argsIgnorePattern: '^_', caughtErrors: 'none' }],
+      'tags/used': 'error',
+      'no-unused-vars': ['error', { varsIgnorePattern: '^_', argsIgnorePattern: '^_', caughtErrors: 'none', ignoreRestSiblings: true }],
       'react-hooks/exhaustive-deps': 'warn',
       'no-empty': ['error', { allowEmptyCatch: true }],
       'no-useless-escape': 'warn',

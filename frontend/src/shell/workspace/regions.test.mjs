@@ -1,7 +1,7 @@
 // The location picker's data: every country, one zone per clock, old saved values, the detected place.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COUNTRY_ZONES, REGIONS, countryZones, mainZone, pickerZone, resolvePlace, detectPlace, guessCountry, zoneLabel, currencyOf, browserHints } from './regions.js'
+import { COUNTRY_ZONES, REGIONS, countryZones, mainZone, pickerZone, resolvePlace, detectPlace, guessCountry, currencyOf, browserHints } from './regions.js'
 import { createModelsClient } from './modelsClient.js'
 
 // true when two zones show the same time all year (now and in the other seasons)
@@ -67,10 +67,7 @@ test('the place is detected from the browser zone, language region as the tiebre
   assert.equal(guessCountry({ timeZone: 'UTC', languages: ['de-AT'] }), 'AT')
 })
 
-test('zones are named in plain words', () => {
-  assert.equal(zoneLabel('America/New_York', { lang: 'en', city: 'New York' }), 'New York (Eastern)')
-  assert.equal(zoneLabel('America/Los_Angeles', { lang: 'en', city: 'Los Angeles' }), 'Los Angeles (Pacific)')
-  assert.equal(zoneLabel('Asia/Jerusalem', { lang: 'en', city: 'Jerusalem', describe: false }), 'Jerusalem')
+test('a country has its currency', () => {
   assert.equal(currencyOf('IL'), 'ILS')
 })
 

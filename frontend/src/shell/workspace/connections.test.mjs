@@ -1,15 +1,14 @@
 // Connected accounts in the shell: the requests go through the shell's backend client,
 // the provider's answer is read from the URL fragment only, the states map to kit chips, the window is built
-// from kit parts only, and every word of it is in English and Hebrew (right to left).
+// from kit parts only, and every word of it is in the words file.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { businessOfState, createConnectionsClient, FAILURE_CODES, isReason, keepNotice, knownFailure, LOST_ACCESS, NOTICE_KEY, noticeRefusal,
-  noticeText, offersReconnect, PROBLEMS, providerName, readReturn, abilityWords, accountRows, providerAsks, reconnectNotices, RETURN_CODES, serviceMark, serviceWords, stateChip, takeNotice } from './connectionsClient.js'
+  noticeText, offersReconnect, PROBLEMS, providerName, readReturn, abilityWords, accountRows, providerAsks, RETURN_CODES, serviceMark, serviceWords, stateChip, takeNotice } from './connectionsClient.js'
 import { refusalKey, refusalOf } from '../backend/refusal.js'
-import { WAITING_FOR_THE_LANGUAGE_SYSTEM } from '../i18n/englishOnly.js'
 // a refused request, as the window says it: the shared selection with the connection codes first
 const problemText = (t, e, fallback = 'ws.conn.notice.failed') => refusalOf(t, e, fallback, { source: 'connection' }).text
 // a notice as the window says it: a failed one is a refusal, the others are plain notices
@@ -18,8 +17,14 @@ const said = (t, notice) => (noticeRefusal(t, notice) || { text: noticeText(t, n
 const HERE = dirname(fileURLToPath(import.meta.url))
 const LOCALES = join(HERE, '..', 'i18n', 'locales')
 const en = JSON.parse(readFileSync(join(LOCALES, 'en.json'), 'utf8'))
-const he = JSON.parse(readFileSync(join(LOCALES, 'he.json'), 'utf8'))
-const holes = (s) => (String(s).match(/\{\{?\w+\}?\}/g) || []).sort().join()
+
+/** The words file, asked as the app asks it. */
+async function english() {
+  const { default: i18next } = await import('i18next')
+  const i = i18next.createInstance()
+  await i.init({ lng: 'en', keySeparator: false, nsSeparator: false, interpolation: { escapeValue: false }, resources: { en: { translation: en } } })
+  return i.t.bind(i)
+}
 
 function fakeBackend(answers = {}) {
   const calls = []
@@ -70,26 +75,18 @@ test('states are kit chips: connected done, needs reconnecting needs, a problem 
   assert.equal(stateChip('anything else'), 'info')
 })
 
-test('Reconnect is offered only for lost access, in the window and in the chat', async () => {
+test('Reconnect is offered only for lost access', () => {
   assert.equal(offersReconnect({ status: 'needs_reconnect', status_reason: 'revoked_or_expired' }), true)
   assert.equal(offersReconnect({ status: 'error', status_reason: 'rate_limited' }), false)
   assert.equal(offersReconnect({ status: 'error', status_reason: 'api_disabled' }), false)
   assert.equal(offersReconnect({ status: 'connected', status_reason: 'rate_limited' }), false)
-  const a = '0f0e0d0c-0b0a-4908-8706-050403020100'
-  const b = '1f0e0d0c-0b0a-4908-8706-050403020100'
-  const notices = [{ connection_id: a, kind: 'needs_reconnect', label: 'Sales' },
-    { connection_id: a, kind: 'needs_reconnect', label: 'Sales' }, { connection_id: b, kind: 'unavailable', reason: 'rate_limited' },
-    { connection_id: b, kind: 'partial' }]
-  assert.deepEqual(reconnectNotices(notices).map((n) => n.connection_id), [a])
-  assert.deepEqual(reconnectNotices(undefined), [])
   const window_ = readFileSync(join(HERE, 'ConnectionsWindow.jsx'), 'utf8')
   assert.match(window_, /const action = !canChange \|\| item\.status === 'connected' \? null : lost \? \(/)
 })
 
-test('every reason code the backend sends has its sentence in English and Hebrew', () => {
+test('every reason code the backend sends has its sentence', () => {
   for (const reason of [...LOST_ACCESS, ...PROBLEMS]) {
     assert.ok(isReason(reason) && en[refusalKey(reason, 'connection')], reason)
-    assert.ok(he[`ws.conn.reason.${reason}`], reason)
   }
   assert.equal(isReason('something new'), false)
   const base = readFileSync(join(HERE, '..', '..', '..', '..', 'backend', 'services', 'connectors', 'base.py'), 'utf8')
@@ -131,73 +128,39 @@ test('the window and the return page are kit parts only: no styles, no classes, 
   }
 })
 
-test('every word of the connections screens is in Hebrew, with the same placeholders', () => {
-  // a key waiting for the language system (englishOnly.js) has no Hebrew yet
-  const mine = Object.keys(en).filter((k) => (k.startsWith('ws.conn.') || k === 'ws.biz.connections')
-    && !WAITING_FOR_THE_LANGUAGE_SYSTEM.includes(k))
-  assert.ok(mine.length >= 45, String(mine.length))
-  const words = (k) => /[A-Za-z]/.test(String(en[k]).replace(/\{\{\w+\}\}/g, ''))    // not only placeholders
-  assert.deepEqual(mine.filter((k) => !he[k] || (words(k) && !/[֐-׿]/.test(he[k]))), [])
-  assert.deepEqual(mine.filter((k) => holes(he[k]) !== holes(en[k])), [])
-})
-
-test('Hebrew is offered and runs right to left', async () => {
-  const source = readFileSync(join(HERE, '..', 'i18n', 'registry.js'), 'utf8')
-  assert.match(source, /code: 'he', native: 'עברית', dir: 'rtl'/)
-  const { default: i18next } = await import('i18next')
-  const i = i18next.createInstance()
-  await i.init({ lng: 'he', fallbackLng: 'en', keySeparator: false, nsSeparator: false, interpolation: { escapeValue: false },
-    resources: { en: { translation: en }, he: { translation: he } } })
-  assert.equal(i.dir('he'), 'rtl')
-  assert.equal(i.t('ws.conn.state.needs_reconnect'), he['ws.conn.state.needs_reconnect'])
-  assert.equal(i.t('ws.conn.notice.connected', { label: 'תיבת המכירות' }), he['ws.conn.notice.connected'].replace('{{label}}', 'תיבת המכירות'))
-})
-
-test('the return notice keeps a sentence key and is said in the language shown when the window opens', async () => {
+test('the return notice keeps a code and is said in words when the window opens', async () => {
   const store = new Map()
   globalThis.sessionStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)),
     removeItem: (k) => store.delete(k) }
   try {
-    const { default: i18next } = await import('i18next')
-    const i = i18next.createInstance()
-    await i.init({ lng: 'en', fallbackLng: 'en', keySeparator: false, nsSeparator: false, interpolation: { escapeValue: false },
-      resources: { en: { translation: en }, he: { translation: he } } })
-    const t = i.t.bind(i)
-    keepNotice({ kind: 'failed', code: 'return_no_answer' })                       // stored on the English return page
-    assert.equal(said(t, JSON.parse(store.get(NOTICE_KEY))), en['ws.conn.return.noAnswer'])
+    const t = await english()
+    keepNotice({ kind: 'failed', code: 'return_no_answer' })
     assert.doesNotMatch(store.get(NOTICE_KEY), /provider sent/)                     // the code, not the sentence
-    await i.changeLanguage('he')                                                    // then the person switches to Hebrew
-    const notice = takeNotice()
-    assert.equal(said(t, notice), he['ws.conn.return.noAnswer'])
+    assert.equal(said(t, takeNotice()), en['ws.conn.return.noAnswer'])
     assert.equal(takeNotice(), null)                                                // shown once, then gone
     keepNotice({ kind: 'failed', code: 'return_other_business' })
-    assert.equal(said(t, takeNotice()), he['ws.conn.return.otherBusiness'])
+    assert.equal(said(t, takeNotice()), en['ws.conn.return.otherBusiness'])
     keepNotice({ kind: 'connected', label: 'Sales' })
-    assert.equal(said(t, takeNotice()), he['ws.conn.notice.connected'].replace('{{label}}', 'Sales'))
+    assert.equal(said(t, takeNotice()), en['ws.conn.notice.connected'].replace('{{label}}', 'Sales'))
     keepNotice({ kind: 'failed', key: 'auth.anything.else' })                       // only codes, never a key or a sentence
-    assert.equal(said(t, takeNotice()), he['ws.conn.notice.failed'])
-    for (const code of RETURN_CODES) assert.ok(en[refusalKey(code, 'connection')] && he[refusalKey(code, 'connection')], code)
+    assert.equal(said(t, takeNotice()), en['ws.conn.notice.failed'])
+    for (const code of RETURN_CODES) assert.ok(en[refusalKey(code, 'connection')], code)
   } finally { delete globalThis.sessionStorage }
 })
 
-test('a failed sign-in keeps only its error code and says it in a translated sentence, never the backend text', async () => {
+test('a failed sign-in keeps only its error code and says it in a sentence of the words file, never the backend text', async () => {
   const store = new Map()
   globalThis.sessionStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)),
     removeItem: (k) => store.delete(k) }
   try {
-    const { default: i18next } = await import('i18next')
-    const i = i18next.createInstance()
-    await i.init({ lng: 'he', fallbackLng: 'en', keySeparator: false, nsSeparator: false, interpolation: { escapeValue: false },
-      resources: { en: { translation: en }, he: { translation: he } } })
-    const t = i.t.bind(i)
+    const t = await english()
     const raw = 'its database service key is not set'
     // the return page hands on what the backend client threw: an Error with the backend's detail and its code
     keepNotice({ kind: 'failed', code: 'not_configured', text: raw, message: raw })
     assert.doesNotMatch(store.get(NOTICE_KEY), /service key|database/)               // the text is never kept
     assert.deepEqual(JSON.parse(store.get(NOTICE_KEY)), { kind: 'failed', code: 'not_configured' })
-    assert.equal(said(t, takeNotice()), he['ws.conn.reason.not_configured'])
+    assert.equal(said(t, takeNotice()), en['ws.conn.reason.not_configured'])
     keepNotice({ kind: 'failed', code: 'expired' })
-    await i.changeLanguage('en')
     assert.equal(said(t, takeNotice()), en['ws.conn.reason.expired'])
     // an unknown code, no code, or a stored notice that still carries text: the generic failed sentence
     for (const notice of [{ kind: 'failed', code: 'something_new' }, { kind: 'failed' }, { kind: 'failed', text: raw },
@@ -209,7 +172,7 @@ test('a failed sign-in keeps only its error code and says it in a translated sen
   } finally { delete globalThis.sessionStorage }
 })
 
-test('every failure code the backend sends when finishing a sign-in has an English and a Hebrew sentence', () => {
+test('every failure code the backend sends when finishing a sign-in has its sentence', () => {
   const backend = join(HERE, '..', '..', '..', '..', 'backend')
   const router = readFileSync(join(backend, 'routers', 'connections.py'), 'utf8')
   const flow = readFileSync(join(backend, 'services', 'connectors', 'flow.py'), 'utf8')
@@ -218,9 +181,7 @@ test('every failure code the backend sends when finishing a sign-in has an Engli
   assert.ok(sent.has('not_configured') && sent.has('expired') && sent.has('other_account'), [...sent].join())
   assert.deepEqual([...sent].filter((c) => !knownFailure(c)), [])
   for (const code of FAILURE_CODES) {
-    // a key waiting for the language system (englishOnly.js) has no Hebrew yet
-    const waiting = WAITING_FOR_THE_LANGUAGE_SYSTEM.includes(`ws.conn.reason.${code}`)
-    assert.ok(en[`ws.conn.reason.${code}`] && (he[`ws.conn.reason.${code}`] || waiting), code)
+    assert.ok(en[`ws.conn.reason.${code}`], code)
     assert.equal(refusalKey(code, 'connection'), `ws.conn.reason.${code}`)
   }
   assert.equal(knownFailure('anything_else'), false)
@@ -231,12 +192,8 @@ test('every failure code the backend sends when finishing a sign-in has an Engli
   assert.match(page, /code: e && e\.code/)
 })
 
-test('Connect, Reconnect and the other controls say a refusal in a translated sentence from its code, never the backend text', async () => {
-  const { default: i18next } = await import('i18next')
-  const i = i18next.createInstance()
-  await i.init({ lng: 'he', fallbackLng: 'en', keySeparator: false, nsSeparator: false, interpolation: { escapeValue: false },
-    resources: { en: { translation: en }, he: { translation: he } } })
-  const t = i.t.bind(i)
+test('Connect, Reconnect and the other controls say a refusal in a sentence of the words file from its code, never the backend text', async () => {
+  const t = await english()
   const refused = (code, message) => Object.assign(new Error(message), { code })
   // NotConfigured's raw words (connectors/flow.py, google.py) and a lost-access code, as the backend client throws them
   const raw = 'database service key is not set; check the client id and secret'
@@ -247,15 +204,13 @@ test('Connect, Reconnect and the other controls say a refusal in a translated se
   for (const run of [() => c.start('google', ['mail']), () => c.reconnect('c1')]) {
     try { await run() } catch (e) { said.push(problemText(t, e)) }
   }
-  assert.deepEqual(said, [he['ws.conn.reason.not_configured'], he['ws.conn.reason.needs_role']])
-  assert.equal(problemText(t, refused('revoked_or_expired', raw)), he['ws.conn.reason.revoked_or_expired'])
+  assert.deepEqual(said, [en['ws.conn.reason.not_configured'], en['ws.conn.reason.needs_role']])
+  assert.equal(problemText(t, refused('revoked_or_expired', raw)), en['ws.conn.reason.revoked_or_expired'])
   // an unknown code, no code, or no error at all: the generic failed sentence (or the given one), never the text
   for (const e of [refused('something_new', raw), new Error(raw), refused('__proto__', raw), null]) {
-    assert.equal(problemText(t, e), he['ws.conn.notice.failed'])
-    assert.equal(problemText(t, e, 'ws.conn.loadFailed'), he['ws.conn.loadFailed'])
+    assert.equal(problemText(t, e), en['ws.conn.notice.failed'])
+    assert.equal(problemText(t, e, 'ws.conn.loadFailed'), en['ws.conn.loadFailed'])
   }
-  await i.changeLanguage('en')
-  assert.equal(problemText(t, refused('not_configured', raw)), en['ws.conn.reason.not_configured'])
   // the window never shows an error's message: every refusal goes through the shared selection
   const win = readFileSync(join(HERE, 'ConnectionsWindow.jsx'), 'utf8')
   assert.doesNotMatch(win, /\.message/)
@@ -388,5 +343,4 @@ test('whoever may not see which accounts are connected gets one fixed line, the 
   assert.match(win, /view\.reason === 'owner_only'/)
   assert.match(win, /\{hidden \? <div data-line="ws\.conn\.ownerOnly"><Note>\{t\('ws\.conn\.ownerOnly'\)\}<\/Note><\/div>/)
   assert.equal(en['ws.conn.ownerOnly'], 'Only an owner sees which accounts are connected.')
-  assert.ok(WAITING_FOR_THE_LANGUAGE_SYSTEM.includes('ws.conn.ownerOnly'))
 })

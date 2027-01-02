@@ -1,26 +1,21 @@
-"""Private data: results.results and chats.chats on a database built with every migration, through
-the real backend and PostgREST. Each person's chats and what was made from them are private; a result or a chat
-shared by its author is readable by the business. Fakes only: no provider, no model, no network.
+"""Private data: a person's chats and results on a database built with every migration, through the real backend and
+PostgREST. Each person's chats and what was made from them are private; a result or a chat shared by its author is
+readable by the business. Fakes only: no provider, no model, no network.
 
-    R1  a member's `look` lists only their own chats and the ones shared with them: the owner's private chat is not
-        there, and searching for its words answers exactly as searching for words nobody wrote (nothing recorded)
-    R2  a member's results list holds their own result and the owner's shared one, never the owner's private one; the
-        places count only what the member may read (1..n, no gap)
-    R3  every place a member can name (1 to n + 2, and last) reopens only a readable result: the owner's private
-        answer is in no content; a shared result made in a private chat does not name that chat
-    R4  sharing and unsharing a chat changes what the member's `look` finds, at once
-    R5  the owner reads everything of their own (the refusals are not a blanket refusal), and each `look` list is the
-        History screen's list for the same person (GET /history/results, GET /history/threads)
-    R6  background work never reads a person's chats or results (refused before any read)
+    R1  a member's chat list holds only their own chats and the ones shared with them: the owner's private chat is not
+        there, and named by its id it answers as a chat that does not exist
+    R2  a member's results list holds their own result and the owner's shared one, never the owner's private one
+    R3  every result a member opens by its id is a readable one; a shared result made in a private chat does not name
+        that chat, not in the list and not when it is opened
+    R4  sharing and unsharing a chat or a result changes what the member finds, at once
+    R5  the owner reads everything of their own (the refusals are not a blanket refusal)
+    R10 a chat behind more than fifty newer ones is still found, page by page
 """
 from __future__ import annotations
 
-import json
-import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
-import psycopg
 import pytest
 
 from db.tests.test_request_record import db, team  # noqa: F401
@@ -59,16 +54,19 @@ def client_of(t, person):
     return RequestAccess(person.token, t['ws'], '/test').client()
 
 
-def look(t, person, slip, reader='conversation', seconds=None) -> dict:
-    from services.registry import look as lk
-    got = lk.run(slip, lk.Context(client=client_of(t, person), workspace_id=t['ws'], reader=reader,
-                                  deadline=seconds and time.monotonic() + seconds))
-    raw = got.content.replace('\\u003c', '<').replace('\\u003e', '>').replace('\\u0026', '&')
-    return {**json.loads(raw), '_raw': raw}
+def listed(w, person, what) -> tuple[list, str]:
+    """The person's whole list of `threads` or `results`, as the History window reads it, and its text."""
+    rows, text, offset = [], '', 0
+    while offset is not None:
+        r = w['s'].call('GET', f'/history/{what}?limit=50&offset={offset}', person.token, w['ws'])
+        assert r.status_code == 200, r.text
+        rows, text, offset = rows + r.json()[what], text + r.text, r.json()['next_offset']
+    return rows, text
 
 
-def bare(out: dict) -> dict:
-    return {k: v for k, v in out.items() if k not in ('as_of', 'asked', '_raw')}
+def share(w, what, ident, shared):
+    r = w['s'].call('POST', f'/history/{what}/{ident}/share', w['owner'].token, w['ws'], json={'shared': shared})
+    assert r.status_code == 200, r.text
 
 
 @pytest.fixture(scope='module')
@@ -101,135 +99,72 @@ def world(team):
 
 def test_r1_a_member_never_finds_the_owners_private_chat(world):
     w = world
-    chats = look(w, w['member'], {'item': 'chats.chats', 'op': 'list'})
-    titles = [r['title'] for r in chats['rows']]
-    assert MEMBER_OWN in titles and OWNER_SHARED in titles and OWNER_PRIVATE not in titles, titles
-    assert OWNER_PRIVATE not in chats['_raw']
-    theirs = look(w, w['member'], {'item': 'chats.chats', 'op': 'list', 'filter': {'words': 'supplier margins'}})
-    nobody = look(w, w['member'], {'item': 'chats.chats', 'op': 'list', 'filter': {'words': 'zebra quartz'}})
-    assert theirs['recorded'] is False and bare(theirs) == bare(nobody), (theirs, nobody)
+    chats, text = listed(w, w['member'], 'threads')
+    titles = [r['title'] for r in chats]
+    assert MEMBER_OWN in titles and OWNER_SHARED in titles and OWNER_PRIVATE not in text, titles
+    answers = [w['s'].call('GET', f'/history/threads/{cid}{part}', w['member'].token, w['ws'])
+               for part in ('', '/messages', '/results') for cid in (w['owner_private'], str(uuid.uuid4()))]
+    for theirs, nobody in zip(answers[::2], answers[1::2]):
+        assert (theirs.status_code, theirs.text) == (nobody.status_code, nobody.text), (theirs.text, nobody.text)
+        assert OWNER_PRIVATE not in theirs.text and PRIVATE_ANSWER not in theirs.text
 
 
-def test_r2_a_members_results_are_their_own_and_the_shared_ones_with_places_without_gaps(world):
+def test_r2_a_members_results_are_their_own_and_the_shared_ones(world):
     w = world
-    got = look(w, w['member'], {'item': 'results.results', 'op': 'list'})
-    titles = [r['title'] for r in got['rows']]
-    assert titles == ['Holiday hours', 'Shift plan'], titles
-    assert [r['place'] for r in got['rows']] == [1, 2] and got['count'] == 2
-    assert 'Supplier margins' not in got['_raw'] and PRIVATE_ANSWER not in got['_raw']
+    rows, text = listed(w, w['member'], 'results')
+    assert [r['title'] for r in rows] == ['Holiday hours', 'Shift plan']
+    assert 'Supplier margins' not in text and PRIVATE_ANSWER not in text and OWNER_PRIVATE not in text
 
 
-def test_r3_no_place_a_member_names_opens_the_owners_private_result(world):
+def test_r3_no_result_a_member_names_opens_the_owners_private_one(world):
     w = world
-    opened = []
-    for of in ('last', '1', '2', '3', '4'):
-        out = look(w, w['member'], {'item': 'results.results', 'op': 'one', 'of': of})
-        assert PRIVATE_ANSWER not in out['_raw'] and 'Supplier margins' not in out['_raw'], of
-        if out['recorded']:
-            opened.append(out['row']['title'])
-            if out['row']['title'] == 'Holiday hours':
-                # shared on its own: the private chat it was made in is not named to the member
-                assert out['row']['chat'] in (None, ''), out['row']
-                assert OWNER_PRIVATE not in out['_raw']
-        else:
-            assert out['why'] == 'none'
-    assert opened == ['Holiday hours', 'Holiday hours', 'Shift plan'], opened
+
+    def opened(rid):
+        return w['s'].call('GET', f'/history/results/{rid}', w['member'].token, w['ws'])
+    private, missing = opened(w['private_result']), opened(str(uuid.uuid4()))
+    assert (private.status_code, private.text) == (missing.status_code, missing.text) and private.status_code == 404
+    assert opened(w['member_result']).json()['answer'].endswith('Noa opens.')
+    shared = opened(w['shared_result'])
+    # shared on its own: the private chat it was made in is not named to the member
+    assert shared.status_code == 200 and shared.json()['title'] == 'Holiday hours'
+    assert shared.json()['chat_title'] is None and OWNER_PRIVATE not in shared.text and PRIVATE_ANSWER not in shared.text
 
 
-def test_r4_sharing_and_unsharing_a_chat_changes_what_the_member_finds(world):
+def test_r4_sharing_and_unsharing_changes_what_the_member_finds(world):
     w = world
-    s = w['s']
-    slip = {'item': 'chats.chats', 'op': 'list', 'filter': {'words': 'holidays'}}
-    assert look(w, w['member'], slip)['count'] == 1
-    r = s.call('POST', f"/history/threads/{w['owner_shared_chat']}/share", w['owner'].token, w['ws'], json={'shared': False})
-    assert r.status_code == 200, r.text
+
+    def finds(what, title):
+        return title in [r['title'] for r in listed(w, w['member'], what)[0]]
+    assert finds('threads', OWNER_SHARED)
+    share(w, 'threads', w['owner_shared_chat'], False)
     try:
-        assert look(w, w['member'], slip)['recorded'] is False
+        assert not finds('threads', OWNER_SHARED)
     finally:
-        r = s.call('POST', f"/history/threads/{w['owner_shared_chat']}/share", w['owner'].token, w['ws'],
-                   json={'shared': True})
-        assert r.status_code == 200, r.text
-    assert look(w, w['member'], slip)['count'] == 1
-
-
-def test_r5_the_owner_reads_their_own_and_every_list_is_the_history_screens(world):
-    w = world
-    s = w['s']
-    mine = look(w, w['owner'], {'item': 'results.results', 'op': 'list'})
-    assert [r['title'] for r in mine['rows']] == ['Supplier margins', 'Holiday hours']
-    opened = look(w, w['owner'], {'item': 'results.results', 'op': 'one', 'of': 'last'})
-    assert PRIVATE_ANSWER in opened['row']['answer_text'] and opened['row']['chat'] == OWNER_PRIVATE
-    for person in (w['owner'], w['member']):
-        screen = s.call('GET', '/history/results', person.token, w['ws'])
-        assert screen.status_code == 200, screen.text
-        shown = [r.get('report_title') or r['title'] for r in screen.json()['results']]
-        assert shown == [r['title'] for r in look(w, person, {'item': 'results.results', 'op': 'list'})['rows']]
-        threads = s.call('GET', '/history/threads?limit=50', person.token, w['ws'])
-        assert threads.status_code == 200, threads.text
-        chats = look(w, person, {'item': 'chats.chats', 'op': 'list'})
-        assert [x['title'] for x in threads.json()['threads']] == [r['title'] for r in chats['rows']]
-
-
-@pytest.mark.parametrize('slip', [{'item': 'results.results', 'op': 'list'},
-                                  {'item': 'results.results', 'op': 'one', 'of': 'last'},
-                                  {'item': 'chats.chats', 'op': 'list'}])
-def test_r6_background_work_never_reads_them(world, slip):
-    out = look(world, world['owner'], slip, reader='work')
-    assert out['recorded'] is False and out['why'] == 'none'
-    assert 'Supplier margins' not in out['_raw'] and OWNER_PRIVATE not in out['_raw']
-
-
-# ------------------------------------------------------------------ attacks on the count, the sharing and the readers
-
-SECRETS = (OWNER_PRIVATE, PRIVATE_ANSWER, 'Supplier margins')
-
-
-def test_r7_a_result_shared_alone_then_unshared_between_two_slips(world):
-    """The count under a filter is the rows the filter kept; a private result shared on its own
-    still does not name its private chat; unshared, it is gone at once."""
-    w = world
-    s = w['s']
-    r = s.call('POST', f"/history/results/{w['private_result']}/share", w['owner'].token, w['ws'], json={'shared': True})
-    assert r.status_code == 200, r.text
+        share(w, 'threads', w['owner_shared_chat'], True)
+    assert finds('threads', OWNER_SHARED)
+    # a private result shared alone is there without the name of its chat, and gone at once when it is not shared any more
+    share(w, 'results', w['private_result'], True)
     try:
-        got = look(w, w['member'], {'item': 'results.results', 'op': 'list', 'filter': {'words': 'supplier'}})
-        assert got['count'] == 1 and got['rows'][0]['chat'] in (None, ''), got
-        assert OWNER_PRIVATE not in got['_raw']
+        rows, text = listed(w, w['member'], 'results')
+        row = next(r for r in rows if r['title'] == 'Supplier margins')
+        assert row['conversation_title'] is None and OWNER_PRIVATE not in text
     finally:
-        r = s.call('POST', f"/history/results/{w['private_result']}/share", w['owner'].token, w['ws'],
-                   json={'shared': False})
-        assert r.status_code == 200, r.text
-    got = look(w, w['member'], {'item': 'results.results', 'op': 'list', 'filter': {'words': 'supplier'}})
-    assert got['recorded'] is False and got['why'] == 'none'
+        share(w, 'results', w['private_result'], False)
+    assert not finds('results', 'Supplier margins')
 
 
-@pytest.mark.parametrize('reader', ['work', 'job', ''])
-def test_r8_every_reader_but_the_conversation_is_refused(world, reader):
-    """Not only the reader named work."""
+def test_r5_the_owner_reads_their_own(world):
     w = world
-    for p in ('owner', 'member'):
-        for slip in ({'item': 'chats.chats', 'op': 'list', 'filter': {'words': 'supplier'}},
-                     {'item': 'results.results', 'op': 'list', 'period': 'today'},
-                     {'item': 'results.results', 'op': 'one', 'of': '1'}):
-            out = look(w, w[p], slip, reader=reader)
-            assert out['recorded'] is False and out['why'] == 'none', (reader, out)
-
-
-def test_r9_the_slip_record_holds_no_title_or_preview(world):
-    """The record kept with the reply (lookup.done) holds counts and places only."""
-    from services.registry import look as lk
-    w = world
-    for slip in ({'item': 'results.results', 'op': 'list'}, {'item': 'results.results', 'op': 'one', 'of': 'last'},
-                 {'item': 'chats.chats', 'op': 'list'}):
-        got = lk.run(slip, lk.Context(client=client_of(w, w['owner']), workspace_id=w['ws']))
-        rec = json.dumps(got.record)
-        assert got.record['recorded'], slip
-        for secret in SECRETS + (OWNER_SHARED, 'Holiday hours', MEMBER_OWN):
-            assert secret not in rec, (secret, rec)
+    rows, text = listed(w, w['owner'], 'results')
+    assert [r['title'] for r in rows] == ['Supplier margins', 'Holiday hours'] and 'Shift plan' not in text
+    assert rows[0]['conversation_title'] == OWNER_PRIVATE
+    opened = w['s'].call('GET', f"/history/results/{w['private_result']}", w['owner'].token, w['ws']).json()
+    assert PRIVATE_ANSWER in opened['answer']
+    titles = [r['title'] for r in listed(w, w['owner'], 'threads')[0]]
+    assert OWNER_PRIVATE in titles and OWNER_SHARED in titles and MEMBER_OWN not in titles
 
 
 def test_r10_a_chat_behind_more_than_fifty_newer_ones_is_still_found(world):
-    """The search reads every chat the asker may read, page by page, not the newest 50."""
     w = world
     s = w['s']
     old = new_chat(s, w['owner'], w['ws'])
@@ -241,40 +176,7 @@ def test_r10_a_chat_behind_more_than_fifty_newer_ones_is_still_found(world):
         for i, cid in enumerate(made):
             titled(c, w['ws'], cid, f'Other topic {i}')
     assert s.call('GET', '/history/threads?limit=50', w['owner'].token, w['ws']).json()['next_offset'] == 50
-    # every page is what this test is about; what happens when the time runs out has its own test below
-    got = look(w, w['owner'], {'item': 'chats.chats', 'op': 'list', 'filter': {'words': 'bread waste'}}, seconds=30)
-    assert got['recorded'] is True and got['count'] == 1 and got['rows'][0]['title'] == 'Bread waste in March', got
-    assert got['limits']['cut'] is False
-    # the member still finds none of it (the owner's chats are private), now over more than one page
-    theirs = look(w, w['member'], {'item': 'chats.chats', 'op': 'list', 'filter': {'words': 'bread waste'}})
-    assert theirs['recorded'] is False and theirs['why'] == 'none'
-
-
-def test_r11_two_thousand_chats_answer_within_the_lookup_time(world):
-    """The worst case, 2000 chats named after a long first message (each at the title boundary, so
-    each page reads the chats' first messages), and a search that matches none: the lookup answers within its 2 s,
-    with what it read (`cut` and how many it searched, or nothing recorded once every row was read), never
-    `unavailable`; and the read stops by itself at its deadline (it does not go on after the answer)."""
-    import time
-
-    from services.registry import look as lk
-    w = world
-    with db(w['s']) as c:
-        ids = [str(uuid.uuid4()) for _ in range(2000)]
-        with c.transaction():
-            c.cursor().executemany('insert into public.kalmex_chat_sessions (id, user_id, author_id) values (%s, %s, %s)',
-                                   [(cid, w['ws'], w['owner'].user_id) for cid in ids])
-            c.execute("update public.kalmex_chat_directory set title = 'AUTO' || repeat('x', 86), title_custom = false, "
-                      "last_message_at = now() - interval '3 hours' where user_id = %s and id = any(%s)",
-                      (w['ws'], ids))
-    for _ in range(2):
-        t0 = time.monotonic()
-        ctx = lk.Context(client=client_of(w, w['owner']), workspace_id=w['ws'], deadline=t0 + 2.0)
-        got = lk.run({'item': 'chats.chats', 'op': 'list', 'filter': {'words': 'zebra quartz'}}, ctx)
-        took = time.monotonic() - t0
-        out = json.loads(got.content)
-        print('r11', round(took, 2), 's', {k: out.get(k) for k in ('recorded', 'why', 'searched')})
-        assert took < 2.0, took
-        assert out['recorded'] is False and out['why'] in ('cut', 'none'), out
-        if out['why'] == 'cut':
-            assert 0 < out['searched'] < 2000 + 60 and out['limits']['cut'] is True and got.record['searched'] > 0
+    titles = [r['title'] for r in listed(w, w['owner'], 'threads')[0]]
+    assert titles[-1] == 'Bread waste in March' and titles.count('Bread waste in March') == 1 and len(titles) >= 54
+    # the member still finds none of it (the owner's chats are private), over every page
+    assert 'Bread waste' not in listed(w, w['member'], 'threads')[1]

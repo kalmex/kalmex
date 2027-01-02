@@ -22,6 +22,7 @@ from __future__ import annotations
 import psycopg
 import pytest
 
+
 def LocalModelFake(**kw):
     from tests.local_model_fake import LocalModelFake as Fake     # backend/tests, on the path once the stack runs
     return Fake(**kw)
@@ -132,6 +133,8 @@ def test_2_the_ledger_down_means_nothing_is_sent(world, self_hosted, monkeypatch
 
 @pytest.mark.parametrize('address', ['http://127.0.0.1:11434/v1', 'http://localhost:11434/v1', 'http://10.0.0.5/v1',
                                      'http://192.168.1.20:8080/v1', 'http://[::1]:11434/v1'])
+
+
 def test_3_without_the_self_hosted_setting_every_local_address_is_refused(world, address, monkeypatch):
     monkeypatch.delenv('KALMEX_SELF_HOSTED_LOCAL_MODELS', raising=False)
     s, owner, ws = world['s'], world['a'], world['wa']
@@ -196,36 +199,6 @@ def test_5_another_business_is_untouched(world, self_hosted):
 
 
 # ------------------------------------------------------------------ model settings and the card
-
-@pytest.mark.needs_source('tools/release/migration_guard.py')
-@pytest.mark.parametrize('released', [False, True])
-def test_8_the_migration_guard_on_the_request_log_widening(cluster, monkeypatch, released):
-    """Before the first release: an advisory baseline finding. After it: a review-kind finding ("only adds allowed
-    text choices"), held for the owner because the list of releases names the file; the repository check passes it, a
-    deploy refuses it until the file carries its reviewed mark."""
-    import uuid
-    from pathlib import Path
-    from tools.release import migration_guard as guard
-    folder = Path(__file__).resolve().parents[2] / 'supabase' / 'migrations'
-    mine = folder / '20261122140000_request_log_local_provider.sql'
-    before = sorted(p for p in folder.glob('*.sql') if p.name < mine.name)
-    monkeypatch.setattr(guard.first_release, 'read', lambda: {'migrations': {}} if released else None)
-    name = 'guard_' + uuid.uuid4().hex[:10]
-    cluster.create_db(name)
-    try:
-        results = guard.check_sequence(cluster.dsn(name), before, [mine])
-    finally:
-        cluster.drop_db(name)
-    res = results[0]
-    assert not res.failed, res.problems
-    assert [p for p in res.problems if 'only adds allowed text choices' in p], res.problems
-    assert all(p.startswith(guard.REVIEW) for p in res.problems), res.problems     # nothing removed or narrowed
-    assert res.held and not res.reviewed
-    lines = []
-    assert guard.report(results, log=lines.append, held_ok=True)
-    assert guard.report(results, log=lambda *_: None, held_ok=False) is (not released)   # a deploy refuses it after
-    assert any('BASELINE' in line for line in lines) is (not released)
-
 
 # ------------------------------------------------------------------ a computer serves only the person who set it up
 
@@ -323,28 +296,6 @@ def test_9_only_the_person_who_set_it_up(world, self_hosted):
     assert world['member'].user_id not in rows
 
 
-@pytest.mark.needs_source('tools/release/migration_guard.py')
-@pytest.mark.parametrize('released', [False, True])
-def test_10_the_migration_guard_on_the_new_table(cluster, monkeypatch, released):
-    """A new table only: an expand step that passes the guard before and after the first release."""
-    import uuid
-    from pathlib import Path
-    from tools.release import migration_guard as guard
-    folder = Path(__file__).resolve().parents[2] / 'supabase' / 'migrations'
-    mine = folder / '20261122140100_person_local_models.sql'
-    before = sorted(p for p in folder.glob('*.sql') if p.name < mine.name)
-    monkeypatch.setattr(guard.first_release, 'read', lambda: {'migrations': {}} if released else None)
-    name = 'guard_' + uuid.uuid4().hex[:10]
-    cluster.create_db(name)
-    try:
-        results = guard.check_sequence(cluster.dsn(name), before, [mine])
-    finally:
-        cluster.drop_db(name)
-    res = results[0]
-    assert not res.failed and res.ok and not res.problems, res.problems
-    assert guard.report(results, log=lambda *_: None, held_ok=False)
-
-
 # ------------------------------------------------------------------ The role on every request, the key
 
 def set_role(s, ws, person, role):
@@ -411,7 +362,7 @@ def test_12_the_key_is_the_persons_and_is_never_read_back(world, self_hosted, ca
         seen.append(r.text)
         assert r.status_code == 200 and len(fake.chats) == n + 1, r.text
         assert fake.headers[-1].get('authorization') == f'Bearer {CANARY}'         # used for the owner's own call
-        for path in ('/ai/local', '/ai/models', '/ai/requests?limit=50', '/models'):
+        for path in ('/ai/local', '/ai/models', '/models'):
             seen.append(s.call('GET', path, owner.token, ws).text)
         # a too long or wrongly typed key is refused with a code only, never echoed
         for bad in ({'key': CANARY * 200}, {'key': {'nested': CANARY}}, {'key': [CANARY]}):
@@ -475,27 +426,6 @@ def test_12_the_key_is_the_persons_and_is_never_read_back(world, self_hosted, ca
     # Remove: the key goes, the model stays
     r = s.call('DELETE', '/ai/local/key', owner.token, ws)
     assert r.status_code == 200 and r.json()['key_set'] is False and r.json()['saved'] is True, r.text
-
-
-@pytest.mark.needs_source('tools/release/migration_guard.py')
-@pytest.mark.parametrize('released', [False, True])
-def test_13_the_migration_guard_on_the_key_table(cluster, monkeypatch, released):
-    import uuid
-    from pathlib import Path
-    from tools.release import migration_guard as guard
-    folder = Path(__file__).resolve().parents[2] / 'supabase' / 'migrations'
-    mine = [folder / '20261122140200_local_model_keys.sql']
-    before = sorted(p for p in folder.glob('*.sql') if p.name < mine[0].name)
-    monkeypatch.setattr(guard.first_release, 'read', lambda: {'migrations': {}} if released else None)
-    name = 'guard_' + uuid.uuid4().hex[:10]
-    cluster.create_db(name)
-    try:
-        results = guard.check_sequence(cluster.dsn(name), before, mine)
-    finally:
-        cluster.drop_db(name)
-    for res in results:
-        assert not res.failed and res.ok and not res.problems, (res.name, res.problems)
-    assert guard.report(results, log=lambda *_: None, held_ok=False)
 
 
 # ------------------------------------------------------------------ The rows go with their person and model
@@ -581,7 +511,7 @@ def test_15b_another_address_never_gets_the_key_of_the_first_and_only_a_server_t
         assert call('POST', '/ai/local/detect', address=locked.base_url, key=second_key).json()['state'] == 'found'
         r = call('PUT', '/ai/local', address=locked.base_url, model='local:qwen3:8b', key=second_key)
         assert r.status_code == 200 and r.json()['key_set'] is True, r.text
-        local_models.forget_facts()
+        local_models._FACTS.clear()
         assert call('POST', '/ai/local/test').status_code == 200 and call('PUT', '/ai/local/switch', chat_on=True).status_code == 200
         assert first_key not in str(open_one.keys + locked.keys) and second_key not in str(first.keys + open_one.keys)
         # back to the first: its key is asked for again
@@ -635,7 +565,7 @@ def test_17_only_owners_and_admins_may_write_a_key_row(world, self_hosted):
 
 
 def test_11_the_running_check_column_is_the_persons_own_and_only_a_small_object(world):
-    """Migration 20261215230000: check_run says which check is running. Only the owner of the row writes it,
+    """check_run says which check is running. Only the owner of the row writes it,
     and only a small JSON object; nobody else reads or changes it, and signed out nothing."""
     s, ws, owner = world['s'], world['wa'], world['a']
     mine = f'kalmex_local_models?user_id=eq.{ws}&person_id=eq.{owner.user_id}'

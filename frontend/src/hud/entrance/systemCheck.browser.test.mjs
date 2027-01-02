@@ -37,6 +37,10 @@ test('system check browser: stays open on green and opens repair destinations', 
       await page.getByRole('button', { name: 'Check again', exact: true }).waitFor()
       await page.waitForTimeout(1500)
       assert.equal(await page.locator('[data-testid="system-check"]').isVisible(), true, `${state} must stay open`)
+      const said = await page.locator('[data-testid="system-check"]').innerText()
+      assert.doesNotMatch(said, /\b[a-z]+\.[a-z]+\.[a-z]+\b/, 'a key stands in the place of its words')
+      // an account that lost its access, and a last backup that is not valid
+      if (state === 'fail') assert.equal(await page.locator('[data-testid="system-check"]').getByText('Failed', { exact: true }).count(), 2)
     }
     await open('entrance-test.html?view=main&failed=spending')
     await page.getByTestId('system-check').getByText('Cap reached', { exact: true }).waitFor()

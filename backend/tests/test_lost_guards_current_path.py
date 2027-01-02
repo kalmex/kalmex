@@ -1,9 +1,5 @@
-"""Six guards, each proven on
-the chat and work path of today. Every test here was checked by planting the mistake once."""
+"""A guard that an earlier way of answering held, proven on the path of today."""
 from pathlib import Path
-from types import SimpleNamespace
-
-from services.brain import work_tools
 
 SERVICES = Path(__file__).resolve().parents[1] / 'services'
 

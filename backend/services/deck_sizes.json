@@ -1,9 +1,0 @@
-{"schema": 1,
- "grid": {"twelve_from": 1216, "column": 350},
- "kinds": {
-  "number": {"1": 4, "2": 2},
-  "chart": {"2": 3, "3": 2},
-  "list": {"2": 2},
-  "table": {"2": 2},
-  "action": {"1": 4, "3": 2}
-}}

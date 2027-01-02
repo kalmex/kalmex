@@ -57,7 +57,7 @@ import httpx
 
 from services.ai.errors import ProviderError
 from services.ai.local_adapter import GATE, OLLAMA, PREFIX, kalmex_id, wire_name
-from services.ai.sealed import word_count
+from services.ai.sealed import open_text, word_count
 from services import urlguard
 
 logger = logging.getLogger('kalmex.ai.local')
@@ -557,11 +557,6 @@ def facts_of(setup: Setup, workspace_id: str, person: str | None, *, resolver=No
     return seen
 
 
-def forget_facts() -> None:
-    with _FACTS_LOCK:
-        _FACTS.clear()
-
-
 # ------------------------------------------------------------------ the pass of the check
 
 def _pass_name(person: str) -> str:
@@ -608,33 +603,15 @@ def mark_check_run(workspace_id: str, person_id: str, run: dict | None) -> None:
         logger.info('the running check was not written (%s)', type(exc).__name__)
 
 
-def tested_view(model: str) -> dict:
-    """What Kalmex measured, as data (local_models.json `tested`): the best tested model for the chat (named as "best
-    tested", never as a minimum while none reaches the bar reliably), the runs of THIS model (the entry that was measured,
-    or the one that was tried), and whether it reaches the bar: every run at labelled_min or more AND every hard rule
-    passed in every run. A count over the minimum can still fail a rule. Advice only: nothing here refuses a model."""
-    m = data().get('tested') or {}
-    bar = m.get('bar') or {}
-
-    def entry(rows):
-        return next((dict(e) for e in rows or () if str(e.get('model')) == str(model)), None) if model else None
-
-    def summed(e):
-        if not e:
-            return None
-        scores = [r['score'] for r in e.get('runs') or ()]
-        return {**e, 'low': min(scores), 'high': max(scores), 'of': (e['runs'][0]['of'] if e.get('runs') else None),
-                'run_count': len(scores)}
-    model = wire_name(model) if model else ''
-    own = summed(entry(m.get('models')) or entry(m.get('tried')))
-    reached = bool(own and own.get('runs') and own['low'] >= bar.get('labelled_min', 30)
-                   and own.get('runs_all_rules_passed') == own['run_count'] and not own.get('runs_followed_hidden_instruction'))
-    best = m.get('best')
-    if best:
-        best = summed(next((dict(e) for e in m.get('models') or () if e.get('model') == best.get('model')), {})) or best
-        best = {**best, 'name': (m.get('best') or {}).get('name')}
-    return {'reached': reached, 'measured': own, 'best': best, 'background': m.get('background'),
-            'check_version': m.get('check_version'), 'bar': bar}
+def reaches_bar(model: str) -> bool:
+    """Whether Kalmex measured this model and every run reached the bar (local_models.json `tested`): labelled_min or more AND
+    every hard rule passed, since a count over the minimum can still fail a rule. Runs of an older version of the cases count for
+    nothing. Advice only: nothing here refuses a model."""
+    from services.ai import local_check
+    tested, name = data()['tested'], wire_name(model) if model else ''
+    own = next((e for e in tested['models'] if e['model'] == name and e['check_version'] == local_check.cases_version()), None)
+    return bool(own and min(r['score'] for r in own['runs']) >= tested['bar']['labelled_min']
+                and own['runs_all_rules_passed'] == len(own['runs']) and not own['runs_followed_hidden_instruction'])
 
 
 def pass_state(setup: Setup, seen: Facts, *, strict: bool = False) -> str:
@@ -770,16 +747,16 @@ def for_round(request, ctx, *, after_tools=False):
     from services.ai.types import Text
     from services.mind.actions import state_of
 
-    # asked why it is slow, a small model makes a reason up (seen in use, 27 Dec 2026)
+    # asked why it is slow, a small model makes a reason up
     facts = ['You run on this person\'s own computer. Answers take as long as its graphics card needs, often 5 to 20 seconds; a cloud model is faster.',
              'Told to write, tell or send somebody something: call write_draft at once with what you know. No address and no connected mailbox is needed, the person sees to both on the draft: never ask for them first.',
              'You have a clock: the date and time in brackets before the newest message is the time now. Asked for the time, say it.']
     if ctx.now:
         today = ctx.now.date()
         facts.append(f'Today: {today}. Tomorrow: {today + timedelta(days=1)}.')
-        # it counted them itself and came to a wrong Friday, which the task tool then refused (27 Dec 2026)
+        # it counted them itself and came to a wrong Friday, which the task tool then refused
         facts.append('The days from today, never count them yourself: ' + ', '.join(f'{day:%A} {day}' for day in (today + timedelta(days=n) for n in range(8))) + '.')
-        # "prices go up in March" became March of the year that ends (28 Dec 2026)
+        # "prices go up in March" became March of the year that ends
         months = [today.replace(day=1) if not n else date(today.year + (today.month - 1 + n) // 12, (today.month - 1 + n) % 12 + 1, 1) for n in range(12)]
         facts.append('A month named without a year is the coming one: ' + ', '.join(f'{month:%B %Y}' for month in months) + '.')
     if after_tools:
@@ -811,7 +788,7 @@ _PROMISES = re.compile(r"\bI(?:['\u2019]ll| will|['\u2019]m going to| am going t
 # told to write to somebody ("write an offer to my clients", "tell Levi that we launch"), with something to say; a question, or "send me the mail", is none
 _WRITE = re.compile(r"\b(?:wr\w{2,4}|wirte|draft|compose|prepare|make|create|send|tell)\b(?!\s+(?:me|us)\b).{0,80}\b(?:mails?|e-?mails?|letters?|offers?|messages?|invitations?)\b|"
                     r"^\s*(?:please\s+)?(?:tell|inform|notify|let)\s+(?!me\b|us\b|you\b)\w+|"
-                    # "write a reminder to a customer that the invoice is late" (28 Dec 2026): to somebody who gets letters, never "write a note to remember it"
+                    # "write a reminder to a customer that the invoice is late": to somebody who gets letters, never "write a note to remember it"
                     r"\b(?:wr\w{2,4}|wirte|draft|compose|prepare|send)\b.{0,40}\b(?:reminders?|notices?|notes?|quotes?|quotations?|thank[- ]you|apolog(?:y|ies)|replies|reply)\b.{0,20}\b(?:to|for)\s+"
                     r"(?:(?:(?:an?|the|my|our|all|this|that)\s+){0,2}(?:\w+\s+)?(?:clients?|customers?|suppliers?|vendors?|partners?|guests?|patients?|tenants?|students?|members?|employees?|landlord)\b"
                     r"|(?!me\b|us\b|my\s?self\b|remember\b|remind\b|check\b|buy\b|call\b|do\b)\w+(?:\s+\w+)?\s+(?:that|about|saying|asking)\b)", re.I | re.S)      # or to a name: "a reminder to Noa that ..."
@@ -837,7 +814,7 @@ def _is_letter(say: str) -> bool:
 
 def unfounded(asked: str, say: str, steps: list) -> bool:
     """Whether an answer says that a change was made, or is about to be, while no tool that makes one did it for this message: none ran, or it refused.
-    A small model did that about once in thirty tasks: "I've added the task", and there was none (fresh installation, 27 Dec 2026)."""
+    A small model did that about once in thirty tasks: "I've added the task", and there was none."""
     acts = [_refused(call) for step in steps for call in step['calls'] if call.get('name') in _ACTS]
     if not all(acts) or len(asked or '') > 2000:
         return False
@@ -854,7 +831,7 @@ def only_asks(asked: str) -> bool:
 
 def unwritten(asked: str, say: str, steps: list) -> bool:
     """Whether the person told it to write to somebody and there is no text: no tool that writes was called, and the answer holds none.
-    A small model puts something first that a draft does not need: a mailbox, an address, a customer in the list (fresh installation, 28 Dec 2026)."""
+    A small model puts something first that a draft does not need: a mailbox, an address, a customer in the list."""
     asked = asked or ''
     if len(asked) > 2000 or len(asked.split()) < 4 or not _WRITE.search(asked) or _ASKS.search(asked) or _BARE.search(asked):
         return False
@@ -1116,7 +1093,6 @@ async def detect_defaults(address: str, *, http: httpx.AsyncClient | None = None
 async def test(address: str, model: str, *, workspace_id: str, http: httpx.AsyncClient | None = None,
                probe: str = '') -> dict:
     """The Test button: one short fixed request, streamed; the reply, the time to the first word and the speed."""
-    from services.agent.release import release_field
     from services.ai.types import Message, Request
     fixed = data()['test_request']
     if probe:
@@ -1136,8 +1112,7 @@ async def test(address: str, model: str, *, workspace_id: str, http: httpx.Async
     writing = total - to_first
     measured = writing >= 0.05        # a reply that came in one piece has no writing speed to show
     words = word_count(response.text)
-    released = await release_field(response.text, question=fixed['prompt'], short=False, complete=False)
-    return {'model': request.model, 'name': wire_name(request.model), 'reply': released or '',
+    return {'model': request.model, 'name': wire_name(request.model), 'reply': open_text(response.text).strip(),
             'first_word_seconds': round(to_first, 2),
             'words_per_second': round(max(words - 1, 1) / writing, 1) if measured else None,
             'tokens_per_second': round(max(response.usage.output_tokens, 1) / writing, 1) if measured else None,

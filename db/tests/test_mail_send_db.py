@@ -1,15 +1,14 @@
 """Mail send at the Gmail door: an approved e-mail is really sent, once, through the real connection store and
-the local Google stand-in (never Google). The engine's card, claim and receipt are tested in test_mail_send_work_db.py.
+the local Google stand-in (never Google). The card, its yes and its line in the log are tested in test_mind_doors_db.py.
 
   -  one send in the thread of the mail it answers, every header, the mark X-Kalmex-Action, the exact text
   -  a new mail: several recipients, a copy, letters outside ASCII, an own address; header injection is refused
-  -  the draft of this very mail is sent as the draft (no copy stays); an edited draft is never sent
+  -  the draft of this very mail is sent as the draft (no copy stays); a draft a person edited is never what goes out
   -  what Google answers: 4xx not sent, 429 not sent and may be asked again, 5xx or no answer not known, found in Sent
   -  not connected, no send right, not the owner, a name instead of an address, another mailbox: not sent, the reason
   -  no test can reach the real Google
 """
 import asyncio
-import base64
 import re
 from email import policy
 from email.parser import BytesParser
@@ -65,13 +64,18 @@ def prepare(ctx, **args):
     return asyncio.run(gmail.prepare_mail(ctx, {'to': [], 'cc': [], 'subject': '', 'reply_to': '', **args}))
 
 
-def act(ctx, content, key):
-    from services.agent.connectors import LIVE
-    return asyncio.run(LIVE.act('send_email', content, key, ctx))
+def act(ctx, content, key, **more):
+    from services.connectors import gmail
+    return asyncio.run(gmail.send_mail(ctx, content, key, **more))
+
+
+def found(ctx, key, mailbox):
+    from services.connectors import gmail
+    return asyncio.run(gmail.find_sent(ctx, key, mailbox))
 
 
 def test_s1_a_reply_goes_once_in_its_thread_with_every_header_and_the_exact_text(app_stack, google):
-    from services.agent.connectors import LIVE
+    from services.connectors import gmail
     s, g, person, ws, cid, email = world(app_stack, google)
     with owner(person, ws) as ctx:
         prep = prepare(ctx, reply_to=f'{cid}:second0')
@@ -80,9 +84,9 @@ def test_s1_a_reply_goes_once_in_its_thread_with_every_header_and_the_exact_text
         text = 'Thank you for the note.\nSee you on Monday at 10:00.\n\nDaniel'
         content = content_of(prep, text)
         done = act(ctx, content, 'key-1')
-        assert done.outcome == 'sent' and done.answer['sent'] is True
-        assert done.answer['to'] == 'second@example.test' and done.answer['mailbox'] == email
-        assert done.answer['thread_id'] == f'{cid}:second0' and done.answer['internal_ms'].isdigit()
+        assert done['status'] == 'sent' and done['sent'] is True
+        assert done['to'] == 'second@example.test' and done['mailbox'] == email
+        assert done['thread_id'] == f'{cid}:second0' and done['internal_ms'].isdigit()
         mails = sent(g, email)
         assert len(mails) == 1 and len(raws(g, email)) == 1
         msg = parsed(raws(g, email)[0])
@@ -92,13 +96,15 @@ def test_s1_a_reply_goes_once_in_its_thread_with_every_header_and_the_exact_text
         assert msg['X-Kalmex-Action'] == 'key-1'
         assert msg.get_content().replace('\r\n', '\n') == text + '\n'
         assert mails[0]['thread'] == 'second0'
-        # the earlier engine's claim is looked up in Sent by the mark, never sent again
-        found = asyncio.run(LIVE.lookup('send_email', 'key-1', ctx))
-        assert found is not None and found.outcome == 'sent' and found.answer['found_in_sent'] is True
-        assert asyncio.run(LIVE.lookup('send_email', 'key-other', ctx)) is None
+        # after a server stop it is looked up in Sent by the mark, never sent again
+        assert found(ctx, 'key-1', email)['found_in_sent'] is True
+        assert found(ctx, 'key-other', email) is None
+        with pytest.raises(gmail.NoAnswer):                     # the Sent of the mailbox it was to leave from was not among those read
+            found(ctx, 'key-other', 'left@example.test')
         from dataclasses import replace
         foreign = replace(ctx, person_id=s.sign_up().user_id)
-        assert asyncio.run(LIVE.lookup('send_email', 'key-1', foreign)) is None
+        with pytest.raises(gmail.NoAnswer):             # whoever may not read the mailbox is not told that it is not there
+            found(foreign, 'key-1', email)
     assert len(sent(g, email)) == 1
 
 
@@ -112,7 +118,7 @@ def test_s2_a_new_mail_with_several_recipients_a_copy_other_letters_and_header_i
         assert prep['cc'] == ['accounts@example.net'] and prep['reply_to'] == '' and prep['from'] == email
         text = 'Shalom Dana, the door costs 120 USD.\nשלום, תודה רבה. Café crème.'
         done = act(ctx, content_of(prep, text), 'key-new')
-        assert done.outcome == 'sent' and done.answer['thread_id'], 'Gmail puts a new mail in a thread of its own'
+        assert done['status'] == 'sent' and done['thread_id'], 'Gmail puts a new mail in a thread of its own'
         msg = parsed(raws(g, email)[0])
         assert [a.addr_spec for a in msg['To'].addresses] == ['dana@example.com', email, 'lev@example.org']
         assert [a.addr_spec for a in msg['Cc'].addresses] == ['accounts@example.net']
@@ -145,50 +151,40 @@ def test_s2_a_new_mail_with_several_recipients_a_copy_other_letters_and_header_i
         assert len(raws(g, email)) == before
 
 
-def test_s3_the_draft_of_this_mail_is_sent_as_the_draft_and_an_edited_draft_is_never_sent(app_stack, google):
-    from services.agent.connectors import LIVE, ToolFailed
+def test_s3_the_draft_of_this_mail_is_sent_as_the_draft_and_an_edited_draft_is_never_what_goes_out(app_stack, google):
     s, g, person, ws, cid, email = world(app_stack, google, name='Mail draft')
-    reply = f'{cid}:second0'
     text = 'Thank you, we will come on Monday.'
     with owner(person, ws) as ctx:
-        asyncio.run(LIVE.save_draft({'reply_to': reply, 'text': text}, ctx))
-        assert len(_drafts(g, email)) == 1
-        prep = prepare(ctx, reply_to=reply)
-        done = act(ctx, content_of(prep, text), 'key-draft')
-        assert done.outcome == 'sent'
+        prep = prepare(ctx, reply_to=f'{cid}:second0')
+        assert act(ctx, content_of(prep, text), 'key-saved', save=True)['status'] == 'saved'
+        assert len(_drafts(g, email)) == 1 and sent(g, email) == []
+        assert act(ctx, content_of(prep, text), 'key-draft')['status'] == 'sent'
         assert _drafts(g, email) == [], 'sent as the draft: no copy stays behind'
         calls = g.admin('GET', f'calls?grant_type=send&email={email}')['calls']
         assert [c['endpoint'] for c in calls] == ['drafts']
         assert parsed(raws(g, email)[0])['X-Kalmex-Action'] == 'key-draft'
-        # Kalmex's own older draft that nobody changed, and a different approved text: the approved text is sent
-        asyncio.run(LIVE.save_draft({'reply_to': reply, 'text': 'An older text.'}, ctx))
-        done = act(ctx, content_of(prep, 'A new approved text.'), 'key-new-text')
-        assert done.outcome == 'sent'
+        # an older draft in the thread and a different approved text: the approved text is sent
+        act(ctx, content_of(prep, 'An older text.'), 'key-older', save=True)
+        assert act(ctx, content_of(prep, 'A new approved text.'), 'key-new-text')['status'] == 'sent'
         assert parsed(raws(g, email)[1]).get_content().strip() == 'A new approved text.'
         assert len(_drafts(g, email)) == 1, 'the older draft is not touched'
-        # the draft was changed in Gmail after the card was made: nothing is sent, and it says why
+        # the draft was changed in Gmail after the card was made: what goes out is what the card showed, the edit stays theirs
         draft = _drafts(g, email)[0]
         g.admin('POST', 'draft-edit', json={'email': email, 'id': draft['draftId'], 'text': 'Edited by a person.'})
-        before = len(raws(g, email))
-        with pytest.raises(ToolFailed, match='changed after the card'):
-            act(ctx, content_of(prep, 'A third text.'), 'key-edited')
-        assert len(raws(g, email)) == before
-        assert len(_drafts(g, email)) == 1
+        edited = _drafts(g, email)
+        assert act(ctx, content_of(prep, 'An older text.'), 'key-edited')['status'] == 'sent'
+        assert parsed(raws(g, email)[2]).get_content().strip() == 'An older text.'
+        assert _drafts(g, email) == edited
 
 
 def test_s4_what_google_answers_is_what_is_told(app_stack, google, monkeypatch):
-    from services.agent.connectors import LIVE, ToolFailed
+    from services.agent.connectors import ToolFailed
     from services.connectors import gmail
     s, g, person, ws, cid, email = world(app_stack, google, name='Mail answers')
     with owner(person, ws) as ctx:
         prep = prepare(ctx, reply_to=f'{cid}:second0')
         content = content_of(prep, 'Hello.')
-        # A general Google client would refresh and issue the same POST again.
-        fault(g, email, 'refuse', status=401, count=1)
-        with pytest.raises(ToolFailed):
-            act(ctx, content, 'k401')
-        assert len(g.admin('GET', f'calls?grant_type=send&email={email}')['calls']) == 1
-        # 4xx: not sent, failed
+        # 4xx: not sent, failed. A refused key (401) is renewed once: test_asked_again_db.py
         fault(g, email, 'refuse', status=400, count=1)
         with pytest.raises(ToolFailed, match='nothing was sent'):
             act(ctx, content, 'k400')
@@ -205,7 +201,7 @@ def test_s4_what_google_answers_is_what_is_told(app_stack, google, monkeypatch):
         # 5xx but Gmail did send it (the answer was lost): found in Sent by its mark, told as sent, once
         fault(g, email, 'error_after', count=1)
         done = act(ctx, content, 'k503-after')
-        assert done.outcome == 'sent' and done.answer['found_in_sent'] is True and done.answer['to'] == prep['to'][0]
+        assert done['status'] == 'sent' and done['found_in_sent'] is True and done['to'] == prep['to'][0]
         assert len(sent(g, email)) == 1
         # the line dropped after Gmail kept it, and before it kept it
         real = gmail._deliver
@@ -220,7 +216,7 @@ def test_s4_what_google_answers_is_what_is_told(app_stack, google, monkeypatch):
             lines['n'] += 1
             raise httpx.ConnectError('no line')
         monkeypatch.setattr(gmail, '_deliver', lost_after)
-        assert act(ctx, content, 'k-lost-after').answer['found_in_sent'] is True
+        assert act(ctx, content, 'k-lost-after')['found_in_sent'] is True
         assert len(sent(g, email)) == 2
         monkeypatch.setattr(gmail, '_deliver', lost_before)
         with pytest.raises(gmail.NoAnswer):
@@ -229,7 +225,7 @@ def test_s4_what_google_answers_is_what_is_told(app_stack, google, monkeypatch):
 
 
 def test_s5_not_connected_no_send_right_not_the_owner_and_another_mailbox(app_stack, google):
-    from services.agent.connectors import LIVE, ToolFailed
+    from services.agent.connectors import ToolFailed
     from services.connectors.base import NotConnected
     s, g = app_stack, google
     person, ws = support.new_business(s, g, 'Mail rights')
@@ -240,9 +236,8 @@ def test_s5_not_connected_no_send_right_not_the_owner_and_another_mailbox(app_st
     with owner(person, ws) as ctx:
         with pytest.raises(NotConnected):
             prepare(ctx, to=['dana@example.com'], subject='x')
-        with pytest.raises(ToolFailed, match='Connect Gmail'):
-            asyncio.run(LIVE.act('send_email', {'from': 'x@example.test', 'to': 'dana@example.com', 'subject': 's',
-                                                'text': 't'}, 'k', ctx))
+        with pytest.raises(NotConnected):
+            act(ctx, {'from': 'x@example.test', 'to': 'dana@example.com', 'subject': 's', 'text': 't'}, 'k')
     assert sent(g, 'rights-read@example.test') == []
     # the mailbox connected now is not the one the card was approved to go from
     s2, g2, person2, ws2, cid2, email2 = world(app_stack, google, name='Mail other box')
@@ -280,7 +275,7 @@ def test_mail_large_mime(app_stack, google):
     with owner(person, ws) as ctx:
         prep = prepare(ctx, to=addresses, subject=subject)
         result = act(ctx, content_of(prep, text), 'large')
-    assert result.outcome == 'sent'
+    assert result['status'] == 'sent'
     assert len(g.admin('GET', f'calls?grant_type=send&email={email}')['calls']) == 1
     message = parsed(raws(g, email)[0])
     assert message['Subject'] == subject

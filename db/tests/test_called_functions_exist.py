@@ -7,12 +7,12 @@ once made must still be a function of the database the migrations build, and a n
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
 import psycopg
 
 from db import migrate
+from tools.shipped_check import published
 
 ROOT = Path(__file__).resolve().parents[2]
 SCANNED = ('backend/', 'frontend/', 'packages/', 'deploy/')
@@ -36,15 +36,12 @@ def missing(files: dict[str, str], made: set, there: set, public: set) -> list[s
 
 
 def program() -> dict[str, str]:
-    out = subprocess.run(['git', 'ls-files', '-z', '--', *SCANNED], cwd=ROOT, capture_output=True, check=True,
-                         timeout=60).stdout.decode('utf-8')
     files = {}
-    for rel in filter(None, out.split('\0')):
-        path = ROOT / rel
-        if not path.is_file():
+    for rel in published():
+        if not rel.startswith(SCANNED):
             continue
         try:
-            files[rel] = path.read_bytes().decode('utf-8')
+            files[rel] = (ROOT / rel).read_bytes().decode('utf-8')
         except UnicodeDecodeError:
             continue          # images and other binary files name no function
     return files

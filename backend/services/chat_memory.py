@@ -1,11 +1,9 @@
-"""The chat list: each business's saved conversations, their titles, a search of their summaries,
-deleting one, and the clean-up queue of the files a deleted chat stored. Original words remain the source of truth."""
+"""The title of a saved conversation, deleting one, and the clean-up queue of the files a deleted chat stored. Original words remain the source of truth."""
 from __future__ import annotations
 
 import asyncio
 import logging
-import re
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from uuid import UUID
 
 from services.supabase_client import get_supabase, in_request
@@ -142,37 +140,6 @@ def cleanup_blobs(*, user_id: str | None = None) -> int:
             client.table("kalmex_chat_blob_cleanup").update({"attempts": row["attempts"] + 1}).eq("path", row["path"]).execute()
             log.exception("Chat file cleanup failed")
     return cleaned
-
-
-_DATE_ISO = re.compile(r"\b(20\d\d)-(\d{1,2})-(\d{1,2})\b")
-_DATE_DMY = re.compile(r"\b(\d{1,2})[./-](\d{1,2})[./-](20\d\d|\d\d)\b")
-_MONTHS = "january february march april may june july august september october november december".split()
-_DATE_WORDS = re.compile(
-    r"\b(\d{1,2})\s+(" + "|".join(_MONTHS) + r")\s+(20\d\d|\d\d)\b|"
-    r"\b(" + "|".join(_MONTHS) + r")\s+(\d{1,2}),?\s+(20\d\d|\d\d)\b", re.I,
-)
-
-
-def _year(value: str) -> int:
-    n = int(value)
-    return 2000 + n if n < 100 else n
-
-
-def _day(text: str) -> tuple[date | None, str]:
-    for pattern, converter in (
-        (_DATE_ISO, lambda m: date(int(m[1]), int(m[2]), int(m[3]))),
-        (_DATE_DMY, lambda m: date(_year(m[3]), int(m[2]), int(m[1]))),
-        (_DATE_WORDS, lambda m: date(_year(m[3] or m[6]),
-                                     _MONTHS.index((m[2] or m[4]).lower()) + 1,
-                                     int(m[1] or m[5]))),
-    ):
-        match = pattern.search(text)
-        if match:
-            try:
-                return converter(match), text[:match.start()] + " " + text[match.end():]
-            except ValueError:
-                pass
-    return None, text
 
 
 # the trash functions by their whole names: the registry's writer search reads the functions a backend file spells,

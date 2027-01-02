@@ -1,32 +1,26 @@
 """Who may read which chat: the reads give exactly the rows the rule allows, row by row.
 
 The rule is written once more here (ALLOWED), as a plain read of the tables by the database's owner: a person reads the
-chats they wrote and the shared ones, the server every chat, nobody a chat in the trash. The old row-rule sets are the
-bodies of the migration that wrote them (20261128210800), made again under another name. Both run for every reader: the
+chats they wrote and the shared ones, the server every chat, nobody a chat in the trash. Both run for every reader: the
 owner, the admin, the member, the server, an outsider and the owner of an empty business.
 
     P1  one page: every scope, page size and offset (a page past the end too), all columns, in the same order
     P2  one chat by its id: every chat of the business and a chat of another business
     P3  the sets the row rules ask for (readable_chats, own_chats, chats_readable_by)
     P4  the page is cut in the database: the function itself gives no row more than the page
-    P5  the screens' own functions: list_threads, a search word over several pages, thread, resume
+    P5  the screens' own functions: list_threads over several pages, thread, resume
     P6  an outsider and nobody are refused
 """
 from __future__ import annotations
 
-import re
 import uuid
-from pathlib import Path
 
 import psycopg
 import pytest
 
 from db.tests.test_request_record import as_person, begin, db, new_chat, team  # noqa: F401
-from db.tests.test_registry_results_chats_rights import bare, client_of, look
+from db.tests.test_registry_results_chats_rights import client_of
 
-ROOT = Path(__file__).resolve().parents[2]
-SETS = '20261128210800_chat_trash_access.sql'
-NEW_SETS = '20261212120200_chat_access_sets.sql'
 ALLOWED = """select d.* from public.kalmex_chat_directory d where d.user_id = %(ws)s
               and (%(reader)s::uuid is null or d.author_id = %(reader)s or d.shared_at is not null)
               and not exists (select 1 from public.kalmex_chat_trash t where t.user_id = d.user_id and t.chat_id = d.id)"""
@@ -123,39 +117,6 @@ def test_p2_every_chat_by_its_id_is_the_row_the_rule_gives(many):
     assert found == {'owner': 13, 'admin': 13, 'member': 13, 'server': 33, 'empty business': 0}, found
 
 
-def _bodies(name: str) -> dict[str, str]:
-    path = next(p for d in ('review', 'migrations') for p in (ROOT / 'supabase' / d).glob(name))
-    text = path.read_text(encoding='utf-8')
-    return {fn: re.search(r'create or replace function kalmex_private\.' + fn + r'\(.*?\$\$.*?\$\$;', text, re.S).group(0)
-            for fn in ('readable_chats', 'own_chats', 'chats_readable_by')}
-
-
-@pytest.mark.needs_source('supabase/migrations/20261128210600_chat_final_erase.sql')
-def test_p3_the_sets_of_the_row_rules_are_the_old_sets(many):
-    """Both bodies from their files, so the answer does not depend on whether the new one is applied yet."""
-    m = many
-    old, new = _bodies(SETS), _bodies(NEW_SETS)
-    assert all(old[fn] != new[fn] for fn in old)
-    with psycopg.connect(m['s'].stack.dsn()) as c:          # one transaction, taken back at the end
-        for label, bodies in (('old', old), ('new', new)):
-            for fn, body in bodies.items():
-                c.execute(body.replace(f'kalmex_private.{fn}(', f'kalmex_private.{label}_{fn}(', 1))
-                c.execute(f'grant execute on function kalmex_private.{label}_{fn} to authenticated, service_role')
-        sizes = {}
-        for name, person, ws in readers(m) + [('no business named', m['other'], None), ('outsider', m['other'], m['ws'])]:
-            for fn in old:
-                args = (ws, (person or m['owner']).user_id) if fn == 'chats_readable_by' else ()
-                query = 'select x from kalmex_private.{}_' + fn + ('(%s, %s) x' if args else '() x') + ' order by x'
-                was, now = (rows_of(c, person, ws, query.format(label), args) for label in ('old', 'new'))
-                assert now == was, (name, fn)
-                sizes[(name, fn)] = len(was)
-        c.rollback()
-    print(f'\n[chat sets] {sizes}')
-    assert sizes[('member', 'readable_chats')] == 14 and sizes[('member', 'own_chats')] == 12      # the old kind too
-    assert sizes[('server', 'readable_chats')] == 0 and sizes[('outsider', 'readable_chats')] == 0
-    assert sizes[('no business named', 'readable_chats')] >= 1
-
-
 def test_p4_the_database_sends_the_page_and_nothing_more(many):
     m = many
     with db(m['s']) as c, as_person(c, m['owner'], m['ws']):
@@ -182,10 +143,9 @@ def test_p4_the_database_sends_the_page_and_nothing_more(many):
     assert seen == [('kalmex_chat_page', 6, 6)], seen            # one read, the page and the row that says there is more
 
 
-def test_p5_the_screens_read_the_same_chats(many, monkeypatch):
+def test_p5_the_screens_read_the_same_chats(many):
     m = many
     from services import chat_history
-    from services.registry import reads
     with db(m['s']) as c:
         for person in m['people']:
             client = client_of(m, person)
@@ -197,12 +157,6 @@ def test_p5_the_screens_read_the_same_chats(many, monkeypatch):
                     got = chat_history.list_threads(client, m['ws'], person.user_id, scope=scope, offset=offset, limit=4)
                     new, offset = new + [t['id'] for t in got['threads']], got['next_offset']
                 assert new == want, scope
-            # a search word, read over several pages
-            monkeypatch.setattr(reads, 'PAGE_ROWS', 4)
-            titles = [r[0] for r in allowed(c, person, PAGE.format("and d.title ilike '%%cake%%'")
-                                            .replace('d.*', 'd.title'), args)]
-            words = look(m, person, {'item': 'chats.chats', 'op': 'list', 'filter': {'words': 'cake'}})
-            assert titles and words['count'] == len(titles) and [r['title'] for r in words['rows']] == titles[:len(words['rows'])]
             # opening the chat: the newest own one, its head and its page as the two routes give them
             newest = allowed(c, person, PAGE.format(SCOPES['mine']), {**args, 'limit': 1})[0]
             opened = chat_history.resume(client, m['ws'], person.user_id)
@@ -217,7 +171,7 @@ def test_p5_the_screens_read_the_same_chats(many, monkeypatch):
                     chat_history.thread(client, m['ws'], person.user_id, m['chats'][(person.user_id, what)])
     nobody = client_of({**m, 'ws': m['empty']}, m['other'])
     assert chat_history.resume(nobody, m['empty'], m['other'].user_id) == {'thread': None}
-    assert bare(look({**m, 'ws': m['empty']}, m['other'], {'item': 'chats.chats', 'op': 'list'}))['recorded'] is False
+    assert chat_history.list_threads(nobody, m['empty'], m['other'].user_id)['threads'] == []
 
 
 def test_p6_an_outsider_is_refused(many):
@@ -240,8 +194,6 @@ def test_p6_an_outsider_is_refused(many):
             c.execute("select * from public.kalmex_chat_page(%s, 'everyone', null, 5, 0)", (m['ws'],))
 
 
-
-
 def test_p7_naming_another_person_gives_none_of_their_private_chats(many):
     """p_person only narrows: whoever it names, a person gets no chat the rule does not give them."""
     m = many
@@ -253,92 +205,3 @@ def test_p7_naming_another_person_gives_none_of_their_private_chats(many):
                     got = {r[0] for r in rows_of(c, person, m['ws'], 'select id from public.kalmex_chat_page(%s, %s, %s, 101, 0)',
                                                  (m['ws'], scope, other.user_id))}
                     assert got <= mine, (person.user_id, other.user_id, scope)
-
-
-@pytest.mark.needs_source('supabase/migrations/20261128210600_chat_final_erase.sql')
-def test_live_set_readers_return_the_same_rows(many):
-    m = many
-    workspace = m['ws']
-    owner = m['owner']
-    cases = readers(m) + [('other business', m['other'], m['other_ws'])]
-    outbox_index = ROOT / 'supabase/migrations/20261213050100_outbox_page_index.sql'
-    legacy = next(path for folder in ('review', 'migrations') for path in
-                  (ROOT / 'supabase' / folder).glob('20261213050300_legacy_chat_read_sets.sql'))
-    old_sessions = ROOT / 'supabase/migrations/20261128210600_chat_final_erase.sql'
-    old_facts = ROOT / 'supabase/migrations/20261212100200_forget_f2_reader.sql'
-
-    with psycopg.connect(m['s'].stack.dsn()) as c:
-        job_cases = ('private', 'shared', 'trash', 'shared trash')
-        for label in job_cases:
-            chat = m['chats'][(owner.user_id, label)]
-            job, = c.execute("""
-                insert into public.kalmex_jobs (id,user_id,kind,request,context,status)
-                values (gen_random_uuid(),%s,'test:list','List fixture',jsonb_build_object('conversation_id',%s::text),'completed')
-                returning id
-            """, (workspace, chat)).fetchone()
-            c.execute("""insert into public.kalmex_outbox(user_id,job_id,channel,payload,release_at)
-                         values (%s,%s,'test',jsonb_build_object('body',%s::text),now())""", (workspace, job, label))
-        c.execute("""insert into public.kalmex_outbox(user_id,channel,payload,release_at)
-                     values (%s,'test','{"body":"no job"}',now())""", (workspace,))
-        for label in job_cases:
-            chat = m['chats'][(owner.user_id, label)]
-            turn, = c.execute("""insert into public.kalmex_chat_turns(id,user_id,conversation_id,author_id,message,status)
-                                  values (gen_random_uuid(),%s,%s,%s,'Evidence example','done') returning id""",
-                              (workspace, chat, owner.user_id)).fetchone()
-            c.execute("""
-                insert into public.kalmex_stated_facts
-                  (user_id,scope,subject,label,value,authority,source_kind,source_thread_id,source_turn_id,
-                   source_quote,stated_at,stated_by,stated_by_role)
-                values (%s,'business',%s,'Fact','Value',4,'chat',%s,null,'Quote',now(),%s,'owner'),
-                       (%s,'business',%s,'Fact','Value',4,'chat',null,%s,'Quote',now(),%s,'owner')
-            """, (workspace, 'thread:' + label.replace(' ', '_'), chat, owner.user_id,
-                  workspace, 'turn:' + label.replace(' ', '_'), turn, owner.user_id))
-        for label, erased_at in (('trash', True), ('shared', False)):
-            chat = m['chats'][(owner.user_id, label)]
-            if erased_at:
-                c.execute('update public.kalmex_chat_trash set erased_at=now() where chat_id=%s', (chat,))
-            else:
-                c.execute('update public.kalmex_chat_directory set shared_at=null,shared_by=null where id=%s', (chat,))
-
-        def read(case, query, args):
-            _, person, ws = case
-            try:
-                return rows_of(c, person, ws, query, args)
-            finally:
-                c.execute('reset role')
-
-        def snapshots():
-            rows = {}
-            for case in cases:
-                label, _, ws = case
-                rows[label, 'sessions'] = read(case, 'select * from public.kalmex_chat_session_list(%s) order by id', (ws,))
-                rows[label, 'outbox'] = read(case, 'select id,payload from public.kalmex_outbox order by id', ())
-                rows[label, 'facts'] = read(case, 'select id,subject from public.kalmex_fact_read_v3(%s)', (ws,))
-            for call in ('kalmex_chat_session_list(%s)', 'kalmex_fact_read_v3(%s)'):
-                with pytest.raises(psycopg.errors.InsufficientPrivilege):
-                    read(('other business', m['other'], workspace), 'select public.' + call, (workspace,))
-            return rows
-
-        c.execute('drop index public.kalmex_outbox_workspace_created_at')
-        body = re.search(r'create function kalmex_private\.kalmex_chat_session_list\(.*?\$\$;', old_sessions.read_text(), re.S)[0]
-        c.execute(body.replace('create function', 'create or replace function', 1))
-        body = re.search(r'create or replace function public\.kalmex_fact_read_v3\(.*?\$\$;', old_facts.read_text(), re.S)[0]
-        c.execute(body)
-        before = snapshots()
-        assert len(before['owner', 'sessions']) > len(before['other business', 'sessions'])
-        assert any(payload['body'] == 'no job' for _, payload in before['member', 'outbox'])
-        assert all(payload['body'] != 'private' for _, payload in before['member', 'outbox'])
-        assert {subject for _, subject in before['member', 'facts'] if subject.startswith(('thread:', 'turn:'))} == {
-            'thread:private', 'turn:private', 'thread:shared', 'turn:shared',
-        }
-
-        c.execute(outbox_index.read_text())
-        c.execute(legacy.read_text())
-        assert snapshots() == before
-        signed_in = ('member', m['member'], workspace)
-        # the set lists only the person's own business, as the other private readers do
-        assert {str(row[0]) for row in read(signed_in, 'select * from kalmex_private.fact_hidden_sources(false)', ())} <= {str(workspace)}
-        with pytest.raises(psycopg.errors.InvalidParameterValue, match='fact_read_too_many_ids'):
-            read(signed_in, 'select * from public.kalmex_fact_read_v3(%s, p_ids => '
-                 'array(select gen_random_uuid() from generate_series(1,201)))', (workspace,))
-        c.rollback()

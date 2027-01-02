@@ -1,32 +1,23 @@
-// Feature flags in the web app: the pure part, no React, no Supabase, unit tested on its own
+// The switches of the installation in the web app: the pure part, no React, no Supabase, unit tested on its own
 // (flagClient.test.mjs). flags.js wires it to the backend; screens use the useFlag hook.
 //
-// The backend decides every flag for the active workspace (GET /flags -> {"flags": {"<key>": "on" |
-// "coming_soon"}}; a flag not listed is off). This client keeps the answer for a minute, shares one request
-// between every screen that asks at the same moment, and fails safe: no answer, a broken answer or a
-// signed-out person means every flag is off, so a screen behind a flag shows its old self, never an error.
+// GET /flags answers {"flags": {"<key>": "on"}}; a switch that is not listed is off. This client keeps the answer for a minute,
+// shares one request between every screen that asks at the same moment, and fails safe: no answer, a broken answer or a
+// signed-out person means every switch is off, never an error.
 
-export const ON = 'on'
-export const OFF = 'off'
-export const COMING_SOON = 'coming_soon'
 export const TTL_MS = 60_000
 const KEY = /^[a-z][a-z0-9_]{1,62}$/
 
-// {"flags": {...}} -> {key: 'on' | 'coming_soon'}; anything else is dropped (off).
+// {"flags": {...}} -> {key: 'on'}; anything else is dropped (off).
 export function parseFlags(json) {
   const out = {}
   const flags = json && typeof json === 'object' ? json.flags : null
   if (!flags || typeof flags !== 'object' || Array.isArray(flags)) return out
-  for (const [key, state] of Object.entries(flags)) {
-    if (KEY.test(key) && (state === ON || state === COMING_SOON)) out[key] = state
-  }
+  for (const [key, state] of Object.entries(flags)) if (KEY.test(key) && state === 'on') out[key] = state
   return out
 }
 
-export function stateOf(flags, key) {
-  const s = flags && Object.prototype.hasOwnProperty.call(flags, key) ? flags[key] : OFF
-  return s === ON || s === COMING_SOON ? s : OFF
-}
+export const isOn = (flags, key) => !!flags && Object.prototype.hasOwnProperty.call(flags, key) && flags[key] === 'on'
 
 // One client per app. fetchFlags() -> a fetch Response (or throws); scope names whose flags these are (the
 // signed-in person and the active workspace): a new scope reads the flags again at once.

@@ -1,8 +1,6 @@
 """The offline test world of the backend tests: a read copy of the flags with no flag switched on.
 
-The chat's switch refuses a reply when the flags cannot be read at all, and the
-backend tests have no flag database, so every older chat and voice test would meet that refusal instead of the older
-lane it covers. With this copy installed every flag reads "off" at once. Tests that check flag behaviour set their own
+The backend tests have no database of switches. With this copy installed every switch reads "off" at once. Tests that check flag behaviour set their own
 store and override it.
 
     pytest files: tests/conftest.py installs it for every test.
@@ -16,7 +14,7 @@ import time
 
 def flags_read_and_none_on():
     from services import feature_flags as ff
-    copy = ff.Snapshot(loaded_at=time.monotonic(), source='database', listed=True)
+    copy = ff.Snapshot(loaded_at=time.monotonic(), listed=True)
     return ff.FlagStore(loader=lambda: copy, ttl=3600, first_wait=2, retry=60)
 
 

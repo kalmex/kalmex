@@ -1,7 +1,6 @@
-"""Persisted answers, large tool results and the access rules of stored work."""
+"""Persisted answers and large tool results, however long they are."""
 import uuid
 
-import psycopg
 import pytest
 
 from db.tests.test_conversation_db import db, new_chat, plain, world as readable  # noqa: F401
@@ -44,6 +43,7 @@ def shown(w, cid, rid, type_, person=None) -> list[dict]:
 
 def test_an_answer_keeps_every_note_whatever_its_length(readable):
     from psycopg.types.json import Jsonb
+    from db.tests.test_begin_trip_db import trip
     from db.tests.test_request_record import as_person, call
     from services.brain.record import DbRecord
     from services.supabase_client import RequestAccess, get_supabase, request_access
@@ -57,11 +57,12 @@ def test_an_answer_keeps_every_note_whatever_its_length(readable):
              *({'draft': {'for': f'Customers of month {n}', 'start': n, 'end': n + 1, 'offer_line': long_text('hebrew', 300)}} for n in range(24))]
     form = {'form_id': rid, 'title': 'Which one?', 'fields': [{'key': 'choice', 'kind': 'choice',
                                                                'options': [f'{n} ' + long_text('hebrew', 90) for n in range(60)]}]}
-    with plain(w) as c, as_person(c, w['owner'], w['ws']):
-        call(c, 'kalmex_request_begin', w['ws'], cid, rid, 'What did they write?', None, None)
-        call(c, 'kalmex_request_outcome', w['ws'], rid, Jsonb({'outcome': 'ask', 'answer': {
-            'text': long_text('hebrew', 7900), 'form': form, 'notes': notes, 'links': [
-                {'url': f'https://example.org/{n}/' + 'a' * 400, 'source': 'page', 'ref': 'https://example.org/'} for n in range(200)]}}))
+    with plain(w) as c:
+        lease = trip(c, w, cid, rid, usd=None, message='What did they write?')[0]['lease']
+        with as_person(c, w['owner'], w['ws']):
+            call(c, 'kalmex_request_outcome_v4', w['ws'], rid, Jsonb({'outcome': 'ask', 'answer': {
+                'text': long_text('hebrew', 7900), 'form': form, 'notes': notes, 'links': [
+                    {'url': f'https://example.org/{n}/' + 'a' * 400, 'source': 'page', 'ref': 'https://example.org/'} for n in range(200)]}}), lease)
     assert max(sizes(w, rid).values()) <= 24576
     got = shown(w, cid, rid, 'answer.committed')[0]
     assert got['notes'] == notes and got['form'] == form and got['text'] == long_text('hebrew', 7900) and 'in_row' not in got
@@ -69,10 +70,7 @@ def test_an_answer_keeps_every_note_whatever_its_length(readable):
         record = DbRecord(get_supabase(), w['ws'], cid)
         assert record.answer_of(rid)['notes'] == notes
         history = next(r for r in record.chat_rows() if r['id'] == rid)['answer']
-        assert len(history['links']) == 200 and history['notes'][0] == notes[1]
-
-
-# ------------------------------------------------------------------ the rights and the forgetting of the content
+        assert len(history['links']) == 200 and history['notes'] == []          # a later message reads back only what it can point at
 
 
 @pytest.mark.parametrize('script', list(SCRIPTS))

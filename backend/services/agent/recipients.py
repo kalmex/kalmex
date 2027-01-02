@@ -1,22 +1,7 @@
-"""Who an outward action of the agent may go to: exact matching, never a search inside text.
+"""Who a message may go to: exact matching of an address, a number or a name, never a search inside a text.
 
-A recipient is compared WHOLE against the addresses, phone numbers and values parsed out of records:
-
-- an e-mail address is the full address (an optional display name and angle brackets dropped, case and outer
-  spaces ignored, Unicode NFKC); "name@example.co" is not "name@example.com", "last@example.com" is not
-  "first.last@example.com"; an address with characters outside ASCII (a look-alike letter) never matches an
-  ASCII one and is never trusted for an automatic send; an address written after a Hebrew prefix and a hyphen
-  ("ל-name@example.com", "ל־name@example.com") is the address without the prefix;
-- a phone number is its digits (a local 0 prefix and the country code read as one number);
-- anything else (a name, a handle) must equal one whole value of a record, or appear as whole words in a record
-  or the owner's own message (case and spaces ignored); a name is never an address.
-
-`known(texts)` collects these from tool results and messages; `matches(recipient, known)` is the only test. This
-is the wide reading: it decides whether a recipient is seen at all (a card or a refusal), never an automatic send.
-
-The plain reading decides what counts as
-the person's own words for an automatic send, and later for the source `person` of an envelope. The rule is an
-allowlist over the raw text (no NFKC, no JSON decoding of a person's message), never a list of bad characters:
+The plain reading decides what counts as the person's own words. The rule is an allowlist over the raw text (no NFKC,
+no JSON decoding of a person's message), never a list of bad characters:
 
 - a recipient word holds only the characters of its kind: an address ASCII letters, digits and `. _ % + - @`; a
   number ASCII digits with single plain spaces or `-` between groups and an optional leading `+`; a name letters of
@@ -46,8 +31,7 @@ from dataclasses import dataclass, field
 
 from services.agent import words
 
-# a whole address: nothing that can belong to an address right before it or right after it
-EMAIL = re.compile(r'(?<![\w.+\-@])[\w.+\-]{1,254}@[\w\-]{1,253}(?:\.[\w\-]{1,63}){1,8}(?![\w\-]|\.[\w\-])', re.UNICODE)
+
 PHONE = re.compile(r'(?<![\w+])\+?\d[\d \-().]{6,30}\d(?!\w)')
 DISPLAY = re.compile(r'^\s*(?:"?[^"<>]*"?\s*)?<\s*([^<>\s]+)\s*>\s*$')
 COUNTRY = '972'          # the business's own country prefix for local numbers (the fixtures and the first market)
@@ -88,8 +72,14 @@ def phone_of(value: str) -> str | None:
     return digits
 
 
-def plain(value: str) -> str:
-    return re.sub(r'\s+', ' ', _nfkc(value)).lower()
+def _phones(text: str) -> set[str]:
+    """Every whole phone number of a text, normalised; a JSON text is read string by string."""
+    strings: list[str] = []
+    try:
+        _values(json.loads(text), strings)
+    except (ValueError, TypeError):
+        strings = [text]
+    return {p for s in strings for m in PHONE.finditer(s) if (p := phone_of(m.group(0)))}
 
 
 def _values(obj, out: list[str]):
@@ -101,61 +91,6 @@ def _values(obj, out: list[str]):
             _values(v, out)
     elif isinstance(obj, str):
         out.append(obj)
-
-
-class Known:
-    def __init__(self):
-        self.emails: set[str] = set()
-        self.phones: set[str] = set()
-        self.values: set[str] = set()
-        self.texts: list[str] = []
-
-
-def known(texts) -> Known:
-    """Every whole address, phone number and value in these texts (tool results as JSON, or plain messages)."""
-    k = Known()
-    for text in ([texts] if isinstance(texts, str) else texts or []):
-        text = text or ''
-        strings: list[str] = []
-        try:
-            _values(json.loads(text), strings)
-        except (ValueError, TypeError):
-            strings = [text]
-        for s in strings:
-            for m in EMAIL.finditer(_nfkc(s)):
-                # also without a Hebrew prefix glued to it with a hyphen ("ל-name@example.com"): the one reading of
-                # what is glued to a word (services/agent/words.py), as for a link
-                for written in (m.group(0), words.after_prefix(m.group(0))):
-                    e = email_of(written)
-                    if e:
-                        k.emails.add(e)
-            for m in PHONE.finditer(s):
-                p = phone_of(m.group(0))
-                if p:
-                    k.phones.add(p)
-            if len(s) <= 200:
-                k.values.add(plain(s))
-            k.texts.append(plain(s))
-    return k
-
-
-def matches(recipient: str, k: Known, *, ascii_only: bool = False) -> bool:
-    """True when the recipient is exactly one of the known addresses, numbers or values."""
-    e = email_of(recipient)
-    if e is not None:
-        if ascii_only and not e.isascii():
-            return False
-        return e in k.emails
-    p = phone_of(recipient)
-    if p is not None:
-        return p in k.phones
-    name = plain(recipient)
-    if not name or '@' in name:
-        return False
-    if name in k.values:
-        return True
-    words = re.compile(r'(?<![\w@.])' + re.escape(name) + r'(?![\w@])')
-    return any(words.search(t) for t in k.texts)
 
 
 # ================================================================== the plain reading
@@ -384,7 +319,7 @@ def source(recipient, texts) -> str | None:
                 return 'person_unplain'
     if '@' not in want and phone_of(want) is not None:
         loose = ''.join(c for c in unicodedata.normalize('NFKC', '\n'.join(texts)) if unicodedata.category(c) != 'Cf')
-        if phone_of(want) in known([loose]).phones:
+        if phone_of(want) in _phones(loose):
             return 'person_unplain'
     return None
 
@@ -445,41 +380,3 @@ def envelope_addresses(value) -> list[tuple[str, str]]:
     if not isinstance(value, str) or not value.strip(' \t'):
         raise AddressRefused('address_not_plain')
     return [_entry(part) for part in _entries(value)]
-
-
-def values_of(tool, content) -> list[str]:
-    """The recipient values of one action's content, as its tool declares them (ToolSpec.recipients): the one reading
-    of who an action goes to. `tool`: a ToolSpec or a tool's name."""
-    from services.agent.tools import BY_NAME
-    spec = BY_NAME.get(str(tool or '')) if isinstance(tool, str) or tool is None else tool
-    if spec is None or not spec.recipients or not isinstance(content, dict):
-        return []
-    out = []
-    for key in spec.recipients:
-        value = content.get(key)
-        for v in (value if isinstance(value, list) else [value]):
-            if v not in (None, ''):
-                out.append(str(v))
-    return out
-
-
-def canonical(recipient) -> str | None:
-    """`mail:<address>` or `tel:<digits>` for a recipient written in the one plain form, else None."""
-    if not isinstance(recipient, str) or not recipient:
-        return None
-    if _PLAIN_ADDRESS.fullmatch(recipient):
-        try:
-            found = envelope_addresses(recipient)
-        except AddressRefused:
-            return None
-        return f'mail:{found[0][0]}' if len(found) == 1 and not found[0][1] else None
-    if _NUMBER.fullmatch(recipient):
-        digits = re.sub('[^0-9]', '', recipient)
-        if MIN_DIGITS <= len(digits) <= MAX_DIGITS:
-            if recipient.startswith('+') and digits.startswith('0'):
-                # `+0...` is no country code: it is read as written, never as the local number without the `+`
-                # so it is known only when the records hold that exact form
-                return f'tel:+{digits}'
-            number = phone_of(recipient)
-            return f'tel:{number}' if number else None
-    return None

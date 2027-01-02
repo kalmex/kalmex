@@ -9,8 +9,7 @@ LABELS = {
     'ai_keys': 'AI keys', 'brain': 'Conversation model', 'jobs': 'Job model',
     'connections': 'Connections', 'spending': 'Spending cap', 'database': 'Database',
     'worker': 'Background worker', 'backup': 'Last backup', 'update': 'Updates',
-    'service': 'System check', 'provider_balance': 'Provider balance',
-    'credits': 'Credits', 'payment': 'Plan and payment',
+    'service': 'System check',
 }
 
 

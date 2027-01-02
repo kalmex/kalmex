@@ -9,13 +9,9 @@ A schedule names:
   needs      the connection settings a business must hold for it to run there (each
              business's own accounts, services/connections.py), e.g. ('TAVILY_API_KEY',)
   needs_any  it runs where the business holds at least one of these (an AI key of any provider)
-  outbound   it sends messages: while the business's quiet hours last it is not queued (it runs once
-             when they end), and any message it still sends is held by the outbox
   pending    optional: which businesses have anything to do (one cheap read for all), so a drain runs
              only where there is work
-  enabled    False: listed, but switched off
-  quiet_exempt  its messages go out even during quiet hours (personal reminders: the person chose the time)
-
+  essential  it never pauses at the spending cap
 """
 from __future__ import annotations
 
@@ -39,18 +35,12 @@ class Schedule:
     window: tuple[int, int] | None = None
     needs: tuple[str, ...] = ()          # connection settings it needs (services/connections.py)
     needs_any: tuple[str, ...] = ()      # ... or at least one of these
-    outbound: bool = False
-    enabled: bool = True
     pending: Callable[[list[str]], Awaitable[set]] | None = None
-    period_fn: Callable[[str, datetime], str | None] | None = None
     essential: bool = False              # never pauses at the spending cap
-    quiet_exempt: bool = False           # its messages go out even in quiet hours (the person chose the time)
     max_attempts: int = 3
 
     def period(self, workspace_id: str, now: datetime) -> str | None:
         """The period this schedule is due for now, in this business, or None (not due)."""
-        if self.period_fn is not None:
-            return self.period_fn(workspace_id, now)
         if self.every:
             return f'e{self.every}:{int(now.timestamp()) // self.every}'
         if self.window:
@@ -89,12 +79,6 @@ async def chat_erase(uid: str):
     return await erase_due(uid)
 
 
-async def outbox_release(uid: str):
-    """Messages held during this business's quiet hours, sent once they end."""
-    from services.background.outbox import release_due
-    return await release_due(uid)
-
-
 # ------------------------------------------------------------------ demand: where there is work
 
 
@@ -108,19 +92,12 @@ async def _with_due_chats(ids: list[str]) -> set:
     return await workspaces_with_due_chats(ids)
 
 
-async def _with_held_messages(ids: list[str]) -> set:
-    from services.background.outbox import workspaces_with_due
-    due = await workspaces_with_due()
-    return {w for w in ids if w in due}
-
-
 async def ai_model_lists(uid: str):
     """Each AI provider's current models, read with the business's own key (free list
-    calls), stored, and every job type on a retired model moved to a working one with a notice."""
+    calls), stored, and every choice of a retired model moved off it with a notice."""
     from services.ai import model_lists
-    report = await model_lists.refresh(uid, notify=True)
-    return {'providers': {p: bool(v.get('ok')) for p, v in (report.get('providers') or {}).items()},
-            'moves': sum(1 for m in report.get('moves') or [] if m.get('moved'))}
+    report = await model_lists.refresh(uid)
+    return {'providers': {p: bool(v.get('ok')) for p, v in report['providers'].items()}, 'moved': report['moved']}
 
 
 async def connection_health(uid: str):
@@ -185,8 +162,6 @@ SCHEDULES: list[Schedule] = [
              window=(3, 24), needs_any=('ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GOOGLE_API_KEY'), essential=True),
     Schedule('connection_health', connection_health, 'check every connected account of the business',
              every=900, pending=_with_connections, essential=True),
-    Schedule('outbox_release', outbox_release, 'send messages held during quiet hours', every=60,
-             pending=_with_held_messages, essential=True),
 ]
 
 BY_KEY = {s.key: s for s in SCHEDULES}

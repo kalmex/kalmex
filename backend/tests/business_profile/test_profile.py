@@ -1,38 +1,38 @@
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
-from services import business_profile as profile
-from services.usage.estimate import tokens_of
+from services import business_context, business_profile as profile, workspace_settings
+from services.registry.reads import service_details
 
 
 FIXTURES = sorted((Path(__file__).parents[1] / 'data' / 'business_profiles').glob('*.json'))
 
 
+def told(data) -> dict:
+    """What the AI is told of a business with this profile (services/business_context.py)."""
+    return business_context.build('workspace', workspace_settings.DEFAULT, saved=True, raw={'currency': 'USD'}, name='Shop',
+                                  at=datetime(2026, 12, 21, tzinfo=timezone.utc), profile=data).for_block()
+
+
 @pytest.mark.parametrize('path', FIXTURES, ids=lambda path: path.stem)
-def test_fixture_fields_and_lean_text(monkeypatch, path):
+def test_a_whole_profile_is_valid_and_its_services_and_tone_reach_the_ai(path):
     data = json.loads(path.read_text(encoding='utf-8'))['profile']
     profile.validate(data)
-    monkeypatch.setattr(profile, '_fetch', lambda workspace, groups: {g: data[g] for g in groups})
-    monkeypatch.setattr(profile, '_money_for', lambda workspace: lambda amount, code=None: f'{amount:.2f}')
-    for group in data:
-        assert profile.read('workspace', [group]) == {group: data[group]}
-        result = profile.text_for('workspace', [group])
-        assert result and tokens_of(result) < 800
-        assert not any(f'{other.title()}:' in result for other in data if other != group)
-    assert tokens_of(profile.text_for('workspace', list(data))) < 800
+    got = told(data)
+    assert [s['name'] for s in got['sells']] == [s['name'] for s in data['services']]
+    assert got['writing_style'] == {k: v for k, v in data['tone'].items() if v}
+    private = (data.get('customers') or {}).get('typical_customer')
+    assert not private or private not in json.dumps(got, ensure_ascii=False)
 
 
-def test_unknown_field_and_partial(monkeypatch):
-    monkeypatch.setattr(profile, '_fetch', lambda workspace, groups: {'tone': {'style': 'calm', 'address': None}})
-    assert profile.read('workspace', ['tone.style']) == {'tone.style': 'calm'}
-    assert profile.text_for('workspace', ['tone.address']) == ''
-    assert profile.text_for('workspace', ['tone']) == 'Tone: Style: Calm'
-    assert profile.missing('workspace', ['tone.address', 'services', 'tone.style']) == ['tone.address', 'services']
-    with pytest.raises(ValueError):
-        profile.read('workspace', ['*'])
+def test_only_what_is_filled_is_told():
+    assert told({'tone': {'style': 'calm', 'address': None}})['writing_style'] == {'style': 'calm'}
+    empty = told({'services': [], 'customers': {}, 'tone': {'style': None}})
+    assert not {'sells', 'customers', 'writing_style'} & set(empty)
 
 
 @pytest.mark.parametrize('patch', [
@@ -52,7 +52,7 @@ def test_rejects_invalid_fields(patch):
         profile.validate(patch)
 
 
-def test_at_every_limit_keeps_whole_items(monkeypatch):
+def test_at_every_limit_each_service_stays_whole():
     service = {'name': 'A' * 120, 'description': 'B' * 500, 'price': 10000000, 'price_unit': 'per year', 'duration_minutes': 480}
     data = {
         'services': [service] * 50,
@@ -60,15 +60,9 @@ def test_at_every_limit_keeps_whole_items(monkeypatch):
         'tone': {'style': 'formal', 'address': 'first names', 'sign_off': 'D' * 120, 'words_to_avoid': ['W' * 40] * 20},
     }
     profile.validate(data)
-    monkeypatch.setattr(profile, '_fetch', lambda workspace, groups: {g: data[g] for g in groups})
-    monkeypatch.setattr(profile, '_money_for', lambda workspace: lambda amount, code=None: f'{amount:.2f}')
-    full_item = profile.text_for('workspace', ['services'], max_tokens=250)
-    assert full_item.endswith('per year')
-    assert len(full_item.splitlines()) == 1
-    assert profile.text_for('workspace', ['services'], max_tokens=10) == ''
-    combined = profile.text_for('workspace', list(data))
-    assert 0 < tokens_of(combined) < 800
-    assert all(line.endswith('per year') for line in combined.splitlines() if line.startswith('Service:'))
+    sells = told(data)['sells']
+    assert len(sells) == 50 and all(s == sells[0] for s in sells)
+    assert (sells[0]['name'], sells[0]['description'], sells[0]['price'], sells[0]['price_unit']) == ('A' * 120, 'B' * 500, '$10,000,000', 'per year')
 
 
 def test_partial_services_and_empty_rows():
@@ -78,21 +72,15 @@ def test_partial_services_and_empty_rows():
     assert errors == [dict(group='services', index=0, field='name', retained=False)]
 
 
-def test_only_current_duration_is_read(monkeypatch):
-    monkeypatch.setattr(profile, '_money_for', lambda _: lambda amount, code=None: str(amount))
-    row = {'name': 'Studio', 'price': 10.5, 'starting_price': 'yes', 'duration_minutes': 45,
-           'job_time': 3, 'job_unit': 'days'}
-    def line(unit):
-        return next(profile._lines({'services': [{**row, 'price_unit': unit}]}, 'workspace'))
-    assert 'from 10.5 per job | usually 3 days' in line('per job')
-    assert '45 min' in line('per session')
-    for unit in ('per hour', 'per year', 'per month', 'per item'):
-        assert '45 min' not in line(unit) and '3 days' not in line(unit)
+def test_a_starting_price_and_how_it_is_charged_are_told_with_the_price():
+    row = {'name': 'Studio', 'price': 10.5, 'starting_price': 'yes', 'price_unit': 'per job'}
+    got = service_details(row, 'USD')
+    assert (got['price'], got['starting_price'], got['price_unit']) == ('$10.50', 'yes', 'per job')
+    assert 'starting_price' not in service_details({'name': 'Studio', 'price': 10.5, 'price_unit': 'per job'}, 'USD')
 
 
 def test_a_service_keeps_its_own_currency():
-    """Seen in use, 16 Dec: the currency beside a price belongs to that service alone; none: the business's."""
-    from services.registry.reads import service_details
+    """Seen in use: the currency beside a price belongs to that service alone; none: the business's."""
     profile.validate({'services': [{'name': 'Consulting', 'price': 120, 'currency': 'EUR'}, {'name': 'Visit', 'currency': None}]})
     with pytest.raises(ValueError):
         profile.validate({'services': [{'name': 'Consulting', 'currency': 'shekel'}]})
@@ -116,7 +104,5 @@ def test_the_database_holds_the_same_schema():
     assert {k: v for k, v in held.items() if k not in ('goals', 'tools')} == profile.SCHEMA
 
 
-def test_retired_customer_tags_never_reach_profile_text(monkeypatch):
-    monkeypatch.setattr(profile, '_fetch', lambda *_: {'customers': {'area': 'city', 'kinds': ['companies']}})
-    assert profile.text_for('workspace', ['customers']) == 'Customers: Area: city'
-    assert 'customers.kinds' not in profile.FIELDS
+def test_retired_customer_tags_never_reach_the_ai():
+    assert told({'customers': {'area': 'city', 'kinds': ['companies']}})['customers'] == {'area': 'city'}

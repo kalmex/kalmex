@@ -67,7 +67,7 @@ export default function ResetRequest() {
           <GuideStep text={t('auth.reset.step.login')} />
         </Guide>
         <WindowFoot plain>
-          <Button variant="main" vanish={false} onClick={goBack}>{backWord}</Button>
+          <Button variant="main" onClick={goBack}>{backWord}</Button>
         </WindowFoot>
       </AuthScreen>
     )
@@ -97,7 +97,7 @@ export default function ResetRequest() {
       </Labelled>
       <Problems key={tries} id="reset-problems" items={problems} />
       <Cluster>
-        <Button variant="main" type="submit" vanish={false} disabled={busy} aria-busy={busy ? 'true' : undefined}>
+        <Button variant="main" type="submit" disabled={busy} aria-busy={busy ? 'true' : undefined}>
           {busy ? t('auth.reset.busy') : t('auth.reset.submit')}
         </Button>
       </Cluster>

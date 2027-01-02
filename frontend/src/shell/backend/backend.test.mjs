@@ -5,7 +5,7 @@ import nodeTest from 'node:test'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
-import { join, dirname } from 'node:path'
+import { dirname } from 'node:path'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const out = await build({
@@ -261,18 +261,16 @@ test('opening another business switches on the backend, remembers it and reloads
   assert.equal(reloaded, 1)
 })
 
-test('action and plan decisions notify the live reader without sending row data', async () => {
+test('the decision of a card notifies the live reader without sending row data', async () => {
   const backend = m.createBackend({ auth: fakeAuth(), base: BASE, workspaceId: () => 'a', fetch: async () => json(200, {}) })
   const events = []
   backend.on((...event) => events.push(event))
-  for (const path of ['actions/card/decide', 'approvals/card/decide', 'work/work/plan/plan/decide', 'work/work/stop', 'work/work/info']) {
-    await backend.request('/brain/v2/' + path, { method: 'POST' })
-  }
+  await backend.request('/brain/v2/actions/card/decide', { method: 'POST' })
   await backend.request('/background/actions')
-  assert.deepEqual(events, Array.from({ length: 5 }, () => ['action-decision']))
+  assert.deepEqual(events, [['action-decision']])
 })
 
-test('window reads retry once, while approval, message, send and changes run once', async () => {
+test('window reads retry once, while a decision, a message, send and changes run once', async () => {
   const calls = new Map()
   const backend = m.createBackend({ base: BASE, fetch: async (url, init) => {
     const key = (init.method || 'GET') + url
@@ -281,7 +279,7 @@ test('window reads retry once, while approval, message, send and changes run onc
     return json(count === 1 ? 500 : 200, { ok: true })
   } })
   const reads = ['/account/me', '/workspace/settings', '/facts?view=all', '/facts/1', '/connections', '/background/jobs']
-  const writes = ['/brain/v2/approvals/a/decide', '/brain/v2/chats/c/messages', '/connections/start', '/facts/1/correct']
+  const writes = ['/brain/v2/actions/a/decide', '/brain/v2/chats/c/messages', '/connections/start', '/facts/1/correct']
   await Promise.all(reads.map(async path => assert.equal((await backend.request(path)).status, 200)))
   await Promise.all(writes.map(async path => assert.equal((await backend.request(path, { method: 'POST' })).status, 500)))
   for (const path of reads) assert.equal(calls.get('GET' + BASE + path), 2)

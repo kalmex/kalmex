@@ -1,18 +1,17 @@
-// The new orb states' particle values and the light geometry.
+// The particle values of each state and the light geometry.
 // The ring, the energy and the light's colour per state are CSS (packages/kalmex-ui/src/orb-phase.css, glass.css).
 export const PHASES = Object.freeze({
-  writing: { radius: 1.05 },
+  writing: { radius: 1.05, speed: 1 },
   reading: { radius: 1, speed: 1.7 },
   waiting: { radius: .86, speed: .45 },
   done: { radius: .78, speed: .6 },
 })
 export const newPhase = phase => ['writing', 'reading', 'waiting', 'done'].includes(phase)
 export const beatAt = (seconds, reduced = false) => reduced ? .5 : .5 + .5 * Math.sin(2 * Math.PI * seconds / 2.4)
-export function particlePhase(phase, t, reduced, design) {
+export function particlePhase(phase, t, reduced) {
   const values = PHASES[phase]
   if (!newPhase(phase)) return null
-  return { radius: values.radius + (phase === 'waiting' ? beatAt(t, reduced) * .14 : 0),
-    speed: phase === 'writing' ? design.particleSpeakingSpeed : values.speed }
+  return { radius: values.radius + (phase === 'waiting' ? beatAt(t, reduced) * .14 : 0), speed: values.speed }
 }
 
 export function lightGeometry(orb, box, viewport) {

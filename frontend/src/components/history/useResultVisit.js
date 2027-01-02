@@ -3,13 +3,13 @@ import { tellTabs } from '../../lib/tabs.js'
 
 // A document card preloads its preview. Only observe the opened body or an
 // inline final answer, after the chat has restored the reader's position.
-export function useResultVisit(work, visit) {
+export function useResultVisit(card, visit) {
   const body = useRef(null)
   const send = useRef(visit)
   send.current = visit
   useEffect(() => {
     const node = body.current
-    if (!node || !work || typeof IntersectionObserver !== 'function') return
+    if (!node || !card || typeof IntersectionObserver !== 'function') return
     let timer, sent = false
     const observer = new IntersectionObserver(entries => {
       clearTimeout(timer)
@@ -27,7 +27,7 @@ export function useResultVisit(work, visit) {
         }
         observer.disconnect()
         sent = true
-        void send.current?.(work)
+        void send.current?.(card)
       }, 400)
     })
     const watch = () => {
@@ -42,7 +42,7 @@ export function useResultVisit(work, visit) {
       observer.disconnect()
       document.removeEventListener('visibilitychange', watch)
     }
-  }, [work])
+  }, [card])
   return body
 }
 
@@ -53,11 +53,4 @@ export async function visitJob(backend, card) {
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ do: 'seen' }) })
     if (response.ok) tellTabs('kalmex-result-read')
   } catch { /* the line stays until the next visit */ }
-}
-
-export async function visitResult(backend, work) {
-  try {
-    const response = await backend.request('/background/actions/result-visit?work=' + encodeURIComponent(work), { method: 'POST' })
-    if (response.ok) tellTabs('kalmex-result-read')
-  } catch { /* A failed mark leaves the Home reminder for the next visit. */ }
 }

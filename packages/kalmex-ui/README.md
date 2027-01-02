@@ -1,10 +1,10 @@
 # Kalmex interface kit (`@kalmex/ui`)
 
 The one set of parts every Kalmex screen is built from: the stage background, the glass window, buttons,
-chips, fields, number and label styles, the snap-grid window manager, toast and captions. Every color,
+chips, fields, labels, menus, tables, dialogs and the toast. Every color,
 the glass, the edge light, the shapes, the floating corners and the motion live **only** here.
 
-The look lives in `src/tokens.css` and `src/kit.css`; `demo/index.html` shows every part.
+The look lives in `src/tokens.css` and `src/kit.css`; `demo/index.html` shows the basic parts in plain markup.
 
 ## The one rule for screens
 
@@ -15,9 +15,8 @@ shapes, or inline styles. The guard enforces it:
 node packages/kalmex-ui/scripts/check-screens.mjs <screen folders>   # exit 1 on any violation
 ```
 
-Other rules from the reference: one gold (main) action per screen (the kit warns in the console if there
-are more), each window glows in one color only (cyan, or gold for value), a number, a state and a button
-first with text behind More, and every window opens its own center.
+Two more rules: one gold (main) action per screen (the kit warns in the console if there are more), and a state and
+a button first with text behind More.
 
 ## Change the look: one file
 
@@ -36,73 +35,52 @@ editing (proved by `test/browser/one-change.test.mjs`). The most used dials:
 | Button rounding | `--k-radius-button` |
 | Floating corners (large windows only) | `--k-corners-min-w`, `--k-corners-min-h`, `--k-main-corners`, `--k-piece-scale`, `--k-piece-bob` |
 | Text colors | `--k-text`, `--k-body`, `--k-muted`, `--k-faint`, `--k-placeholder` (all meet WCAG AA) |
-| Moving lights and click spin | `--k-lights-move`, `--k-light-speed`, `--k-spin-*` |
+| Moving lights | `--k-lights-move`, `--k-light-speed` |
 | Wave background | `--k-bg-opacity`, `--k-bg-fps`, `--k-bg-cyan-lines`, `--k-bg-gold-lines` |
-| Window grid | `--k-deck-cols`, `--k-deck-row`, `--k-deck-gap`, `--k-deck-stack-below` |
 
 The calm high-contrast mode and reduced motion are blocks at the end of the same file.
-
-## Use it in a plain page
-
-```html
-<link rel="stylesheet" href="src/tokens.css">
-<link rel="stylesheet" href="src/kit.css">
-<body class="k-stage">
-  <canvas class="k-waves" id="waves" aria-hidden="true"></canvas>
-  <main class="k-page">...kit parts...</main>
-  <script src="dist/kalmex-ui.js"></script>
-  <script>
-    const kit = KalmexUI.mountKit({ person: "user-id", background: document.getElementById("waves") });
-  </script>
-</body>
-```
-
-`mountKit` applies the person's settings, frames every `.k` part (now and later), runs the moving lights
-and the waves. Build parts with `buildWindow`, `buildButton`, `buildIconButton`, `buildChip`,
-`buildField`, `buildPanel`; place windows with `createDeck(container, { layout, screen, person, onOpen })`;
-notices with `createToast()` and `createCaptions()`. In an app with a bundler, import the same functions
-from `@kalmex/ui` (the ES modules in `src/js`). `dist/kalmex-ui.js` is generated: `node scripts/bundle.mjs`.
 
 ## Use it in React
 
 ```jsx
 import "@kalmex/ui/tokens.css";
 import "@kalmex/ui/kit.css";
-import { KalmexProvider, StageBackground, Page, Section, Deck, Window, Num, Button, Chip } from "@kalmex/ui/react";
+import { KalmexProvider, StageBackground, Page, Section, Window, Text, Button } from "@kalmex/ui/react";
 
-<KalmexProvider person={user.id}>
-  <StageBackground voiceActive={speaking} />
+<KalmexProvider lang="en" messages={words}>
+  <StageBackground />
   <Page>
-    <Section label="Today" title="Good morning">
-      <Deck screen="home" person={user.id} layout={[{ id: "money", x: 0, y: 0, w: 5, h: 2 }]} onOpen={(id) => navigate(`/${id}`)}>
-        <Window key="money" id="money" title="Money" center="Money center" more="Up 12% on last month.">
-          <Num value="48,200" unit="cash" />
-        </Window>
-      </Deck>
-      <Button variant="main" onClick={approve}>Approve and send</Button>
+    <Section title="Today">
+      <Window id="tasks" title="Tasks" onClose={close}>
+        <Text>Call the supplier</Text>
+        <Button variant="main" onClick={done}>Mark done</Button>
+      </Window>
     </Section>
   </Page>
 </KalmexProvider>
 ```
 
-`useKalmex()` gives `{ t, prefs, setPrefs, toast, say, refresh }`. Parts take no `className` or `style`
-on purpose. Deck children need stable `id` and `key`; give the `Deck` a new `key` if the set of windows
-changes. `StageBackground` takes the same behavior inputs as the main-screen HUD waves (`voiceActive`,
-`gold`, `accents`, `violet`, `visualState`, `design`, `waveStage`, `orb`).
+`KalmexProvider` frames every part (now and later), runs the moving lights, writes the language and its direction on
+the page and follows the device's settings. `useKalmex()` gives `{ t, toast, dismissToast }`. Parts take no
+`className` or `style` on purpose. `StageBackground` takes `orb`, a function that says where the orb stands.
+
+A page without React uses the same functions: `mountKit(lang)`, `createToast()` and `createWaves(canvas)` from
+`@kalmex/ui`, or from `dist/kalmex-ui.js` as a plain script (`window.KalmexUI`, as `demo/demo.js` does). That file is
+generated: `node scripts/bundle.mjs`.
 
 ## Parts
 
-| Part | Plain markup / builder | React |
+| Part | Plain markup | React |
 | --- | --- | --- |
-| Stage and waves | `body.k-stage`, `canvas.k-waves`, `createWaves` | `StageBackground` |
-| Glass window (cut corners, floating corners, title bar with Back, More, Open and Close, `tools` for controls of the whole window, scrolls inside) | `buildWindow` | `Window` |
-| Compact menu: one row per place, a small icon and the name; rows that open (a form, a group) | `buildMenu` | `Menu`, `MenuItem`, `MenuFold` |
+| Stage and waves | `body.k-stage`, `canvas.k-waves` | `StageBackground` |
+| Glass window (cut corners, floating corners, title bar with Back, More and Close, `tools` for controls of the whole window, scrolls inside) | `.k.k-win` | `Window` |
+| Compact menu: one row per place, a small icon and the name; rows that open (a form, a group) | `.k-menu` | `Menu`, `MenuItem`, `MenuFold` |
 | Table with fixed columns that line up across rows and sections; a row may open something. A table of figures (`figures`, an answer's table): no value is ever cut, each column at least its longest word, a wider table scrolls sideways in its own focusable region, snaps to a column's start, and fades the edge it goes on beyond (`data-k-more`), so a figure cut at that edge never reads as a whole one | `.k-table`, `.k-table__head`, `.k-table__row`; `.k-sidescroll--snap > .k-table--figures` | `Table`, `TableRow` |
 | Sideways scroller: a line of parts wider than its room scrolls sideways; the edge it goes on beyond fades (`data-k-more`, `--k-more-fade`), so whatever is cut there reads as going on (a table of figures, the chat's attached files) | `.k-sidescroll`, `.k-sidescroll--snap` | `SideScroll` |
 | Section head: title, its state once, a note, one action | `.k-sechead` | `SectionHead` |
 | Form row: a fixed label column, one control column (the control, then its action), a note under it | `.k-formrow` | `FormRow` |
 | Choice: one dropdown control (the value and an arrow) opening a searchable list in a popover (label required) | `.k-choice` | `Choice` |
-| Popover: a panel placed next to the control that opened it, always inside the screen | `.k.k-panel.k-pop` | `Popover`, `placePopover` |
+| Popover: a panel placed next to the control that opened it, always inside the screen | `.k.k-panel.k-pop` | `Popover` |
 | Dialog: a compact question or a wide reading window | `.k-dialog > .k-win` | `Dialog` |
 | A small window about one thing: its name as the title, renamed in place (`titleData`, `rename` of a `Dialog` or `Window`); a value said in one line that opens its exact fields; a row of days; a row of hours (hatched: something stands there already); an on/off switch whose whole row is the press; the foot | `small-window.css` | `Dialog`, `ValueLine`, `DayRow`, `HourRow`, `SwitchRow`, `WindowFoot`, `QuietButton` |
 | Exchange: one glass window per question and answer: the question is its title (two lines, the whole on tap), a gold speaker row above a divider, a static core and speaker label beside Copy and Share, white answer text and shared cyan or outlined actions, and a cost foot. Each kind of answer is an `ExchangePart` (a section, never a frame); a report is a `DocCard` (title, first lines, actions). While work runs, `line` puts an `ExchangeSteps` in place of the line between the two speakers: one piece for each real step so far, a press opens them, a square stops the work. A card beside an exchange has the same ground, line and corners (`.k-exchange-card`) | `.k-glass.k-exchange`, `.k-exchange__part`, `.k-exchange__line`, `.k-exchange-card`, `.k-doccard` | `Exchange`, `ExchangePart`, `ExchangeSteps`, `DocCard` |
@@ -111,27 +89,20 @@ changes. `StageBackground` takes the same behavior inputs as the main-screen HUD
 | Picture: the picture of an answer, as wide as the words at most and never taller than the screen shows (`--k-picture-tallest`), a Skeleton of its size until it is there; a press opens it large | `.k-picture` | `Picture` |
 | Key-value row | `.k-kv` | `KeyValue` |
 | Windows over a full screen page: one centered column on a dimmed ground | `.k-layer > .k-layer__col` | `WindowLayer` |
-| Full screen page with one sticky tool row (Back, title, actions, X) | `.k-deck-page > .k-deck-tools` | `DeckPage` |
-| Saved deck grid: twelve columns at the saved places from the width the card size table holds at (`twelveFrom`); narrower, the cards flow in saved order into columns at least `column` px wide (one on a phone); cards of the chosen height | `.k-saved-grid > .k-saved-cell`, `[data-flow]` | `SavedGrid` |
-| A saved card's body: its actions row (source line, buttons) keeps its room first, the content gets the rest; its figure may be drawn smaller (`figure`), and content that still does not fit shows the button that opens all of it (`whole`) | `.k-card-body > .k-card-content + .k-card-actions`, `[data-card-whole]` | `SavedCardBody` |
-| Panel (window without a title bar) | `.k.k-panel > .k-in`, `buildPanel` | `Panel` |
-| Buttons: main (gold), secondary, ghost; toggles with `aria-pressed` | `buildButton` | `Button` |
-| Icon button (label required) | `buildIconButton` | `IconButton` |
-| State chips: info, needs, done, failed, paused | `buildChip` | `Chip` |
-| Field (label required) | `buildField` | `Field` |
-| Compact choice from a short list (label required) | `.k-field.k-select` | `Select` |
-| Number, label, title, row, meta, hint, note | `.k-num`, `.k-label`, `.k-title`, `.k-row`, `.k-meta` ... | `Num`, `Label`, `Title`, `Row`, `Meta` ... |
-| Trend line | `watchSpark(canvas, values)` | `Spark` |
-| Snap-grid window manager | `createDeck` | `Deck` |
-| Toast, captions | `createToast`, `createCaptions` | `useKalmex().toast / .say` |
-| Page layout | `.k-page`, `.k-section`, `.k-grid-2/4`, `.k-cluster`, `.k-bar`, `.k-hero`, `.k-foot` | `Page`, `Section`, `Grid`, `Cluster`, `Bar`, `Foot` |
+| Panel (window without a title bar) | `.k.k-panel > .k-in` | `Panel` |
+| Buttons: main (gold), secondary, ghost; toggles with `aria-pressed` | `.k.k-btn`, `.k-btn--main`, `.k-btn--ghost` | `Button` |
+| Icon button (label required) | `.k.k-ibtn` | `IconButton` |
+| State chips: info, needs, done, failed, paused | `.k-chip`, `.k-chip--needs` ... | `Chip` |
+| Field (label required) | `.k.k-field` | `Field` |
+| Label, title, meta, hint, note | `.k-label`, `.k-title`, `.k-meta`, `.k-hint`, `.k-note` | `Label`, `Title`, `Meta`, `Hint`, `Note` |
+| Toast | `createToast` | `useKalmex().toast` |
+| Page layout | `.k-page`, `.k-section`, `.k-stack`, `.k-cluster`, `.k-bar` | `Page`, `Section`, `Stack`, `Cluster`, `Bar` |
 
 ## Interaction states (the rule)
 
 Every interactive element (a button, a list or table row that opens something, a tab, a menu item, a
-toggle, a card that opens a center) is a kit part on the `.k` base: on hover its corner ears connect and
-its edge lights up, on press the fast light sweep runs before the action, and keyboard focus is a visible
-ring. Static text, labels, status chips and disabled items get no effects. Screens never write a bare
+toggle) is a kit part on the `.k` base: on hover its edge lights up, on press it shows a brief pressed look
+while the action runs, and keyboard focus is a visible ring. Static text, labels, status chips and disabled items get no effects. Screens never write a bare
 `<button>` or a clickable `<div>`: they use `Button`, `IconButton`, `MenuItem`, `MenuFold` or a `TableRow`
 with `onClick` (the app's tests refuse a bare click handler in a screen).
 
@@ -161,15 +132,14 @@ The rows walk with the arrow keys (one Tab stop each) and choose with Enter or S
 inside the window (a name being typed, the exact fields, the question in the foot), then the window. In a list, a row's own
 actions take the same foot without its line (`plain`).
 
-Labels, titles and notes are plain text: no hover effect and no pointer cursor. A window body shows a
-pointer only when the window opens a center. A choice of values (a country, a currency, a language, a
+Labels, titles and notes are plain text: no hover effect and no pointer cursor. A choice of values (a country, a currency, a language, a
 role) is one `Choice` control: the current value with an arrow, a searchable list on click; never a row
 of toggles or a separate Change button. A form is `FormRow`s: every control starts at the label column's
 end and fills the control column up to `--k-control-width`; nothing floats.
 
 ## Parts and rules every screen uses
 
-Every new screen is built with them; the older layout (big button grids, native selects, a Close only at the bottom, hand-made menus) is gone.
+Every screen is built with them.
 
 Parts:
 
@@ -179,15 +149,13 @@ Parts:
 | Items under each other (cards, messages, rows) | `Stack` (`as="ul"` for a list): `--k-gap-row` apart, no bullets | a bare `ul` or `div` with utility classes |
 | A small window over the screen | `Dialog` (`onBack` when opened from another view); use `reading` for documents and results. The body scrolls between the title and actions | a hand-made modal or `<dialog>` |
 | Windows over a full screen page | `WindowLayer` (one centered column on a dimmed ground) | a narrow strip at the edge |
-| A full screen page with tools | `DeckPage`: one sticky tool row (Back, title, actions, X) spanning the side gutters | |
 | A list of places or actions | `Menu` with `MenuItem` (icon, name, note; `disabled` when not usable now) and `MenuFold` (opens to show more) | a stack of big buttons |
 | Rows of data that line up | `Table` with `TableRow` (`onClick` when the row opens something) | hand-aligned flex rows |
 | A section title with its state and one action | `SectionHead` | a state chip on every row |
 | A form | `FormRow`: a fixed label column, one control column, an action after the control, a note under it | labels and controls that float |
 | Two short fields in one row (a city and its postal code) | `FormRow` with `split`: both inside the control column, under each other on a phone | two form rows side by side |
-| A company or service in a list (AI keys, Connections, AI models) | `ProviderName` (its `ProviderMark` and the name; the mark is decorative) | a logo instead of the name |
+| A service in a list (Connections) | `ProviderMark` beside the name (the mark is decorative) | a logo instead of the name |
 | A choice of values (country, currency, zone, language, role, size) | `Choice`: the value and an arrow, a list in a popover right under (or above) its field, never over it; about eight rows, a longer list scrolls inside with its search line at the top; `icon` and focusable `aria-disabled` supported; the chosen row in focus (arrows, Page Up/Down, Home/End, Enter, Escape) | typed codes, a row of toggles, a separate Change button, a native `<select>` |
-| A compact choice from a short list inside a row | `Select` | |
 | A menu or list next to its control | `Popover` (placed by the kit, always wholly on screen) | a menu that runs off screen or scrolls |
 | A Save that stays | `Actions` (sticky at the bottom of a scrolling window), or save at once and say "Saved" | a Save only at the end of a long form |
 | An icon button | `IconButton` (label required); a click shows a brief press (about 120 ms) and the button stays in view; a button that opens something shows its pressed look while it is open (`aria-expanded`) | hiding, fading or shrinking a button because it was clicked |
@@ -231,16 +199,15 @@ Rules (the "check" notes say what to look for; the browser checks that run them 
    scrollbar on the frame (a long dialog scrolls in its body and a Choice in its list), and the page never scrolls
    sideways; a popover lies right under or right above its own control, never over it (checks: overflowing, anchored).
 4. Every window shows its X, in view and uncovered; a window opened from another shows Back (check).
-5. Every word comes from the translation files, in every registered language; a raw key or an English
-   sentence in another language fails (check, and `frontend/src/shell/i18n/hebrew.test.mjs` fails the build
-   on a missing Hebrew sentence).
-6. Languages come from the registry (`frontend/src/shell/i18n/registry.js`): only English is enabled now;
-   Hebrew is fully built and switched off, and opens with `?lang=he` for the checks. A language choice lists
-   only enabled languages. With only one enabled it still shows (the shell's `LanguageChoice`): the current
-   language with the `globe` icon, a `Choice` with `aria-disabled` (the kit's disabled look, focusable, never
-   opens) and the note "More languages coming soon" under it, named by the control's `aria-describedby`.
+5. Every word comes from the words file (`frontend/src/shell/i18n/locales/en.json`, the chat's own beside it):
+   `frontend/src/shell/i18n/catalog.test.mjs` fails on a missing word, a word no screen shows and a sentence
+   written into a screen.
+6. The interface is English. Where a person looks for the language it still shows (the shell's
+   `LanguageChoice`): English with the `globe` icon, a `Choice` with `aria-disabled` (the kit's disabled look,
+   focusable, never opens). What a person or the AI writes keeps its own direction: Hebrew and Arabic stand from
+   right to left.
 7. Nothing a customer sets is typed by hand; settings save visibly.
-8. Nothing overlaps or cuts off at 1920x1080, 1366x768 and 390x844, in English and in Hebrew.
+8. Nothing overlaps or cuts off at 1920x1080, 1366x768 and 390x844, with text in either direction.
 9. Every control in a window keeps `--k-inset-min` from the frame, the cut corners' diagonals included (check).
 10. A window body never scrolls sideways and shows a scrollbar only when its content is taller (check).
 11. A clicked button never hides, fades or moves: a brief pressed look, then it stays (check: a sample of
@@ -248,29 +215,24 @@ Rules (the "check" notes say what to look for; the browser checks that run them 
 
 ## Built in for everyone
 
-- Text size 100% to 200% (`setPrefs({ textScale })`); sizes and grid rows grow with it.
-- Calm high-contrast mode (`setPrefs({ calm: "on" })`, follows the device's more-contrast setting by
-  default): solid glass, less glow, no moving lights, still waves, brighter text (WCAG AA measured).
-- Reduced motion (follows the device; `setPrefs({ motion: "reduce" | "full" })`): nothing travels, the waves
-  stand still after one frame.
-- Keyboard: every action is a real button. Windows: focus the title, Enter, arrows move one cell, Shift and
-  arrows resize, Enter drops, Escape puts it back; positions are announced.
-- Screen readers: named windows and actions, live announcements, captions as a log region.
-- Touch: icon buttons grow to 44px on phones and touch screens; windows stack in one column below
-  `--k-deck-stack-below`.
+- Text size: sizes are in `rem`, so the browser's own text size makes everything larger (checked at 200%).
+- Calm high-contrast mode (follows the device's more-contrast setting): solid glass, less glow, no moving lights, still
+  waves, brighter text (WCAG AA measured).
+- Reduced motion (follows the device): nothing travels, the waves stand still after one frame.
+- Keyboard: every action is a real button with a visible focus.
+- Screen readers: named windows and actions, live notices.
+- Touch: icon buttons grow to 44px on phones and touch screens.
 - Windows high contrast (forced colors): plain system outlines replace the light.
-- Language-ready: the kit's own words are in `src/js/i18n.js` (swap with `createMessages(pack)`); right to
-  left mirrors the layout, the grid, the cut corners and the arrows (`setPrefs({ lang: "he" })` or `dir`).
-- Settings and layouts are saved per person (browser storage by default; pass your own `storage`).
+- Languages: the kit's own words are in `src/js/i18n.js` and the app supplies them from its words file (`messages`); a
+  right-to-left language mirrors the layout, the cut corners and the arrows.
 
 ## Demo and tests
 
-- Demo (the 7-window test screen and every part): open `demo/index.html` straight from disk.
+- Demo: open `demo/index.html` straight from disk.
 - `npm test`: logic tests with Node's own test runner (no packages needed).
 - `npm run test:browser`: the checks in a real Chrome or Edge (needs `npm install` in this
   folder for the dev tools; set `KALMEX_BROWSER` to the browser if it is not found). Screenshots and
-  measurements land in `test-results/`. Set `KALMEX_REFERENCE` to the built reference page
-  (`kalmex-design.html`) to include the property-by-property comparison with it.
+  measurements land in `test-results/`.
 
 ## Model text and saved documents
 
@@ -294,27 +256,26 @@ screen, for print and for plain words.
 
 ## Glass
 
-Chat cards use `Panel glass`, a pending approval uses `Panel glass="gold"` or `Cluster glass="gold"`,
-and composers use `Field glass="input"` or `.k-glass.k-glass--input` on their existing box.
-Only these explicit surfaces change. Gold is pending approval only: a gold `tone` alone keeps cyan glass.
+The chat's exchanges, its cards and its composer stand on a glass of their own, `.k-glass`: an `Exchange` brings it,
+a card takes `.k-glass.k-exchange-card` and the composer `.k-glass.k-glass--input`.
 
 The light from the orb: the HUD puts the orb's state on its root once per change (`data-k-light`);
 glass.css turns it into the light's colour, the energy and, while it needs you or writes, an opacity
 animation of each panel's own `::after` layer. Each panel's geometry (`--edge-a`, `--lx`, `--ly`,
 `--gx`, `--gy`, `--sx`, `--sy`, `--k-light-near`) is written only on resize, scroll or a new panel.
-Nothing is written per frame. The orb's new ring (`orb-phase.css`) eases in CSS the same way.
+Nothing is written per frame. The orb's ring (`orb-phase.css`) eases in CSS the same way.
 
 | Tokens | Meaning |
 |---|---|
 | `--k-glass-radius`, `--k-glass-radius-input` | 22px card and 20px composer corners |
-| `--k-glass-blur`, `--k-glass-body` | Approved backdrop filter and translucent body |
+| `--k-glass-blur`, `--k-glass-body` | Backdrop filter and translucent body |
 | `--k-glass-rim-width`, `--k-glass-rim-top` | Thin rim and top highlight |
 | `--k-glass-light`, `--k-glass-inset`, `--k-glass-shadow` | Incident light, inset depth and shadow |
-| `--k-glass-body-gold`, `--k-glass-shade` | The pending approval's body, the shadow cast away from the orb |
+| `--k-glass-shade` | The shadow cast away from the orb |
 | `--k-glass-head`, `--k-glass-placeholder` | Table headers and hint text on the glass (4.5 to 1 measured) |
 | `--k-light-cyan`, `--k-light-gold`, `--k-light-green` | The light's colour per orb state |
-| `--k-orb-e`, `--k-orb-e-peak`, `--k-orb-u` | The orb's energy, its pulse top, the new ring's scale |
-| `--k-orb-ring-a/b/c`, `--k-orb-halo`, `--k-orb-halo-outer`, `--k-orb-arc-c`, `--k-orb-arc-done`, `--k-orb-tick`, `--k-orb-tick-off` | The new ring's colours |
+| `--k-orb-e`, `--k-orb-e-peak`, `--k-orb-u` | The orb's energy, its pulse top, the ring's scale |
+| `--k-orb-ring-a/b/c`, `--k-orb-halo`, `--k-orb-halo-outer`, `--k-orb-arc-c`, `--k-orb-arc-done` | The ring's colours |
 | `--k-ease-approach`, `--k-ease-light` | The exponential approach as CSS curves |
 
 The filter-form `--k-glass-blur` is scoped to `.k-glass`; the existing numeric

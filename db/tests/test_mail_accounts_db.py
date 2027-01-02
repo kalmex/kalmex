@@ -16,7 +16,6 @@ def world(app_stack, request):
     mail.execute, mail.ended = real                       # this time the whole way, to the connection
     google = google_side.standin(app_stack)
     request.addfinalizer(lambda: google_side.stop(google))
-    google_side.enable(app_stack, w['ws'])
     google_side.account(google, BOX)
     done, _ = google_side.connect(app_stack, w['owner'], w['ws'], google, '', ['mail', 'drafts'], BOX)
     assert done.status_code == 200, done.text

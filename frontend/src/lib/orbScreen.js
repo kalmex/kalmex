@@ -1,4 +1,4 @@
-// orbScreen.js - ONE home for "where is the gold ring on screen, and how big" (2026-09-16).
+// Where the gold ring is on the screen, and how big.
 //
 // The wrapper tagged [data-kalmex-orb] is a FULL-SCREEN flex box (absolute, inset 0) that
 // centres the 900x520 ring drawing. Its rect says where the centre is, but nothing about the

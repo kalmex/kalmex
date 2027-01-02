@@ -11,36 +11,8 @@ import pytest
 from services import ai
 from services import web_search as ws
 from services.ai import catalog
-from services.brain import estimate
 from services.usage import ledger, meter, prices, tags
 from services.usage.meter import Call
-
-
-# ---------------------------------------------------------------- 2. the OpenAI work-search reservation, by hand
-# gpt-6.2-sol: 2.00 in / 10.00 out per million, 4.00 / 15.00 above 272,000 input tokens; gpt-6.3-astra: 8.00 / 40.00 (16 / 60
-# above). The page (tools-web-search, 15 Dec 2026): the web search context window is 128,000 tokens; no number for the search
-# text one call adds. One search allowed (max_tool_calls 1) = 2 sampling steps. Output 1,024 per step = 2,048. Fee 0.01.
-def _hand(step_in, steps, out, rate_in, rate_out, searches):
-    return step_in * steps * rate_in / 1e6 + out * rate_out / 1e6 + searches * 0.01
-
-
-def test_the_data_holds_the_pages_number_and_says_the_page_gives_no_search_text_limit():
-    row = estimate.table()['search']
-    assert row['openai_search_context_tokens'] == 128000 and row['openai_request_floor_tokens'] == 6000
-    assert 'no number for the search text' in json.dumps(estimate.table())      # the gap is written next to the number
-
-
-class _Raw:
-    """The wire body the work gate reads (spend.WorkSpend.counts)."""
-    def __init__(self, provider, model, body):
-        self.provider, self.model, self.body = provider, model, body
-        self.raw = json.dumps(body).encode()
-        self.path = '/v1/responses'
-
-    def output_limit(self):
-        return int(self.body.get('max_output_tokens') or 1024)
-
-
 
 
 # ---------------------------------------------------------------- 1. the Google search adapter, on the documented shape
@@ -55,11 +27,10 @@ GROUNDING = {
 
 
 def test_google_sources_are_the_chunks_the_search_returned_and_the_snippet_is_the_supported_segment():
-    rows, html, queries = ws.google_sources(GROUNDING)
+    rows = ws.google_sources(GROUNDING)
     at = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/'
     assert [(r['url'], r.get('read')) for r in rows] == [(at + 'AAA', None), (at + 'BBB', False)]        # chunk BBB: nobody cited it, a lead only
     assert rows[0]['snippet'] == 'Copper is 9,500 USD a tonne.' and rows[0]['title'] == 'example.com' and not rows[1].get('snippet')
-    assert html == GROUNDING['searchEntryPoint']['renderedContent'] and queries == 1                      # unchanged, for the screen
     assert 'google.com' in rows[0]['url']                                                                   # Google's own link, not resolved
 
 
@@ -76,7 +47,7 @@ def test_google_a_denied_site_and_a_bad_index_are_dropped():
     deny = [d for d in ws._SOURCE_DENY][:1]
     if deny:
         meta['groundingChunks'][1]['web']['title'] = deny[0]
-    rows, _, _ = ws.google_sources(meta)
+    rows = ws.google_sources(meta)
     assert len(rows) == 1
 
 
@@ -93,13 +64,13 @@ def test_google_request_asks_for_the_search_tool_the_documented_way():
 
 def test_the_google_adapter_keeps_the_metadata_beside_the_answer_not_in_the_replayed_message():
     from services.ai.google_adapter import GoogleAdapter
-    from services.ai.sealed import open_for_test
+    from services.ai.sealed import open_tree
     request = ai.Request(model='gemini-4-hydrogen', messages=(ai.Message.user('copper'),), max_output_tokens=1024)
     data = {'responseId': 'r', 'candidates': [{'content': {'parts': [{'text': 'Copper is 9,500 USD a tonne.'}], 'role': 'model'},
                                                'finishReason': 'STOP', 'groundingMetadata': GROUNDING}],
             'usageMetadata': {'promptTokenCount': 20, 'candidatesTokenCount': 9}}
     response = GoogleAdapter('k').parse(data, request, catalog.model_info('gemini-4-hydrogen'))
-    assert response.provider_data == GROUNDING and open_for_test(response.message.native.data) == [{'text': 'Copper is 9,500 USD a tonne.'}]
+    assert response.provider_data == GROUNDING and open_tree(response.message.native.data) == [{'text': 'Copper is 9,500 USD a tonne.'}]
 
 
 def test_the_google_switch_is_off_and_the_adapter_refuses_while_it_is_off(monkeypatch):
@@ -120,7 +91,7 @@ def test_with_the_switch_on_a_google_only_business_searches_on_google_and_the_fe
     from services import feature_flags
     monkeypatch.setattr(feature_flags, 'flag_on', lambda *a: True)
     assert ws._configuration('w') == [('google', 'key')]
-    assert prices.tool_cost(ws.GOOGLE_SEARCH_FEE_KEY, 3) == pytest.approx(0.042)
+    assert prices.tool_cost('google:search_grounding', 3) == pytest.approx(0.042)
 
 
 # ---------------------------------------------------------------- 4. no reserve call writes 'anthropic' for a GPT or Gemini model

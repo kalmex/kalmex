@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 from services.agent import words
-from services.agent.trusted_links import SEARCH, PersonMessage, address_of
+from services.agent.trusted_links import PersonMessage, address_of
 from services.mind import near
 from services.stated_facts import store, terms
 
@@ -22,7 +22,7 @@ _SHORT = frozenset(n for site in SITES for n in site['names'] if len(n) < 3)    
 ALONE = r'^[ \t\r\n]*(?:please[ \t\r\n,]+)?(?:open|go[ \t]+to)[ \t]+(.+?)(?:[ \t\r\n,]+please)?[ \t\r\n]*[.]?[ \t\r\n]*$'
 _ALONE = re.compile(ALONE, re.I | re.A)
 # A longer message is no short command, and no pattern is run over it: spaces fit several parts of such a pattern, so its time grows with the
-# cube of the length, and one message of 1,600 signs held the whole server for eight seconds (security reading, 27 Dec 2026).
+# cube of the length, and one message of 1,600 signs held the whole server for eight seconds.
 LONGEST = 200
 
 
@@ -155,7 +155,7 @@ def _typed_in_chat(client, workspace_id: str, fact: dict, handle: str) -> bool:
     turn = fact.get('source_turn_id')
     rows = (client.table('kalmex_requests').select('message,origin,conversation_id,created_at').eq('user_id', workspace_id)
             .eq('id', str(turn)).limit(1).execute().data or []) if turn else []
-    if not rows or rows[0]['origin'] not in ('person', 'retry'):            # a tapped card or a word of Kalmex itself
+    if not rows or rows[0]['origin'] not in ('person', 'retry'):            # a word of Kalmex itself
         return False
     message, pasted = rows[0]['message'], terms.pasted_spans(rows[0]['message'])
     typed = ''.join(' ' if any(a <= n < b for a, b in pasted) else c for n, c in enumerate(message)) if pasted else message
@@ -189,7 +189,7 @@ def read(ctx, url, *, page: str | None = None, label: str | None = None, by_name
     if by_name or not isinstance(url, str) or by_card(ctx, url) or page is not None and by_card(ctx, page):
         return False
     if page is None:
-        ctx.links.merge([{'url': url, 'source': SEARCH, 'ref': 'read here'}])
+        ctx.links.add_search_link(url)
     else:
         ctx.links.add_page_link(url, page, label=label)
     return ctx.links.source_of(url) is not None

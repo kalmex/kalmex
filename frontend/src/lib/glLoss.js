@@ -1,15 +1,9 @@
 import { knownSoftwareRenderer } from "@kalmex/ui"
 
-// glLoss.js - a WebGL canvas that loses its drawing must NEVER show as a white sheet (2026-10-09).
-//
-// Measured (offscreen Chrome, 2026-10-09): when a canvas's WebGL context is lost - graphics-card pressure,
-// a GPU reset, or too many WebGL canvases open at once (Chrome then drops the OLDEST) - Chrome paints that
-// a white page: her fog canvas had lost its context while her figure's canvas kept drawing on top of it.
-//
-// One home for the rule: while a canvas is lost it is HIDDEN, so the layers under it show (a dark room,
-// never a white wall); when the browser hands the context back it shows again. Every WebGL canvas in the
-// app attaches this once. It also marks the loss restorable (preventDefault) - without that a loss is
-// permanent. Rebuilding what the canvas draws after a restore stays each owner's job (onRestored).
+// A WebGL canvas that loses its drawing must never show as a white sheet. A context is lost under graphics-card pressure, at
+// a GPU reset, or when too many WebGL canvases are open at once (Chrome then drops the oldest), and Chrome paints such a
+// canvas white. So while it is lost it is hidden, and it shows again when the browser hands the context back. The loss is
+// also marked restorable (preventDefault): without that it is permanent. Drawing again after it is the canvas's own job.
 export function hideWhileLost(canvas, { name = 'canvas', onLost, onRestored } = {}) {
   if (!canvas || typeof canvas.addEventListener !== 'function') return () => {}
   const lost = (e) => {

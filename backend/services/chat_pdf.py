@@ -60,7 +60,7 @@ def extract(data, confirmed):
             for index in range(count):
                 page = doc[index]
                 # What somebody filled into a form or wrote onto the page lies beside its text: put into the page, it is read and drawn.
-                # Only where there is something: it takes the page's memory a second time (568 MB for 292 MB, Linux, 28 Dec 2026)
+                # Only where there is something: it takes the page's memory a second time (568 MB for 292 MB, Linux)
                 if raw.FPDFPage_GetAnnotCount(page) > 0 and raw.FPDFPage_Flatten(page, raw.FLAT_NORMALDISPLAY) == raw.FLATTEN_SUCCESS:
                     page.close()
                     page = doc[index]

@@ -1,5 +1,5 @@
 // Entry of the Kalmex web app. Loads the kit's settings and parts once, the kit's fonts (served with the
-// app, no outside font service), starts the translations, then renders the app shell.
+// app, no outside font service), starts the words, then renders the app shell.
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource/michroma/400.css'
@@ -16,17 +16,24 @@ import '@fontsource/heebo/hebrew-500.css'
 import '@fontsource/heebo/hebrew-600.css'
 import '@kalmex/ui/tokens.css'
 import '@kalmex/ui/kit.css'
-import { config } from './config.js'
 import { initI18n } from './i18n/index.js'
 import { captureEmailLinks } from './auth/emailLinks.js'
 import App from './App.jsx'
 
-initI18n({ withTest: config.testLanguages })
-// Send a confirmation or password reset link to its screen before the router redirects.
-captureEmailLinks()
-
-const mount = Screen => createRoot(document.getElementById('root')).render(<StrictMode><Screen /></StrictMode>)
-const devRoutes = import.meta.env.DEV && import.meta.glob('./dev/referenceGate.js', { eager: true, import: 'referencePage' })
-const reference = devRoutes && devRoutes['./dev/referenceGate.js']?.(import.meta.env, location.pathname)
-if (reference) reference.then(({ default: Screen }) => mount(Screen))
-else mount(App)
+async function start() {
+  let Screen = App, language
+  // a development or test build also speaks the test languages, when the address (?lang=) or the page before asks for one
+  if ((import.meta.env.DEV || import.meta.env.VITE_TEST_LANGS === '1') && (/[?&]lang=(?!en(&|$))/.test(location.search) || localStorage.getItem('kalmex.test.lang'))) {
+    language = (await import('./i18n/pseudo.js')).offerTestLanguages()
+  }
+  // development has the kit's reference page
+  if (import.meta.env.DEV) {
+    const reference = (await import('./dev/referenceGate.js')).referencePage(import.meta.env, location.pathname)
+    if (reference) Screen = (await reference).default
+  }
+  initI18n({ language })
+  // Send a confirmation or password reset link to its screen before the router redirects.
+  captureEmailLinks()
+  createRoot(document.getElementById('root')).render(<StrictMode><Screen /></StrictMode>)
+}
+start()

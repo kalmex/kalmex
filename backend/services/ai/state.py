@@ -12,8 +12,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Set
 
 from . import catalog, router
-
-STATES = ('works', 'no_key', 'key_rejected', 'no_credit', 'not_tried')
 FAILURES = ('rejected', 'no_credit')
 
 

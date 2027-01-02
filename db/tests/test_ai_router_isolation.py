@@ -41,7 +41,7 @@ FUNCTIONS = {
     'kalmex_ai_models_store': lambda ws: {'p_user': ws, 'p_provider': 'anthropic',
                                           'p_models': [{'model': 'claude-planted-1', 'status': 'current'}]},
 }
-ROUTES = [('GET', '/ai/models', None), ('POST', '/ai/models/refresh', None), ('GET', '/ai/requests', None)]
+ROUTES = [('GET', '/ai/models', None), ('POST', '/ai/models/refresh', None)]
 
 
 def held(group: str, ok: bool, problem: str = ''):
@@ -185,7 +185,7 @@ def test_4_roles_inside_a(world):
     with fake.installed():
         r = s.call('GET', '/ai/models', member.token, wa)
         held('member reads the picker', r.status_code == 200 and r.json()['can_change'] is False, r.text[:100])
-        held('member reads the log', s.call('GET', '/ai/requests', member.token, wa).status_code == 200)
+        held('member reads the log', rest(s, 'GET', 'ai_request_log?select=id', member.token, wa).status_code == 200)
         r = s.call('POST', '/ai/models/refresh', member.token, wa)
         held('member cannot read the lists again (API)', r.status_code == 403
              and ('needs_role' in r.text or 'needs the admin role' in r.text), f'{r.status_code} {r.text[:80]}')

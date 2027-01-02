@@ -33,7 +33,7 @@ export function Who({ name, children }) {
 }
 
 // what to look at before sending is a sentence, everything else beside the text is an address or a file
-const part = f => f.key === 'new_to' ? <Data of="business">{f.value}</Data> : <Who name={f.name}>{f.value}</Who>
+const part = f => ['earlier', 'new_to'].includes(f.key) ? <Data of="business">{f.value}</Data> : <Who name={f.name}>{f.value}</Who>
 
 function RowOf({ label, children }) {
   return <div data-box=""><dt><Data of="business">{label}</Data></dt><dd>{children}</dd></div>
@@ -139,6 +139,7 @@ function Reader({ action, written, saved, editable, rid, asked = '', cid, backen
         setProblem(result?.message || t('hud.chat2.many.blocked'))
         setLacksBox(result?.code === 'no_mailbox' && (!role || role === 'owner'))          // only the owner's mail can be connected
       }
+      else if (result?.result) setProblem(result.result)          // no card was made: it went out before, and this says so
       else if (ref.current) {
         if (result?.action_id) read({ id: result.action_id, requested: true })
         else close()
@@ -148,8 +149,7 @@ function Reader({ action, written, saved, editable, rid, asked = '', cid, backen
     finally { setBusy(false) }
   }
   const decide = decision => { settled.current = true; return posts.post(action, 'decide', { decision }) }
-  // What is typed here is the draft (seen in use, 28 Dec 2026: a picture was asked for, and the words they had typed were gone). When they leave the
-  // window it is kept as it stands; a card that waits is asked for anew with it. Somebody only suggested is nobody they chose.
+  // What is typed here is the draft. When the person leaves the window it is kept as it stands; a card that waits is asked for anew with it. Somebody only suggested is nobody they chose.
   const leave = () => {
     const guess = !!client?.suggested
     if (settled.current || busy || !mine || !altered || (guess && own === null && !given.length && from === get('from'))) return

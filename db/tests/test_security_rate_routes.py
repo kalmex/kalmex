@@ -1,25 +1,11 @@
 import json
-from pathlib import Path
 
 
 def test_every_route_has_an_effective_limit(app_stack,monkeypatch):
-    from fastapi import FastAPI
     from db.tools.route_inventory import inventory
-    from services.auth import ROUTE_RULES
     from services.security_rates import route_limit
     routes=inventory(app_stack.main.app)
     assert len(routes)>100
-    hosted_site=(Path(__file__).resolve().parents[2]/'backend/hosted.py').exists()
-    if hosted_site:
-        # the routes the hosted test site adds (Core 0 has none of them), read from the adapter itself
-        import hosted
-        monkeypatch.setattr(hosted,'ROUTE_RULES',rules:=dict(ROUTE_RULES))
-        site=hosted.configure(FastAPI(openapi_url=None),lambda:{})
-        for key in rules.keys()-ROUTE_RULES.keys():
-            monkeypatch.setitem(ROUTE_RULES,key,rules[key])
-        added=inventory(site)
-        assert added and not {(r['method'],r['path']) for r in added}&{(r['method'],r['path']) for r in routes}
-        routes=sorted(routes+added,key=lambda r:(r['path'],r['method']))
     import asyncio
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
@@ -39,17 +25,15 @@ def test_every_route_has_an_effective_limit(app_stack,monkeypatch):
             counted_by_route.append(route)      # counts itself, below
             continue
         monkeypatch.setattr(gate,'_match',lambda scope,r=route:(object(),r['path'],{}))
-        scope={'type':'websocket' if route['method']=='WS' else 'http',
-               'method':route['method'],'path':route['path'],'headers':[], 'query_string':b''}
+        scope={'type':'http','method':route['method'],'path':route['path'],'headers':[], 'query_string':b''}
         send=AsyncMock()
-        asyncio.run(gate(scope,AsyncMock(return_value={"type":"websocket.connect"}),send))
+        asyncio.run(gate(scope,AsyncMock(),send))
         child.assert_not_called()
         frames=[call.args[0] for call in send.call_args_list]
-        assert any(f.get('status')==429 or f.get('type')=='websocket.close' for f in frames),route
+        assert any(f.get('status')==429 for f in frames),route
     # the routes that count their own requests (the password route: password tries and status reads apart, the one
     # per-address sign-in count of security_rates.SIGN_IN) are refused by that count before they do anything
-    expected=set(security_rates.COUNTED_BY_ROUTE)-(set() if hosted_site else {'POST /gate/check'})
-    assert [f"{r['method']} {r['path']}" for r in counted_by_route]==sorted(expected)
+    assert [f"{r['method']} {r['path']}" for r in counted_by_route]==sorted(security_rates.COUNTED_BY_ROUTE)
     from services import security_login
     refused=SimpleNamespace(retry_after=lambda identity: 17)
     for kind in security_rates.SIGN_IN:

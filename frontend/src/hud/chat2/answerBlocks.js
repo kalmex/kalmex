@@ -4,15 +4,6 @@ const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/
 const LIST_DETAIL = /^(?: {3,}|\t)(\S.*)$/
 const LIST_ITEM = /^\s*(?:[-*]|\d+[.)])\s+(.*)$/
 
-// an amount typed inside figure braces ("{{8377.15}}", "{{\u20aa40}}"): the server refuses it (figures.py _OPENS);
-// should one ever arrive, the screen never shows the braces: it shows the not-found words instead
-const TYPED_FIGURE = /\{\{\s*[-+\u2212]?[^\w\s{}]{0,3}\s?\d[^{}\n]{0,80}\}\}/g
-
-/** The reply's words with any amount typed inside figure braces replaced by `missing`. */
-export function withoutTypedFigures(text, missing) {
-  return String(text || '').replace(TYPED_FIGURE, missing)
-}
-
 function cells(line) {
   return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim())
 }

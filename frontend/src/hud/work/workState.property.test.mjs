@@ -1,15 +1,13 @@
 // A runtime property test: every screen
-// part that draws a work's state draws exactly what the one table (chat2/workState.js stateOfItem) and the one record
-// say, for every state value of the one schema (the registry's stores.json, work.items `states`) and for random
+// part that draws a job's state draws exactly what the one table (chat2/workState.js stateOfItem) and the one record
+// say, for every state value of a job (jobStateFakes.mjs) and for random
 // sequences of them. The text guard of the maintainers is the first line; this test judges what the parts
 // DO, so a helper that decides a state on its own, under any name or spelling, turns it red.
-//   the orb             signalFromChat over the chat's stream: `reading` is a busy work, `approvalsOpen` counts the
-//                       waiting ones, `readingStep` is the busy work's running step
 //   the corner count    WorkLauncher draws waiting decisions independently of running work
 //   the Work window     WorkItems: each row's chip is the table's word, open rows under Running, the rest under
 //                       Finished, the header's count the read's
 //   Background work     the same list inside BackgroundWindow
-//   the chat's line     hud/chat2/stateWords.property.test.mjs (rendered rows against stateOf, the same table)
+//   the chat            hud/chat2/stateWords.property.test.mjs (rendered rows against the same table)
 import { NEW_PARTS, newParts } from '../chat2/kitFakes.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -21,16 +19,11 @@ import { build } from 'esbuild'
 import React from 'react'
 import { act, create } from 'react-test-renderer'
 import { stateOfItem } from '../chat2/workState.js'
-import { initialState, reduce } from '../chat2/requestState.js'
-import { ev, received, TEST_PERSON } from '../chat2/eventFakes.mjs'
-import { signalFromChat } from '../orb/chatSignal.js'
-import { observeReplay } from '../orb/replaySignal.js'
+import { GROUPS } from './jobStateFakes.mjs'
 
 const require = createRequire(import.meta.url)
 const root = fileURLToPath(new URL('../../..', import.meta.url))
 const en = JSON.parse(readFileSync(new URL('../../shell/i18n/locales/en.json', import.meta.url), 'utf8'))
-const stores = JSON.parse(readFileSync(new URL('../../../../backend/services/registry/stores.json', import.meta.url), 'utf8'))
-const GROUPS = stores.items['work.items'].states
 // every state value of the one schema; the open ones are what the database counts as running
 const STATES = [...new Set(Object.values(GROUPS).flat())].sort()
 const OPEN = new Set(GROUPS.open)
@@ -50,73 +43,8 @@ function random(seed) {
 const pick = (r, list) => list[Math.floor(r() * list.length)]
 
 test('the schema gives the states and the table knows every one of them', () => {
-  assert.ok(STATES.length >= 9, STATES.join())
+  assert.ok(STATES.length >= 5, STATES.join())
   for (const s of STATES) assert.ok(stateOfItem({ state: s }).word, s)
-})
-
-// ------------------------------------------------------------------ the orb
-
-/** A chat whose requests each hand over to a work item; then every frame moves one of them to a state of the schema. */
-function chatFrames(r, n, moves) {
-  const frames = []
-  let seq = 0
-  const next = () => (seq += 1)
-  for (let i = 1; i <= n; i += 1) {
-    frames.push(received(next(), `q${i}`, `Question ${i}`))
-    frames.push(ev(next(), 'request.outcome', `q${i}`, { outcome: 'delegate', routing: {} }))
-    frames.push(ev(next(), 'ack.committed', `q${i}`, { text: `Kalmex will look at item ${i}.` }))
-    frames.push(ev(next(), 'work.created', `q${i}`, { work_item_id: `w${i}`, kind: 'long', title: `Item ${i}`, executor: 'inline' }))
-    frames.push(ev(next(), 'request.state', `q${i}`, { state: 'working' }))
-    frames.push(ev(next(), 'work.planned', `q${i}`, { work_item_id: `w${i}`, steps: [{ n: 1, title: `Step one of ${i}`, state: 'running' },
-      { n: 2, title: `Step two of ${i}`, state: 'pending' }] }))
-  }
-  for (let m = 0; m < moves; m += 1) {
-    const i = 1 + Math.floor(r() * n)
-    frames.push(ev(next(), 'work.state', `q${i}`, { work_item_id: `w${i}`, state: pick(r, STATES), stopping: r() < 0.3,
-      executor: 'inline' }))
-  }
-  return frames
-}
-
-function orbAgrees(state, where) {
-  const signal = signalFromChat(state, { me: TEST_PERSON })
-  const works = Object.values(state.work)
-  // Historical plans cannot start activity or ask for approval on this release.
-  const want = { reading: false, approvalsOpen: 0, readingStep: '' }
-  const got = { reading: signal.reading, approvalsOpen: signal.approvalsOpen, readingStep: signal.readingStep }
-  assert.deepEqual(got, want, `${where}: the orb against the table (works ${JSON.stringify(works.map(w => [w.state, !!w.stopping]))})`)
-  assert.equal(signalFromChat(state, { me: 'someone-else' }).approvalsOpen, 0, `${where}: another person's wait lit needs you`)
-}
-
-test('the orb stays idle for every historical plan state', () => {
-  for (const s of STATES) {
-    for (const stopping of [false, true]) {
-      const observe = observeReplay()
-      let state = initialState()
-      observe(state, { type: 'ready', after: 0 }, 1000)
-      const frames = chatFrames(random(1), 1, 0)
-      frames.push(ev(frames.length + 1, 'work.state', 'q1', { work_item_id: 'w1', state: s, stopping, executor: 'inline' }))
-      for (const f of frames) { state = reduce(state, f).state; observe(state, f, 1000) }
-      assert.equal(state.ignored, 0)
-      orbAgrees(state, `${s} stopping=${stopping}`)
-    }
-  }
-})
-
-test('the orb: random sequences of states over several works (60 seeded runs), after every frame', () => {
-  for (let seed = 1; seed <= 60; seed += 1) {
-    const r = random(seed)
-    const observe = observeReplay()
-    let state = initialState()
-    observe(state, { type: 'ready', after: 0 }, 1000)
-    const n = 1 + Math.floor(r() * 3)
-    for (const f of chatFrames(r, n, 12)) {
-      state = reduce(state, f).state
-      observe(state, f, 1000)
-      // once every request has handed over to its work (6 frames each), the orb reads only what the works say
-      if (f.seq > 6 * n) orbAgrees(state, `seed ${seed} after seq ${f.seq}`)
-    }
-  }
 })
 
 // ------------------------------------------------------------------ the corner count, the Work window, Background work
@@ -127,8 +55,6 @@ const bundle = await build({
   plugins: [{ name: 'fakes', setup(b) {
     b.onResolve({ filter: /^react-i18next$|^@kalmex\/ui\/react$|lib\/kit\.js$|WorkspaceProvider\.jsx$|ui\/pieces\.jsx$/ },
       a => ({ path: a.path.split('/').pop(), namespace: 'fake' }))
-    b.onResolve({ filter: /OpenRows\.jsx$/ }, () => ({ path: 'part', namespace: 'part' }))
-    b.onLoad({ filter: /.*/, namespace: 'part' }, () => ({ loader: 'js', contents: 'export const ResultView = () => null; export const useWorkspace = () => ({})' }))
     b.onLoad({ filter: /.*/, namespace: 'fake' }, a => ({ loader: 'js', contents: a.path === 'react-i18next'
       ? `const en = ${JSON.stringify(en)};
          const t = (k, o = {}) => {
@@ -162,10 +88,9 @@ const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise
 function read(r, n) {
   const items = Array.from({ length: n }, (_, i) => {
     const state = pick(r, STATES)
-    return { work_item_id: `w${i}`, chat: 'c1', readable: true, number: i + 1, title: `Item ${i + 1}`, state,
-      stopping: r() < 0.3, kind: 'long', created: '2026-11-28T09:00:00Z' }
+    return { work_item_id: `w${i}`, job: `j${i}`, chat: 'c1', request: 'q1', title: `Item ${i + 1}`, state, can_stop: OPEN.has(state), cost_usd: 0, kind: 'long', created: '2026-11-28T09:00:00Z' }
   })
-  return { items, running: items.filter(x => OPEN.has(x.state)).length + Math.floor(r() * 3), cut: false, scope: 'business' }
+  return { items, running: items.filter(x => OPEN.has(x.state)).length + Math.floor(r() * 3), cut: false, scope: 'person' }
 }
 
 /** Every row of every list drawn: its chip is the table's word, and it stands under Running only when open. */
@@ -181,7 +106,7 @@ function listAgrees(ui, body, where) {
       const life = stateOfItem(item)
       const row = list.find(n => n.props['data-kit'] === 'TableRow' && n.props['data-work'] === item.work_item_id)
       const chip = words(row.find(n => n.props['data-kit'] && n.props['data-testid'] === 'work-state')).trim()
-      assert.equal(chip, life.word ? en[life.word] : '', `${where}: ${item.state} stopping=${item.stopping}`)
+      assert.equal(chip, life.word ? en[life.word] : '', `${where}: ${item.state}`)
       const under = sections.find(s => s.rows.includes(item.work_item_id))?.label
       assert.equal(under, en[life.open ? 'hud.work.running' : 'hud.work.finished'], `${where}: ${item.state} is listed as the table says`)
     }
@@ -195,9 +120,8 @@ function fakeClient(pages) {
 
 test('the corner count and the Work window: every state of the schema, then 40 random reads, as the one record says', async () => {
   const x = load({})
-  const reads = STATES.flatMap(s => [false, true].map(stopping => ({ items: [{ work_item_id: 'w0', chat: 'c1', readable: true,
-    number: 1, title: 'Item 1', state: s, stopping, kind: 'long', created: '2026-11-28T09:00:00Z' }],
-  running: OPEN.has(s) ? 1 : 0, cut: false, scope: 'business' })))
+  const reads = STATES.map(s => ({ items: [{ work_item_id: 'w0', job: 'j0', chat: 'c1', request: 'q1', title: 'Item 1', state: s, can_stop: OPEN.has(s), cost_usd: 0,
+    kind: 'long', created: '2026-11-28T09:00:00Z' }], running: OPEN.has(s) ? 1 : 0, cut: false, scope: 'person' }))
   const r = random(7)
   for (let i = 0; i < 40; i += 1) reads.push(read(r, 1 + Math.floor(r() * 6)))
   for (const [i, body] of reads.entries()) {

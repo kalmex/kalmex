@@ -1,5 +1,4 @@
-// A part beside the chat that fails leaves the chat in place, says so, and comes back (27 Dec 2026: one answer without its steps
-// took the whole chat away in a browser test).
+// A part beside the chat that fails leaves the chat in place, says so, and comes back.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'

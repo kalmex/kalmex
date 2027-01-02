@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 import pytest
 
-from db.tests import connections_helpers as side
+from db.tests import chat_state, connections_helpers as side
 from db.tests.chat_record_helpers import api, db
 from db.tests.test_mind_db import a_new_minute as a_new_minute, make_world  # noqa: PLC0414
 
@@ -32,7 +32,6 @@ class Business:
     def __init__(self, w, zone='Europe/Berlin'):
         self.w, self.s = w, w['s']
         self.owner, self.ws = self.s.owner_with_workspace(f'Deck {uuid.uuid4().hex[:6]}')
-        side.enable(self.s, self.ws)
         self.zone, self.boxes = ZoneInfo(zone), {}
         r = self('PUT', '/workspace/settings', json={'timezone': zone})
         assert r.status_code == 200, r.text
@@ -146,8 +145,16 @@ def test_the_number_equals_the_list_whatever_the_size_of_the_inbox(business, siz
         assert len(b.mails()['rows']) == 50 and b.mails()['more']
 
 
-def test_what_waits_for_an_answer(business):
-    b = business
+def just_after_midnight() -> str:
+    """A time zone where it is between 0 and 1 o'clock now."""
+    hour = datetime.now(timezone.utc).hour
+    return f'Etc/GMT+{hour}' if hour <= 12 else f'Etc/GMT-{24 - hour}'
+
+
+@pytest.mark.parametrize('zone', ['Europe/Berlin', just_after_midnight()], ids=['berlin', 'after-midnight'])
+def test_what_waits_for_an_answer(world, zone):
+    b = Business(world, zone)
+    days = (datetime.now(b.zone).date() - (datetime.now(timezone.utc) - timedelta(seconds=HOUR)).astimezone(b.zone).date()).days
     plain, answered, back = mail(HOUR), mail(5 * HOUR), mail(9 * HOUR)
     noise = [mail(HOUR, extra_headers=h) for h in (
         {'List-Unsubscribe': '<mailto:out@shop.example>'}, {'Auto-Submitted': 'auto-generated'}, {'Precedence': 'bulk'},
@@ -162,7 +169,7 @@ def test_what_waits_for_an_answer(business):
     assert got['count'] == 3 and got['late'] == 0 and got['unread'] == 4 + len(noise)
     rows = b.mails()['rows']
     assert [r['subject'] for r in rows] == ['Re: ' + back['subject'], form['subject'], plain['subject']]       # the longest first
-    assert rows[2] == {**rows[2], 'id': f"{b.boxes[email]}:{plain['id']}", 'account': email, 'from': 'Dana Weiss', 'days': 0, 'late': False,
+    assert rows[2] == {**rows[2], 'id': f"{b.boxes[email]}:{plain['id']}", 'account': email, 'from': 'Dana Weiss', 'days': days, 'late': False,
                        'snippet': 'Can you come on Monday?', 'draft': None}
     # a mail from the business's own second mailbox waits for nobody
     second = b.connect([])
@@ -609,6 +616,20 @@ def test_only_an_owner_sees_mails_and_calendar_and_a_stranger_nothing(business):
 
 # ------------------------------------------------------------------ later, and a reply
 
+def test_with_reading_switched_off_nobody_looks_into_the_mailbox_or_the_calendar(world):
+    b = Business(world)
+    email = b.connect(mail=[mail()])
+    assert b('PUT', '/agent/settings/modes/read', json={'mode': 'off'}).status_code == 200
+    before = len(b.looks(email))
+    assert {n['key'] for n in b.today()['numbers']} == {'tasks', 'waiting', 'ai_cost'}
+    got = b.mails()
+    assert got['state'] == 'not_yours' and not got['rows']
+    time.sleep(1)
+    assert len(b.looks(email)) == before
+    assert b('PUT', '/agent/settings/modes/read', json={'mode': 'auto'}).status_code == 200
+    assert b.read()['count'] == 1
+
+
 def test_later_until_seven_the_next_morning_and_back(world):
     b = Business(world, 'Asia/Tokyo')
     first, second = mail(HOUR), mail(2 * HOUR)
@@ -636,7 +657,6 @@ def desk(world):
     """The business whose AI is the script, with a mailbox."""
     b = Business.__new__(Business)
     b.w, b.s, b.owner, b.ws, b.boxes, b.zone = world, world['s'], world['owner'], world['ws'], {}, ZoneInfo('UTC')
-    side.enable(b.s, b.ws)
     world['ai'].asked.clear()
     world['ai'].lines.clear()
     yield b
@@ -646,7 +666,7 @@ def desk(world):
 
 def ended(b, got):
     for _ in range(100):
-        state = b('GET', f"/brain/v2/chats/{got['chat_id']}/state").json()
+        state = chat_state.built(b.owner.token, b.ws, got['chat_id'])
         if state['requests'][got['request_id']]['state'] != 'received':
             return state
         time.sleep(0.1)

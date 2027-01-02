@@ -6,7 +6,7 @@ row rules refuse it for an owner without two-step sign-in yet in a business that
 every new person wherever two_step_required is on), and for any business made while another
 one is open. The business would then start with no place: UTC, USD, no country.
 
-One database function (kalmex_create_workspace_with_settings, migration 20261118115800) makes both. Each
+One database function (kalmex_create_workspace_with_settings) makes both. Each
 suggestion is judged on its own: a value the backend does not know is skipped (that setting keeps its default,
 the answer names it in `skipped`); only a malformed body is refused (422, nothing made). A write the database
 refuses rolls the business back and reaches the caller.
@@ -17,7 +17,6 @@ import contextlib
 import json
 
 import psycopg
-import pytest
 
 PLACE = {'timezone': 'Asia/Jerusalem', 'currency': 'ILS', 'country': 'IL'}
 
@@ -252,48 +251,3 @@ def test_regional_calendar_and_manual_choice(app_stack):
     check('sunday', True)
     change(week_start='friday')
     check('friday', True)
-
-
-@pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_region_migration_backfills_existing_country_weeks_and_cleans_retired_codes(cluster):
-    from importlib.resources import files
-    from db import migrate
-
-    contents = (files('tzdata') / 'zoneinfo' / 'zone.tab').read_text(encoding='utf-8')
-    retired, = {code for code, _, zone, *_ in (
-        line.split('\t') for line in contents.splitlines() if line and not line.startswith('#')
-    ) if zone == 'Asia/Hebron'}
-    db = 'region_calendar_legacy'
-    cluster.create_db(db)
-    dsn = cluster.dsn(db)
-    migrate.apply_release(dsn, until='20261121130100', shim=True, log=lambda *_: None)
-    with psycopg.connect(dsn) as conn:
-        query = ('select (select count(*) from public.workspace_settings where country = %s), '
-                 '(select count(*) from kalmex_private.account_sign_ins where country = %s)')
-        assert conn.execute(query, (retired, retired)).fetchone() == (0, 0)
-        print('retired country rows in an unmodified scratch database: 0 settings, 0 sign-ins')
-        workspace = conn.execute("insert into public.workspaces(name) values('Existing regional settings') returning id").fetchone()[0]
-        preserved = conn.execute("insert into public.workspaces(name) values('Existing manual settings') returning id").fetchone()[0]
-        unknown = conn.execute("insert into public.workspaces(name) values('No existing country') returning id").fetchone()[0]
-        conn.execute('insert into public.workspace_settings(user_id, country, timezone, week_start) values '
-                     '(%s, %s, %s, %s), (%s, %s, %s, %s), (%s, null, %s, %s)',
-                     (workspace, retired, 'Asia/Hebron', 'monday', preserved, 'IL', 'Asia/Jerusalem', 'monday',
-                      unknown, 'UTC', 'saturday'))
-        person = conn.execute("insert into auth.users(email) values('region-test@example.com') returning id").fetchone()[0]
-        conn.execute('insert into kalmex_private.account_sign_ins(session_id, person_id, country) '
-                     'values(gen_random_uuid(), %s, %s), (gen_random_uuid(), %s, %s)', (person, retired, person, 'IL'))
-        assert conn.execute(query, (retired, retired)).fetchone() == (1, 1)
-    migrate.apply_release(dsn, shim=True, log=lambda *_: None)
-    with psycopg.connect(dsn) as conn:
-        assert conn.execute(query, (retired, retired)).fetchone() == (0, 0)
-        assert conn.execute('select country from kalmex_private.account_sign_ins where person_id = %s '
-                            'order by country nulls first', (person,)).fetchall() == [(None,), ('IL',)]
-        row = 'select country, timezone, week_start, week_start_manual from public.workspace_settings where user_id = %s'
-        assert conn.execute(row, (workspace,)).fetchone() == (None, 'Asia/Hebron', 'monday', None)
-        assert conn.execute(row, (preserved,)).fetchone() == ('IL', 'Asia/Jerusalem', 'sunday', False)
-        assert conn.execute(row, (unknown,)).fetchone() == (None, 'UTC', 'saturday', None)
-        for table, key, value in (('public.workspace_settings', 'user_id', preserved),
-                                  ('kalmex_private.account_sign_ins', 'person_id', person)):
-            with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
-                conn.execute(f'update {table} set country = %s where {key} = %s', (retired, value))
-    print('retired country rows in a seeded scratch database: 1 settings and 1 sign-in before, 0 after')

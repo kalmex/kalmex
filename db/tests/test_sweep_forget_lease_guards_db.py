@@ -1,21 +1,16 @@
-"""Guards of the work sweep, the forget and the lease checks.
+"""Guards of the worker's round, the forget and the lease checks.
 
 A database built with every migration in the real order. Fakes only: the real database functions; no provider, no
 model, no network.
 
-  S3  the 2-argument sweep, used by the previous release:
-      an item whose chat's lock, request, work lease or item another session holds is skipped WHOLE (no write on it,
-      no event, no settle), the sweep does not wait, and the next run handles it
-  S4  the 2-argument sweep's money and work results on a leaked paid call equal those of its body before the lock rule (the
-      body of the migrations before 20261118121100, not one rebuilt from today's), and the call is settled
+  S3  a message whose chat's lock or row another session holds is skipped WHOLE by the round (no write on it, no event),
+      the round does not wait, and the next one closes it
   F4  a turn holding the words that commits while the erase of the fact waits is redacted too
-  L1  request_for_front checks the lease in every state of the request : a foreign token writes nothing
-      whether the request is received, answered, working, done, stopped or failed
-  L2  request_for_write's re-check after the request is nowait: an item made for the request while the caller waited
-      for the request, held by another session, makes the caller refuse at once (55P03), not wait
+  L1  request_for_front checks the lease in every state of the request: a foreign token writes nothing whether the
+      request is received, answered or failed
 
 And the receipts' trigger agent_action_starts_in_its_turn:
-  R1  an automatic action opening (agent_receipt_record/7, request_receipt_record/9) against a forget (soft, or an erase)
+  R1  an automatic action opening (agent_receipt_record, request_receipt_record) against a forget (soft, or an erase)
       of the word its turns hold, where an older claim of the same action sits on a stale turn: forced (a helper
       holds the new turn for share, the forget starts, then the receipt) and natural rounds, 0 deadlocks
   R2  the trigger's results equal those of its body before the lock rule on a seeded case: the same turns failed, the same
@@ -25,25 +20,16 @@ from __future__ import annotations
 
 import json
 import os
-import re
-import shutil
-import tempfile
 import threading
 import time
 import uuid
-from pathlib import Path
 
 import psycopg
 import pytest
 
 from db.tests.test_begin_trip_db import _as, as_server, team  # noqa: F401
-from db.tests.test_work_sweep_skips_db import last_seq, leaked, picture
-from db.tests.test_two_releases_together_db import role_request, t5  # noqa: F401
+from db.tests.message_writer import age, role_request, sweep, t5  # noqa: F401
 from db.tests.test_request_record import as_person, begin, call, db, new_chat
-from db.tools import lock_order as lo
-
-MIG = Path(__file__).resolve().parents[2] / 'supabase' / 'migrations'
-LOCK_RULE = '20261118121100_chat_lock_order_b5.sql'
 
 
 def waiting(c, pid) -> bool:
@@ -66,87 +52,47 @@ def state_of(exc: BaseException) -> str:
     return type(exc).__name__
 
 
-# ------------------------------------------------------------------ S3, S4: the 2-argument sweep
+# ------------------------------------------------------------------ S3: the round beside another session
 
-def sweep2(c, fn='kalmex_work_sweep'):
-    return c.execute(f'select public.{fn}(true, true)').fetchone()[0]
+def picture(c, rid, cid, since):
+    """What the round writes for a message: its row, its turn and its chat's events."""
+    return (c.execute('select to_jsonb(q) from public.kalmex_requests q where id = %s', (rid,)).fetchone()[0],
+            c.execute('select to_jsonb(t) from public.kalmex_chat_turns t where id = %s', (rid,)).fetchone()[0],
+            [r[0] for r in c.execute('select type from public.kalmex_request_events where conversation_id = %s and seq > %s '
+                                     'order by seq', (cid, since)).fetchall()])
 
 
-def test_s3_the_servers_sweep_leaves_a_held_item_whole_and_takes_it_next_run(t5):
+def test_s3_the_round_leaves_a_held_message_whole_and_closes_it_next_time(t5):
     t = t5
     holds = {
-        'chat': lambda h, wid, rid, cid: h.execute('select pg_advisory_xact_lock(hashtextextended(%s::text, 0))',
-                                                   (cid,)),
-        'request': lambda h, wid, rid, cid: h.execute('select 1 from public.kalmex_requests where id = %s '
-                                                      'for no key update', (rid,)),
-        'lease': lambda h, wid, rid, cid: h.execute("select 1 from kalmex_private.leases where subject = 'work' "
-                                                    'and subject_id = %s for update', (wid,)),
-        'item': lambda h, wid, rid, cid: h.execute('select 1 from public.kalmex_work_items where id = %s '
-                                                   'for no key update', (wid,)),
+        'chat': lambda h, rid, cid: h.execute('select pg_advisory_xact_lock(hashtextextended(%s::text, 0))', (cid,)),
+        'request': lambda h, rid, cid: h.execute('select 1 from public.kalmex_requests where id = %s for no key update', (rid,)),
+        'request, for update': lambda h, rid, cid: h.execute('select 1 from public.kalmex_requests where id = %s for update', (rid,)),
     }
     with db(t['s']) as c:
         for name, hold in holds.items():
-            wid, rid, cid = leaked(c, t)
-            since = last_seq(c, cid)
-            before = picture(c, t['ws'], wid, cid, since)
+            rid, _, cid, _ = role_request(c, t)
+            age(c, rid)
+            since = c.execute('select coalesce(max(seq), 0) from public.kalmex_request_events where conversation_id = %s',
+                              (cid,)).fetchone()[0]
+            before = picture(c, rid, cid, since)
             holder = psycopg.connect(t['s'].stack.dsn())
             try:
-                hold(holder, wid, rid, cid)
+                hold(holder, rid, cid)
                 with db(t['s']) as s2:
                     s2.execute("set lock_timeout = '5s'")
                     t0 = time.monotonic()
-                    got = sweep2(s2)                        # never waits for what the holder has
+                    assert sweep(s2)['swept'] is True       # never waits for what the holder has
                     took = time.monotonic() - t0
                 assert took < 2, (name, took)
-                assert all(str(x.get('work_item_id')) != wid for x in got.get('items') or []), (name, got)
-                assert picture(c, t['ws'], wid, cid, since) == before, f'{name}: the sweep wrote part of the item'
+                assert picture(c, rid, cid, since) == before, f'{name}: the round wrote part of the message'
             finally:
                 holder.rollback()
                 holder.close()
-            sweep2(c)                                       # the next run takes it
-            after = picture(c, t['ws'], wid, cid, since)
-            assert after['item'] != before['item'] and after['reservations'] != before['reservations'], name
-            assert after['events'], name
-
-
-def _body_before(fn_key: str, before_file: str) -> str:
-    """A function's definition in the migrations before `before_file` (the real old body)."""
-    tmp = Path(tempfile.mkdtemp())
-    try:
-        for f in sorted(MIG.glob('*.sql')):
-            if f.name < before_file:
-                shutil.copy(f, tmp / f.name)
-        return lo.read_schema(tmp).fns[fn_key].full
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-@pytest.mark.needs_source('supabase/migrations/20261118121200_chat_lock_order_live.sql')
-def test_s4_the_servers_sweep_settles_a_leaked_paid_call_as_before_round_4(t5):
-    t = t5
-    old = _body_before('public.kalmex_work_sweep/2', LOCK_RULE)
-    assert 'work_settle_leaked' in old
-    old = re.sub(r'create\s+(or\s+replace\s+)?function\s+public\.kalmex_work_sweep\s*\(',
-                 'create or replace function public.zz_sweep2_before_round4(', old, count=1, flags=re.I)
-    with db(t['s']) as c:
-        c.execute(old)
-        try:
-            wid, rid, cid = leaked(c, t)
-            since = last_seq(c, cid)
-            start = picture(c, t['ws'], wid, cid, since)
-            got = {}
-            for fn in ('zz_sweep2_before_round4', 'kalmex_work_sweep'):
-                with c.transaction(force_rollback=True):
-                    out = sweep2(c, fn)
-                    got[fn] = (picture(c, t['ws'], wid, cid, since),
-                               sorted(json.dumps({k: v for k, v in x.items() if k != 'token'}, sort_keys=True)
-                                      for x in out.get('items') or []))
-            old_r, new_r = got['zz_sweep2_before_round4'], got['kalmex_work_sweep']
-            assert new_r[0]['reservations'] != start['reservations'], 'the leaked paid call was settled'
-            assert new_r[0]['ledger'] != start['ledger'] or new_r[0]['reservations'] != start['reservations']
-            assert new_r == old_r
-        finally:
-            c.execute('drop function if exists public.zz_sweep2_before_round4(boolean, boolean)')
+            sweep(c)                                        # the next round closes it
+            row, turn, events = picture(c, rid, cid, since)
+            assert (row['state'], row['failure']['code'], turn['status']) == ('failed', 'writer_gone', 'failed'), name
+            assert events == ['request.state'], (name, events)
 
 
 # ------------------------------------------------------------------ F4: an erase and a turn committed meanwhile
@@ -212,14 +158,11 @@ def test_f4_a_turn_committed_during_the_erase_is_redacted_too(t5):
             assert holding(c, word, [r1, r2]) == 0, 'a turn committed during the erase kept the words'
 
 
-# ------------------------------------------------------------------ L1, L2: the leased and legacy request checks
+# ------------------------------------------------------------------ L1: the leased check
 
 STATES = {   # a state and what the record holds in it (its own check constraints)
     'received': "state = 'received'",
     'answered': "state = 'answered', outcome = 'answer'",
-    'working': "state = 'working', outcome = 'delegate'",
-    'done': "state = 'done', outcome = 'delegate'",
-    'stopped': "state = 'stopped', outcome = 'delegate'",
     'failed': "state = 'failed', failure = '{\"code\": \"failed\", \"plain_key\": \"failed\"}'::jsonb",
 }
 
@@ -239,53 +182,6 @@ def test_l1_a_foreign_lease_writes_nothing_in_every_state(t5, state):
             assert (e.value.sqlstate, e.value.diag.message_hint) == ('55000', 'lease'), (state, str(e.value))
         after = c.execute('select to_jsonb(q) from public.kalmex_requests q where id = %s', (rid,)).fetchone()[0]
         assert after == before, state
-
-
-def test_l2_the_legacy_re_check_after_the_request_refuses_at_once(t5):
-    t = t5
-    with db(t['s']) as c:
-        cid = new_chat(t['s'], t['owner'], t['ws'])
-        ra = begin(c, t['owner'], t['ws'], cid, message='A, delegated')[0]
-        with as_person(c, t['owner'], t['ws']):
-            call(c, 'kalmex_request_outcome', t['ws'], ra, {'outcome': 'delegate', 'ack': 'On it.', 'work': {
-                'title': 'Template work', 'brief': 'b', 'kind': 'quick', 'executor': 'inline'}})
-        wa = str(c.execute('select id from public.kalmex_work_items where request_id = %s', (ra,)).fetchone()[0])
-        rb = begin(c, t['owner'], t['ws'], cid, message='B, received')[0]
-        h_req = psycopg.connect(t['s'].stack.dsn())
-        h_item = psycopg.connect(t['s'].stack.dsn())
-        box = {}
-
-        def run():
-            try:
-                with db(t['s']) as k:
-                    box['pid'] = k.info.backend_pid
-                    k.execute("set lock_timeout = '5s'")
-                    with as_person(k, t['owner'], t['ws']):
-                        call(k, 'kalmex_request_fail', t['ws'], rb, {'code': 'failed', 'plain_key': 'failed'})
-                box['res'] = 'ok'
-            except BaseException as exc:  # noqa: BLE001
-                box['res'] = state_of(exc)
-            box['end'] = time.monotonic()
-        try:
-            h_req.execute('select 1 from public.kalmex_requests where id = %s for no key update', (rb,))
-            th = threading.Thread(target=run)
-            th.start()
-            wait_until_waiting(c, box)                      # past its first item lock (none yet), waiting for B
-            new = str(uuid.uuid4())                         # an item of B appears meanwhile, held by another session
-            c.execute('insert into public.kalmex_work_items (id, user_id, request_id, conversation_id, author_id, kind, '
-                      'executor, title, brief, plan, budget_usd) select %s, user_id, %s, conversation_id, author_id, '
-                      'kind, executor, title, brief, plan, budget_usd from public.kalmex_work_items where id = %s',
-                      (new, rb, wa))
-            h_item.execute('select 1 from public.kalmex_work_items where id = %s for no key update', (new,))
-            released = time.monotonic()
-            h_req.rollback()
-            th.join(30)
-        finally:
-            h_req.close()
-            h_item.rollback()
-            h_item.close()
-        assert box.get('res') == '55P03', box               # nowait: refused, not a lock timeout
-        assert box['end'] - released < 2, box['end'] - released
 
 
 # ------------------------------------------------------------------ R1, R2: the receipts' trigger
@@ -321,7 +217,7 @@ def receipt_run(t, path, cid, t1, word):
             with as_server(k, t['ws']):
                 return call(k, 'kalmex_agent_receipt_record', t['ws'], cid, t1, None, None, f'new-{word}', entry)
         with as_server(k, t['ws']):          # the server's (granted to it only)
-            return call(k, 'kalmex_request_receipt_record', t['ws'], cid, t1, None, None, None, None, f'new-{word}', entry)
+            return call(k, 'kalmex_request_receipt_record', t['ws'], cid, t1, None, None, f'new-{word}', entry)
     return run
 
 
@@ -395,55 +291,6 @@ def test_r1_an_action_opening_against_a_forget_never_deadlocks(t5, path, how):
         print(f'DEADLOCK CYCLE:\n{detail}\nCONTEXT:\n{context}')
     CYCLES.clear()
     assert tally['dead'] == 0 and tally['other'] == [], tally
-
-
-R2_CASES = {   # how the seeded chat differs from claim_scene's (T2 stale with an open claim, T1 working)
-    'one_stale': [],
-    'stale_not_claimed': ["delete from public.kalmex_agent_receipts where conversation_id = %(cid)s"],
-    'fresh_claim': ["update public.kalmex_chat_turns set created_at = now() where id = %(t2)s"],
-    'turn_not_working': ["update public.kalmex_chat_turns set status = 'done' where id = %(t1)s"],
-    'other_hash': ["update public.kalmex_agent_receipts set detail = jsonb_set(detail, '{content_hash}', "
-                   "'\"another\"') where conversation_id = %(cid)s"],
-    'old_chat_stale': ["delete from public.kalmex_requests where id = %(t2)s"],
-}
-
-
-@pytest.mark.needs_source('supabase/migrations/20261118121200_chat_lock_order_live.sql')
-@pytest.mark.parametrize('case', list(R2_CASES))
-def test_r2_the_trigger_does_what_its_body_before_the_lock_rule_did(t5, case):
-    """The trigger's results equal those of its body before the lock rule (from the migrations before 20261118121200), in a
-    rolled-back transaction each, on seeded cases: the answer, the chat's turns and its receipts."""
-    t = t5
-    old = _body_before('kalmex_private.agent_action_starts_in_its_turn/0', '20261118121200_chat_lock_order_live.sql')
-    assert 'v_locked' not in old
-    with db(t['s']) as c:
-        cid, t1, t2, word, _ = claim_scene(c, t)
-        # The old-chat variant removes a request without cascading to its events.
-        with c.transaction(force_rollback=True):
-            c.execute('set local session_replication_role = replica')
-            for sql in R2_CASES[case]:
-                c.execute(sql, {'cid': cid, 't1': t1, 't2': t2})
-            c.execute('set local session_replication_role = origin')
-            pic = {}
-            for name in ('old', 'new'):
-                with c.transaction(force_rollback=True):
-                    if name == 'old':
-                        c.execute(old)                     # inside the transaction: rolled back with it
-                    try:
-                        with c.transaction():
-                            receipt_run(t, 'agent', cid, t1, word)(c)
-                        answer = 'ok'
-                    except psycopg.Error as exc:
-                        answer = exc.sqlstate
-                    pic[name] = (answer,
-                                 c.execute('select id, status, reply from public.kalmex_chat_turns '
-                                           'where conversation_id = %s order by id', (cid,)).fetchall(),
-                                 c.execute("select outcome_key, status, detail - 'left_running' from "
-                                           'public.kalmex_agent_receipts where conversation_id = %s order by outcome_key',
-                                           (cid,)).fetchall())
-        if case in ('one_stale', 'old_chat_stale'):
-            assert [r[1] for r in pic['new'][1] if str(r[0]) == t2] == ['failed'], pic['new']
-        assert pic['new'] == pic['old'], pic
 
 
 def _age(c, turn, minutes):

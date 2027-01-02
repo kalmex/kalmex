@@ -1,3 +1,5 @@
+import contextlib
+import io
 import os
 import shutil
 import subprocess
@@ -17,6 +19,18 @@ class AssignmentScanTests(unittest.TestCase):
             (Path(root) / name).write_text(contents, encoding='utf-8')
             with patch.object(secret_scan, 'ROOT', Path(root)):
                 return secret_scan.pattern_scan([name])
+
+    def test_an_unpacked_archive_is_read_and_an_empty_folder_is_no_pass(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(secret_scan, 'ROOT', Path(root)), \
+                patch.object(secret_scan, 'gitleaks_bin', lambda: (None, 'not here')), \
+                patch.dict(os.environ, {'KALMEX_GITLEAKS': '', 'KALMEX_REQUIRE_GITLEAKS': ''}), \
+                contextlib.redirect_stdout(io.StringIO()) as said, contextlib.redirect_stderr(io.StringIO()) as problem:
+            self.assertEqual(secret_scan.main([]), 2)
+            self.assertIn('found no file to read', problem.getvalue())
+            (Path(root) / 'backend').mkdir()
+            (Path(root) / 'backend' / 'planted.py').write_text(f'API_KEY = "{self.VALUE}"', encoding='utf-8')
+            self.assertEqual(secret_scan.main([]), 1)
+            self.assertIn('backend/planted.py:1 secret assignment', said.getvalue())
 
     def test_python_assignment(self):
         self.assertEqual(self.scan('plant.py', f'API_KEY = "{self.VALUE}"'),

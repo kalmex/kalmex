@@ -83,7 +83,6 @@ def world(app_stack, google):
     owner, ws = new_business(s, google, 'Private A')
     admin, admin2, member, two = s.sign_up(), s.sign_up(), s.sign_up(), s.sign_up()
     ws_two = s.new_workspace(two, 'Private B')                      # `two` owns B and is a member of A
-    h.enable(s, ws_two)
     for person, value in ((admin, 'admin'), (admin2, 'admin'), (member, 'member'), (two, 'member')):
         role(s, ws, person, value)
     emails = {n: f'{n}-{uuid.uuid4().hex[:6]}@example.test' for n in ('main', 'old', 'adm', 'adm2', 'two')}
@@ -221,16 +220,15 @@ def test_the_vault_rows_of_an_account_are_read_only_where_the_account_is(world):
 
 # ------------------------------------------------------------------ roles change, people leave
 
-@pytest.mark.parametrize('way', ['removed', 'left', 'account deleted'])
+@pytest.mark.parametrize('way', ['out of the business', 'account deleted'])
 def test_whoever_leaves_a_business_takes_their_accounts_along(world, way):
-    """Removed by an owner, gone by oneself, or with the person's own account: in the same step the business holds neither the
+    """No member any more, or with the person's own account: in the same step the business holds neither the
     account nor a key of it. What others connected there stays, and so does the person's own account in another business."""
     w = world
     s, ws, owner, google = w['s'], w['ws'], w['owner'], w['google']
     person = s.sign_up()
     role(s, ws, person, 'admin')
     home = s.new_workspace(person, 'Their own')
-    h.enable(s, home)
     made = {}
     for name, where in (('here', ws), ('home', home)):
         email = f'{name}-{uuid.uuid4().hex[:6]}@example.test'
@@ -243,9 +241,7 @@ def test_whoever_leaves_a_business_takes_their_accounts_along(world, way):
     if way == 'account deleted':
         sql(s, 'delete from auth.users where id = %s', person.user_id)
     else:
-        by = owner if way == 'removed' else person
-        r = s.rpc('kalmex_remove_member', by, ws, p_workspace=ws, p_user=person.user_id)
-        assert r.is_success, r.text
+        sql(s, 'delete from public.workspace_members where workspace_id = %s and user_id = %s', ws, person.user_id)
     assert sql(s, 'select count(*) from public.kalmex_connections where id = %s', made['here'])[0][0] == 0
     assert h.conn_secrets(s, ws, made['here']) == []
     assert window_ids(s, owner, ws) == before and before

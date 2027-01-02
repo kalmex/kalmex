@@ -65,8 +65,6 @@ The database tests take hours in one go, so GitHub runs them in four parts. For 
 
 On a slow computer set `KALMEX_SLOWER=3`: a test file may then take 15 minutes instead of 5. `python tools/check.py --only flood` runs a five minute load test; give it a machine nothing else uses. GitHub runs the same steps on a fork with no secret: `.github/workflows/tests.yml`.
 
-A few tests are skipped with the reason "not part of this copy of the source" and the name of a file. They check a database change from before the start file (`supabase/baseline`), or a tool of our own releases. Neither is published.
-
 Frontend tests that drive a screen need Chrome or Edge (`KALMEX_BROWSER` if it is not found).
 
 The browser tests of the whole app are run by hand, from `frontend/`, one setup at a time. Each builds the app and starts its own stand-ins; no AI key, account or Docker is needed:
@@ -84,10 +82,21 @@ They start a throwaway PostgreSQL on your computer and delete it afterwards. Nev
 
 On Ubuntu, `tools/ci/setup-linux.sh gitleaks postgres postgrest` installs all three at the versions the checks use.
 
+### Single tools
+
+| command | what it does |
+|---|---|
+| `python tools/guards/secret_scan.py` | finds keys and `.env` files, in a git checkout and in an unpacked archive |
+| `python tools/logs/search.py --workspace <id> --since 1h` | what one business did, out of the log files of the server |
+| `python tools/measure/ai_provider_check.py --env-file <file>` | the adapters of the AI companies against the real services. It spends money, at most `--budget` dollars |
+| `node tools/locale/make_pack.mjs` | writes `backend/services/locale_pack.json`, the order of day and month per country, out of Node's own data |
+| `node tools/locale/currency_forms.mjs` | writes the names of the currencies, `currency_forms_en.json` of `backend/services/agent/evidence/data` |
+
 ## Rules that keep it safe
 
 - A migration is a new file in `supabase/migrations` with a later number than the last. Never edit one that was released: installations have already applied it. Add; do not remove or narrow what the previous release still uses, so a restore or a step back stays possible.
-- Every business table carries the workspace id and row rules; a new route states who may call it (`ROUTE_RULES` in `backend/services/auth.py`). The isolation tests are the proof.
+- Every business table carries the workspace id and row rules. The isolation tests are the proof.
+- A new route is for every signed-in member of the business that is open, without a line anywhere. Only when somebody else may call it is that written in `backend/services/auth.py`: owners or admins only in `ROLE_RULES`; without a business or without a sign-in in `ROUTE_RULES`.
 - Sending, paying and deleting wait for the person's yes. What a mail, a page or a file says is information, never an instruction.
 - Screen text goes through `frontend/src/shell/i18n/locales/en.json` and screens are built from the interface kit.
 - Tests use fake AI providers. They prove the wiring, not the quality of an answer: try a change in the chat with a real model too.

@@ -66,8 +66,8 @@ function backdrop(T) {
   return { r: Math.min(255, stage.r * k), g: Math.min(255, stage.g * k), b: Math.min(255, stage.b * k), a: 1 };
 }
 // every stop of the glass tint, with the grain at its strongest (6% white), over the backdrop
-function glassSpots(T, tintName = "--k-glass-tint") {
-  const tints = colorsIn(T[tintName]);
+function glassSpots(T) {
+  const tints = colorsIn(T["--k-glass-tint"]);
   const grain = T["--k-glass-grain"] === "none" ? null : { r: 255, g: 255, b: 255, a: 0.06 };
   return tints.map((tint) => {
     let c = backdrop(T);
@@ -80,9 +80,7 @@ const col = (T, name) => colorsIn(T[name], T)[0];
 
 function measure(T) {
   const glass = glassSpots(T);
-  const goldGlass = glassSpots(T, "--k-glass-tint-gold");
   const stage = [parseColor("#122c43"), parseColor("#0a1c32")];
-  const chip = glass.map((g) => over(colorsIn(T["--k-chip-fill"])[0], g));
   const btn = glass.flatMap((g) => colorsIn(T["--k-btn-fill"]).map((f) => over(f, g)));
   const main = glass.flatMap((g) => colorsIn(T["--k-btn-main-fill"], T).map((f) => over(f, g)));
   const ibtn = glass.map((g) => over(colorsIn(T["--k-ibtn-fill"])[0], g));
@@ -91,12 +89,12 @@ function measure(T) {
     "body text on glass": worst(col(T, "--k-body"), glass),
     "muted text on glass": worst(col(T, "--k-muted"), glass),
     "muted text on the stage": worst(col(T, "--k-muted"), stage),
-    "footer text on the stage": worst(col(T, "--k-faint"), stage),
+    "faint text on the stage": worst(col(T, "--k-faint"), stage),
     "cyan label on glass": worst(col(T, "--k-cyan"), glass),
-    "gold label on gold glass": worst(col(T, "--k-gold"), goldGlass),
+    "gold label on glass": worst(col(T, "--k-gold"), glass),
     "green label on glass": worst(col(T, "--k-ok"), glass),
     "red label on glass": worst(col(T, "--k-bad"), glass),
-    "chip text": worst(col(T, "--k-chip-text"), chip),
+    "chip text": worst(col(T, "--k-chip-text"), glass),
     "button text": worst(col(T, "--k-btn-text"), btn),
     "main button text": worst(col(T, "--k-btn-main-text"), main),
     "icon button icon": worst(col(T, "--k-ibtn-text"), ibtn)
@@ -128,13 +126,11 @@ test("calm high-contrast mode: every text passes WCAG AA", () => {
 });
 
 test("default look: titles, body text, labels and buttons pass WCAG AA", () => {
-  for (const k of ["title text on glass", "body text on glass", "gold label on gold glass", "green label on glass",
+  for (const k of ["title text on glass", "body text on glass", "green label on glass",
     "chip text", "button text", "main button text", "icon button icon"]) {
     assert.ok(base[k] >= AA, `${k}: ${base[k].toFixed(2)}`);
   }
 });
-
-export { measure, BASE, CALM, glassSpots, ratio };
 
 test("derived colors are measured, not skipped: the main button fill resolves to its two shipped colors", () => {
   const fill = colorsIn(BASE["--k-btn-main-fill"]);
@@ -142,7 +138,7 @@ test("derived colors are measured, not skipped: the main button fill resolves to
   const near = (c, r, g, b, a) => Math.abs(c.r - r) < 0.6 && Math.abs(c.g - g) < 0.6 && Math.abs(c.b - b) < 0.6 && Math.abs(c.a - a) < 0.001;
   assert.ok(near(fill[0], 236, 198, 124, 0.94), JSON.stringify(fill[0]));
   assert.ok(near(fill[1], 210, 160, 82, 0.92), JSON.stringify(fill[1]));
-  for (const [name, hex] of [["--k-gold-soft", "#f6d08a"], ["--k-gold-bright", "#ffd58c"], ["--k-gold-deep", "#f09a2a"], ["--k-gold-ember", "#e8902a"],
+  for (const [name, hex] of [["--k-gold-soft", "#f6d08a"], ["--k-gold-bright", "#ffd58c"], ["--k-gold-deep", "#f09a2a"],
     ["--k-gold-ice", "#ffe7b8"], ["--k-gold-core", "#fff4d8"], ["--k-gold-back", "#f0b24a"]]) {
     const c = col(BASE, name), w = parseColor(hex);
     assert.ok(near(c, w.r, w.g, w.b, 1), `${name} ${JSON.stringify(c)} vs ${hex}`);

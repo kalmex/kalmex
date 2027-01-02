@@ -21,7 +21,7 @@ import time
 import logging
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
 from services.ai import model_lists, router as ai_router
@@ -168,12 +168,12 @@ class LocalSwitchIn(BaseModel):
 
 
 def _check_view(workspace: str, setup) -> dict:
-    """The check as the Local model block shows it: the run in progress (n of 30), the stored result of this exact model
-    and Kalmex's minimum as data (the 30 cases are advice, never a lock). Plain data; the screen words it."""
+    """The check as the Local model block shows it: the run in progress (n of 30), the stored result of this exact model and
+    today's cases, and whether Kalmex measured this model above its bar (advice, never a lock). Plain data; the screen words it."""
     from services.ai import local_check, local_models
     person = local_models.requesting_person()
     out = {'total': len(local_check.data()['cases']), 'version': local_check.cases_version(), 'state': 'idle', 'n': 0,
-           'reason': None, 'left_seconds': None, 'result': None, 'tested': local_models.tested_view(setup.model if setup else '')}
+           'reason': None, 'left_seconds': None, 'result': None, 'tested': {'reached': local_models.reaches_bar(setup.model if setup else '')}}
     if setup is None or not setup.model or not person:
         return out
     run = local_check.last(workspace, person)
@@ -183,7 +183,7 @@ def _check_view(workspace: str, setup) -> dict:
     elif run is None and setup.check_run and setup.check_run.get('model') == setup.model:
         out.update(state='interrupted', id=setup.check_run.get('started'))          # Kalmex was restarted while the check ran: nothing of it is left
     got = setup.passed
-    if got and got.get('model') == setup.model:
+    if got and got.get('model') == setup.model and got.get('version') == local_check.cases_version():       # other cases say nothing about these
         out['result'] = {'date': got.get('date'), 'version': got.get('version'), 'passed': bool(got.get('passed')),
                          'summary': got.get('summary'),
                          'cases': [{k: c.get(k) for k in ('id', 'group', 'expected', 'got', 'valid', 'labelled', 'why')}
@@ -306,7 +306,7 @@ async def local_test(body: LocalTestIn | None = None, workspace: str = Depends(c
         if not seen.reachable or not seen.lists(setup.model):
             raise Refused(409, 'local_failed', 'The model on this computer did not answer.')
         ready = local_models.Ready(setup, seen, str(workspace), str(person))
-        # A model that thinks sometimes thinks until its limit and brings no word (1 of 6, qwen3.5:9b, 26 Dec 2026; the other five were
+        # A model that thinks sometimes thinks until its limit and brings no word (1 of 6, qwen3.5:9b; the other five were
         # right). That says nothing about what it can do, so it is asked once more
         for _ in range(2):
             result = await local_models.test(setup.address, setup.model, workspace_id=workspace, probe=local_guide.probe_text())
@@ -404,7 +404,7 @@ async def local_save(body: LocalIn, workspace: str = Depends(current_user), who:
 
 def _on_when_alone(workspace: str, person: str | None) -> None:
     """An own model picked where no company's key is held answers at once: nothing else could. It stayed off, so whoever chose it in the first
-    setup was told at their first message that Kalmex has no AI key (a stranger's walk through a fresh installation, 27 Dec 2026)."""
+    setup was told at their first message that Kalmex has no AI key."""
     from routers.models import picks_follow_the_switch
     from services.ai import local_models
     try:
@@ -414,19 +414,3 @@ def _on_when_alone(workspace: str, person: str | None) -> None:
         picks_follow_the_switch(workspace, person or local_models.requesting_person(), True)
     except (ai_router.KeysUnread, local_models.Refused):
         logger.info('an own model was saved and not switched on')
-
-
-@router.get('/requests')
-async def requests(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=100_000),
-                   workspace: str = Depends(current_user)):
-    """Existing clients get the same caller-filtered charges as Usage, never a second log."""
-    from services.registry.reads import costs_charges
-    from services.supabase_client import get_supabase
-    from services.usage.ledger import caller_sees_figures
-
-    rows, more = await asyncio.to_thread(costs_charges, get_supabase(), workspace, 'rows',
-                                         offset=offset, limit=limit)
-    columns = ('id', 'feature', 'model', 'status', 'cost_usd', 'basis', 'estimate_usd')
-    items = [{**{k: row.get(k) for k in columns}, 'created_at': row['reserved_at']} for row in rows]
-    return {'items': items, 'next_offset': offset + limit if more else None,
-            'cost_currency': PROVIDER_CURRENCY, 'scope': 'business' if caller_sees_figures() else 'member'}

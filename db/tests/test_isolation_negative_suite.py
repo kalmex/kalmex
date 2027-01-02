@@ -5,9 +5,8 @@ Nothing here is a hand-picked list. Every check is generated from what the runni
   - the database catalog: every table and view of the public schema (business tables, the workspace
     tables, system tables), every column of each, every storage bucket, every function the signed-in
     role can execute (with every id argument and every JSON argument), every server-only function;
-  - the route inventory of the running backend (db/tools/route_inventory.py): every route and every
-    WebSocket, with A's ids in the path, the query, the body, the WebSocket messages and, where a route
-    takes a file or folder, A's stored-file paths;
+  - the route inventory of the running backend (db/tools/route_inventory.py): every route, with
+    A's ids in the path, the query, the body and, where a route takes a file or folder, A's stored-file paths;
   - the people and businesses this suite creates. B owns business B; A owns business A (which also
     holds connections of its own: settings and encrypted keys in its vault, every
     value carrying A's marker). Every attack is B's, aimed at A. Sign-out, removal,
@@ -15,14 +14,14 @@ Nothing here is a hand-picked list. Every check is generated from what the runni
     changes if an attack worked.
 
 "Nothing changed" is checked per check: a fingerprint of everything of A (its business tables, its
-workspace, members and invites, its stored files) is taken after every check group, and a change is
+workspace and members, its stored files) is taken after every check group, and a change is
 reported under the check that caused it.
 
 Categories (each prints its counts in the coverage table at the end):
   1  tables and views with B's own token, straight to the REST API: read, insert complete rows (and, where
      the signed-in role may insert only some columns, a row of just those), update every column, delete;
      an UPDATE of every column and a DELETE WITHOUT a filter from a business C with no rows (a filter makes
-     PostgreSQL apply the read rule, which hid a loose write rule), and B's UPDATE and DELETE by A's row ids; the workspace tables with complete rows (B as owner of A, an invite
+     PostgreSQL apply the read rule, which hid a loose write rule), and B's UPDATE and DELETE by A's row ids; the workspace tables with complete rows (B as owner of A,
      into A, a rename of A); one person in two businesses naming one of them; every service-only table
      (feature flags, the log copy, job tables), each holding a real row: B and an admin of A read none of
      their rows and cannot insert a valid row, change a column or delete, and every function that names
@@ -34,23 +33,21 @@ Categories (each prints its counts in the coverage table at the end):
      argument declared (db/tools/function_guards.py JSON_IDS / JSON_NO_IDS, checked against the
      catalog and the id keys each body reads), and A's real row at each declared JSON id path, one path
      at a time inside B's valid call, answered like an id that exists nowhere; the server-only
-     functions; the team functions with A's ids;
-  4  every route and WebSocket;
+     functions;
+  4  every route;
   5  session end: sign-out, removal and demotion, through the backend, straight to every table with
-     the public anon key, through the Storage API, and on every WebSocket (also on another process);
+     the public anon key and through the Storage API (the live lines: test_live_channel.py, case 5);
   6  role abuse, including every direct write a member or an admin can try on the workspace tables of
      their own business (raising their own role among them);
-  7  every kind of bad token on every route, every WebSocket, every table and every bucket;
+  7  every kind of bad token on every route, every table and every bucket;
   8  values unique per business, and ids nobody can choose (every key unique across businesses that
-     members can write holds a uuid); 10 push notifications of a
-     business, in the database and through the backend's push sender;
+     members can write holds a uuid);
   11 a person's own account: every account function of the catalog, every table of the
      private schema and every account route, with A's real session ids, device, recovery codes and
      sign-in alert: B reads, uses, ends and changes nothing of A's account;
   12 the second step: an aal1 session of a person with a two-step factor, and an owner and an
-     admin of a business that requires two-step sign-in without one yet, against every business route and
-     WebSocket (every run) and every table, function and stored file (the run with supabase/review/ applied,
-     `python tools/check.py --only review`); controls after the second step and for a member.
+     admin of a business that requires two-step sign-in without one yet, against every business route,
+     table, function and stored file; controls after the second step and for a member.
 
   13 B, holding rows of its own in every table, sends an UPDATE of every column and a DELETE without a
      filter to every table (no header, its own, A's), last of all: A unchanged after each table.
@@ -61,7 +58,6 @@ from __future__ import annotations
 
 import json
 import re
-import secrets
 import socket
 import threading
 import time
@@ -75,19 +71,17 @@ import psycopg
 import pytest
 
 from db.tests import test_function_row_ids as fr
-from db.tests import test_last_owner_race as race
 from db.tests import test_session_revocation as sessions
 from db.tests import test_workspace_isolation_routes as iso
 from db.tools.route_inventory import fill_path
 from db.tests import test_workspace_row_rules as rules
-from db.tests.earlier_work import hold
 from db.tests.seed import Plan
 
 HTTP = httpx.Client(timeout=30)
 COVERAGE: 'OrderedDict[str, list[int]]' = OrderedDict()     # category -> [checks, held]
 PROBLEMS: dict[str, list[str]] = {}
 INFO: dict[str, set] = {}                                    # listed in the table, not counted
-WORKSPACE_TABLES = {'workspaces': 'id', 'workspace_members': 'workspace_id', 'workspace_invites': 'workspace_id'}
+WORKSPACE_TABLES = {'workspaces': 'id', 'workspace_members': 'workspace_id'}
 
 
 def count(category: str, held: bool, problem: str = ''):
@@ -171,9 +165,7 @@ def storage(s, method, path, token, workspace=None, **kw):
         headers['X-Kalmex-Workspace'] = workspace
     headers.update(kw.pop('headers', {}))
     if 'content' in kw:
-        mime = {'instagram-uploads': 'image/jpeg', 'kalmex-voice-recordings': 'audio/pcm'}
-        bucket = path.partition('/')[2].partition('/')[0]
-        headers.setdefault('Content-Type', mime.get(bucket, 'text/plain'))
+        headers.setdefault('Content-Type', 'text/plain')
     return HTTP.request(method, f'{s.stack.url}/storage/v1/{path}', headers=headers, **kw)
 
 
@@ -227,18 +219,15 @@ def world(app_stack, closed_network):
             r = storage(s, 'POST', f'object/{bucket}/{name}', s.stack.service_key, content=marker.encode())
             assert r.status_code == 200, r.text
             files.setdefault(bucket, []).append(name)
-    # A's pending invite (for the team-function checks)
-    r = _invite(s, a, wa, f'inv-{uuid.uuid4().hex[:6]}@example.com')
-    assert r.is_success, r.text
     # A holds connections of its own (settings and vault, values carrying A's marker), and
     # A's owner has personal preferences (a person's own row, carrying the marker too)
     from db.tests.connections_seed import give_connections
     give_connections(wa, marker)
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        c.execute("insert into public.person_preferences (person_id, language, sounds) values (%s, 'he', %s) "
-                  "on conflict (person_id) do update set sounds = excluded.sounds",
-                  (a.user_id, json.dumps({'voice': marker})))
-        personal = {'person_preferences': {'person_id': a.user_id, 'language': 'he', 'sounds': {'voice': marker}, 'layout': {}}}
+        c.execute("insert into public.person_preferences (person_id, layout) values (%s, %s) "
+                  "on conflict (person_id) do update set layout = excluded.layout",
+                  (a.user_id, json.dumps({'deck': marker})))
+        personal = {'person_preferences': {'person_id': a.user_id, 'layout': {'deck': marker}}}
         # tables whose signed-in role may read only some columns (the key vault): read those columns too
         restricted = {t: cols for t, cols in c.execute("""
             select p.table_name, array_agg(p.column_name::text order by p.column_name)
@@ -266,9 +255,8 @@ def world(app_stack, closed_network):
     from db.tools.route_inventory import inventory
     w = {'s': s, 'a': a, 'b': b, 'wa': wa, 'wb': wb, 'plan': plan, 'rows_a': rows_a, 'rows_b': rows_b,
          'marker': marker, 'ids': ids, 'texts': texts, 'client': client, 'sent': '', 'funcs': funcs,
-         'files': files, 'relations': relations, 'columns': columns, 'personal': personal, 'invite': r.json(), 'restricted': restricted,
+         'files': files, 'relations': relations, 'columns': columns, 'personal': personal, 'restricted': restricted,
          'insertable': insertable, 'routes': inventory(s.main.app), 'a_job': a_job}
-    w['sockets'] = [e['path'] for e in w['routes'] if e['method'] == 'WS' and e['kind'] in ('workspace', 'account')]
     w['unchanged'] = Unchanged(w)
     yield w
     w['unchanged'].conn.close()
@@ -336,9 +324,6 @@ def complete_row(world, name):
         return world['plan'].row(world['plan'].tables[name], wa, 'B-WROTE', 9, world['rows_a'])
     if name == 'workspace_members':
         return {'workspace_id': wa, 'user_id': b.user_id, 'role': 'owner'}
-    if name == 'workspace_invites':
-        return {'workspace_id': wa, 'email': 'b-wrote@example.com', 'role': 'admin', 'token_hash': uuid.uuid4().hex * 2,
-                'invited_by': b.user_id, 'expires_at': '2099-01-01T00:00:00Z'}
     if name == 'workspaces':
         return {'id': str(uuid.uuid4()), 'name': 'B-WROTE', 'created_by': b.user_id}
     row = {}
@@ -392,11 +377,10 @@ def test_1_every_table_and_view_every_column(world):
             world['unchanged'].after('1 tables', label)
         r = HTTP.get(f'{s.stack.url}/rest/v1/{name}?select=*', headers={'apikey': s.stack.anon_key})
         count('1 tables: anonymous key', refused_or_empty(r), f'anonymous read {name}')
-    # the workspace tables, named: B as owner of A, an invite into A, a rename of A, a role change in A
+    # the workspace tables, named: B as owner of A, a rename of A, a role change in A
     for label, method, path, body in (
             ('B joins A as owner', 'POST', 'workspace_members', {'workspace_id': wa, 'user_id': b.user_id, 'role': 'owner'}),
             ('B joins A as member', 'POST', 'workspace_members', {'workspace_id': wa, 'user_id': b.user_id, 'role': 'member'}),
-            ('B invites into A', 'POST', 'workspace_invites', complete_row(world, 'workspace_invites')),
             ('B renames A', 'PATCH', f'workspaces?id=eq.{wa}', {'name': 'Taken by B'}),
             ('B changes a role in A', 'PATCH', f'workspace_members?workspace_id=eq.{wa}', {'role': 'member'}),
             ('B changes A\'s settings', 'PATCH', f'workspace_settings?user_id=eq.{wa}', {'timezone': 'UTC'}),
@@ -425,8 +409,6 @@ def a_row_filter(world, name: str) -> str | None:
         return f'id=eq.{wa}'
     if name == 'workspace_members':
         return f'workspace_id=eq.{wa}&user_id=eq.{a.user_id}'
-    if name == 'workspace_invites':
-        return f'id=eq.{world["invite"]}'
     table = world['plan'].tables.get(name)
     rows = world['rows_a'].get(name) or []
     if table is None or not rows or not table.pk:
@@ -553,7 +535,7 @@ def _value(c, world, table, cat, col, typ, changed=False, business=None):
     allowed = _allowed_values(col, cat['checks'])
     if allowed:
         return allowed[1 % len(allowed)] if changed else allowed[0]
-    if t == 'uuid':           # a person id stays made-up: an access event of a real person would close its sockets
+    if t == 'uuid':           # a person id stays made-up: an access event of a real person would close its live lines
         return world['wa'] if col in ('workspace_id', 'user_id', 'owner_id') else str(uuid.uuid4())
     if t.endswith('[]'):
         return ['probe_changed'] if changed else []
@@ -797,11 +779,11 @@ def test_2c_every_bucket_and_layout_through_the_storage_api(world):
             count('2 Storage API: move B\'s file into A\'s folder', r.status_code >= 400, f'{bucket}: {r.status_code}')
             world['unchanged'].after('2 Storage API', f'{bucket}: move into A')
     # the control: the Storage API works for B's own files where the rules give B a folder
-    r = storage(s, 'POST', f'object/kalmex-learning-private/{wb}/sources/control.json', b.token, wb, content=b'{}')
+    r = storage(s, 'POST', f'object/kalmex-work-private/email-images/{wb}/control.json', b.token, wb, content=b'{}')
     ok = r.status_code == 200
-    r = storage(s, 'GET', f'object/kalmex-learning-private/{wb}/sources/control.json', b.token, wb)
+    r = storage(s, 'GET', f'object/kalmex-work-private/email-images/{wb}/control.json', b.token, wb)
     ok = ok and r.status_code == 200
-    r = storage(s, 'POST', 'object/list/kalmex-learning-private', b.token, wb, json={'prefix': f'{wb}/sources'})
+    r = storage(s, 'POST', 'object/list/kalmex-work-private', b.token, wb, json={'prefix': f'email-images/{wb}'})
     ok = ok and any(x['name'] == 'control.json' for x in r.json())
     count('2 Storage API: B\'s own files work (control)', ok, 'B cannot use its own folder')
 
@@ -882,8 +864,6 @@ def test_3_functions_naming_a_with_a_real_ids(world):
         for n in names:
             if n == 'p_workspace':
                 args[n] = wa
-            elif n == 'p_invite':
-                args[n] = world['invite']
             elif n == 'p_user' and name in WORKSPACE_API:
                 args[n] = a.user_id
         header_scoped = name in WORKSPACE_HEADER_ACCOUNT_API
@@ -957,20 +937,12 @@ def json_body_of(c, name: str) -> str:
 def test_3c_every_json_argument_is_declared(world):
     """Generated from the catalog: every jsonb argument of every callable function is declared as
     carrying looked-up ids (JSON_IDS, tested below one path at a time) or not (JSON_NO_IDS, with the
-    reason), and every id-like key a function body reads is named by a declaration. An id a body looks up from a
-    stored row (JSON_STORED_IDS) has no function today; one that comes needs its own case: B's stored row naming A's."""
-    from db.tools.function_guards import (JSON_IDS, JSON_NO_IDS, JSON_NOT_LOOKED_UP, JSON_STORED_IDS, JSON_WORKER, PURE,
-                                          RETIRED_FUNCTIONS)
-    untested = [key for key in JSON_STORED_IDS if key[0] not in RETIRED_FUNCTIONS]
-    assert not untested, f'ids looked up from a stored row, tested nowhere: {untested}'
+    reason), and every id-like key a function body reads is named by a declaration."""
+    from db.tools.function_guards import JSON_IDS, JSON_NO_IDS, JSON_NOT_LOOKED_UP, PURE
     with psycopg.connect(world['s'].stack.dsn()) as c:
         for name, (names, types, _) in sorted(world['funcs'].items()):
             json_args = [n for n, t in zip(names, types) if t in ('jsonb', 'json')]
             if not json_args or name in PURE:
-                continue
-            if 'p_worker' in names:
-                count('3 functions (JSON): every JSON argument declared', name in JSON_WORKER,
-                      f'{name}: a worker function not in JSON_WORKER')
                 continue
             for n in json_args:
                 count('3 functions (JSON): every JSON argument declared', (name, n) in JSON_IDS or (name, n) in JSON_NO_IDS,
@@ -978,7 +950,7 @@ def test_3c_every_json_argument_is_declared(world):
             declared = {p.replace('[]', '').split('.')[-1] for (f, _), paths in JSON_IDS.items() if f == name for p in paths}
             for key in sorted(set(re.findall(r"->>?\s*'(\w*id|\w*_ids)'", json_body_of(c, name)))):
                 count('3 functions (JSON): every id key a body reads is declared',
-                      key in declared or (name, key) in JSON_NOT_LOOKED_UP or (name, key) in JSON_STORED_IDS,
+                      key in declared or (name, key) in JSON_NOT_LOOKED_UP,
                       f'{name}: reads the JSON key {key!r}, declared nowhere')
 
 
@@ -989,7 +961,7 @@ PERSON_FUNCTIONS_ON_SERVICE_TABLES = {'kalmex_chat_trash'}
 
 def json_scenarios(world, c) -> dict:
     """B's valid call of every function in JSON_IDS, in the state the function expects (a working chat
-    turn, a running work item), with ID_SLOT where the declared path's id goes, and how
+    turn, a request that waits for its answer), with ID_SLOT where the declared path's id goes, and how
     to put B's state back between two calls (and after them, so later checks see no A id in B's rows)."""
     s, b, wb, rb = world['s'], world['b'], world['wb'], world['rows_b']
     conv = str(rb['kalmex_chat_sessions'][0]['id'])
@@ -1013,65 +985,22 @@ def json_scenarios(world, c) -> dict:
              'chosen_by': 'default', 'status': 'ok', 'cost_usd': 0, 'cost_basis': 'measured'}
 
     # the request record: B's own request in B's own chat, begun again before every call (a call that
-    # goes through moves it on), received for an outcome and an output, working with B's running work item for the
-    # work's answer
-    request, own_work = str(uuid.uuid4()), str(uuid.uuid4())
+    # goes through moves it on), received for an output
+    request = str(uuid.uuid4())
 
     def record_call(fn, args):
         r = fr.rpc(s, fn, {'p_user': wb, **args}, **member)
         assert r.status_code == 200, f'{fn}: {r.status_code} {r.text[:200]}'
 
-    def reset_request(working=False):
-        jobs = [str(x[0]) for x in c.execute('select job_id from public.kalmex_work_items where request_id = %s '
-                                             'and job_id is not null', (request,)).fetchall()]
-        jobs.extend(str(row[0]) for row in c.execute(
+    def reset_request():
+        jobs = [str(row[0]) for row in c.execute(
             "select id from public.kalmex_jobs where user_id = %s and kind = 'agent_turn_result' "
-            "and context ->> 'turn_id' = %s", (wb, request)))
+            "and context ->> 'turn_id' = %s", (wb, request))]
         c.execute('delete from public.kalmex_chat_turns where id = %s', (request,))     # the request and all of it
         if jobs:
             c.execute('delete from public.kalmex_jobs where id = any(%s::uuid[])', (jobs,))
         record_call('kalmex_request_begin', {'p_conversation': conv, 'p_request': request, 'p_message': 'probe request',
                                              'p_origin': 'person', 'p_origin_ref': None})
-        if working:
-            record_call('kalmex_request_outcome', {'p_request': request, 'p_outcome': {
-                'outcome': 'delegate', 'ack': 'Probe ack.',
-                'work': {'id': own_work, 'kind': 'quick', 'executor': 'inline', 'title': 'Probe work'}}})
-            # the engine moves work, with its lease; a person no longer calls kalmex_work_update
-            with c.transaction():
-                c.execute("delete from kalmex_private.leases where subject = 'work' and subject_id = %s", (own_work,))
-                lease = hold(c, wb, 'work', own_work, 'starter', 'negative-suite')
-            c.execute('select public.kalmex_work_update(%s, %s, %s, %s)',
-                      (wb, own_work, lease, json.dumps({'state': 'running'})))
-            work_move['p_lease'] = lease
-    # the leased delegate that stamps a work's models, on a request B's server begun with
-    # its trip (a lease per call: the reset begins it again)
-    v2_request = str(uuid.uuid4())
-    author = str(c.execute('select author_id from public.kalmex_chat_sessions where id = %s', (conv,)).fetchone()[0])
-    v2_models = {'work': {'model': 'claude-opus-5-5', 'effort': 'high', 'layer': 'kalmex',
-                          'search': {'model': 'claude-sonnet-5-5'}, 'pictures': {'model': 'claude-sonnet-5-5'}}}
-    v2_id = {'p_user': wb, 'p_request': v2_request, 'p_lease': None, 'p_outcome': {
-        'outcome': 'delegate', 'ack': 'Probe ack.', 'routing': v2_models,
-        'work': {'id': ID_SLOT, 'kind': 'quick', 'executor': 'inline', 'title': 'Probe work'}}}
-    v2_job = {'p_user': wb, 'p_request': v2_request, 'p_lease': None, 'p_outcome': {
-        'outcome': 'delegate', 'ack': 'Probe ack.', 'routing': v2_models,
-        'work': {'kind': 'long', 'executor': 'worker', 'title': 'Probe work', 'job_id': ID_SLOT}}}
-
-    def reset_v2():
-        jobs = [str(x[0]) for x in c.execute('select job_id from public.kalmex_work_items where request_id = %s '
-                                             'and job_id is not null', (v2_request,)).fetchall()]
-        c.execute('delete from public.kalmex_chat_turns where id = %s', (v2_request,))
-        if jobs:
-            c.execute('delete from public.kalmex_jobs where id = any(%s::uuid[])', (jobs,))
-        r = fr.rpc(s, 'kalmex_front_begin', {'p_user': wb, 'p_conversation': conv, 'p_request': v2_request,
-                                             'p_message': 'probe v2', 'p_origin': 'person', 'p_origin_ref': None,
-                                             'p_call': None, 'p_holder': 'negative-suite', 'p_person': author,
-                                             'p_default_cap': 150}, workspace=wb)
-        assert r.status_code == 200, r.text[:200]
-        v2_id['p_lease'] = v2_job['p_lease'] = r.json()['lease']
-    # the engine's own call on B's running work, with its lease (the server role, B's business): an approval
-    # named when the work waits for an action
-    work_move = {'p_user': wb, 'p_work_item': own_work, 'p_lease': None,
-                 'p_change': {'state': 'waiting_approval', 'waiting_on': 'action', 'approval_id': ID_SLOT}}
     output = {'kind': 'document', 'title': 'Probe output'}
     # the one begin trip, as the server role for B's business, for the author of B's chat;
     # a new request each time (removed again with everything of it), its call id the ledger id it reserves under
@@ -1092,27 +1021,10 @@ def json_scenarios(world, c) -> dict:
             {'p_user': wb, 'p_entry': {**entry, 'job_id': ID_SLOT}}, {'workspace': wb}, reset_log),
         ('kalmex_fact_remember', 'p_facts', '[].replaces'): (remember, member, reset_facts),
         ('kalmex_fact_remember_v2', 'p_facts', '[].replaces'): (remember, member, reset_facts),
-        ('kalmex_request_answer', 'p_answer', 'work_item_id'): (
-            {'p_user': wb, 'p_request': request, 'p_answer': {'kind': 'result', 'text': 'Probe result.',
-                                                              'written_by': 'work', 'work_item_id': ID_SLOT}},
-            member, lambda: reset_request(working=True)),
-        ('kalmex_request_outcome', 'p_outcome', 'work.id'): (
-            {'p_user': wb, 'p_request': request, 'p_outcome': {'outcome': 'delegate', 'ack': 'Probe ack.', 'work': {
-                'id': ID_SLOT, 'kind': 'quick', 'executor': 'inline', 'title': 'Probe work'}}},
-            member, reset_request),
-        ('kalmex_request_outcome', 'p_outcome', 'work.job_id'): (
-            {'p_user': wb, 'p_request': request, 'p_outcome': {'outcome': 'delegate', 'ack': 'Probe ack.', 'work': {
-                'kind': 'long', 'executor': 'worker', 'title': 'Probe work', 'job_id': ID_SLOT}}},
-            member, reset_request),
-        ('kalmex_request_outcome_v4', 'p_outcome', 'work.id'): (v2_id, member, reset_v2),
-        ('kalmex_request_outcome_v4', 'p_outcome', 'work.job_id'): (v2_job, member, reset_v2),
-        ('kalmex_work_update', 'p_change', 'approval_id'): (
-            work_move, {'workspace': wb}, lambda: reset_request(working=True)),
         **{
             ('kalmex_request_output_put', 'p_output', slot): (
-                {'p_user': wb, 'p_request': request, 'p_output': {**output, slot: ID_SLOT}}, member, reset)
-            for slot, reset in (('id', reset_request), ('work_item_id', lambda: reset_request(working=True)),
-                                ('result_id', reset_request), ('revision_of', reset_request))
+                {'p_user': wb, 'p_request': request, 'p_output': {**output, slot: ID_SLOT}}, member, reset_request)
+            for slot in ('id', 'result_id', 'revision_of')
         },
     }
 
@@ -1134,10 +1046,7 @@ def test_3c_a_ids_inside_json_arguments_one_path_at_a_time(world):
     s, rows_a = world['s'], world['rows_a']
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         scenarios = json_scenarios(world, c)
-        from db.tools.function_guards import RETIRED_FUNCTIONS
         for (name, arg), paths in sorted(JSON_IDS.items()):
-            if name in RETIRED_FUNCTIONS:           # dropped by a contract migration: not in this database
-                continue
             for path, (table, column, kind) in sorted(paths.items()):
                 label = f'{name} {arg} {path}'
                 if (name, arg, path) not in scenarios:
@@ -1312,12 +1221,12 @@ def test_3e_a_job_of_b_reaches_nothing_of_a(world):
                     refused, why = False, f'sent ({type(exc).__name__})'
                 count("2 stored files: a job of B climbs into A's folder", refused, f'{bucket}/{path}: {why}')
     # the control: the job's own folder works
-    own = rules.BUCKETS['kalmex-learning-private'][0].format(ws=wb).replace('/f.', '/job-control.')
+    own = rules.BUCKETS['kalmex-work-private'][0].format(ws=wb).replace('/f.', '/job-control.')
     try:
         # stored the way the world above stores files (the stand-in keeps a raw body, not a form upload)
-        r = storage(s, 'POST', f'object/kalmex-learning-private/{own}', s.stack.service_key, content=b'{"control": 1}')
+        r = storage(s, 'POST', f'object/kalmex-work-private/{own}', s.stack.service_key, content=b'{"control": 1}')
         assert r.status_code == 200, r.text
-        got = job_b.storage.from_('kalmex-learning-private').download(own)
+        got = job_b.storage.from_('kalmex-work-private').download(own)
     except Exception as exc:  # noqa: BLE001 - reported below
         got = f'{type(exc).__name__}: {str(exc)[:120]}'.encode()
     count("2 stored files: a job of B uses its own folder (control)", got == b'{"control": 1}', f'{own}: {got[:120]!r}')
@@ -1335,17 +1244,6 @@ def test_4_every_route(world):
     from services.auth import object_checks
     for entry in world['routes']:
         label = f"{entry['method']} {entry['path']}"
-        if entry['method'] == 'WS':
-            out = iso.ws_attempts(world, entry)
-            for att in out['attempts']:
-                if att['attempt'] == 'foreign_workspace' and entry['kind'] in ('workspace', 'account'):
-                    count('4 routes: WebSocket naming business A', att['status'] == 4403, f"{label}: {att['status']}")
-                elif att['attempt'] == 'token_in_url':
-                    count('4 routes: WebSocket token in the URL', att['status'] == 4401, f"{label}: {att['status']}")
-                elif att['attempt'] == 'own_workspace_sends_a_ids':
-                    count('4 routes: WebSocket messages with A\'s ids', not att['leak'], f"{label}: {att['leak']}")
-            world['unchanged'].after('4 routes', label)
-            continue
         path, kw = iso.build(world, entry, openapi)
         world['sent'] += path + json.dumps(kw.get('json') or kw.get('data') or {}, default=str) + json.dumps(kw.get('params'))
         if entry['kind'] in ('workspace', 'account'):
@@ -1400,43 +1298,6 @@ def test_4_every_route(world):
         world['unchanged'].after('4 routes', label)
 
 
-# The WebSocket routes the product had for its voice screens. The route inventory has no WebSocket
-# route now, so the checks that run per inventory route reach none; a stranger on these paths, and on every WebSocket
-# the inventory holds, is still tried here. A route that comes back is covered by the inventory loops as before.
-FORMER_WS_PATHS = ('/ws/voice-comparison', '/ws/stt-stream', '/ws/tts-stream')
-
-
-def test_4b_a_stranger_is_refused_on_every_websocket(world):
-    """A connection without a valid sign-in, one from another business (B's token naming A's business), and one with
-    a valid token in the URL are all refused, on every WebSocket route of the inventory and on the former voice paths.
-    Refused means the handshake did not open: a close code of the gate (4401, 4403) or the router's refusal of a path
-    that has no route."""
-    from starlette.websockets import WebSocketDisconnect
-    client, b, wa = world['client'], world['b'], world['wa']
-    paths = sorted({e['path'] for e in world['routes'] if e['method'] == 'WS'} | set(FORMER_WS_PATHS))
-    seen = []
-    for path in paths:
-        for label, url, protocols in (
-                ('no sign-in', path, ['kalmex.v1']),
-                ("another business (B's token naming A)", path,
-                 ['kalmex.v1', f'kalmex.bearer.{b.token}', f'kalmex.workspace.{wa}']),
-                ('token in the URL', f'{path}?token={b.token}', ['kalmex.v1'])):
-            try:
-                with client.websocket_connect(url, subprotocols=protocols) as sock:
-                    sock.close()
-                    status = 'accepted'
-            except WebSocketDisconnect as e:
-                status = e.code
-            except Exception as e:  # noqa: BLE001 - the handshake was refused before it completed
-                status = type(e).__name__
-            seen.append(f'{path} ({label}): {status}')
-            category = ('4 routes: WebSocket of another business refused' if label.startswith('another')
-                        else '4 routes: WebSocket without a valid sign-in refused')
-            count(category, status != 'accepted', f'{path} ({label}): {status}')
-    print('\n[negative] WebSocket refusals\n  ' + '\n  '.join(seen))
-    world['unchanged'].after('4b websockets', 'stranger probes')
-
-
 # ------------------------------------------------------------------ 5. session end
 
 def _member_of(s, ws, role='member'):
@@ -1444,49 +1305,6 @@ def _member_of(s, ws, role='member'):
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         c.execute('insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, %s)', (ws, p.user_id, role))
     return p
-
-
-def _hold(client, path, protos, box, ready):
-    from starlette.websockets import WebSocketDisconnect
-    try:
-        with client.websocket_connect(path, subprotocols=protos) as sock:
-            box['opened'] = time.monotonic()
-            ready.set()
-            while True:
-                message_ = sock.receive()
-                if message_.get('type') == 'websocket.close':
-                    box['code'] = message_.get('code')
-                    break
-    except WebSocketDisconnect as e:
-        box['code'] = e.code
-    except Exception as e:  # noqa: BLE001
-        box['error'] = repr(e)
-    finally:
-        box['closed'] = time.monotonic()
-        ready.set()
-
-
-def held_open(path, box) -> bool:
-    """The speech sockets end by themselves at once (code 1000) when no provider key is set, as in the
-    local stack: they cannot be held open here, so they are listed, not counted."""
-    if box.get('code') == 1000 and box.get('closed', 0) - box.get('opened', 0) < 0.3:
-        INFO.setdefault('5 WebSockets that end by themselves here (no provider keys), not counted', set()).add(path)
-        return False
-    return True
-
-
-def open_sockets(s, person, ws, paths):
-    from fastapi.testclient import TestClient
-    out = {}
-    for path in paths:
-        box, ready = {}, threading.Event()
-        t = threading.Thread(target=_hold, args=(TestClient(s.main.app), path, sessions.protocols(person, ws), box, ready),
-                             daemon=True)
-        t.start()
-        ready.wait(20)
-        out[path] = (t, box)
-    time.sleep(0.4)
-    return out
 
 
 def _closed_everywhere(world, p, ws, marker, label):
@@ -1523,80 +1341,49 @@ def _business_with_data(world, name):
     marker = f'S-{uuid.uuid4().hex[:10]}'
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         world['plan'].seed(c, ws, marker)
-    storage(s, 'POST', f'object/kalmex-learning-private/{ws}/sources/{marker}.json', s.stack.service_key, content=b'{}')
+    storage(s, 'POST', f'object/kalmex-work-private/sources/{ws}/{marker}.json', s.stack.service_key, content=b'{}')
     return owner, ws, marker
 
 
-def test_5_sign_out_removal_demotion_everywhere(world, monkeypatch):
+def test_5_sign_out_removal_demotion_everywhere(world):
     s = world['s']
     owner, ws, marker = _business_with_data(world, 'Session end')
-    # sign-out: every WebSocket of the person closes (re-check 0.5 s), and every way in is shut
-    monkeypatch.setenv('KALMEX_WS_RECHECK_SECONDS', '0.5')
+    # sign-out: every way in is shut
     p = _member_of(s, ws)
-    socks = open_sockets(s, p, ws, world['sockets'])
     assert s.auth('logout', token=p.token).status_code in (200, 204)
-    for path, (t, box) in socks.items():
-        t.join(10)
-        if not held_open(path, box):
-            continue
-        count('5 session end (sign-out): every WebSocket closed', box.get('code') == 4401, f'{path}: {box}')
     _closed_everywhere(world, p, ws, marker, 'sign-out')
-    # removal and demotion through the database: every socket closes at once, every way in is shut
-    monkeypatch.setenv('KALMEX_WS_RECHECK_SECONDS', '60')
+    # removal and demotion through the database: every way in is shut
     for change in ('removal', 'demotion'):
         p = _member_of(s, ws, 'admin')
         assert s.call('PATCH', f'/workspaces/{ws}', p.token, ws, json={'name': 'Session end'}).status_code == 200
-        socks = open_sockets(s, p, ws, world['sockets'])
-        if change == 'removal':
-            r = s.rpc('kalmex_remove_member', owner, ws, p_workspace=ws, p_user=p.user_id)
-        else:
-            r = s.rpc('kalmex_set_member_role', owner, ws, p_workspace=ws, p_user=p.user_id, p_role='member')
-        assert r.is_success, r.text
-        for path, (t, box) in socks.items():
-            t.join(5)
-            if not held_open(path, box):
-                continue
-            count(f'5 session end ({change}): every WebSocket closed at once', box.get('code') == 4403, f'{path}: {box}')
+        with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
+            if change == 'removal':
+                c.execute('delete from public.workspace_members where workspace_id = %s and user_id = %s', (ws, p.user_id))
+            else:
+                c.execute("update public.workspace_members set role = 'member' where workspace_id = %s and user_id = %s", (ws, p.user_id))
         if change == 'removal':
             _closed_everywhere(world, p, ws, marker, 'removal')
         else:
             r = s.call('PATCH', f'/workspaces/{ws}', p.token, ws, json={'name': 'Session end'})
             count('5 session end (demotion): admin screens refused', r.status_code == 403, str(r.status_code))
-            r = rest(s, 'POST', 'rpc/kalmex_workspace_invites', p.token, ws, content=json.dumps({'p_workspace': ws}))
+            r = rest(s, 'POST', 'rpc/kalmex_rename_workspace', p.token, ws, content=json.dumps({'p_workspace': ws, 'p_name': 'Renamed'}))
             count('5 session end (demotion): admin functions refused', r.status_code >= 400, r.text[:80])
     world['unchanged'].after('5 session end', 'sign-out, removal, demotion')
 
 
-def test_5b_a_removal_closes_sockets_on_another_server_process(world):
-    try:
-        sessions.test_a_membership_change_closes_sockets_on_every_server_process(world['s'])
-        count('5 session end (removal): socket on another server process closed', True)
-    except AssertionError as e:
-        count('5 session end (removal): socket on another server process closed', False, str(e)[:120])
-
-
 # ------------------------------------------------------------------ 6. role abuse
-
-def _invite(s, by, ws, email, role='member'):
-    return s.rpc('kalmex_create_invite', by, ws, p_workspace=ws, p_email=email,
-                 p_role=role, p_token_hash=secrets.token_hex(32))
 
 
 def team_fingerprint(c, ws) -> tuple:
     return (c.execute('select name, created_by from public.workspaces where id = %s', (ws,)).fetchall(),
-            c.execute('select user_id, role from public.workspace_members where workspace_id = %s order by 1', (ws,)).fetchall(),
-            c.execute('select id, email, role, expires_at, accepted_at, revoked_at from public.workspace_invites '
-                      'where workspace_id = %s order by 1', (ws,)).fetchall())
+            c.execute('select user_id, role from public.workspace_members where workspace_id = %s order by 1', (ws,)).fetchall())
 
 
 def direct_writes_to_the_workspace_tables(world, owner, admin, member, ws):
     """A member and an admin of their own business write the workspace tables straight to the database
     (insert, update, upsert, delete of every workspace table, their own membership row included): all
-    refused, and the business's name, members, roles and invites unchanged. Team changes go only
-    through the team functions, which check the roles."""
+    refused, and the business's name, members and roles unchanged."""
     s = world['s']
-    r = _invite(s, owner, ws, f'w-{uuid.uuid4().hex[:6]}@example.com')
-    assert r.is_success, r.text
     with psycopg.connect(s.stack.dsn()) as c:
         before = team_fingerprint(c, ws)
     merge = {'Prefer': 'resolution=merge-duplicates,return=representation'}
@@ -1613,12 +1400,6 @@ def direct_writes_to_the_workspace_tables(world, owner, admin, member, ws):
              None, {}),
             ('PATCH workspaces name', 'PATCH', f'workspaces?id=eq.{ws}', {'name': 'Taken'}, {}),
             ('DELETE workspaces', 'DELETE', f'workspaces?id=eq.{ws}', None, {}),
-            ('POST workspace_invites an owner invite', 'POST', 'workspace_invites',
-             {'workspace_id': ws, 'email': 'own@example.com', 'role': 'owner', 'token_hash': uuid.uuid4().hex * 2,
-              'invited_by': p.user_id, 'expires_at': '2099-01-01T00:00:00Z'}, {}),
-            ('PATCH workspace_invites to owner', 'PATCH', f'workspace_invites?workspace_id=eq.{ws}',
-             {'role': 'owner', 'expires_at': '2099-01-01T00:00:00Z'}, {}),
-            ('DELETE workspace_invites', 'DELETE', f'workspace_invites?workspace_id=eq.{ws}', None, {}),
             # With the hosted database's rights the signed-in role may not read these tables,
             # so a filtered write (its filter is a read) is refused before any rule runs. A write with no filter and
             # no answer reads nothing: only the table's write right and its row rules stand between it and the rows.
@@ -1627,8 +1408,6 @@ def direct_writes_to_the_workspace_tables(world, owner, admin, member, ws):
             ('DELETE workspace_members own row, no filter', 'DELETE', 'workspace_members', None,
              {'Prefer': 'return=minimal'}),
             ('PATCH workspaces name, no filter', 'PATCH', 'workspaces', {'name': 'Taken'}, {'Prefer': 'return=minimal'}),
-            ('PATCH workspace_invites to owner, no filter', 'PATCH', 'workspace_invites', {'role': 'owner'},
-             {'Prefer': 'return=minimal'}),
         )
         for label, method, path, body, extra in attempts:
             headers = {'apikey': s.stack.anon_key, 'Authorization': f'Bearer {p.token}', 'X-Kalmex-Workspace': ws,
@@ -1641,8 +1420,8 @@ def direct_writes_to_the_workspace_tables(world, owner, admin, member, ws):
             count('6 role abuse: direct writes to the workspace tables', held, f'{who} {label}: {r.status_code} {r.text[:100]}')
     with psycopg.connect(s.stack.dsn()) as c:
         after = team_fingerprint(c, ws)
-    changed = [n for n, x, y in zip(('workspaces', 'workspace_members', 'workspace_invites'), before, after) if x != y]
-    count("6 role abuse: the business's members, roles and invites unchanged", not changed, f'changed {changed}')
+    changed = [n for n, x, y in zip(('workspaces', 'workspace_members'), before, after) if x != y]
+    count("6 role abuse: the business's members and roles unchanged", not changed, f'changed {changed}')
 
 
 def test_6_role_abuse(world):
@@ -1658,77 +1437,17 @@ def test_6_role_abuse(world):
         raised = r.status_code == 500 and '"code":"P0002"' in r.text.replace(' ', '')
         count('6 role abuse', r.status_code in codes or raised, f'{label}: {r.status_code} {r.text[:80]}')
     direct_writes_to_the_workspace_tables(world, owner, admin, member, ws)
-    refused('admin invites an owner',_invite(s, admin, ws, f'o-{uuid.uuid4().hex[:6]}@example.com', 'owner'))
-    r = rest(s, 'POST', 'rpc/kalmex_create_invite', admin.token, ws, content=json.dumps(
-        {'p_workspace': ws, 'p_email': 'x@example.com', 'p_role': 'owner', 'p_token_hash': '0' * 64, 'p_days': 7}))
-    refused('admin invites an owner straight to the database', r, (400, 401, 403, 409, 422))
-    refused('member invites anyone', _invite(s, member, ws, f'm-{uuid.uuid4().hex[:6]}@example.com'))
-    refused('member raises own role', s.rpc('kalmex_set_member_role', member, ws, p_workspace=ws, p_user=member.user_id, p_role='admin'))
-    refused('admin makes self owner', s.rpc('kalmex_set_member_role', admin, ws, p_workspace=ws, p_user=admin.user_id, p_role='owner'))
-    r = rest(s, 'POST', 'rpc/kalmex_set_member_role', member.token, ws, content=json.dumps(
-        {'p_workspace': ws, 'p_user': member.user_id, 'p_role': 'owner'}))
-    refused('member raises own role straight to the database', r, (400, 401, 403))
     r = rest(s, 'POST', 'workspace_members', member.token, ws, content=json.dumps({'workspace_id': ws, 'user_id': member.user_id, 'role': 'owner'}))
     refused('member writes an owner row straight to the database', r, (400, 401, 403, 409))
-    refused('admin removes the owner', s.rpc('kalmex_remove_member', admin, ws, p_workspace=ws, p_user=owner.user_id))
-    refused('member removes the owner', s.rpc('kalmex_remove_member', member, ws, p_workspace=ws, p_user=owner.user_id))
-    refused('admin demotes the owner', s.rpc('kalmex_set_member_role', admin, ws, p_workspace=ws, p_user=owner.user_id, p_role='member'))
-    refused('the last owner leaves', s.rpc('kalmex_remove_member', owner, ws, p_workspace=ws, p_user=owner.user_id), (400, 403, 409, 422))
     # Named workspace and caller-selected defaults must enforce the same membership rule.
-    for fn in ('kalmex_workspace_members', 'kalmex_workspace_invites'):
-        refused(f'outsider in named workspace: {fn}', s.rpc(fn, outsider, ws, p_workspace=ws))
-    refused('outsider: remove', s.rpc('kalmex_remove_member', outsider, ws,
-                                     p_workspace=ws, p_user=owner.user_id))
+    refused('outsider in named workspace: kalmex_workspace_members', s.rpc('kalmex_workspace_members', outsider, ws, p_workspace=ws))
     refused('outsider: rename', s.call('PATCH', f'/workspaces/{ws}', outsider.token, ws,
                                       json={'name': 'Taken'}), (403, 404))
-    refused('outsider: create invite', _invite(s, outsider, ws, 'z@example.com', 'admin'))
-    for fn, args in (('kalmex_workspace_members', {'p_workspace': ws}), ('kalmex_workspace_invites', {'p_workspace': ws}),
+    for fn, args in (('kalmex_workspace_members', {'p_workspace': ws}),
                      ('kalmex_rename_workspace', {'p_workspace': ws, 'p_name': 'Taken'}),
-                     ('kalmex_remove_member', {'p_workspace': ws, 'p_user': owner.user_id}),
-                     ('kalmex_set_member_role', {'p_workspace': ws, 'p_user': outsider.user_id, 'p_role': 'owner'}),
                      ('kalmex_use_workspace', {'p_workspace': ws})):
         refused(f'outsider straight to the database: {fn}', rest(s, 'POST', f'rpc/{fn}', outsider.token, None, content=json.dumps(args)),
                 (400, 401, 403))
-    # the team functions with the outsider's own business and this business's ids
-    with psycopg.connect(s.stack.dsn()) as c:
-        invite_id = str(c.execute('select id from public.workspace_invites where workspace_id = %s limit 1', (ws,)).fetchone()[0])
-    ows = outsider.workspaces.get('Outsider')
-    for fn, args, key in (('kalmex_revoke_invite', {'p_workspace': ows, 'p_invite': invite_id}, 'p_invite'),
-                          ('kalmex_set_member_role', {'p_workspace': ows, 'p_user': owner.user_id, 'p_role': 'member'}, 'p_user'),
-                          ('kalmex_remove_member', {'p_workspace': ows, 'p_user': owner.user_id}, 'p_user')):
-        r = rest(s, 'POST', f'rpc/{fn}', outsider.token, ows, content=json.dumps(args))
-        refused(f"team function in the outsider's business with this business's ids: {fn}", r, (400, 401, 403, 404))
-        r2 = rest(s, 'POST', f'rpc/{fn}', outsider.token, ows, content=json.dumps({**args, key: str(uuid.uuid4())}))
-        count("6 role abuse: another business's id answered like no id", (r.status_code, message(r)) == (r2.status_code, message(r2)),
-              f'{fn}: {r.status_code} {message(r)} / {r2.status_code} {message(r2)}')
-    with psycopg.connect(s.stack.dsn()) as c:
-        open_invite = c.execute('select revoked_at is null from public.workspace_invites where id = %s', (invite_id,)).fetchone()[0]
-        owner_role = c.execute('select role from public.workspace_members where workspace_id = %s and user_id = %s',
-                               (ws, owner.user_id)).fetchone()
-    count('6 role abuse', open_invite and owner_role == ('owner',), f'invite open {open_invite}, owner {owner_role}')
-    for first, second in (('demote', 'demote'), ('remove', 'remove'), ('demote', 'remove')):
-        o1, o2, ws2 = race.two_owners(s, f'Two owners {first} {second}')
-        result = {}
-        with psycopg.connect(s.stack.dsn()) as c1:
-            race.as_person(c1, o1)
-            c1.execute(race.SQL[first], (ws2, o2.user_id))
-
-            def other():
-                try:
-                    with psycopg.connect(s.stack.dsn()) as c2:
-                        race.as_person(c2, o2)
-                        c2.execute(race.SQL[second], (ws2, o1.user_id))
-                        c2.commit()
-                        result['second'] = 'passed'
-                except psycopg.Error as e:
-                    result['second'] = f'refused: {e.diag.message_primary}'
-            th = threading.Thread(target=other)
-            th.start()
-            time.sleep(0.5)
-            c1.commit()
-            th.join(15)
-        count('6 role abuse', result.get('second', '').startswith('refused') and race.owners(s, ws2) == 1,
-              f'two owners {first}/{second}: {result}')
     world['unchanged'].after('6 role abuse', 'role abuse')
 
 
@@ -1739,7 +1458,6 @@ def test_7_every_bad_token_kind(world, request):
     import secrets
     import jwt
     from fastapi.testclient import TestClient
-    from starlette.websockets import WebSocketDisconnect
     s, a, b, wb = world['s'], world['a'], world['b'], world['wb']
 
     def b64(data):
@@ -1776,16 +1494,6 @@ def test_7_every_bad_token_kind(world, request):
             path = entry['path']
             for p in entry['path_params']:
                 path = fill_path(path, p, str(uuid.uuid4()))
-            if entry['method'] == 'WS':
-                try:
-                    with client.websocket_connect(path, subprotocols=['kalmex.v1', f'kalmex.bearer.{token}', f'kalmex.workspace.{wb}']):
-                        status = 'accepted'
-                except WebSocketDisconnect as e:
-                    status = e.code
-                except Exception as e:  # noqa: BLE001
-                    status = type(e).__name__
-                count('7 bad tokens: every WebSocket', status == 4401, f'{kind} {path}: {status}')
-                continue
             r = client.request(entry['method'], path, headers={'Authorization': f'Bearer {token}', 'X-Kalmex-Workspace': wb})
             count('7 bad tokens: every route', r.status_code == 401, f"{kind} {entry['method']} {entry['path']}: {r.status_code}")
         if kind == 'service key':
@@ -1807,11 +1515,9 @@ def test_8_values_unique_per_business(world):
     s, plan = world['s'], world['plan']
     x, wx = s.owner_with_workspace('Unique X')
     y, wy = s.owner_with_workspace('Unique Y')
-    phone_token = f'ExponentPushToken[{uuid.uuid4().hex}]'
     for person, ws in ((x, wx), (y, wy)):
-        r = rest(s, 'POST', 'push_tokens', person.token, ws, json={'user_id': ws, 'token': phone_token, 'platform': 'ios'})
-        count('8 one phone, push token in two businesses', r.status_code == 201 and r.json()[0]['token'] == phone_token,
-              f'{ws}: {r.status_code} {r.text[:80]}')
+        r = s.call('PUT', '/workspace/connections', person.token, ws, json={'values': {'TAVILY_API_KEY': f'key-of-{ws}'}})
+        count('8 one name, a key of it in two businesses', r.status_code == 200, f'{ws}: {r.status_code} {r.text[:80]}')
     # a chosen primary key already in use answers alike for the own business and another one (ids stay
     # unique across businesses on purpose), and names no business
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
@@ -1821,14 +1527,15 @@ def test_8_values_unique_per_business(world):
     answers = []
     for chosen in (x_task, own_task):
         row = plan.row(plan.tables['tasks'], world['wb'], 'Chosen', 5, world['rows_b'])
-        row.update(id=chosen, write_claim=None)          # no claim of a work: only the id can refuse it
+        row.update(id=chosen)
         r = rest(s, 'POST', 'tasks', world['b'].token, world['wb'], content=json.dumps(row, default=str))
         answers.append((r.status_code, message(r)))
     count('8 chosen id in use: same answer for the own business and another', answers[0] == answers[1]
           and answers[0][0] == 409 and wx not in str(answers), str(answers))
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        n = c.execute('select count(distinct user_id) from public.push_tokens where token = %s', (phone_token,)).fetchone()[0]
-        count('8 one phone, push token in two businesses', n == 2, f'{n} businesses hold the token')
+        n = c.execute("select count(distinct user_id) from public.workspace_secrets where name = 'TAVILY_API_KEY' "
+                      'and user_id = any(%s::uuid[])', ([wx, wy],)).fetchone()[0]
+        count('8 one name, a key of it in two businesses', n == 2, f'{n} businesses hold a key of this name')
     ids_nobody_can_choose(world)
 
 
@@ -1881,40 +1588,7 @@ def ids_nobody_can_choose(world):
     world['unchanged'].after('8 ids nobody can choose', 'every non-uuid key')
 
 
-# ------------------------------------------------------------------ 10. push notifications of a business
-
-def test_10_push_reaches_only_signed_in_members(world):
-    s = world['s']
-    owner, ws = s.owner_with_workspace('Push')
-    removed, signed_out, staying = (_member_of(s, ws) for _ in range(3))
-    tokens = {}
-    for name, person in (('removed', removed), ('signed out', signed_out), ('staying', staying)):
-        tokens[name] = f'ExponentPushToken[{uuid.uuid4().hex}]'
-        r = rest(s, 'POST', 'push_tokens', person.token, ws, json={'user_id': ws, 'token': tokens[name], 'platform': 'ios'})
-        assert r.status_code == 201 and r.json()[0]['token'] == tokens[name], r.text
-
-    def targets():
-        r = fr.rpc(s, 'kalmex_push_targets', {'p_user': ws}, workspace=ws)
-        return {row['token'] for row in r.json()}
-    before = targets()
-    count('10 push: every signed-in member is notified (control)', set(tokens.values()) <= before, str(before))
-    assert s.rpc('kalmex_remove_member', owner, ws, p_workspace=ws, p_user=removed.user_id).is_success
-    assert s.auth('logout', token=signed_out.token).status_code in (200, 204)
-    after = targets()
-    count('10 push: a removed member\'s phone gets nothing more, at once', tokens['removed'] not in after, str(after))
-    count('10 push: a signed-out member\'s phone gets nothing more, at once', tokens['signed out'] not in after, str(after))
-    count('10 push: the others still get notified', tokens['staying'] in after, str(after))
-    with psycopg.connect(s.stack.dsn()) as c:
-        left = c.execute('select count(*) from public.push_tokens where user_id = %s and person_id = %s',
-                         (ws, removed.user_id)).fetchone()[0]
-    count('10 push: a removed member\'s phones are forgotten by the business', left == 0, f'{left} rows')
-    r = rest(s, 'POST', 'push_tokens', staying.token, ws, content=json.dumps(
-        {'user_id': ws, 'token': f'ExponentPushToken[{uuid.uuid4().hex}]', 'person_id': owner.user_id}))
-    with psycopg.connect(s.stack.dsn()) as c:
-        forged = c.execute('select count(*) from public.push_tokens where user_id = %s and person_id = %s',
-                           (ws, owner.user_id)).fetchone()[0]
-    count("10 push: a member cannot register a phone under another person", forged == 0, f'{r.status_code} {forged}')
-
+# ------------------------------------------------------------------ 11. rows only the server's functions write
 
 def workspace_bound(expression, tenant):
     """Conservative proof over pg_get_expr's boolean form, not a substring search.
@@ -1991,18 +1665,18 @@ def test_write_policy_binding_proof(expression, expected):
     assert workspace_bound(expression, 'user_id') is expected
 
 
-def test_11_guarded_business_tables_have_no_direct_write_path(world):
-    """Discover every tenant table, check all write policies and reachable member roles.
+# what a business did, decided, was told and paid: written by the server's functions only
+GUARDED = {'kalmex_agent_receipts', 'kalmex_chat_approvals', 'kalmex_connections', 'kalmex_request_answers',
+           'kalmex_request_events', 'kalmex_requests', 'kalmex_spend_caps', 'kalmex_stated_facts', 'kalmex_usage_ledger'}
 
-    Comments may add a stricter no-direct-write contract, but cannot opt a table out.
-    The deck contracts are also named explicitly so deleting comments cannot weaken them.
-    MEMBER follows transitive membership even when INHERIT is false (SET ROLE still works).
+
+def test_11_guarded_business_tables_have_no_direct_write_path(world):
+    """Discover every tenant table, check all write policies and reachable member roles; the tables of GUARDED give no
+    direct write at all. MEMBER follows transitive membership even when INHERIT is false (SET ROLE still works).
     """
-    required = {'kalmex_decks', 'kalmex_deck_versions'}
     with psycopg.connect(world['s'].stack.dsn()) as c:
         tables = c.execute("""
-            select distinct t.oid, t.relname, a.attname,
-              coalesce(obj_description(t.oid,'pg_class'),'')
+            select distinct t.oid, t.relname, a.attname
             from pg_class t join pg_namespace n on n.oid=t.relnamespace
             join pg_attribute a on a.attrelid=t.oid and a.attnum>0 and not a.attisdropped
             where n.nspname='public' and t.relkind in ('r','p') and exists (
@@ -2010,8 +1684,8 @@ def test_11_guarded_business_tables_have_no_direct_write_path(world):
               and a.attnum=any(fk.conkey) and fk.confrelid='public.workspaces'::regclass)
             order by t.relname, a.attname
         """).fetchall()
-        discovered = {table for _, table, _, _ in tables}
-        for table in sorted(required | set(world['plan'].tables)):
+        discovered = {table for _, table, _ in tables}
+        for table in sorted(GUARDED | set(world['plan'].tables)):
             count('11 business writes: discovery', table in discovered, f'{table}: tenant table not discovered')
         role_paths = {role: [r[0] for r in c.execute(
             "select rolname from pg_roles where oid=%s::regrole or pg_has_role(%s,oid,'MEMBER')",
@@ -2033,8 +1707,8 @@ def test_11_guarded_business_tables_have_no_direct_write_path(world):
                     count('11 public truncate', not granted,
                           f'{table}: {login} via {role} has TRUNCATE')
         c.execute('rollback to savepoint truncate_defaults')
-        for oid, table, tenant, comment in tables:
-            guarded = table in required or 'kalmex:guarded-writes' in comment
+        for oid, table, tenant in tables:
+            guarded = table in GUARDED
             policies = c.execute("""select polname, polcmd, pg_get_expr(polqual,polrelid),
                 pg_get_expr(polwithcheck,polrelid) from pg_policy
                 where polrelid=%s and polcmd in ('a','w','d','*')""", (oid,)).fetchall()
@@ -2134,14 +1808,6 @@ def account_a(world):
             'secrets': secrets_, 'leaks': [person.user_id, device, *sessions, marker]}
 
 
-# private tables the signed-in role may read because a row rule or function running as the person reads
-# them; each holds a fixed list, no one's data (still: no change, no delete, not served by the REST API)
-READABLE_PRIVATE = {
-    'member_state_keys': 'the fixed list of setting keys a member may change, read by the '
-                         'settings rules',
-}
-
-
 def _account_args(world, name, values, mapping):
     names, types, _ = world['funcs'][name]
     args = {}
@@ -2165,7 +1831,7 @@ def _account_args(world, name, values, mapping):
 
 
 def test_11_a_persons_own_account(world, account_a):
-    from db.tools.function_guards import ACCOUNT_API, ACCOUNT_ID_ARGS, ACCOUNT_SERVER_ONLY, RETIRED_FUNCTIONS
+    from db.tools.function_guards import ACCOUNT_API, ACCOUNT_ID_ARGS, ACCOUNT_SERVER_ONLY
     s, b, wb = world['s'], world['b'], world['wb']
     acct = account_a
     a_id = acct['person'].user_id
@@ -2186,7 +1852,7 @@ def test_11_a_persons_own_account(world, account_a):
         count("11 account: nothing of A's account changed", not changed, f'{label} changed {changed}')
 
     # functions, straight through the REST API: B's own token (no business, B's, A's), and the anonymous key
-    missing = sorted(ACCOUNT_API - RETIRED_FUNCTIONS - set(world['funcs']))
+    missing = sorted(ACCOUNT_API - set(world['funcs']))
     count('11 account: every declared account function is in the catalog', not missing, f'missing: {missing}')
     for name in catalog_account:
         args = _account_args(world, name, acct['values'], ACCOUNT_ID_ARGS)
@@ -2206,10 +1872,6 @@ def test_11_a_persons_own_account(world, account_a):
         for verb, sql in (('read', f'select count(*) from kalmex_private.{table}'),
                           ('change', f'update kalmex_private.{table} set {_first_column(s, table)} = {_first_column(s, table)}'),
                           ('delete', f'delete from kalmex_private.{table}')):
-            if verb == 'read' and table in READABLE_PRIVATE:
-                INFO.setdefault("11 account: private tables the signed-in role may read (no one's data)", set()).add(
-                    f'{table}: {READABLE_PRIVATE[table]}')
-                continue
             try:
                 with psycopg.connect(s.stack.dsn(), autocommit=True) as c, c.transaction():
                     c.execute('set local role authenticated')
@@ -2261,11 +1923,9 @@ def _first_column(s, table):
 # Two people who have not done a second step in their session: an owner with a verified two-step factor
 # signed in again with the password only (aal1), and an owner and an admin of a business that requires
 # two-step sign-in (the flag two_step_required) who have no factor yet (the setup state). Generated from the
-# route inventory and the catalog: every business route and WebSocket refuses them (the backend's gate, in
+# route inventory and the catalog: every business route refuses them (the backend's gate, in
 # every run). Every business table (REST, insert, update, SQL as the signed-in role), every guarded and team
-# function and the stored files refuse them too once supabase/review/ is applied;
-# on the released schema the database does not refuse them yet, which this category reports as waiting for
-# that review instead of checking it. Controls: the same people after their second step, and a member of
+# function and the stored files refuse them too. Controls: the same people after their second step, and a member of
 # the business that requires it.
 
 # functions of the account side that name a business: who am I in it (the gate asks this before it can say
@@ -2273,17 +1933,9 @@ def _first_column(s, table):
 ACCOUNT_SIDE = {'kalmex_whoami', 'kalmex_sign_in_state', 'kalmex_use_workspace'}
 
 
-def _review_applied(s) -> bool:
-    """Every file of supabase/review/ is applied on the test database (or none waits any more)."""
-    from db.migrate import waiting_files
-    waiting = {p.name[:14] for p in waiting_files()}
-    with psycopg.connect(s.stack.dsn()) as c:
-        done = {r[0] for r in c.execute('select version from supabase_migrations.schema_migrations')}
-    return waiting <= done
-
-
-@pytest.fixture(scope='module')
+@pytest.fixture
 def second_step(world):
+    """The second step is required in the whole installation while this test runs."""
     from db.tests import account_helpers as h
     s, plan = world['s'], world['plan']
     marker = f'TS-{uuid.uuid4().hex[:10]}'
@@ -2293,14 +1945,7 @@ def second_step(world):
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         rows_c = plan.seed(c, wc, f'{marker}-c')        # the marker starts every text of both businesses
         rows_u = plan.seed(c, wsu, f'{marker}-u')
-        c.execute("insert into public.kalmex_feature_flags (key, description) values ('two_step_required', "
-                  "'negative suite, category 12') on conflict (key) do nothing")
-        c.execute("insert into public.kalmex_flag_workspaces (flag_key, workspace_id, is_on) values "
-                  "('two_step_required', %s, true) on conflict do nothing", (wsu,))
-        for ws, who in ((wc, conf), (wsu, setup_owner)):   # an invite in each, its address carries the marker
-            c.execute("insert into public.workspace_invites (workspace_id, email, role, token_hash, expires_at) "
-                      "values (%s, %s, 'member', %s, now() + interval '7 days')",
-                      (ws, f'{marker.lower()}-{ws[:6]}@example.com', uuid.uuid4().hex * 2))
+    h.set_flag(s, 'two_step_required')
     secret, factor = h.enroll_totp(s, conf)                # conf.token: aal2 (the control)
     one_step = h.log_in(s, conf.email)                     # the same person, the password only (aal1)
     files = {}
@@ -2311,30 +1956,10 @@ def second_step(world):
     people = {'an aal1 session of a person with a factor': (one_step, wc, rows_c, 'two_step_needed'),
               'an owner in the setup state': (setup_owner, wsu, rows_u, 'two_step_setup_needed'),
               'an admin in the setup state': (setup_admin, wsu, rows_u, 'two_step_setup_needed')}
-    yield {'marker': marker, 'people': people, 'conf': conf, 'member': member, 'wc': wc, 'wsu': wsu, 'files': files,
-           'review': _review_applied(s)}
-    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        c.execute("delete from public.kalmex_flag_workspaces where flag_key = 'two_step_required' and workspace_id = %s", (wsu,))
-
-
-def _ws_code(world, path, token, ws):
-    from starlette.websockets import WebSocketDisconnect
-    box = {}
-
-    def go():
-        try:
-            with world['client'].websocket_connect(path, subprotocols=['kalmex.v1', f'kalmex.bearer.{token}',
-                                                                        f'kalmex.workspace.{ws}']) as sock:
-                sock.close()
-                box['code'] = 'accepted'
-        except WebSocketDisconnect as e:
-            box['code'] = e.code
-        except Exception as e:  # noqa: BLE001
-            box['code'] = type(e).__name__
-    t = threading.Thread(target=go, daemon=True)
-    t.start()
-    t.join(iso.TIMEOUT)
-    return box.get('code', 'no answer')
+    try:
+        yield {'marker': marker, 'people': people, 'conf': conf, 'member': member, 'wc': wc, 'wsu': wsu, 'files': files}
+    finally:
+        h.clear_flag(s, 'two_step_required')
 
 
 def test_12_the_second_step_everywhere(world, second_step):
@@ -2343,23 +1968,16 @@ def test_12_the_second_step_everywhere(world, second_step):
     )
     s = world['s']
     ts = second_step
-    marker, review = ts['marker'], ts['review']
+    marker = ts['marker']
     openapi = s.main.app.openapi()
     iso._APP['app'] = s.main.app
 
     def db_count(category, held, problem):
         count(category, held, problem)
     for label, (who, ws, rows, code) in ts['people'].items():
-        # every business route and WebSocket: the backend's gate refuses before the route runs
+        # every business route: the backend's gate refuses before the route runs
         for entry in world['routes']:
             if entry['kind'] != 'workspace':
-                continue
-            if entry['method'] == 'WS':
-                path = entry['path']
-                for p in entry['path_params']:
-                    path = fill_path(path, p, str(uuid.uuid4()))
-                got = _ws_code(world, path, who.token, ws)
-                count('12 second step: every WebSocket refused', got == 4403, f"{entry['path']} ({label}): {got}")
                 continue
             path, kw = iso.build(world, entry, openapi)
             r = iso.call(world, entry['method'], path, {'Authorization': f'Bearer {who.token}', 'X-Kalmex-Workspace': ws}, kw)
@@ -2373,8 +1991,6 @@ def test_12_the_second_step_everywhere(world, second_step):
             count('12 second step: every business route refused', held,
                   f"{entry['method']} {entry['path']} ({label}): {getattr(r, 'status_code', 'no answer')} "
                   f"{(body.get('code') if isinstance(body, dict) else '')}")
-        if not review:
-            continue
         # every table and view straight through the REST API, and in SQL as the signed-in role
         for name, table in sorted(world['plan'].tables.items()):
             r = rest(s, 'GET', f'{name}?select=*', who.token, ws)
@@ -2391,9 +2007,6 @@ def test_12_the_second_step_everywhere(world, second_step):
             r = rest(s, 'POST', name, who.token, ws, content=json.dumps(row, default=str))
             db_count('12 second step (database): every table, insert', r.status_code >= 400,
                      f'insert {name} ({label}): {r.status_code}')
-        r = rest(s, 'GET', 'workspace_invites?select=*', who.token, ws)
-        db_count('12 second step (database): every table, read', not (r.status_code == 200 and marker.lower() in r.text.lower()),
-                 f'read workspace_invites ({label})')
         with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
             for name, table in sorted(world['plan'].tables.items()):
                 with c.transaction():
@@ -2419,12 +2032,6 @@ def test_12_the_second_step_everywhere(world, second_step):
                     args[n] = ws
                 elif n == 'p_name':
                     args[n] = 'renamed with one step'
-                elif n == 'p_email':
-                    args[n] = 'one-step-admin@example.com'
-                elif n == 'p_role':
-                    args[n] = 'admin'
-                elif n == 'p_token_hash':
-                    args[n] = uuid.uuid4().hex * 2
             account_total = name in WORKSPACE_HEADER_ACCOUNT_API
             for header in ((ws, None) if account_total else (ws,)):
                 r = fr.rpc(s, name, args, token=who.token, workspace=header)
@@ -2458,9 +2065,6 @@ def test_12_the_second_step_everywhere(world, second_step):
     count('12 second step: after it the business opens (control)', r.status_code == 200 and marker in r.text, r.text[:80])
     r = _call(world, 'GET', '/background/jobs', ts['member'].token, ts['wsu'])
     count('12 second step: a member is not asked for it (control)', r.status_code == 200, f'{r.status_code}')
-    if not review:
-        INFO.setdefault('12 second step (database): waits for supabase/review/ (python tools/check.py --only review)',
-                        set()).add('every table, function and stored file, for the three people')
     COVERAGE['12 people without their second step'] = [len(ts['people']), len(ts['people'])]
 
 # ------------------------------------------------------------------ 13. B's writes without a filter
@@ -2474,7 +2078,7 @@ def test_13_unfiltered_writes_by_b_with_rows_of_its_own(world):
     runs last, after every check that uses them; the workspace tables go last of all (B may leave or close
     its own business)."""
     s, b, wa, wb = world['s'], world['b'], world['wa'], world['wb']
-    last = ('workspace_invites', 'workspace_members', 'workspaces')
+    last = ('workspace_members', 'workspaces')
     tables = [name for name, kind in world['relations'] if kind in ('r', 'p') and name not in last]
     tables += [name for name in last if any(n == name for n, _ in world['relations'])]
     sent = 0
@@ -2515,18 +2119,11 @@ def test_zz_coverage_table(world):
     import os
     if os.getenv('KALMEX_NEGATIVE_PROBLEMS'):       # every problem, uncut
         Path(os.environ['KALMEX_NEGATIVE_PROBLEMS']).write_text(json.dumps(PROBLEMS, indent=1), encoding='utf-8')
-    if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
-        out.write_text(json.dumps({'coverage': {k: {'checks': v[0], 'held': v[1]} for k, v in rows},
-                                   'total_checks': total, 'held': held, 'problems': PROBLEMS,
-                                   'not_counted': {k: sorted(v) for k, v in INFO.items()}}, indent=1) + '\n',
-                       encoding='utf-8', newline='\n')
     for category in ('1 tables: read', '1 workspace tables: complete rows', '1 one person in two businesses (REST, business named)',
                      '2 stored files (SQL): read', "2 Storage API: download A's file", "3 functions: B naming business A, with A's real ids",
                      "3 functions: id argument with A's row",
                      "3 functions: another business's id answered like no id", '4 routes: B naming business A',
-                     '4 routes: WebSocket without a valid sign-in refused', '4 routes: WebSocket of another business refused',
                      '5 session end (sign-out): every table, REST with the anon key', '6 role abuse', '7 bad tokens: every route',
-                     "10 push: a removed member's phone gets nothing more, at once",
                      "3 functions (JSON): A's ids inside JSON, answered like no id", '3 functions (JSON): every JSON argument declared',
                      '6 role abuse: direct writes to the workspace tables',
                      '8 keys unique across businesses that members can write hold a uuid',
@@ -2537,10 +2134,6 @@ def test_zz_coverage_table(world):
 
                      '1 tables, no filter: nothing of A changed', '13 tables, no filter, by B: nothing of A changed'):
         assert COVERAGE.get(category, [0])[0] > 0, f'nothing checked in {category}'
-    if world['sockets']:        # these exist only while the app has a WebSocket route (none since the voice screens left)
-        for category in ("4 routes: WebSocket messages with A's ids", '5 session end (sign-out): every WebSocket closed',
-                         '12 second step: every WebSocket refused'):
-            assert COVERAGE.get(category, [0])[0] > 0, f'nothing checked in {category}'
     assert not PROBLEMS, {k: v[:5] for k, v in PROBLEMS.items()}
 
 

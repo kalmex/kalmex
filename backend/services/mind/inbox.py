@@ -1,7 +1,7 @@
 """What Kalmex itself knows of the inbox: how many are unread, which mail is the last one, and opening the one just shown.
 
 The mailbox gives these as facts. A model that worked them out from a list counted 12 and 4 where Gmail says 11 and 9, wrote until it
-was cut off, and took the last line of its own answer for the last mail (seen in use, 27 Dec 2026). So no model is asked for them.
+was cut off, and took the last line of its own answer for the last mail. So no model is asked for them.
 The mails of an answer stand under it as rows (note `mail.list`), each a link to the mail itself: a model never has to write one.
 """
 from __future__ import annotations
@@ -11,14 +11,15 @@ import re
 from datetime import datetime, timezone
 from difflib import get_close_matches
 
-from services.agent.connectors import ToolFailed, received_local
+from services.agent import kinds
+from services.agent.connectors import ToolFailed
 from services.connectors import gmail
 from services.connectors.base import ConnectorError
 from services.mind import mail, near, openable, words
 
 ROWS = 10
 START = 180                 # characters of the text beside the one mail that was asked for
-# "open the second one", "open the one from Railway", "the newest?": which mail is meant is worked out from the mails that were just shown,
+# "open the second one", "open the one from Harbor Cloud", "the newest?": which mail is meant is worked out from the mails that were just shown,
 # never from a list of sentences. These words say what to do or nothing at all; every other word has to fit a mail, or it is for the AI.
 _NOUNS = {'email', 'emails', 'mail', 'mails', 'message', 'messages', 'inbox'}
 _SEES = {'what', 'whats', 'which', 'whichs', 'show', 'see', 'tell', 'give', 'who', 'whos'}
@@ -82,7 +83,7 @@ _PROPER = {'meny': 'many', 'last': 'last', 'often': 'often'}          # too shor
 
 def _said(message: str) -> str:
     """The message in plain words: no signs at all, and a mistyped word of the inbox as it is meant. "how many unread emails do i have/" went
-    to the model because of its last sign, and the model counted wrong (seen in use, 27 Dec 2026)."""
+    to the model because of its last sign, and the model counted wrong."""
     if len(str(message or '')) > openable.LONGEST:
         return ''                                          # no short question about the inbox: the AI reads it
     text = re.sub(r"[^\w\s-]+", ' ', str(message or '').lower().replace('\u2019', "'").replace("'", '')).replace('_', ' ')
@@ -98,7 +99,7 @@ def asks_list(message: str) -> bool:
 
 async def numbers(ctx) -> dict:
     """Gmail's own numbers of each inbox, beside every look at the mails, whatever was asked: a list holds only a part, and a small model
-    counted it three times and was wrong each time (27 Dec 2026). A look never fails for them."""
+    counted it three times and was wrong each time. A look never fails for them."""
     try:
         return {'whole_inboxes': [{'mailbox': b['mailbox'], 'unread': b['unread'], 'in_all': b['all']} for b in await gmail.unread(ctx)],
                 'how_many': 'whole_inboxes is exact. The messages below are only some of them: never count those.'}
@@ -132,7 +133,7 @@ def _at(time: str) -> datetime:
 
 
 def _now(ctx) -> str:
-    return received_local({'internal_ms': datetime.now(timezone.utc).timestamp() * 1000}, getattr(ctx, 'timezone', None))
+    return gmail.received_local({'internal_ms': datetime.now(timezone.utc).timestamp() * 1000}, getattr(ctx, 'timezone', None))
 
 
 def _listed(notes) -> list:
@@ -164,7 +165,7 @@ def _counted(ctx) -> str | None:
 
 def named(ctx, text: str) -> None:
     """The mails read for this message that its answer names by their subject stand under it as rows, so each has its link, however they were
-    asked for and whichever model wrote (seen in use, 27 Dec 2026: "list them" got a typed list with no links)."""
+    asked for and whichever model wrote ("list them" got a typed list with no links)."""
     if any(n.get('key') in ('mail.list', 'mail.draft') for n in ctx.notes):          # a draft's card shows its mail
         return
     plain = lambda t: ' ' + ' '.join(re.sub(r'[\W_]+', ' ', str(t or '').casefold()).split()) + ' '  # noqa: E731
@@ -175,6 +176,8 @@ def named(ctx, text: str) -> None:
 async def answer(ctx, message: str, look) -> tuple[str, list] | None:
     """The answer to such a message and the reads behind it, or None: anything else is for the AI. `look(args)` is one search_mail,
     recorded as if the AI had asked for it, so the next message knows these mails."""
+    if kinds.off(ctx, 'read'):                                  # the AI says so, when it is told at its look
+        return None
     said, before_ = _said(message), _shown_before(ctx)
     try:
         if counts(said):

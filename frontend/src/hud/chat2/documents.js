@@ -9,7 +9,7 @@ export function shownLater(output, rid, { outputs, order }) {
 export const plain = (text) => String(text || '').replace(/\s+/g, ' ').trim()
 
 /** The answer's words still to draw above its document card. A work's report is saved as its result and is the answer's
- *  own text, with what Kalmex added after it (the truth check's line, a note): the card stands for the report, so only
+ *  own text, with what Kalmex added after it (a note): the card stands for the report, so only
  *  what follows it is drawn, and the report is never drawn twice. An answer that is not the saved text (a work that
  *  made a separate document) keeps all its words. null while the document is read (nothing is drawn and then hidden). */
 export function answerAfterDocument(read, answer) {

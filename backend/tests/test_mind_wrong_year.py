@@ -1,4 +1,4 @@
-"""The AI's slip of the year: "add a task: call Dana tomorrow at 10" came as 2020-12-27 on 26 Dec 2026 (Gemini 3.8 Flash)."""
+"""The AI's slip of the year: "add a task: call Dana tomorrow at 10" came as 2020-12-27 (Gemini 3.8 Flash)."""
 import asyncio
 from datetime import datetime
 from types import SimpleNamespace

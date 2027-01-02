@@ -85,6 +85,7 @@ class Progress:
     finished: bool = False
     request_ref: str = ''
     answered: bool = False          # the provider's server began to answer; until then it gave no sign of life
+    silent: float = 0.0             # seconds it then sent nothing before this call was given up: it may have written all that time
 
     def observe(self, state):
         # Keep only counts, never the adapter, its key, or the answer.
@@ -144,16 +145,15 @@ def _counts(provider, raw):
         return None, False
 
 
-def ended_cost(model, hold, *, progress=None, response=None, failure=None, raw=None, output_limit=None):
+def ended_cost(model, hold, *, progress=None, response=None, failure=None, output_limit=None):
     """Return dollars, basis and ledger units. Provider totals include reasoning already."""
     from services.ai.errors import ProviderError
 
     if model.startswith('local:') or (progress is not None and not progress.sent and response is None):
         return 0.0, 'measured', {}
     body = getattr(progress, 'body', None)
-    raw = raw or {}
-    final = raw.get('final') is True or getattr(progress, 'finished', False)
-    raw = getattr(progress, 'usage', None) or raw
+    final = getattr(progress, 'finished', False)
+    raw = getattr(progress, 'usage', None) or {}
     reported = getattr(response, 'usage', None) or getattr(failure, 'usage', None)
     price = getattr(response, 'cost_usd', None)
     if not raw and not reported and isinstance(failure, ProviderError) and (
@@ -176,15 +176,14 @@ def ended_cost(model, hold, *, progress=None, response=None, failure=None, raw=N
         # Count received pieces together, independent of chunk boundaries. A small allowance
         # covers an in-flight fragment. Never add reasoning twice to a cumulative report.
         counter = getattr(progress, 'billable', None)
-        size = raw.get('streamed_bytes', 0) if isinstance(raw, dict) else 0
         seen = counter.tokens() if counter else 0
-        if not seen and _valid(size):
-            seen = math.ceil(size / 4)
         if not seen and response is not None:
             seen = math.ceil(len(getattr(response, 'text', '') or '') / 4)
         # Allow for token boundaries and one fragment still on its way.
         if seen:
             seen += 1 + seen // 8
+        if getattr(progress, 'answered', False):            # what it wrote unseen is charged too: as much as it writes in that time
+            seen += int(progress.silent * catalog.tokens_per_second(model))
         if provider == 'google':
             seen += usage.reasoning_tokens
         out = max(usage.output_tokens, usage.reasoning_tokens, min(seen, output_limit or seen))

@@ -1,6 +1,6 @@
 """The adapter contract of the connection framework.
 
-One adapter per provider (services/connectors/google.py, later Meta, LinkedIn ...).
+One adapter per provider (services/connectors/google.py).
 A screen renders from what the adapter reports, a capability is "active" only
 when the code and the configuration are really there, and a refusal is a structured answer, never a crash
 or an empty success.

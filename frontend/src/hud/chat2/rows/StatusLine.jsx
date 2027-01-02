@@ -1,10 +1,9 @@
-// The status line: a small pulsing dot and dim italic words, with its controls (Stop) at its end. Used for running
-// work and the
-// step it is on, waiting for an approval, a plan, Stopped (no pulse), the delivery lines
-// ("Waiting for the reply" of a resumed request) and Reconnecting.
+// The status line: a small pulsing dot and dim italic words, with its controls at its end. Used for what an answer is
+// reading or doing, the delivery lines ("Waiting for the reply" of a resumed request) and Reconnecting; without the pulse
+// for the open items and an old chat.
 // The dot is the kit's Dot (a state mark the kit declares, so the window's browser
 // test knows it is no frame), drawn inline at the start of the words: when the words wrap on a phone, the dot stays
-// beside the first word, never alone on a line of its own; only the end slot (Stop) may move to the next line.
+// beside the first word, never alone on a line of its own; only the end slot may move to the next line.
 import { c } from '../../tokens.js'
 import { Dot } from '../../../lib/kit.js'
 

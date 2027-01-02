@@ -5,7 +5,6 @@ import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
 
-import httpx
 import pytest
 
 from test_login_lock import AuthService, Count, route

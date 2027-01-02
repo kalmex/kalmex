@@ -1,33 +1,25 @@
-// THE ONE FORMATTING HELPER: every date, time and amount in the workspace's own time
-// zone, currency and language - and no time zone or currency named anywhere else in the web app
-// (tools/guards/locale_scan.py).
-//
-// Run:  node src/lib/format.test.mjs
+// The one formatting helper: every date, time and amount in the business's own time zone and currency.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  setLocaleSettings, setPersonLanguage, resetLocale, subscribeLocale, zone, lang, currency,
-  formatDate, formatTime, formatDateTime, localDay, wallClock, formatMoney, currencySign, wallStamp, weekStartDay,
+  setLocaleSettings, resetLocale, subscribeLocale, zone, currency,
+  formatDate, formatTime, formatDateTime, localDay, wallClock, formatMoney, currencySign, weekStartDay,
 } from './format.js'
 
-const NEW_YORK = { timezone: 'America/New_York', currency: 'USD', language: 'en' }
-const JERUSALEM = { timezone: 'Asia/Jerusalem', currency: 'ILS', language: 'en' }
-// Hebrew output carries direction marks; compare what a reader sees.
-const seen = text => text.replace(/[‎‏\s]/g, '')
+const NEW_YORK = { timezone: 'America/New_York', currency: 'USD' }
+const JERUSALEM = { timezone: 'Asia/Jerusalem', currency: 'ILS' }
 
 test('one instant, two workspaces: each shows its own wall clock', () => {
   const at = '2026-10-24T13:00:00Z'
   setLocaleSettings(NEW_YORK)
   assert.equal(formatDateTime(at), 'Oct 24, 2026, 09:00')
   assert.equal(formatTime(at), '09:00')
-  assert.equal(formatDateTime(at, { withZone: true }), 'Oct 24, 2026, 09:00')
   assert.deepEqual(wallClock(at), { hour: 9, minute: 0 })
   setLocaleSettings(JERUSALEM)
   assert.equal(formatDateTime(at), 'Oct 24, 2026, 16:00')
   assert.equal(formatTime(at), '16:00')
-  assert.equal(formatDateTime(at, { withZone: true }), 'Oct 24, 2026, 16:00')
   assert.deepEqual(wallClock(at), { hour: 16, minute: 0 })
 })
 
@@ -46,7 +38,7 @@ test('date styles, and a bare calendar day never moves to the day before', () =>
   assert.equal(formatDateTime('not a date'), '')
 })
 
-test('the US daylight-saving change (1 Nov 2026) moves the offset, not the wall clock', () => {
+test('the US daylight-saving change moves the offset, not the wall clock', () => {
   setLocaleSettings(NEW_YORK)
   assert.equal(formatTime('2026-10-31T13:00:00Z'), '09:00')   // EDT, UTC-4
   assert.equal(formatTime('2026-11-02T14:00:00Z'), '09:00')   // EST, UTC-5
@@ -77,8 +69,8 @@ test('the zone is the workspace\'s own, or UTC', () => {
   assert.equal(zone(), 'UTC')                                       // an unknown zone falls back, never throws
 })
 
-test('money in its own currency, in English and in Hebrew', () => {
-  setLocaleSettings({ ...NEW_YORK, language: 'en' })
+test('money in its own currency', () => {
+  setLocaleSettings(NEW_YORK)
   assert.equal(formatMoney(1234.5, 'USD'), '$1,234.50')
   assert.equal(formatMoney(1234.5, 'ILS'), '₪1,234.50')
   assert.equal(formatMoney(1234.5, 'EUR'), '€1,234.50')
@@ -87,10 +79,6 @@ test('money in its own currency, in English and in Hebrew', () => {
   assert.equal(formatMoney(1200, 'USD', { decimals: 0 }), '$1,200')
   assert.equal(formatMoney(null), '')
   assert.equal(formatMoney('abc'), 'abc')
-  setLocaleSettings({ ...NEW_YORK, language: 'he' })
-  assert.equal(seen(formatMoney(1234.5, 'USD')), '1,234.50$')
-  assert.equal(seen(formatMoney(1234.5, 'ILS')), '1,234.50₪')
-  assert.equal(seen(formatMoney(1234.5, 'EUR')), '1,234.50€')
 })
 
 test('one rounding rule with the server: halves away from zero (JPY 1,234.5 is 1,235)', () => {
@@ -101,16 +89,10 @@ test('one rounding rule with the server: halves away from zero (JPY 1,234.5 is 1
   for (const [code, amount, shown] of cases) assert.equal(formatMoney(amount, code).replace(/\u00a0/g, ' '), shown, `${code} ${amount}`)
 })
 
-test('a stored reminder (an instant) on the business clock, and the business week', () => {
+test('the first day of the business week', () => {
   setLocaleSettings({ ...NEW_YORK, week_start: 'sunday' })
-  // 09:00 New York on both sides of the US autumn change, as the database returns it
-  assert.equal(wallStamp('2026-10-30T13:00:00+00:00'), '2026-10-30T09:00:00')
-  assert.equal(wallStamp('2026-11-02T14:00:00+00:00'), '2026-11-02T09:00:00')
-  assert.equal(wallStamp('2026-10-23T02:37:00+00:00'), '2026-10-22T22:37:00')   // not the raw UTC stamp
-  assert.equal(wallStamp(null), '')
   assert.equal(weekStartDay(), 0)
-  setLocaleSettings({ timezone: 'Asia/Kolkata', currency: 'JPY', language: 'en', week_start: 'monday' })
-  assert.equal(wallStamp('2026-11-02T03:30:00Z'), '2026-11-02T09:00:00')
+  setLocaleSettings({ timezone: 'Asia/Kolkata', currency: 'JPY', week_start: 'monday' })
   assert.equal(weekStartDay(), 1)
   resetLocale()
 })
@@ -125,7 +107,7 @@ test('the currency is the workspace\'s own, and an unknown one falls back', () =
 })
 
 test('currency signs come from the browser', () => {
-  setLocaleSettings({ ...NEW_YORK, language: 'en' })
+  setLocaleSettings(NEW_YORK)
   assert.equal(currencySign(), '$')
   assert.equal(currencySign('ILS'), '₪')
   assert.equal(currencySign('EUR'), '€')
@@ -133,13 +115,7 @@ test('currency signs come from the browser', () => {
   assert.equal(currencySign(), '₪')
 })
 
-test('the person\'s own language wins, and listeners hear every change', () => {
-  setLocaleSettings({ ...JERUSALEM, language: 'he' })
-  assert.equal(lang(), 'he')
-  setPersonLanguage('en-US')
-  assert.equal(lang(), 'en')
-  setPersonLanguage(null)
-  assert.equal(lang(), 'he')
+test('listeners hear every change', () => {
   const heard = []
   const stop = subscribeLocale(s => heard.push(s.timezone))
   setLocaleSettings(NEW_YORK)

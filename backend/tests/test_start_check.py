@@ -34,6 +34,10 @@ def test_compose_and_guide():
     for program, service in zip(settings.BOTH, ['backend', 'worker']):
         assert inputs(program).items() <= services[service]['environment'].items()
     assert guide() == (ROOT / 'docs/self-host/SETTINGS.md').read_text()
+    for s in settings.SETTINGS:       # a row says what its setting does and what holds without it, never the same words twice
+        assert len(s.how) >= 20 and 'built-in default' not in s.how, s.name
+    said = [(s.effect, s.how) for s in settings.SETTINGS]
+    assert len(said) == len(set(said)), 'two settings with the same words'
     assert 'require(WEB)' in (ROOT / 'backend/main.py').read_text()
     assert 'require(BACKGROUND)' in (ROOT / 'backend/worker.py').read_text()
 
@@ -85,24 +89,3 @@ def test_current_key_and_selected_models(monkeypatch):
     assert check()['key.openai'] == 'failed'
     assert check()['key.openai'] == 'not_tested'
     assert len(seen) == 3
-
-
-def test_recent_requests_share_usage(monkeypatch):
-    from routers import ai_models, usage
-    from services import supabase_client
-    from services.registry import reads
-    from services.usage import ledger
-    client = object()
-    rows = [dict(id=str(i), feature=feature, cost_usd=amount, reserved_at='2026-12-15', build='private-canary')
-            for i, (feature, amount) in enumerate([('chat', .05), ('jobs', .23), ('search', .005)])]
-    def read(db, workspace, operation, **kw):
-        assert db is client and workspace == 'business' and operation == 'rows'
-        return rows, False
-    monkeypatch.setattr(reads, 'costs_charges', read)
-    monkeypatch.setattr(supabase_client, 'get_supabase', lambda: client)
-    monkeypatch.setattr(usage, 'get_supabase', lambda: client)
-    monkeypatch.setattr(ledger, 'caller_sees_figures', lambda: False)
-    charges = asyncio.run(usage.ledger_rows(user_id='business'))['charges']
-    recent = asyncio.run(ai_models.requests(20, 0, 'business'))
-    assert recent['scope'] == 'member' and 'private-canary' not in json.dumps(recent)
-    assert [(r['id'], r['cost_usd']) for r in recent['items']] == [(r['id'], r['cost_usd']) for r in charges]

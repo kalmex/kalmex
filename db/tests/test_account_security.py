@@ -9,8 +9,8 @@ real PostgREST, the Supabase Auth stand-in with its fake Google and Apple).
      time-based code or a passkey is set up; a later sign-in must do its second step; recovery codes
      are made once, shown once and stand in for a lost device once
   3  sign out everywhere: three sign-ins of one person end at once, and their tokens fail against the
-     backend, every REST table, the functions and SQL, their sockets close within a second (also on a
-     second server process), and their refresh tokens are dead; the session list shows the device and a
+     backend, every REST table, the functions and SQL, their live lines close within a second, and
+     their refresh tokens are dead; the session list shows the device and a
      coarse country, never a network address, and waits for the session's second step
   4  new device: the account's owner gets an e-mail for a device never seen before (and for a sign-in no
      device claims), not for a known one; its "this was not me" link signs out every session, removes the
@@ -26,7 +26,6 @@ import hashlib
 import json
 import re
 import secrets
-import threading
 import time
 import uuid
 from urllib.parse import parse_qs, urlparse
@@ -36,10 +35,10 @@ import psycopg
 import pytest
 
 from db.smoke import second_step as two
-from db.tests import account_helpers as h
+from db.tests import account_helpers as h, chat_fakes
 from db.tests.appstack import PASSWORD, Person
-from db.tests.session_socket import SOCKET
-from db.tests.test_session_revocation import open_socket, protocols, rest
+from db.tests.live_lines import Line, lines
+from db.tests.test_session_revocation import rest
 
 HTTP = httpx.Client(timeout=30)
 
@@ -55,9 +54,9 @@ def geo(app_stack, monkeypatch):
     monkeypatch.setenv('KALMEX_GEOIP_CSV', str(h.GEO_CSV))
     monkeypatch.setenv('KALMEX_TRUST_PROXY', '1')
     from services import geo as g
-    g.reset()
+    g._tables.clear()
     yield
-    g.reset()
+    g._tables.clear()
 
 
 @pytest.fixture
@@ -77,16 +76,14 @@ def call(s, method, path, token, workspace=None, **kw):
 def test_2_an_owner_cannot_finish_setup_without_a_second_step(app_stack):
     s = app_stack
     owner, ws = s.owner_with_workspace('Two-step owner')
-    h.set_flag(s, 'two_step_required', [ws])
+    h.set_flag(s, 'two_step_required')
     try:
         r = call(s, 'GET', '/background/jobs', owner.token, ws)
         assert r.status_code == 403 and r.json()['code'] == 'two_step_setup_needed', r.text
         me = call(s, 'GET', '/account/me', owner.token, ws).json()
         assert me['two_step']['state'] == 'setup' and me['two_step']['required_here'], me
-        # the business's socket is refused as well
-        t, box = open_socket(s, owner, ws)
-        t.join(5)
-        assert box.get('code') == 4403, box
+        # the business's live line is refused as well
+        assert call(s, 'GET', '/brain/v2/live', owner.token, ws).status_code == 403
         # codes cannot be made before the second step
         assert call(s, 'POST', '/account/two-step/recovery-codes', owner.token, ws).status_code == 403
         secret, factor = h.enroll_totp(s, owner)
@@ -124,19 +121,17 @@ def test_2_an_owner_cannot_finish_setup_without_a_second_step(app_stack):
         h.clear_flag(s, 'two_step_required')
 
 
-def test_2b_admins_too_members_may_choose_and_other_businesses_unaffected(app_stack):
+def test_2b_admins_too_and_members_may_choose(app_stack):
     s = app_stack
     owner, ws = s.owner_with_workspace('Two-step team')
     admin, member = s.sign_up(), s.sign_up()
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         c.execute("insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, 'admin'), "
                   "(%s, %s, 'member')", (ws, admin.user_id, ws, member.user_id))
-    other_owner, other = s.owner_with_workspace('No two-step here')
-    h.set_flag(s, 'two_step_required', [ws])
+    h.set_flag(s, 'two_step_required')
     try:
         assert call(s, 'GET', '/background/jobs', admin.token, ws).json()['code'] == 'two_step_setup_needed'
         assert call(s, 'GET', '/background/jobs', member.token, ws).status_code == 200
-        assert call(s, 'GET', '/background/jobs', other_owner.token, other).status_code == 200
         # a member who turns it on is asked for it on the next sign-in
         h.enroll_totp(s, member)
         assert call(s, 'GET', '/background/jobs', member.token, ws).status_code == 200
@@ -149,7 +144,7 @@ def test_2b_admins_too_members_may_choose_and_other_businesses_unaffected(app_st
 def test_2c_a_passkey_is_a_second_step_too(app_stack):
     s = app_stack
     owner, ws = s.owner_with_workspace('Passkey owner')
-    h.set_flag(s, 'two_step_required', [ws])
+    h.set_flag(s, 'two_step_required')
     try:
         key = h.SoftPasskey()
         factor = h.enroll_passkey(s, owner, key)
@@ -177,7 +172,7 @@ def _ended_everywhere(s, person, ws, marker) -> list[str]:
         r = call(s, 'GET', path, person.token, ws)
         if r.status_code != 401:
             problems.append(f'backend {path}: {r.status_code}')
-    for table in ('tasks', 'workspaces', 'workspace_members', 'workspace_team_events'):
+    for table in ('tasks', 'workspaces', 'workspace_members', 'workspace_settings'):
         for header in (ws, None):
             r = rest(s, 'GET', f'{table}?select=*', person.token, header)
             if r.status_code == 200 and (r.json() or marker in r.text):
@@ -198,8 +193,7 @@ def _ended_everywhere(s, person, ws, marker) -> list[str]:
     return problems
 
 
-def test_3_sign_out_everywhere_ends_every_session_at_once(app_stack, geo, monkeypatch):
-    monkeypatch.setenv('KALMEX_WS_RECHECK_SECONDS', '60')            # the close below is not the timer
+def test_3_sign_out_everywhere_ends_every_session_at_once(app_stack, geo, monkeypatch, request):
     monkeypatch.setenv('KALMEX_WS_ACCESS_EVENTS_SECONDS', '0.5')
     s = app_stack
     first, ws = s.owner_with_workspace('Everywhere')
@@ -228,79 +222,26 @@ def test_3_sign_out_everywhere_ends_every_session_at_once(app_stack, geo, monkey
     for text in (r.text, direct.text):
         assert not any(ip in text for ip in ('8.8.8', '1.1.1', '9.9.9')), text
     assert all('ip' not in x for x in direct.json()), direct.json()[0].keys()
-    sockets = [open_socket(s, d, ws) for d in devices]
-    for _, box in sockets:
-        assert 'code' not in box, box
-    started = time.monotonic()
-    r = s.auth('logout', token=devices[1].token, params={'scope': 'global'})       # from the second device
-    assert r.status_code in (200, 204)
-    problems = []
-    for d in devices:
-        problems += _ended_everywhere(s, d, ws, marker)
-    for t, box in sockets:
-        t.join(10)
-    took = [box.get('closed', 0) - started for _, box in sockets]
-    print(f'\n[sign out everywhere] 3 sessions ended; sockets closed after {[round(x, 2) for x in took]} s '
-          f'with codes {[box.get("code") for _, box in sockets]}; problems: {problems}')
+    server = chat_fakes.serve(s.main.app)
+    request.addfinalizer(server.stop)
+    with lines(*(Line(server.url, d, ws) for d in devices)) as held:
+        for line in held:
+            line.ready()
+        started = time.monotonic()
+        r = s.auth('logout', token=devices[1].token, params={'scope': 'global'})       # from the second device
+        assert r.status_code in (200, 204)
+        problems = []
+        for d in devices:
+            problems += _ended_everywhere(s, d, ws, marker)
+        for line in held:
+            assert line.wait_for(lambda x: x.ended.is_set(), 10), line.frames
+    took = [line.frames[-1][0] - started for line in held]
+    print(f'\n[sign out everywhere] 3 sessions ended; live lines closed after {[round(x, 2) for x in took]} s; problems: {problems}')
     assert not problems, problems
-    assert all(box.get('code') == 4401 for _, box in sockets), [box for _, box in sockets]
+    assert all(line.first('closed')['code'] == 4401 for line in held), [line.frames for line in held]
     assert max(took) < 3, took
     with psycopg.connect(s.stack.dsn()) as c:
         assert c.execute('select count(*) from auth.sessions where user_id = %s', (first.user_id,)).fetchone()[0] == 0
-
-
-def test_3b_sign_out_everywhere_closes_sockets_on_another_server_process(app_stack):
-    import os
-    import socket as sk
-    import subprocess
-    import sys
-    from pathlib import Path
-    from websockets.exceptions import ConnectionClosed
-    from websockets.sync.client import connect
-    s = app_stack
-    owner, ws = s.owner_with_workspace('Everywhere, two processes')
-    other = h.log_in(s, owner.email)
-    with sk.socket() as probe:
-        probe.bind(('127.0.0.1', 0))
-        port = probe.getsockname()[1]
-    backend = Path(__file__).resolve().parents[2] / 'backend'
-    env = {**os.environ, **s.stack.backend_env(), 'KALMEX_WS_RECHECK_SECONDS': '60',
-           'KALMEX_WS_ACCESS_EVENTS_SECONDS': '0.5', 'PYTHONPATH': os.pathsep.join((str(backend.parent), str(backend)))}
-    second = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'db.tests.session_socket:app', '--factory', '--host', '127.0.0.1', '--port', str(port),
-                               '--lifespan', 'off', '--log-level', 'warning'], cwd=str(backend), env=env,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            try:
-                with sk.create_connection(('127.0.0.1', port), timeout=1):
-                    break
-            except OSError:
-                time.sleep(0.5)
-        else:
-            raise AssertionError('the second backend process did not start')
-        sock = connect(f'ws://127.0.0.1:{port}{SOCKET}', subprotocols=protocols(other, ws), open_timeout=20)
-        time.sleep(1.5)
-        ended = time.monotonic()
-        assert s.auth('logout', token=owner.token, params={'scope': 'global'}).status_code in (200, 204)
-        code = None
-        try:
-            while time.monotonic() - ended < 15:
-                sock.recv(timeout=15)
-        except ConnectionClosed as e:
-            code = e.rcvd.code if e.rcvd else None
-        except TimeoutError:
-            code = 'still open'
-        took = time.monotonic() - ended
-        print(f'\n[sign out everywhere] the other process closed the socket {took:.2f} s later with code {code}')
-        assert code == 4401, code
-        assert took < 3
-    finally:
-        second.terminate()
-        try:
-            second.wait(10)
-        except Exception:
-            second.kill()
 
 
 def test_3c_sign_out_one_other_device(app_stack):
@@ -421,20 +362,6 @@ def test_4b_a_sign_in_no_device_claims_alerts_too(app_stack):
     assert call(s, 'GET', '/background/jobs', stolen.token, ws).status_code == 401
 
 
-def test_4c_the_alert_kill_switch(app_stack):
-    s = app_stack
-    owner, ws = s.owner_with_workspace('Quiet')
-    call(s, 'POST', '/account/devices', owner.token, ws, json={'key': 'ka' + uuid.uuid4().hex * 2})
-    h.set_flag(s, 'new_device_alerts_off', [ws])
-    try:
-        other = h.log_in(s, owner.email)
-        r = call(s, 'POST', '/account/devices', other.token, ws, json={'key': 'kb' + uuid.uuid4().hex * 2})
-        h.worker_sends()
-        assert r.json()['alerted'] is False and not h.backend_mails(s, owner.email, 'sign-in-alert')
-    finally:
-        h.clear_flag(s, 'new_device_alerts_off')
-
-
 # ------------------------------------------------------------------ 1. Google and Apple
 
 def pkce_pair() -> tuple[str, str]:
@@ -535,24 +462,6 @@ def test_1b_the_same_email_two_ways_is_one_person(providers):
     other = s.sign_up()
     out = social(s, 'google', other.email, verified=False)
     assert 'access_token' not in out and out.get('error'), out
-
-
-def test_1c_a_sign_in_through_google_joins_no_business_that_invited_its_address(providers):
-    s = providers
-    owner, ws = s.owner_with_workspace('Invites by Google')
-    email = f'invited-{uuid.uuid4().hex[:8]}@example.com'
-    digest = hashlib.sha256(email.encode()).hexdigest()
-    invite = s.rpc('kalmex_create_invite', owner, ws, p_workspace=ws, p_email=email,
-                   p_role='member', p_token_hash=digest)
-    assert invite.is_success, invite.text
-    token = social(s, 'google', email)['access_token']
-    me = call(s, 'GET', '/account/me', token).json()
-    assert ws not in json.dumps(me), me
-    assert call(s, 'GET', '/background/jobs', token, ws).status_code == 403
-    with psycopg.connect(s.stack.dsn()) as c:
-        assert not c.execute('select 1 from public.workspace_members where workspace_id = %s and user_id = %s',
-                             (ws, me['person_id'])).fetchone()
-        assert c.execute('select accepted_at from public.workspace_invites where token_hash = %s', (digest,)).fetchall() == [(None,)]
 
 
 def test_1d_social_sign_in_stays_hidden_until_configured(app_stack):
@@ -660,14 +569,6 @@ def test_5b_two_step_codes_and_recovery_codes_are_limited(app_stack):
     assert call(s, 'POST', '/account/two-step/recover', later.token, json={'code': 'aaaa-bbbb-cccc'}).status_code == 429
 
 
-def test_5c_invites_are_limited_per_business(app_stack):
-    s = app_stack
-    owner, ws = s.owner_with_workspace('Many invites')
-    checks = [s.rpc('kalmex_take_invite_allowance', owner, ws, p_user=ws) for _ in range(21)]
-    assert all(r.is_success for r in checks)
-    assert [r.json() for r in checks] == [True] * 20 + [False]
-
-
 def test_5d_leaked_passwords_are_refused(app_stack):
     s = app_stack
     r = s.auth('signup', {'email': f'leak-{uuid.uuid4().hex[:6]}@example.com', 'password': 'password123'})
@@ -677,64 +578,19 @@ def test_5d_leaked_passwords_are_refused(app_stack):
     assert r.status_code == 422 and 'pwned' in r.text
 
 
-def test_the_database_decides_a_flag_like_the_backend(app_stack):
-    """kalmex_private.flag_on (the gate's answer for two_step_required) and services/feature_flags.decide
-    give the same answer: kill switch, a business switched off and on by name, everyone, groups, and the
-    percentage place of many businesses."""
+def test_the_database_decides_a_switch_like_the_backend(app_stack):
+    """kalmex_private.flag_on (the gate's answer for two_step_required) and services/feature_flags.evaluate give the same answer."""
     from services.feature_flags import ON, evaluate, parse_snapshot
-    s = app_stack
-    real = [s.owner_with_workspace(f'Flag drift {i}')[1] for i in range(4)]
-    others = [str(uuid.uuid4()) for _ in range(300)]
-    flags = [('drift_pct', dict(percent=37)), ('drift_salt', dict(percent=50, salt='other-salt')),
-             ('drift_all', dict(everyone=True)), ('drift_killed', dict(everyone=True, enabled=False)),
-             ('drift_group', dict(groups=['drift_beta'])), ('drift_named', dict(percent=100))]
-    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        for key, f in flags:
-            c.execute('insert into public.kalmex_feature_flags (key, percent, salt, everyone, enabled, groups) '
-                      'values (%s, %s, %s, %s, %s, %s) on conflict (key) do nothing',
-                      (key, f.get('percent', 0), f.get('salt', ''), f.get('everyone', False), f.get('enabled', True),
-                       f.get('groups', [])))
-        c.execute("insert into public.kalmex_flag_groups (key) values ('drift_beta') on conflict do nothing")
-        c.execute("insert into public.kalmex_flag_group_members (group_key, workspace_id) values ('drift_beta', %s) "
-                  'on conflict do nothing', (real[0],))
-        c.execute("insert into public.kalmex_flag_workspaces (flag_key, workspace_id, is_on) values "
-                  "('drift_named', %s, false), ('drift_pct', %s, true), ('drift_all', %s, false) on conflict do nothing",
-                  (real[1], real[2], real[3]))
-        snap = parse_snapshot(c.execute('select public.kalmex_flags_snapshot()').fetchone()[0])
-        differ, on = [], 0
-        for key, _ in flags:
-            for ws in real + others:
-                py = evaluate(snap.flags.get(key), ws, snap.groups_of(ws)) == ON
-                db = c.execute('select kalmex_private.flag_on(%s, %s::uuid)', (key, ws)).fetchone()[0]
-                on += py
-                if py != db:
-                    differ.append((key, ws, py, db))
-        assert c.execute("select kalmex_private.flag_on('no_such_flag', %s::uuid)", (real[0],)).fetchone()[0] is False
-        c.execute("delete from public.kalmex_feature_flags where key like 'drift_%%'")
-        c.execute("delete from public.kalmex_flag_groups where key = 'drift_beta'")
-    print(f'\n[flags] {len(flags) * len(real + others)} decisions compared, {on} on, {len(differ)} different')
-    assert not differ, differ[:10]
-
-
-@pytest.mark.needs_source('tools/auth/apple_client_secret.py')
-def test_the_apple_client_secret_tool():
-    """tools/auth/apple_client_secret.py makes the JWT Apple accepts as the web client's secret."""
-    import importlib.util
-    from pathlib import Path
-    import jwt
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric import ec
-    spec = importlib.util.spec_from_file_location('apple_secret', Path(__file__).resolve().parents[2] / 'tools' / 'auth' /
-                                                  'apple_client_secret.py')
-    tool = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(tool)
-    key = ec.generate_private_key(ec.SECP256R1())
-    p8 = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
-    secret = tool.make_secret('TEAM123456', 'KEY1234567', 'com.example.kalmex.web', p8, days=180)
-    assert jwt.get_unverified_header(secret)['kid'] == 'KEY1234567'
-    claims = jwt.decode(secret, key.public_key(), algorithms=['ES256'], audience='https://appleid.apple.com',
-                        )
-    assert claims['iss'] == 'TEAM123456' and claims['sub'] == 'com.example.kalmex.web'
-    assert claims['exp'] - claims['iat'] == 180 * 86400
-    with pytest.raises(ValueError):
-        tool.make_secret('T', 'K', 'S', p8, days=200)
+    _, ws = app_stack.owner_with_workspace('Flag drift')
+    want = {'drift_on': (True, True), 'drift_killed': (False, True), 'drift_off': (True, False)}
+    with psycopg.connect(app_stack.stack.dsn(), autocommit=True) as c:
+        for key, (enabled, everyone) in want.items():
+            c.execute('insert into public.kalmex_feature_flags (key, enabled, everyone) values (%s, %s, %s)', (key, enabled, everyone))
+        try:
+            snap = parse_snapshot(c.execute('select public.kalmex_flags_snapshot()').fetchone()[0])
+            for key in (*want, 'drift_no_row'):
+                for who in (ws, None):
+                    said = c.execute('select kalmex_private.flag_on(%s, %s::uuid)', (key, who)).fetchone()[0]
+                    assert said is (evaluate(snap, key, who) == ON) is (key == 'drift_on' and who is not None), (key, who)
+        finally:
+            c.execute("delete from public.kalmex_feature_flags where key like 'drift_%%'")

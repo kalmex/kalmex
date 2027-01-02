@@ -109,7 +109,7 @@ let bundled = null
 async function bundle() {
   if (bundled) return bundled
   bundled = await build({
-    stdin: { resolveDir: root, loader: 'js', contents: "export { default as ChatColumn, ChatScreen } from './src/hud/chat2/ChatScreen.jsx'; export { useChatRuntime } from './src/hud/chat2/useChatRuntime.js'; export { LiveProvider } from './src/live/useLive.js'; export { ChatKeep } from './src/hud/chat2/chatKeep.js'; export { setWorkspace } from './src/lib/workspace.js'" },
+    stdin: { resolveDir: root, loader: 'js', contents: "export { default as ChatColumn } from './test-fixtures/own-chat.jsx'; export { ChatScreen } from './src/hud/chat2/ChatScreen.jsx'; export { useChatRuntime } from './src/hud/chat2/useChatRuntime.js'; export { LiveProvider } from './src/live/useLive.js'; export { ChatKeep } from './src/hud/chat2/chatKeep.js'; export { setWorkspace } from './src/lib/workspace.js'" },
     loader: { '.css': 'empty' },
     bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic', external: ['react', 'react/jsx-runtime'],
     plugins: [{ name: 'fakes', setup(b) {
@@ -291,15 +291,15 @@ export const settle = (clock) => act(async () => clock.settle())
 
 // ------------------------------------------------------------------ one screen of the new chat
 
-/** A route's error answer: `reply(409, 'already_answered')`; `code` for the decide route. */
-export const reply = (status, reason, { code = false, retryAfter } = {}) =>
-  ({ status, body: reason === undefined ? {} : code ? { detail: 'words', code: reason } : { detail: reason }, retryAfter })
+/** A route's error answer: `reply(409, 'already_answered')`. */
+export const reply = (status, reason, { retryAfter } = {}) =>
+  ({ status, body: reason === undefined ? {} : { detail: reason }, retryAfter })
 
-/** The real column over a fake stream and server, for the outgoing item's tests. `onPost(body, n)`, `onStop(n)`,
- *  `onDecide(body, n)` give an answer: a status (2xx: the route's answer), `{ status, body, retryAfter }`, 'drop' (no
+/** The real column over a fake stream and server, for the outgoing item's tests. `onPost(body, n)` and `onStop(n)`
+ *  give an answer: a status (2xx: the route's answer), `{ status, body, retryAfter }`, 'drop' (no
  *  answer), 'hang' (never answers) or 'html' (a 200 that is not the route's). */
 export async function chatScreen({ onPost = () => 202, onStop = () => ({ status: 200, body: { ok: true } }),
-  head, onDecide = () => ({ status: 200, body: { ok: true } }), onCharge = () => ({ recorded: false }), storage = null, budget,
+  head, onCharge = () => ({ recorded: false }), storage = null, budget,
   stream = feed(), calls = [], me = TEST_PERSON, clock = testClock(), ready = true, formats, harness = false, reader = null,
   clockedDate = false, onCreate = null, browser = null, phone, workspaceRole, onConnections, globals = {} } = {}) {
   // `clockedDate`: the screen's own Date (Date.now(), new Date()) reads the test's clock, so a timer in a component
@@ -333,7 +333,6 @@ export async function chatScreen({ onPost = () => 202, onStop = () => ({ status:
       calls.push({ path, body, at: clock.now() })
       const n = (part) => calls.filter(c => c.path.includes(part)).length
       if (path.includes('/stop')) return answerOf(await onStop(n('/stop')), body)
-      if (path.includes('/decide')) return answerOf(await onDecide(body, n('/decide')), body)
       return answerOf(await onPost(body, n('/requests')), body)
     },
   }
@@ -377,7 +376,6 @@ export async function chatScreen({ onPost = () => 202, onStop = () => ({ status:
     settle: () => act(async () => clock.settle()),
     posts: (origin) => calls.filter(c => c.path.endsWith('/requests') && (origin === undefined || (c.body?.origin || 'person') === origin)),
     stops: () => calls.filter(c => c.path.includes('/stop')),
-    decides: () => calls.filter(c => c.path.includes('/decide')),
     count: (testid) => byTestId(ui, testid).length,
     click: (testid, at = 0) => act(async () => { byTestId(ui, testid)[at].props.onClick(); await clock.settle() }),
     unmount: () => act(async () => ui.unmount()),
@@ -387,12 +385,11 @@ export async function chatScreen({ onPost = () => 202, onStop = () => ({ status:
 
 /** An answer that has exactly this row's status and reason. */
 export function answerFor(route, row, id = 'x1') {
-  const calls = ['stop', 'decide', 'plan']
   const field = HTTP_ANSWERS.reason_field[route]
   if (row.status === 'none') return { status: null, body: null }
   if (row.status === '2xx') {
     const body = { 'writer started': routeAnswer(id, 'started'), 'writer alive': routeAnswer(id, 'alive'),
-      'writer null': routeAnswer(id, null), object: { ok: true }, other: calls.includes(route) ? null : { ok: true } }[row.reason]
+      'writer null': routeAnswer(id, null), object: { ok: true }, other: route === 'stop' ? null : { ok: true } }[row.reason]
     return { status: 202, body }
   }
   const status = row.status === '5xx' ? 502 : row.status === 'other' ? 418 : row.status

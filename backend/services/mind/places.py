@@ -120,7 +120,7 @@ _JOINS = re.compile(r'connect|\blink|\bkeys?\b|\bmodels?\b', re.I)         # ano
 
 def way_line(message: str) -> str:
     """What is done on which page, beside every other short question that asks where or how: for a model on the person's computer. The large
-    ones look it up with kalmex_help; a small one told it from memory and sent people to Google for the password of Kalmex (27 Dec 2026)."""
+    ones look it up with kalmex_help; a small one told it from memory and sent people to Google for the password of Kalmex."""
     if len(message or '') > openable.LONGEST or not _ASKS_WAY.search(message or '') or _NAMED.search(message) and not _JOINS.search(message):
         return ''
     return ('[The pages of Kalmex and what a person can do there. ' + '; '.join(f"{p['title']}: {p['for']}" for p in PLACES if p.get('for'))

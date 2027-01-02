@@ -1,5 +1,5 @@
-"""The request record on the database: the writer rule and replays, with the test site's
-grants (the `team` of test_request_record.py).
+"""The request record on the database: the writer rule and replays, with the
+rights an installation has (the `team` of test_request_record.py).
 
   writer rule     a replayed begin of a request still waiting for its words says who writes it: `alive` (its writer
                   saved since it took the request, within 12 s), `pending` (taken less than 3 s ago, no save yet: send
@@ -7,18 +7,17 @@ grants (the `team` of test_request_record.py).
                   `yours`; an answered request has no writer to take
   replay race     two replays of the same stored message at once, in two connections: one takes it, the other is
                   told `pending` (the chat's lock orders them); the one answer stays one
-  working         the server's own role cannot move a request to working without its work item (only the record's
-                  delegate outcome, which writes both in one transaction)
+  working         the server's own role cannot move a request to working: a message is received until it is answered or
+                  failed
 """
 from __future__ import annotations
 
 import threading
-import uuid
 
 import psycopg
 import pytest
 
-from db.tests.test_request_record import as_person, begin, call, db, delegate, new_chat, team  # noqa: F401
+from db.tests.test_request_record import as_person, begin, call, db, new_chat, team  # noqa: F401
 
 
 def _age(c, rid, *, writer=None, live=None):
@@ -56,7 +55,7 @@ def test_a_replayed_begin_says_whether_its_writer_lives_and_takes_over_a_request
         assert begin(c, owner, ws, cid, 'A message whose reply was lost', lost)[1]['writer'] == 'yours'
         # an answered request has no writer to take: the replay only says its state
         with as_person(c, owner, ws):
-            call(c, 'kalmex_request_outcome', ws, lost, {'outcome': 'answer', 'answer': {'text': 'Done.'}})
+            call(c, 'kalmex_request_answer', ws, lost, {'kind': 'answer', 'text': 'Done.'})
         done = begin(c, owner, ws, cid, 'A message whose reply was lost', lost)[1]
         assert done['state'] == 'answered' and done['writer'] is None
 
@@ -105,17 +104,13 @@ def test_two_replays_at_once_one_takes_the_request_and_the_other_is_asked_again(
                          "and type = 'answer.committed'", (rid,)).fetchone()[0] == 1
 
 
-def test_the_servers_role_cannot_move_a_request_to_working_without_its_work_item(team):
+def test_the_servers_role_cannot_move_a_request_to_working(team):
     s, ws, owner = team['s'], team['ws'], team['owner']
     cid = new_chat(s, owner, ws)
     with db(s) as c:
         rid, _ = begin(c, owner, ws, cid, 'Do the research')
-        with pytest.raises(psycopg.errors.CheckViolation, match='working only with its work item'):
+        with pytest.raises(psycopg.errors.CheckViolation, match='cannot move from received to working'):
             with c.transaction():
                 c.execute('set local role service_role')
-                c.execute("update public.kalmex_requests set state = 'working', outcome = 'delegate' where id = %s",
-                          (rid,))
+                c.execute("update public.kalmex_requests set state = 'working' where id = %s", (rid,))
         assert c.execute('select state from public.kalmex_requests where id = %s', (rid,)).fetchone()[0] == 'received'
-        # the record's delegate writes the item and the state in one transaction: allowed
-        out = delegate(c, owner, ws, rid, 'Research work')
-        assert out['state'] == 'working' and out['work_item_id']

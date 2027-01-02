@@ -19,7 +19,6 @@ import httpx
 import psycopg
 
 from db.tests.ai_router_fakes import HOSTS, FakeProviders
-from db.tests.job_reports import write
 
 KEYS = {'ANTHROPIC_API_KEY': 'fake-anthropic-key-for-tests', 'OPENAI_API_KEY': 'fake-openai-key-for-tests',
         'GOOGLE_API_KEY': 'fake-google-key-for-tests'}
@@ -108,7 +107,6 @@ def test_every_router_call_is_in_the_ledger_with_its_job_type_and_model(app_stac
             problems.append(f'{entry["job_type"]} refused: charged ${row["cost_usd"]}')
     report = {'answers': answers, 'router_requests': len(log), 'ledger_rows': len(ledger), 'pairs': pairs,
               'problems': problems, 'price_table': 'services/ai/models.json (both the router log and the ledger)'}
-    write('test-2.3-8-router-calls-in-the-ledger.json', report)
     assert answers == {'search': 200, 'pictures openai': 200, 'pictures google': 200, 'pictures image': 200,
                        'search refused': 502}, answers
     assert len(log) == 5 and len(ledger) == len(log), report

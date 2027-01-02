@@ -3,7 +3,7 @@
 // One shared animation loop for the whole page. Nothing moves when reduced motion is on.
 
 import { framedParts as parts, lightPositions, writeLights, partState, onFrameDrawn } from "./frame.js";
-import { travel, spinStep } from "./geometry.js";
+import { travel } from "./geometry.js";
 import { readFrom, MOTION_SCHEMA } from "./settings.js";
 
 let motion = null;
@@ -35,7 +35,6 @@ function needsLoop() {
   for (const el of parts) {
     const s = el._k;
     if (!s || !s.lite) continue;
-    if (s.spin) return true;
     if (s.moves && !s.off && !reduce) return true;
   }
   return false;
@@ -44,26 +43,16 @@ function needsLoop() {
 function tick(t) {
   rafId = 0;
   const m = motionSettings();
-  const dt = Math.min(0.05, Math.max(0, (t - last) / 1000));
   last = t;
   const reduce = reducedMotion();
   const positions = [];
-  for (const el of parts) {
-    const s = el._k;
-    if (!s || !s.spin) continue;
-    const r = spinStep(s.lights, s.spin, dt, t, m);
-    s.lights = { a: r.a, b: r.b };
-    s.spin = r.spin;
-    positions.push(...lightPositions(el));
-    if (r.done && s.onSpinDone) { const done = s.onSpinDone; s.onSpinDone = null; done(); }
-  }
   const every = 1000 / Math.max(1, m.fps || 30);
   if (!reduce && t - lastTravel >= every - 1 && !(globalThis.document && document.hidden)) {
     const step = Math.min(0.1, (t - lastTravel) / 1000);
     lastTravel = t;
     for (const el of parts) {
       const s = el._k;
-      if (!s || !s.lite || s.spin || !s.moves || s.off) continue;
+      if (!s || !s.lite || !s.moves || s.off) continue;
       s.lights = travel(s.lights, step, el.matches(":hover"), m);
       positions.push(...lightPositions(el));
     }
@@ -98,8 +87,7 @@ onFrameDrawn(() => startLights());
 
 /**
  * Click: a brief pressed look (--k-press-ms, about 120 ms) and the action at once. The part never hides,
- * fades or moves: it stays fully visible at its size and place (parts used to vanish
- * into their action and come back 1.4 s later). Returns false if the part is still showing its press.
+ * fades or moves: it stays fully visible at its size and place. Returns false if the part is still showing its press.
  */
 export function fire(el, action) {
   if (!el) return false;

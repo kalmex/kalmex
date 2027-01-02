@@ -2,9 +2,9 @@
 author's Approve or Reject, and runs exactly once after an approval.
 
     from services import chat_approvals
-    chat_approvals.register('email.send', send_email, title='Send an e-mail', check=check_email)
-    await chat_approvals.propose(client, workspace, thread, kind='email.send', title='Send the offer to Dana',
-                                 summary='To dana@example.com: "Here is the offer ..."', payload={...}, turn=turn_id)
+    chat_approvals.register('tool.order_cancel', cancel, title='Cancel an order')
+    await chat_approvals.propose(client, workspace, thread, kind='tool.order_cancel', title='Cancel order 1043',
+                                 summary='The customer asked for it', payload={...}, turn=turn_id)
 
 The record (table kalmex_chat_approvals) is
 per business and follows the thread's per-person rule: only the thread's author decides; another
@@ -19,8 +19,7 @@ Proposing and recording a result are server functions (service role only, reache
 the reviewed scope 'approvals:<function>' for the request's own workspace), so nobody forges a proposal that
 looks like the agent's or a result of an action that never ran.
 
-Handlers (HANDLERS) are registered by the code that owns the action; today none ship (the agent runtime
-brings the real ones). A handler gets an ActionContext (the business, the person, the thread, the
+Handlers (HANDLERS) are registered by the code that owns the action (services/mind/actions.py brings the one of the chat). A handler gets an ActionContext (the business, the person, the thread, the
 approval, the person's own database client) and the approved payload, returns a small JSON-able dict, and
 must itself refuse what the person may not do. It runs at most once: a timeout or a crash leaves the
 approval "failed" (or "approved" with no result, shown as "outcome unknown"), never retried by itself.
@@ -35,7 +34,6 @@ from typing import Any, Awaitable, Callable, Mapping
 
 logger = logging.getLogger(__name__)
 
-FLAG = 'chat_approvals'
 DEFAULT_EXPIRY = 24 * 3600          # a pending action waits a day, then it expires
 MAX_EXPIRY = 7 * 24 * 3600
 RUN_TIMEOUT = 60.0                  # seconds one execution may take before it counts as failed
@@ -68,8 +66,6 @@ class ActionContext:
 
 Handler = Callable[[ActionContext, Mapping[str, Any]], Awaitable[Mapping[str, Any] | None]]
 Check = Callable[[Mapping[str, Any]], Mapping[str, Any]]
-# told that the card was refused or expired (the decision stands; nothing runs): ActionContext, payload, outcome
-Settled = Callable[[ActionContext, Mapping[str, Any], str], Awaitable[None]]
 
 
 @dataclass(frozen=True)
@@ -78,33 +74,20 @@ class ActionHandler:
     title: str
     run: Handler
     check: Check | None = None
-    settled: Settled | None = None
 
 
 HANDLERS: dict[str, ActionHandler] = {}
 
 
-def register(kind: str, run: Handler, *, title: str, check: Check | None = None,
-             settled: Settled | None = None) -> ActionHandler:
-    """Register the handler of one action kind ("email.send", "calendar.add" ...). `check` validates and
-    normalises a payload before it is proposed (raise ValueError to refuse). `settled` (optional) is told when the
-    card is refused or expires; it never changes
-    the decision and nothing runs."""
+def register(kind: str, run: Handler, *, title: str, check: Check | None = None) -> ActionHandler:
+    """Register the handler of one action kind ("tool.order_cancel"). `check` validates and
+    normalises a payload before it is proposed (raise ValueError to refuse)."""
     import re
     if not re.fullmatch(r'[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*', kind or '') or len(kind) > 80:
         raise ValueError(f'action kind {kind!r}: lower-case words joined by dots')
-    handler = ActionHandler(kind, title, run, check, settled)
+    handler = ActionHandler(kind, title, run, check)
     HANDLERS[kind] = handler
     return handler
-
-
-def unregister(kind: str) -> None:
-    HANDLERS.pop(kind, None)
-
-
-def enabled(workspace_id) -> bool:
-    from services.feature_flags import flag_on
-    return flag_on(FLAG, workspace_id)
 
 
 # ------------------------------------------------------------------ what the page shows
@@ -116,19 +99,6 @@ def _age(stamp) -> float:
         return time.time() - datetime.fromisoformat(str(stamp).replace('Z', '+00:00')).timestamp()
     except Exception:  # noqa: BLE001
         return 0.0
-
-
-def _retired_agent_action(kind):
-    from services.agent.tools import BY_NAME
-    return kind == 'work.send' or (kind.startswith('agent.') and kind[6:] not in BY_NAME)
-
-
-async def unavailable(ctx, row):
-    """Close a retired agent action's receipt after its author's decision claim."""
-    if _retired_agent_action(str(row.get('kind') or '')):
-        from services.agent import handlers
-        await asyncio.to_thread(handlers.retired, ctx, row)
-    return ACTION_ERRORS['action_unavailable']
 
 
 def card_state(status, expires_at, decided_at) -> str:
@@ -165,8 +135,7 @@ def view(row: Mapping[str, Any], me: str | None) -> dict:
         'finished_at': row.get('finished_at'), 'result': row.get('result'), 'error': row.get('error'),
         'error_code': code, 'action_outcome': said.outcome,
         'executions': row.get('executions') or 0, 'mine': mine,
-        'can_decide': (mine and shown == 'pending' and row.get('kind') not in ('work.act', 'work.send')
-                       and (handler is not None or _retired_agent_action(str(row.get('kind') or '')))),
+        'can_decide': mine and shown == 'pending' and handler is not None,
     }
 
 
@@ -226,38 +195,25 @@ def _api_error(exc: Exception) -> ApprovalError:
 
 
 async def decide(client, workspace_id: str, conversation_id: str, approval_id: str, *, approve: bool,
-                 click: str | None = None, still=None, changed: str = '') -> dict:
+                 still=None, changed: str = '') -> dict:
     """The person approves or rejects one action. Approved: its handler runs once and its result is
     recorded. `still(row)`: whether what was approved is what the person saw; when it is not, nothing runs and the approval
     ends as failed, saying `changed`. Returns the approval as the page shows it, with the outcome of this call."""
     from services.auth import principal
     who = principal()
     me = who.person_id if who else None
-    if approve:
-        # Never consume an approval whose executor has been retired.
-        def retired():
-            rows = (client.table('kalmex_chat_approvals').select('kind').eq('user_id', workspace_id)
-                    .eq('conversation_id', conversation_id).eq('id', approval_id).limit(1).execute().data or [])
-            return rows and rows[0].get('kind') in ('work.act', 'work.send')
-
-        if await asyncio.to_thread(retired):
-            raise ApprovalError('stopped', 'This work is no longer available.', 409)
     try:
         answer = await asyncio.to_thread(_rpc, client, 'kalmex_chat_approval_decide', {
             'p_user': workspace_id, 'p_conversation': conversation_id, 'p_approval': approval_id,
-            'p_approve': bool(approve), 'p_click': click})
+            'p_approve': bool(approve), 'p_click': None})
     except Exception as exc:  # noqa: BLE001
         raise _api_error(exc) from exc
     row = answer.get('approval') or {}
     if str(row.get('conversation_id')) != str(conversation_id):
         raise ApprovalError('not_found', 'Not found in this business', 404)
     outcome = answer.get('outcome')
-    if outcome in ('expired', 'rejected'):
-        await _settled(client, workspace_id, row, me, outcome)
     if outcome == 'expired':
         raise ApprovalError('expired', 'This action expired before it was decided. Nothing was done.', 409, view(row, me))
-    if outcome == 'already_decided' and row.get('status') == 'expired' and (row.get('result') or {}).get('closed_reason'):
-        raise ApprovalError('already_decided', 'This approval closed without action.', 409)
     if outcome == 'already_decided':
         raise ApprovalError('already_decided', 'This action was already decided.', 409, view(row, me))
     if outcome in ('rejected', 'repeat'):
@@ -272,20 +228,6 @@ async def decide(client, workspace_id: str, conversation_id: str, approval_id: s
     return {**view(final, me), 'outcome': 'approved'}
 
 
-async def _settled(client, workspace_id: str, row: Mapping[str, Any], me: str | None, outcome: str) -> None:
-    """The decision that stands is a refusal or an expiry: the handler that asked to be told is told (once, by the
-    call that made the decision). A failure here never changes the decision."""
-    handler = HANDLERS.get(str(row.get('kind') or ''))
-    if handler is None or handler.settled is None:
-        return
-    ctx = ActionContext(workspace_id, me, str(row.get('conversation_id')), str(row.get('id')), client)
-    try:
-        await asyncio.wait_for(handler.settled(ctx, dict(row.get('payload') or {}), outcome), timeout=RUN_TIMEOUT)
-    except Exception as exc:  # noqa: BLE001 - the decision stands
-        logger.warning('approval %s (%s): %s not told (%s)', row.get('id'), row.get('kind'), outcome,
-                       type(exc).__name__)
-
-
 # The saved error of an action that failed, as a code the screens say in the person's language (never the
 # stored English words or the handler's own text).
 ACTION_ERRORS = {
@@ -294,7 +236,7 @@ ACTION_ERRORS = {
     # the time limit fired before the action's handler had asked the provider: nothing was done (the receipt says
     # the same: failed, it never started)
     'action_not_started': 'The action did not start in time. Nothing was done.',
-    # the action was handed to the provider and its answer does not say what happened (services/agent/handlers.py)
+    # the action was handed to the provider and its answer does not say what happened
     'not_confirmed': 'The result was not confirmed. It may have happened; check it before asking again.',
 }
 
@@ -311,7 +253,7 @@ async def execute(client, workspace_id: str, row: Mapping[str, Any], claim: str,
     ok, result, error = False, {}, ''
     ctx = ActionContext(workspace_id, me, str(row.get('conversation_id')), str(row.get('id')), client)
     if handler is None:
-        error = await unavailable(ctx, row)
+        error = ACTION_ERRORS['action_unavailable']
     else:
         try:
             out = await asyncio.wait_for(handler.run(ctx, dict(row.get('payload') or {})), timeout=RUN_TIMEOUT)

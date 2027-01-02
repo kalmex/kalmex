@@ -31,11 +31,12 @@ sys.path.insert(0, str(BACKEND))
 import httpx  # noqa: E402
 
 from services import ai  # noqa: E402
-from services.ai import catalog, conformance  # noqa: E402
+from services.ai import catalog  # noqa: E402
 from services.ai.retry import RetryPolicy  # noqa: E402
-from services.ai.sealed import open_for_test  # noqa: E402
+from services.ai.sealed import open_text  # noqa: E402
+from tests import ai_conformance as conformance  # noqa: E402
 
-EVIDENCE = ROOT / 'docs' / 'evidence' / 'ai-providers'
+EVIDENCE = ROOT / 'backend' / 'logs' / 'ai-providers'
 FIXTURES = BACKEND / 'tests' / 'fixtures' / 'ai'
 TEST_MODELS = {'anthropic': 'claude-haiku-5-5', 'openai': 'gpt-6-luna', 'google': 'gemini-3.8-flash'}
 LOG = io.StringIO()
@@ -381,7 +382,7 @@ async def test_stream_cut(provider: str, model: str, budget: Budget, runs: int =
             ended = time.perf_counter()
         budget.add(f'test 3 cut run {i + 1} (upper bound: full answer)', model, full.usage)
         after_cut = None if proxy.cut_at is None else round(ended - proxy.cut_at, 2)
-        ok = (isinstance(error, ai.StreamInterruptedError) and open_for_test(error.partial_text) == ''.join(texts)
+        ok = (isinstance(error, ai.StreamInterruptedError) and open_text(error.partial_text) == ''.join(texts)
               and len(error.partial_text) > 0 and (after_cut or 0) < 30)
         results.append({'run': i + 1, 'mode': proxy.mode, 'error': type(error).__name__ if error else None,
                         'cause': getattr(error, 'cause', None), 'partial_chars': len(''.join(texts)),
@@ -574,7 +575,7 @@ async def main(argv=None) -> int:
             if '1' in tests or '4' in tests:
                 report['test1_kinds'] = await test_kinds(provider, model, budget, a.record_fixtures)
                 if provider == 'anthropic':
-                    top = catalog.launch_proposal()['anthropic']['top']
+                    top = catalog.recommended('jobs', 'anthropic')[0]
                     report['test1_kinds_top_model'] = await test_kinds(provider, top, budget, False)
             if '4' in tests and provider == 'anthropic':
                 report['test4_library_input_numbers'] = await sdk_input_numbers(model, budget)

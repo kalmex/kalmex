@@ -1,5 +1,5 @@
 """A mail as a model gives it, made to what it stands for: the same for every model, by what is there and never by how the person said it
-(services/mind/mail.py `whole`, seen in use, 28 Dec 2026)."""
+(services/mind/mail.py `whole`)."""
 import asyncio
 from types import SimpleNamespace
 
@@ -28,7 +28,7 @@ def world(monkeypatch):
     monkeypatch.setattr(mail.records, 'get', get)
     monkeypatch.setattr(mail, 'people', people)
     monkeypatch.setattr(mail, 'mailboxes', boxes)
-    monkeypatch.setattr(customers, 'list_page', lambda *_: {'customers': [{'name': 'Dana Levi', 'email': 'dana@example.com'}, {'name': 'Dana Stone', 'email': 'dana2@example.com'}]})
+    monkeypatch.setattr(customers, 'addresses', lambda *_: [('Dana Levi', 'dana@example.com'), ('Dana Stone', 'dana2@example.com')])
     monkeypatch.setitem(OLD, 'sent', None)
 
 

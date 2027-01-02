@@ -11,14 +11,14 @@ import httpx
 import pytest
 
 from services import ai, page_reader, tenancy
-from services.agent import connectors, source_text, work_read
-from services.agent.tools import BY_NAME
-from tests.test_work_refused_tools_and_redirects import _ledger
+from services.agent import source_text
+from services.agent.trusted_links import PersonMessage
+from services.mind import pages
+from services.mind.context import Ctx
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'pages'
 MENU = (FIXTURES / 'picture-menu.html').read_bytes()
 PAGE = 'https://cafe.example/menu'
-BASE = 'https://cafe.example/new/'
 TACOS = (FIXTURES / 'menu-tacos.png').read_bytes()
 SIDES = (FIXTURES / 'menu-sides.png').read_bytes()
 
@@ -85,90 +85,82 @@ def readings(monkeypatch):
     return rows, calls, writes, responses
 
 
-def read(ctx, *, work=False):
-    async def go():
-        with tenancy.workspace_context(ctx.workspace_id):
-            return await work_read.read(BY_NAME['browse_page'], {'url': PAGE}, _ledger(PAGE), conn=connectors.LIVE,
-                                        ctx=ctx, work=work)
-    return asyncio.run(go())
+def read():
+    """The page as the chat's own tool reads it for a person who gave its address."""
+    ctx = Ctx('ws', 'person', 'chat', question=PAGE, client=SimpleNamespace())
+    ctx.links.add_person_message(PersonMessage(PAGE))
+    with tenancy.workspace_context('ws'):
+        return asyncio.run(pages.run({'url': PAGE}, ctx))
 
 
-@pytest.mark.parametrize('script', [False, True])
-def test_pictures_run_only_after_empty_html_with_no_text_images(web, script):
+def asked(requests):
+    return [path for _, path in requests if path not in ('/robots.txt', '/sitemap.xml')]
+
+
+def test_no_picture_is_opened_of_a_page_that_has_text(web, readings):
     requests, routes, _ = web
-    html = MENU.replace(b'</main>', b'<script src="draw.js"></script></main>') if script else MENU + b'<p>Menu text</p>'
-    routes['cafe.example', '/menu'] = ('text/html', html)
-    ctx = connectors.ToolContext('ws', 'person', 'chat', client=object())
-    if script:
-        with pytest.raises(work_read.ReadRefused) as exc:
-            read(ctx)
-        assert exc.value.code == 'no_text_script'
-    else:
-        assert read(ctx)['content'] == 'Menu text'
-    assert requests == [('cafe.example', '/menu')] + ([] if script else [('cafe.example', '/sitemap.xml')])
+    routes['cafe.example', '/menu'] = ('text/html', MENU + b'<p>Menu text</p>')
+    assert 'Menu text' in read()['text']
+    assert asked(requests) == ['/menu'] and not readings[1]
 
 
-def test_four_distinct_largest_pictures_and_size_cap(web):
+def test_the_largest_picture_of_a_page_of_pictures_is_read_for_its_text(web, readings):
     requests, routes, _ = web
-    html = '<main><img src="6.png#duplicate" width="7" height="7">'
-    html += ''.join(f'<img src="{i}.png" width="{i}" height="{i}">' for i in range(1, 7)) + '</main>'
-    routes['cafe.example', '/menu'] = ('text/html', html.encode())
-    for i in range(1, 7):
-        routes['cafe.example', f'/{i}.png'] = ('image/png', b'x' * (page_reader.MAX_BYTES + 1))
-    with pytest.raises(work_read.ReadRefused) as exc:
-        read(connectors.ToolContext('ws', 'person', 'chat', client=object()))
-    assert exc.value.code == 'no_text_images' and 'size limit' in str(exc.value)
-    assert {path for _, path in requests} == {'/menu', '/6.png', '/5.png', '/4.png', '/3.png'}
-    assert len(requests) == 5
+    routes['cafe.example', '/menu'] = ('text/html', b'<main><img src="menu-sides.png" width="90" height="90">'
+                                                    b'<img src="menu-tacos.png" width="400" height="400"></main>')
+    routes['cafe.example', '/menu-tacos.png'] = ('image/png', TACOS)
+    routes['cafe.example', '/menu-sides.png'] = ('image/png', SIDES)
+    row = read()
+    assert row['read_with'] == 'picture' and 'Fish taco' in row['text'] and '$7.50' in row['text']
+    assert asked(requests) == ['/menu', '/menu-tacos.png'] and len(readings[1]) == 2
+
+
+def test_a_picture_past_the_size_limit_is_not_read(web, readings):
+    requests, routes, _ = web
+    routes['cafe.example', '/menu'] = ('text/html', b'<main><img src="1.png" width="1" height="1"><img src="6.png" width="6" height="6"></main>')
+    routes['cafe.example', '/6.png'] = ('image/png', b'x' * (page_reader.MAX_BYTES + 1))
+    assert read()['error'] and asked(requests) == ['/menu', '/6.png'] and not readings[1]
 
 
 @pytest.mark.parametrize('location', ['https://127.0.0.1/local.png', 'https://www.cafe.example/local.png'])
-def test_private_image_redirect_is_refused_before_opening_it(web, location):
+def test_private_image_redirect_is_refused_before_opening_it(web, readings, location):
     requests, routes, addresses = web
     routes['cafe.example', '/menu'] = ('text/html', b'<main><img src="image.png"></main>')
     routes['cafe.example', '/image.png'] = httpx.Response(302, headers={'location': location})
     addresses['www.cafe.example'] = '10.0.0.2'
-    with pytest.raises(work_read.ReadRefused) as exc:
-        read(connectors.ToolContext('ws', 'person', 'chat', client=object()))
-    assert exc.value.code == 'no_text_images' and 'address was refused' in str(exc.value)
-    assert requests == [('cafe.example', '/menu'), ('cafe.example', '/image.png')]
+    assert read()['error']
+    assert asked(requests) == ['/menu', '/image.png'] and not readings[1]
 
 
-def test_disagreeing_picture_is_left_out(web, readings):
+def test_what_two_readings_of_a_picture_do_not_agree_on_is_left_out(web, readings):
     _, routes, _ = web
     _, _, _, responses = readings
     responses[SIDES] = iter(['Sambal mayo $1.50', 'Sambal mayo $9.00', 'Sambal mayo $8.00'])
-    routes['cafe.example', '/menu'] = ('text/html', MENU)
-    routes['cafe.example', '/menu-tacos.png'] = ('image/png', TACOS)
+    routes['cafe.example', '/menu'] = ('text/html', b'<main><img src="menu-sides.png"></main>')
     routes['cafe.example', '/menu-sides.png'] = ('image/png', SIDES)
-    ctx = connectors.ToolContext('ws', 'person', 'chat', client=object())
-    with source_text.picture_review() as checks:
-        source = read(ctx)
-    assert len(checks) == 1 and '$9.00' in checks[0] and '$8.00' in checks[0]
-    with source_text.picture_review() as cached_checks:
-        assert read(ctx).text == source.text
-    assert cached_checks == checks and '$9.00' not in source.grounded()
-    assert 'menu-tacos.png' in source.text and 'menu-sides.png' not in source.text
-    assert 'did not agree' in source.picture_failures[0]
+    row = read()
+    assert '$' not in row['text'] and 'unclear' in row['missing']
+    assert read()['text'] == row['text']
 
 
-def test_bad_types_and_timeout_do_not_reach_the_model(web, readings, monkeypatch):
+@pytest.mark.parametrize('name,served', [('vector.svg', ('image/svg+xml', b'<svg/>')), ('wrong.png', ('image/png', b'<svg/>'))])
+def test_a_picture_that_is_none_does_not_reach_the_model(web, readings, name, served):
     requests, routes, _ = web
-    _, calls, _, _ = readings
-    routes['cafe.example', '/menu'] = ('text/html', b'<img src="vector.svg"><img src="wrong.png"><img src="slow.png">')
-    routes['cafe.example', '/vector.svg'] = ('image/svg+xml', b'<svg/>')
-    routes['cafe.example', '/wrong.png'] = ('image/png', b'<svg/>')
+    routes['cafe.example', '/menu'] = ('text/html', f'<img src="{name}">'.encode())
+    routes['cafe.example', '/' + name] = served
+    assert read()['error'] and asked(requests) == ['/menu', '/' + name] and not readings[1]
+
+
+def test_a_slow_picture_ends_with_the_page(web, readings, monkeypatch):
+    _, routes, _ = web
+    routes['cafe.example', '/menu'] = ('text/html', b'<img src="slow.png">')
     fetch = page_reader.fetch
 
     async def delayed(url, **kwargs):
         if url.endswith('/slow.png'):
             await asyncio.Future()
         return await fetch(url, **kwargs)
-
     monkeypatch.setattr(page_reader, 'fetch', delayed)
-    monkeypatch.setattr(page_reader, 'READ_SECONDS', 0.25)
-    with pytest.raises(work_read.ReadRefused) as exc:
-        read(connectors.ToolContext('ws', 'person', 'chat', client=object()))
-    assert exc.value.code == 'no_text_images' and 'did not answer in time' in str(exc.value)
-    assert {path for _, path in requests} == {'/menu', '/vector.svg', '/wrong.png'}
-    assert not calls
+    monkeypatch.setattr(page_reader, 'READ_SECONDS', 0.5)
+    row = read()
+    assert row['error'] and row['read_with'] == 'unavailable' and not readings[1]

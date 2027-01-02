@@ -86,14 +86,8 @@ test('web updates, an entrance press, a single status line and selected History 
     await page.route('**/history/threads**', route => route.fulfill({ json: { threads: [], next_offset: null } }))
     const result = { id: '12345678-1234-4000-8000-123456789abc', mine: true, report_title: 'Bakery opening hours',
       completed_at: '2026-12-15T09:00:00Z', conversation_title: 'Winter schedule', preview: 'Open at eight on Saturday.' }
-    const work = '12345678-1234-4000-8000-123456789def'
-    let visits = 0
     await page.route('**/history/results**', route => route.fulfill({ json: route.request().url().endsWith(result.id)
-      ? { ...result, work_id: work, answer: result.preview } : { results: [result], next_offset: null } }))
-    await page.route('**/background/actions/result-visit**', route => {
-      if (route.request().method() === 'POST' && new URL(route.request().url()).searchParams.get('work') === work) visits++
-      return route.fulfill({ json: {} })
-    })
+      ? { ...result, answer: result.preview } : { results: [result], next_offset: null } }))
     for (const size of sizes) {
       await page.setViewportSize(size)
       await page.evaluate(phone => {
@@ -110,11 +104,8 @@ test('web updates, an entrance press, a single status line and selected History 
         await page.waitForTimeout(400)
         await shot(page, 'history-' + i)
       }
-      assert.equal(visits, sizes.indexOf(size), 'a list preview is not a visit')
       await page.locator('[data-result]').first().click()
       await page.locator('[data-report-body]').waitFor()
-      await page.waitForTimeout(900)
-      assert.equal(visits, sizes.indexOf(size) + 1)
     }
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     for (const size of sizes) {

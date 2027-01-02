@@ -1,9 +1,6 @@
 """Request metadata follows chat visibility on both read paths."""
 import json
-import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import psycopg
 import pytest
@@ -137,21 +134,6 @@ def unlinked_result(world):
 def test_result_without_output_has_null_request(world, unlinked_result, surface):
     row = read_result(world, 'y', surface, unlinked_result)
     assert row['request_id'] is None and row['request_seq'] is None
-
-
-FILL = 'supabase/migrations/20261123120000_result_requests.sql'       # a change from before the start file: it is not published
-HAS_FILL = (Path(__file__).resolve().parents[2] / FILL).is_file()
-
-
-def fill_sql():
-    return (Path(__file__).resolve().parents[2] / FILL).read_text(encoding='utf-8').split(
-        'do $fill_result_requests$', 1)[1].split('$fill_result_requests$;', 1)[0]
-
-
-def run_fill(conn):
-    conn.execute(f'do $fill_result_requests${fill_sql()}$fill_result_requests$;')
-
-
 def link_output(w, result_id, request_id):
     linked = rest(w['s'], 'POST', 'rpc/kalmex_request_output_put', w['people']['y'].token, w['wa'], json={
         'p_user': w['wa'], 'p_request': str(request_id),
@@ -195,10 +177,6 @@ def test_result_request_keeps_lowest_sequence(world, unlinked_result, extra_requ
             link_output(world, unlinked_result, candidate)
         query = 'select request_id, request_seq from public.kalmex_result_requests where result_id=%s'
         assert c.execute(query, (unlinked_result,)).fetchone() == (request_id, seq)
-        if HAS_FILL:         # the one-time fill of older rows gives the same; who may see what is checked below either way
-            c.execute('delete from public.kalmex_result_requests where result_id=%s', (unlinked_result,))
-            run_fill(c)
-            assert c.execute(query, (unlinked_result,)).fetchone() == (request_id, seq)
 
         shared = world['call'](world['people']['y'], 'POST', f'/history/results/{unlinked_result}/share',
                                json={'shared': True})
@@ -211,72 +189,3 @@ def test_result_request_keeps_lowest_sequence(world, unlinked_result, extra_requ
                 assert row is not None
                 assert row.get('request_id') is None and row.get('request_seq') is None
                 assert_no_request_keys(row)
-
-
-@pytest.mark.needs_source(FILL)
-def test_fill_ignores_mismatched_output_and_is_idempotent(world, unlinked_result, extra_requests):
-    w = world
-    with psycopg.connect(w['s'].stack.dsn(), autocommit=True) as c:
-        notices = []
-        c.add_notice_handler(lambda notice: notices.append(notice.message_primary))
-        c.execute("""
-            insert into public.kalmex_request_outputs
-                (user_id, request_id, conversation_id, author_id, kind, title, result_id)
-            values (%s, %s, %s, %s, 'document', 'Legacy mismatch', %s)
-        """, (w['wa'], extra_requests, w['ty2'], w['people']['y'].user_id, unlinked_result))
-        snapshot = "select md5(string_agg(to_jsonb(r)::text, '' order by id)) from public.kalmex_chat_results r"
-        before = c.execute(snapshot).fetchone()
-        run_fill(c)
-        assert not c.execute(
-            'select 1 from public.kalmex_result_requests where result_id=%s', (unlinked_result,)
-        ).fetchone()
-        assert notices[-1].endswith('1 mismatched output links skipped')
-        assert c.execute(snapshot).fetchone() == before
-        run_fill(c)
-        assert notices[-1].startswith('Result request fill: 0 filled,')
-        assert c.execute(snapshot).fetchone() == before
-
-
-@pytest.mark.needs_source(FILL)
-def test_fill_catches_older_output_committed_between_passes(world, unlinked_result, extra_requests):
-    dsn = world['s'].stack.dsn()
-    with psycopg.connect(dsn, autocommit=True) as writer, psycopg.connect(dsn, autocommit=True) as fill:
-        first, third = writer.execute(
-            'select id from public.kalmex_requests where conversation_id=%s and seq in (1,3) order by seq',
-            (world['ty1'],),
-        ).fetchall()
-
-        def legacy_link(request):
-            writer.execute("""
-                insert into public.kalmex_request_outputs
-                    (user_id, request_id, conversation_id, author_id, kind, title, result_id)
-                values (%s, %s, %s, %s, 'document', 'Legacy output', %s)
-            """, (world['wa'], request, world['ty1'], world['people']['y'].user_id, unlinked_result))
-
-        legacy_link(third[0])
-        lock_key = 41875237
-        sql = fill_sql().replace('if pass = 2 then',
-                               f'if pass = 2 then\n      perform pg_advisory_xact_lock({lock_key});')
-        writer.execute('select pg_advisory_lock(%s)', (lock_key,))
-        fill.execute("set statement_timeout = '20s'")
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            task = executor.submit(fill.execute, f'do $fill_result_requests${sql}$fill_result_requests$;')
-            try:
-                deadline = time.monotonic() + 10
-                while not writer.execute(
-                    "select 1 from pg_locks where pid=%s and locktype='advisory' and not granted",
-                    (fill.info.backend_pid,),
-                ).fetchone():
-                    if task.done():
-                        task.result()
-                    assert time.monotonic() < deadline, 'fill did not reach the catch-up pass'
-                    time.sleep(0.02)
-                legacy_link(first[0])
-            finally:
-                writer.execute('select pg_advisory_unlock(%s)', (lock_key,))
-            task.result()
-        assert_no_request_keys(read_result(world, 'y', 'base-sql', unlinked_result))
-        assert writer.execute(
-            'select request_id, request_seq from public.kalmex_result_requests where result_id=%s',
-            (unlinked_result,),
-        ).fetchone() == (first[0], 1)

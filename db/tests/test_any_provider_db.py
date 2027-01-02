@@ -1,12 +1,11 @@
-"""The begin trip's paid-call reserve names the provider of the MODEL (migration
-20261215210000). The real database functions; no provider, no model, no network."""
+"""The begin trip's paid-call reserve names the provider of the MODEL. The real database functions; no provider, no model, no network."""
 from __future__ import annotations
 
 import uuid
 
 import pytest
 
-from db.tests.test_paid_call_rules_db import db, team  # noqa: F401
+from db.tests.test_request_record import db, team  # noqa: F401
 
 
 def _reserve(c, ws, model, named):
@@ -33,9 +32,16 @@ def test_the_begin_trips_list_holds_the_new_models_and_the_prefixes_match_the_ca
         assert {'claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-4-hydrogen', 'gpt-6.3-astra', 'gemini-4-carbon'} <= set(models)
         prefixes = dict(c.execute('select prefix, provider from kalmex_private.provider_prefixes').fetchall())
         assert prefixes == {'claude-': 'anthropic', 'gpt-': 'openai', 'gemini-': 'google'}
+    from services.ai import catalog, router
+    cat = catalog.default()
+    assert prefixes == {prefix: provider for provider in router.KEY_NAMES for prefix in cat.providers[provider]['id_prefixes']}
+    for model in cat.models:              # every model of a provider with a key is named by exactly one prefix, its provider's
+        provider = cat.provider_of(model)
+        if provider in router.KEY_NAMES:
+            assert [prefixes[p] for p in prefixes if model.startswith(p)] == [provider], model
 
 
-# ---- Migration 20261215220000: the last bad word of a provider about a business's key ------------------------
+# ---- the last bad word of a provider about a business's key ------------------------
 
 import json as _json
 

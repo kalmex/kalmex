@@ -15,7 +15,7 @@ Acceptance (the database and API parts, roles and the other business: db/tests/t
 """
 from __future__ import annotations
 
-from services.ai.sealed import open_for_test
+from services.ai.sealed import open_tree
 import asyncio
 import json
 import re
@@ -116,7 +116,7 @@ def test_a_reply_request_on_the_local_model_streams(self_hosted, ledger, monkeyp
         answer = run(local_models.complete(request, setup=setup, workspace_id=WS, feature='test', stream=True,
                                            on_text=on_text))
         sent = fake.chats[-1]
-    assert len(pieces) > 1 and ''.join(open_for_test(p) for p in pieces) == open_for_test(answer.text) == 'Two plus two is four.'
+    assert len(pieces) > 1 and ''.join(open_tree(p) for p in pieces) == open_tree(answer.text) == 'Two plus two is four.'
     assert sent['stream'] is True and sent['model'] == 'qwen3:8b'
     rows = ledger.rows
     assert len(rows) == 1
@@ -137,7 +137,7 @@ def test_tool_calls_parse_streamed_and_not(self_hosted, ledger):
         sent = fake.chats[-1]
     for answer in (streamed, whole):
         assert answer.finish_reason == 'tool_calls'
-        assert [(c.name, open_for_test(dict(c.arguments))) for c in answer.tool_calls] == [('get_weather', {'city': 'Paris'})]
+        assert [(c.name, open_tree(dict(c.arguments))) for c in answer.tool_calls] == [('get_weather', {'city': 'Paris'})]
     assert sent['tools'][0]['function']['name'] == 'get_weather'
     assert len(ledger.rows) == 2 and all(r['provider'] == 'local' and r['cost'] == 0 for r in ledger.rows)
 
@@ -171,26 +171,6 @@ def test_no_business_no_local_call(self_hosted, ledger):
             run(local_models.complete(request, setup=local_models.Setup(fake.base_url, 'local:qwen3:8b'),
                                       workspace_id='', feature='test'))
         assert fake.chats == [] and ledger.rows == []
-
-
-def test_the_compatible_path_writes_the_row_too(self_hosted, ledger, monkeypatch):
-    from services.ai import compat
-    from types import SimpleNamespace
-    with LocalModelFake() as fake, workspace_context(WS):
-        spec = {'region': 'local', 'prices': {}}
-        spec.update({'id': 'local-qwen', 'provider': 'local', 'model': 'qwen3:8b', 'efforts': [],
-                     'base_url': fake.base_url})
-        card = SimpleNamespace(**spec)
-        request = Request(model='qwen3:8b', messages=[Message.user('Hello')], max_output_tokens=50)
-        answer = run(compat.complete(card, request, ''))
-        assert open_for_test(answer.text) == 'Two plus two is four.'
-        assert [(r['provider'], r['model'], r['cost'], r['basis']) for r in ledger.rows] == [
-            ('local', 'qwen3:8b', 0, 'measured')]
-        ledger.down = True
-        sent = len(fake.chats)
-        with pytest.raises(ai.ProviderError) as caught:
-            run(compat.complete(card, request, ''))
-        assert caught.value.kind == 'ledger_unavailable' and len(fake.chats) == sent
 
 
 # ------------------------------------------------------------------ where a local model may be
@@ -289,7 +269,7 @@ def test_a_local_model_takes_replies_only_and_is_never_chosen(self_hosted):
         assert a.can_run('local:qwen3:8b', kind)[:2] == (False, 'not_for_job'), kind
     assert a.can_run('local:mistral:latest', 'conversation')[:2] == (False, 'not_listed')   # not the chosen one
     assert avail(None).can_run('local:qwen3:8b', 'conversation')[:2] == (False, 'unknown')   # no hint
-    assert catalog.cannot('local:qwen3:8b', 'conversation') == 'local_check'
+    assert catalog.default().cannot('local:qwen3:8b', 'conversation') == 'local_check'
     assert 'local:qwen3:8b' not in selection.candidates('conversation')
     view = router.picker(a)
     assert [m['id'] for m in view['local_models']] == ['local:qwen3:8b']
@@ -345,11 +325,11 @@ def test_docker_host_name_on_a_hosted_server_is_refused(monkeypatch):
         local_models.check_address(DOCKER, resolver=_resolver('192.168.65.254'))
     assert caught.value.code == 'not_self_hosted'
     with pytest.raises(urlguard.UnsafeUrl) as hosted:            # an EU card, or a hosted server: never the name
-        urlguard.check(DOCKER, resolver=_resolver('192.168.65.254'))
+        urlguard.resolve(DOCKER, resolver=_resolver('192.168.65.254'))
     assert hosted.value.code == 'metadata'
     monkeypatch.setenv('KALMEX_SELF_HOSTED_LOCAL_MODELS', '1')
     with pytest.raises(urlguard.UnsafeUrl):                       # only for a local model, even self-hosted
-        urlguard.check(DOCKER, local_card=False, resolver=_resolver('192.168.65.254'))
+        urlguard.resolve(DOCKER, local_card=False, resolver=_resolver('192.168.65.254'))
     for other in ('http://metadata.google.internal/v1', 'http://gateway.docker.internal/v1'):
         with pytest.raises(local_models.Refused) as caught:
             local_models.check_address(other, resolver=_resolver('192.168.65.254'))
@@ -370,33 +350,52 @@ def test_detect_tries_docker_second_at_the_default_address(self_hosted, monkeypa
 def test_a_local_card_only_on_this_computer(monkeypatch):
     from services import urlguard
     monkeypatch.setenv('KALMEX_SELF_HOSTED_LOCAL_MODELS', '1')
-    assert urlguard.check('http://10.0.0.5:11434/v1', local_card=True)
+    assert urlguard.resolve('http://10.0.0.5:11434/v1', local_card=True)
     with pytest.raises(urlguard.UnsafeUrl) as caught:
-        urlguard.check('https://models.example.com/v1', local_card=True, resolver=_resolver('93.184.216.34'))
+        urlguard.resolve('https://models.example.com/v1', local_card=True, resolver=_resolver('93.184.216.34'))
     assert caught.value.code == 'public' and 'public address is refused' in str(caught.value)
     with pytest.raises(urlguard.UnsafeUrl) as caught:
-        urlguard.check('http://8.8.8.8/v1', local_card=True)
+        urlguard.resolve('http://8.8.8.8/v1', local_card=True)
     assert caught.value.code == 'public'
     monkeypatch.delenv('KALMEX_SELF_HOSTED_LOCAL_MODELS')
     with pytest.raises(urlguard.UnsafeUrl) as caught:
-        urlguard.check('http://10.0.0.5:11434/v1', local_card=True)
+        urlguard.resolve('http://10.0.0.5:11434/v1', local_card=True)
     assert caught.value.code == 'not_self_hosted'
     # an EU card keeps its own rule: a public address is fine
-    assert urlguard.check('https://models.example.eu/v1', resolver=_resolver('93.184.216.34'))
+    assert urlguard.resolve('https://models.example.eu/v1', resolver=_resolver('93.184.216.34'))
 
 
-def test_a_public_local_card_is_never_called(self_hosted, ledger):
-    from services.ai import compat
-    from types import SimpleNamespace
-    spec = {'region': 'local', 'prices': {}}
-    spec.update({'id': 'local-public', 'provider': 'local', 'model': 'qwen3:8b', 'efforts': [],
-                 'base_url': 'http://8.8.8.8/v1'})
-    card = SimpleNamespace(**spec)
-    request = Request(model='qwen3:8b', messages=[Message.user('Hello')], max_output_tokens=50)
-    with workspace_context(WS):
-        with pytest.raises(ai.ProviderError) as caught:
-            run(compat.complete(card, request, ''))
+def test_a_model_at_a_public_address_is_never_called(self_hosted, ledger):
+    request = Request(model='local:qwen3:8b', messages=[Message.user('Hello')], max_output_tokens=50)
+    with workspace_context(WS), pytest.raises(local_models.Refused) as caught:
+        run(local_models.complete(request, setup=local_models.Setup('http://8.8.8.8/v1', 'local:qwen3:8b'), workspace_id=WS, feature='test'))
     assert caught.value.code == 'public'
+
+
+def test_a_call_goes_to_the_address_that_was_checked_and_asks_for_the_name_once(self_hosted, ledger):
+    """A name that gives another address the second time cannot send the call elsewhere."""
+    asked = []
+
+    def changing(host, port, type=None):
+        asked.append(host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('127.0.0.1' if len(asked) == 1 else '93.184.216.34', port))]
+    with LocalModelFake() as fake, workspace_context(WS):
+        address = fake.base_url.replace('127.0.0.1', 'models.lan')
+        assert 'models.lan' in address
+        request = Request(model='local:qwen3:8b', messages=[Message.user('Hello')], max_output_tokens=50)
+        run(local_models.complete(request, setup=local_models.Setup(address, 'local:qwen3:8b'), workspace_id=WS, feature='test',
+                                  resolver=changing))
+        assert asked == ['models.lan'] and len(fake.chats) == 1
+
+
+def test_a_call_never_follows_a_redirect(self_hosted, ledger):
+    with LocalModelFake() as second, LocalModelFake(redirect_to='http://127.0.0.1:1') as first, workspace_context(WS):
+        first.redirect_to = second.base_url
+        request = Request(model='local:qwen3:8b', messages=[Message.user('Hello')], max_output_tokens=50)
+        with pytest.raises(ai.ProviderError):
+            run(local_models.complete(request, setup=local_models.Setup(first.base_url, 'local:qwen3:8b'), workspace_id=WS,
+                                      feature='test'))
+        assert len(first.chats) == 1 and second.chats == [] and second.gets == []
 
 
 def test_the_router_runs_no_local_model(self_hosted, monkeypatch):
@@ -444,7 +443,7 @@ def test_an_ipv6_address_carrying_a_public_ipv4_is_refused(address, inner, self_
     monkeypatch.delenv('KALMEX_SELF_HOSTED_LOCAL_MODELS')
     from services import urlguard
     with pytest.raises(urlguard.UnsafeUrl):          # a hosted server: refused as well
-        urlguard.check(f'http://[{address}]/v1', local_card=True)
+        urlguard.resolve(f'http://[{address}]/v1', local_card=True)
 
 
 def test_an_ipv6_address_carrying_a_private_ipv4_is_judged_by_it(self_hosted):
@@ -489,7 +488,7 @@ def test_the_call_goes_to_the_checked_address_never_the_name(self_hosted, ledger
                                                workspace_id=WS, http=http, resolver=_resolver('10.1.2.3'))
     with workspace_context(WS):
         answer_ = run(go())
-    assert open_for_test(answer_.text) == 'ok' and seen == ['10.1.2.3']
+    assert open_tree(answer_.text) == 'ok' and seen == ['10.1.2.3']
 
 
 def test_every_resolved_address_is_checked_not_only_the_first(self_hosted):
@@ -509,18 +508,13 @@ def test_detect_never_follows_a_redirect(self_hosted):
     assert found['state'] == 'nothing' and second.gets == [] and second.chats == []
 
 
-def test_a_local_card_refuses_a_cloud_name(self_hosted, ledger):
-    """A card on the business's own machine whose model the runtime marks as cloud is never called."""
-    from services.ai import compat
-    from types import SimpleNamespace
+def test_a_cloud_name_is_never_called(self_hosted, ledger):
+    """A model the runtime marks as cloud is no model on the person's own machine."""
+    name = 'local:gpt-oss:120b-cloud'
     with LocalModelFake() as fake, workspace_context(WS):
-        spec = {'region': 'local', 'prices': {}}
-        spec.update({'id': 'local-cloud', 'provider': 'local', 'model': 'gpt-oss:120b-cloud', 'efforts': [],
-                     'base_url': fake.base_url})
-        card = SimpleNamespace(**spec)
-        request = Request(model='gpt-oss:120b-cloud', messages=[Message.user('Hello')], max_output_tokens=20)
-        with pytest.raises(ai.ProviderError) as caught:
-            run(compat.complete(card, request, ''))
+        request = Request(model=name, messages=[Message.user('Hello')], max_output_tokens=20)
+        with pytest.raises(local_models.Refused) as caught:
+            run(local_models.complete(request, setup=local_models.Setup(fake.base_url, name), workspace_id=WS, feature='test'))
         assert caught.value.code == 'cloud' and fake.chats == [] and ledger.rows == []
 
 
@@ -534,7 +528,7 @@ def test_loopback_is_never_allowed_for_a_public_card(hosted, monkeypatch):
         monkeypatch.setenv('KALMEX_SELF_HOSTED_LOCAL_MODELS', '1')
     for url in ('http://127.0.0.1:11434/v1', 'http://[::1]/v1', 'http://localhost/v1', 'http://10.0.0.5/v1'):
         with pytest.raises(urlguard.UnsafeUrl):
-            urlguard.check(url, local_card=False, resolver=_resolver('127.0.0.1'))
+            urlguard.resolve(url, local_card=False, resolver=_resolver('127.0.0.1'))
 
 
 def test_the_routes_refuse_a_member_at_the_first_layer():

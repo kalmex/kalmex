@@ -3,7 +3,7 @@
 
 /* the name in the head: a press renames it in place */
 .k-win__rename { appearance: none; display: inline; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: start; cursor: text; overflow-wrap: anywhere; }
-.k-win__rename:hover { text-decoration: underline dotted; text-underline-offset: .35em; }
+.k-win__rename:hover { text-decoration-line: underline; text-decoration-style: dotted; text-underline-offset: .35em; }
 .k-win__rename:focus-visible { outline: 2px solid var(--k-focus); outline-offset: 4px; border-radius: 2px; }
 .k-win__name { flex: 1; min-width: 0; height: var(--k-ibtn-size); box-sizing: border-box; padding: 0 10px; border: 1px solid var(--k-focus-field); border-radius: var(--k-row-radius);
   background: var(--k-btn-ghost-fill); color: var(--k-text); font: 400 var(--k-size-list) var(--k-font-sans); outline: none; }
@@ -46,7 +46,7 @@
 .k-switchrow__note { min-width: 0; text-align: end; color: var(--k-gold); font: 400 var(--k-size-small) var(--k-font-sans); z-index: 1; }
 .k-switchrow__note:empty { pointer-events: none; }
 /* a value beside the switch that a press changes: no higher than the row, so nothing moves when it comes */
-.k-switchrow__note .k-quiet { min-height: 24px; margin-block: -2px; text-decoration: underline dotted; text-underline-offset: .3em; overflow-wrap: anywhere; }
+.k-switchrow__note .k-quiet { min-height: 24px; margin-block: -2px; text-decoration-line: underline; text-decoration-style: dotted; text-underline-offset: .3em; overflow-wrap: anywhere; }
 .k-switch { appearance: none; margin: 0; padding: 0; border: 0; background: none; cursor: pointer; }
 .k-switch::before { content: ""; position: absolute; inset: 1px 0 0; }
 .k-switch__track { display: flex; box-sizing: border-box; inline-size: 42px; block-size: 24px; padding: 3px; border-radius: 12px; background: var(--k-switch-off); transition: background var(--k-t-fast) var(--k-ease), box-shadow var(--k-t-fast) var(--k-ease); }

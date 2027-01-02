@@ -26,9 +26,9 @@ from types import SimpleNamespace
 from urllib.parse import quote, urlsplit
 
 from services import chat_approvals, locale_format as lf
-from services.agent import autonomy, connectors, kinds, receipts
+from services.agent import autonomy, connectors, custom_tools, kinds, receipts
 from services.agent.gate import content_hash
-from services.agent.tools import BY_NAME
+from services.mail_people import getaddresses
 from services.mind import WORDS, door, facts, sources, task_fields, words
 from services.mind.research import PUBLIC
 from services.stated_facts import keep
@@ -43,6 +43,7 @@ MODE = {'send_draft': 'send', 'save_draft': 'send', 'add_calendar_block': 'recor
         'update_task': 'record', 'save_customer': 'record', 'forget': 'delete'}
 CARD_NOTE = 'The card with a yes and a no stands beside the chat, on a phone in a sheet, not under your answer. It itself shows what becomes of it.'
 AWAY = ('send_draft', 'save_draft', 'add_calendar_block')       # carried out at Google, not in Kalmex's own database
+TWICE = ('send_draft', 'add_calendar_block')         # carried out a second time it stands there twice
 ASKED = ('remember', 'start_job', 'job_limit', 'job_act', 'open_link')     # no switch of their own there: asked on a card, and never off
 COLUMNS = ('id,conversation_id,turn_id,author_id,kind,title,payload,status,expires_at,created_at,decided_at,finished_at,'
            'result,error')
@@ -136,10 +137,10 @@ def _last_day(start, end) -> str | None:
 
 _HIDDEN = ('draft_id', 'revision', 'version', 'mail_id', 'thread_id', 'mailbox', 'end', 'id', 'ids', 'reply_to', 'replaces', 'quote', 'turn', 'about', 'done',
            'estimate_usd', 'so_far_usd', 'job', 'do', 'instead_of')
-_ORDER = ('from', 'mailbox', 'to', 'new_to', 'cc', 'subject', 'text', 'files', 'task', 'title', 'instructions', 'name', 'company', 'phone', 'email', 'address', 'who', 'start', 'calendar',
+_ORDER = ('earlier', 'from', 'mailbox', 'to', 'new_to', 'cc', 'subject', 'text', 'files', 'task', 'title', 'instructions', 'name', 'company', 'phone', 'email', 'address', 'who', 'start', 'calendar',
           'due', 'status', 'note', 'notes', 'fact', 'instead', 'kind', 'facts', 'steps', 'limit_usd', 'goal', 'known')
 _LISTS, _LONG = ('steps',), ('goal', 'known', 'instructions')
-_LABELS = ('instructions', 'who', 'from', 'through', 'to', 'new_to', 'cc', 'subject', 'text', 'files', 'title', 'when', 'due', 'note', 'name', 'company', 'phone', 'email',
+_LABELS = ('earlier', 'instructions', 'who', 'from', 'through', 'to', 'new_to', 'cc', 'subject', 'text', 'files', 'title', 'when', 'due', 'note', 'name', 'company', 'phone', 'email',
            'address', 'notes', 'task', 'status', 'fact', 'facts', 'goal', 'steps', 'instead', 'cost', 'kind', 'known', 'calendar')
 
 
@@ -345,6 +346,11 @@ async def by_words(ctx, do):
     return await do(door.writing(ctx.client))
 
 
+def off() -> dict:
+    """What the AI is told of a kind of action that is switched off."""
+    return sources.Own({'error': words('off'), 'try': 'An owner or admin can switch it on in What Kalmex may do.'})
+
+
 def _mode(tool, stored):
     if tool in ASKED:
         return kinds.effective_modes(stored)['record']
@@ -396,6 +402,52 @@ def _before(ctx, tool: str, content: dict) -> dict | None:
     return None
 
 
+def unsure(ctx, action_id) -> bool:
+    """Whether nobody knows what became of this action of the chat."""
+    return bool(row := ctx.actions.get(str(action_id))) and state_of(row) == 'unsure'
+
+
+def _elsewhere(ctx, tool: str) -> dict[str, dict]:
+    """The person's own actions of this kind in their other chats, tried in the days in which Google can still be asked for them."""
+    since = datetime.now(timezone.utc) - timedelta(days=2)
+    rows = (ctx.client.table('kalmex_chat_approvals').select(COLUMNS).eq('user_id', str(ctx.workspace_id)).eq('author_id', str(ctx.person_id))
+            .eq('kind', KIND).eq('payload->>tool', tool).in_('status', ['approved', 'failed']).neq('conversation_id', str(ctx.conversation_id))
+            .gte('decided_at', since.isoformat()).order('decided_at', desc=True).limit(50).execute().data or [])
+    return {str(r['id']): r for r in rows}
+
+
+def _meets(tool: str, content: dict) -> set:
+    """Whom a mail goes to; the start of an entry and its name. Two that share one of them can be the same one in other words."""
+    if tool == 'send_draft':
+        return {address.lower() for _, address in getaddresses([content[k] for k in ('to', 'cc') if content.get(k)]) if address}
+    return {('start', str(content.get('start')).replace('T', ' ')[:16]), ('title', str(content.get('title') or '').strip().casefold())}
+
+
+async def _tried(ctx, tool: str, content: dict) -> dict | str | None:
+    """This one, or one to the same people or of the same hour or name, had a yes before, in any chat of the person, and nobody confirmed its end:
+    it is looked for before another one is asked for, by the key of its action. What the AI is told when this very one is there; the line for the card when one in other
+    words is there, or when nobody can say; None when it surely is not, or nothing was tried."""
+    def same(what):                                         # a mail sent once more is a draft of its own, and can go out through another mailbox
+        return {k: v for k, v in what.items() if k not in ('draft_id', 'revision', 'from')}
+    lines = []
+    for aid, row in {**ctx.actions, **await asyncio.to_thread(_elsewhere, ctx, tool)}.items():
+        if row['payload'].get('tool') != tool or state_of(row) != 'unsure':
+            continue
+        first = row['payload'].get('content') or {}
+        if not (this := same(first) == same(content)) and not _meets(tool, first) & _meets(tool, content):
+            continue
+        since = (datetime.now(timezone.utc) - datetime.fromisoformat(str(row.get('finished_at') or row['created_at']))).total_seconds()
+        found, nothing = await _already(ctx.client, ctx.workspace_id, ctx.person_id, row, False, since)
+        if found and this:
+            return sources.Own(**({'action_id': aid} if aid in ctx.actions else {}), state='done', result=words(f'tried.{tool}'))
+        if found:
+            lines.append(words(f'beside.{tool}', what=first.get('subject') or first.get('title'),
+                               when=next((f['value'] for f in view(row)['fields'] if f['key'] == 'when'), '')))
+        elif not nothing:
+            lines.append(words(f'again.{tool}'))
+    return ' '.join(dict.fromkeys(lines)) or None
+
+
 async def _ask(ctx, tool, content, choices, shown, title, free, card) -> dict:
     client = door.writing(ctx.client)
     for row in ctx.actions.values():
@@ -405,7 +457,11 @@ async def _ask(ctx, tool, content, choices, shown, title, free, card) -> dict:
             return brief(row)
     mode = _mode(tool, (await asyncio.to_thread(autonomy.settings, client, ctx.workspace_id))['modes'])
     if mode == kinds.OFF and tool not in ASKED:
-        return {'error': words('off'), 'try': 'An owner or admin can switch it on in What Kalmex may do.'}
+        return off()
+    if tool in TWICE and (tried := await _tried(ctx, tool, content)):
+        if isinstance(tried, dict):
+            return tried
+        shown, card = {**shown, 'earlier': tried}, True     # never by itself: the person decides, and reads why
     outside = sources.came_from(ctx, content)
     own = sources.persons_own(ctx, content, shown)
     before = _before(ctx, tool, content)
@@ -422,7 +478,7 @@ async def _ask(ctx, tool, content, choices, shown, title, free, card) -> dict:
                   and (content.get('steps') != [PUBLIC] and not (ctx.outside or ctx.aside) or content['goal'] == ctx.question and not content.get('known')
                        and content.get('steps') in (None, [], [PUBLIC])
                        and sources.asks_for(ctx.question, content['title'])))
-    at_once = (direct_job or tool in STANDING and mode == kinds.AUTO and own) and not card and not ctx.again and not getattr(ctx, 'job_id', None)
+    at_once = (direct_job or tool in STANDING and mode == kinds.AUTO and own) and not card and not getattr(ctx, 'job_id', None)
     if at_once:
         payload['by_itself'] = True
         if direct_job:
@@ -634,12 +690,7 @@ async def _mail(tool, ctx, content, key):
 
 
 async def _connector(tool, ctx, content, key):
-    got = await connectors.for_workspace(ctx.workspace_id).act(tool, content, key, ctx)
-    if got.outcome == 'failed':
-        raise connectors.ToolFailed(str(got.answer.get('error') or got.answer.get('reason') or 'It was refused.'))
-    if got.outcome not in ('done', 'sent'):
-        raise RuntimeError('not confirmed')
-    return got.answer
+    return await connectors.act(tool, content, key, ctx)
 
 
 async def _remember(ctx, content, key):
@@ -655,6 +706,9 @@ async def _remember(ctx, content, key):
 async def _forget(ctx, content, key):
     rows = await asyncio.to_thread(facts.read, ctx.client, ctx.workspace_id, ctx.person_id, date.min)
     ids = [i for i in content['ids'] if any(str(r['id']) == i for r in rows)]       # one already forgotten is done
+    if gone := [i for i in content['ids'] if i not in ids]:
+        if await facts.changed(ctx.client, ctx.workspace_id, ctx.person_id, gone):
+            raise connectors.ToolFailed(words('fact_changed'))      # the card showed other words than those in force
     if ids:
         await facts.forget(ctx.client, ctx.workspace_id, ctx.person_id, ids, ctx.turn_id)
     return {'forgotten': len(content['ids']), 'facts': content['ids']}
@@ -847,8 +901,7 @@ def _title(payload: dict) -> str:
 
 def _check(payload) -> dict:
     tool = str((payload or {}).get('tool') or '')
-    spec = BY_NAME.get(tool)
-    if tool not in OWN and not (spec and spec.outward):
+    if tool not in OWN and tool not in MODE and not any(t.wire_name == tool and t.does == custom_tools.ACTS for t in custom_tools.TOOLS):
         raise ValueError('not an action')
     return dict(payload)
 
@@ -901,9 +954,9 @@ async def resume(client, workspace_id: str, conversation_id: str, person_id: str
     return len(rows)
 
 
-async def _already(client, workspace_id, person_id, row, late: bool) -> tuple[dict | None, bool]:
-    """What is known of this very action after a server stop: (its result, whether it is known that nothing was done). What
-    goes to Google is looked up each time. A task and a job notice by themselves that they are there already when they are
+async def _already(client, workspace_id, person_id, row, late: bool, since: float | None = None) -> tuple[dict | None, bool]:
+    """What is known of this very action after a server stop, or `since` seconds after a try nobody confirmed: (its result, whether it is
+    known that nothing was done). What goes to Google is looked up each time. A task and a job notice by themselves that they are there already when they are
     carried out once more, so they are looked up only when it is too late for that."""
     payload = row.get('payload') or {}
     tool, content, key, done = payload.get('tool'), payload.get('content') or {}, f"approval:{row['id']}", None
@@ -913,7 +966,7 @@ async def _already(client, workspace_id, person_id, row, late: bool) -> tuple[di
         ctx = await context_of(client, workspace_id, person_id, row['conversation_id'], row.get('turn_id'))
         if tool in ('send_draft', 'save_draft'):
             from services.mind import mail
-            done, nothing = await mail.ended(ctx, tool, content, str(row['id']))
+            done, nothing = await mail.ended(ctx, tool, content, str(row['id']), since)
             if not done:
                 return None, nothing
         elif tool == 'create_task':
@@ -936,8 +989,7 @@ async def _already(client, workspace_id, person_id, row, late: bool) -> tuple[di
             done = await asyncio.to_thread(jobs.on_card, client, workspace_id, str(row['id'])) and {'job_id': jobs._id(key)}
         else:
             from services.connectors import google_tools, store
-            got = await connectors.for_workspace(str(workspace_id)).lookup(tool, key, ctx)
-            done = got and got.answer
+            done = await connectors.entry_made(key, ctx)
             if not done and content.get('calendar') not in map(store.called, await asyncio.to_thread(google_tools.connections, ctx, 'calendar')):
                 return None, False                          # the calendar it went to can not be asked any more
     except Exception as exc:  # noqa: BLE001 - not known

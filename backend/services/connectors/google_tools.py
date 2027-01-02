@@ -15,17 +15,10 @@ from services.private_account_access import require_owner
 
 DRAFTS = 'drafts'
 
-SERVICE = {
-    'search_email': 'mail',
-    'read_email': 'mail',
-    'get_calendar': 'calendar',
-    'get_free_busy': 'calendar',
-    'add_calendar_block': 'calendar',
-}
+
 # the tools that write into the mailbox, by the permission they use: sending is what the compose permission (the drafts
-# service) allows. Owner only, like the reads (OWNER_TOOLS is the one table of the tools of the connected accounts)
+# service) allows. Owner only, like the reads
 WRITES = {'send_email': DRAFTS}
-OWNER_TOOLS = {**SERVICE, **WRITES}
 
 
 def owner_only() -> str:
@@ -119,10 +112,11 @@ class GoogleRequest:
             body = {}
         return refusal(response.status_code, body)
 
-    async def request(self, client, method, url, *, retry_auth=True, **kwargs):
+    async def request(self, client, method, url, **kwargs):
+        """A refused key did nothing, so the same is asked once more with a renewed one, a mail that is sent too."""
         token = self.token
         response = await client.request(method, url, headers={'Authorization': f'Bearer {token}'}, **kwargs)
-        if response.status_code == 401 and retry_auth:
+        if response.status_code == 401:
             async with self._refresh:
                 if self.token == token:
                     self.token = await asyncio.to_thread(use.unauthorized, self.ws, self.row, token, self.service)
@@ -130,7 +124,7 @@ class GoogleRequest:
             response = await client.request(method, url, headers={'Authorization': f'Bearer {token}'}, **kwargs)
             if response.status_code == 401:
                 await asyncio.to_thread(use.refused, self.ws, self.row, 'unauthorized',
-                                        'Google keeps refusing the access token', self.service)
+                                        'Google keeps refusing the access token')
         if response.status_code == 403 and self.reason(response) == 'scope_missing':
             # a missing permission blocks only the service it belongs to: reading mail goes on without drafts
             await asyncio.to_thread(use.service_refused, self.ws, self.row, 'scope_missing',
@@ -143,7 +137,7 @@ class GoogleRequest:
         detail = f'{what}: {REFUSAL_DETAIL.get(reason, "Google did not answer")} ({answer})'
         if self.background and reason == 'rate_limited':
             raise ConnectionUnavailable(store.info({**self.row, 'status_reason': reason, 'status_detail': detail}))
-        await asyncio.to_thread(use.unreachable, self.ws, self.row, detail, self.service, reason)
+        await asyncio.to_thread(use.unreachable, self.ws, self.row, detail, reason)
 
     async def checked(self, client, method, url, what, *, accept=(200,), **kwargs):
         try:

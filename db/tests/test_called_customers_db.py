@@ -80,3 +80,18 @@ def test_the_database_finds_one_among_ten_thousand_in_one_read(shop):
         rows = customers.maybe_called(client, shop['ws'], near.spoken('write to junper lantern about friday'))
     assert [r['name'] for r in near.called(near.spoken('write to junper lantern about friday'), [], rows, set())] == ['Juniper Lantern']
     assert len(rows) < 1000
+
+
+def test_the_address_of_any_customer_is_found_for_a_mail_not_only_of_the_first_fifty(shop):
+    """Sixty customers, the one meant last of them by name; a colleague's own list is not read."""
+    import asyncio
+    from datetime import datetime, timezone
+    from services.mind import context, mail
+    for n in range(58):
+        sql(shop, 'insert into public.kalmex_customers (user_id, name, email) values (%s, %s, %s)', shop['ws'], f'Aaron Number {n:02}', f'aaron{n}@example.com')
+    sql(shop, "insert into public.kalmex_customers (user_id, name, email) values (%s, 'Zelda Quill', 'zelda@example.com'), (%s, 'Zora Without', '')",
+        shop['ws'], shop['ws'])
+    with as_person(shop) as client:
+        ctx = context.Ctx(shop['ws'], shop['owner'].user_id, chat(shop), client=client, question='write to zelda quill')
+        ctx.now = datetime.now(timezone.utc)
+        assert asyncio.run(mail._meant(ctx, ['Zelda Quill', 'Juniper Secret'])) == (['zelda@example.com'], ['Juniper Secret'])

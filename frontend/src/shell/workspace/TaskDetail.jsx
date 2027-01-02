@@ -6,7 +6,7 @@ import { dayMonth, HOURS, nearDays } from './taskWeek.js'
 
 const hourOf = task => task.due_time?.slice(0, 5) || null
 
-/** Sunday 27 Dec, 10:00. The year only where the day is not near. */
+/** "Sunday 27 Dec, 10:00". The year only where the day is not near. */
 function whenOf(day, time, today, name = 'weekday_long') {
   const far = Math.abs(new Date(day) - new Date(today)) > 180 * 86400000
   return formatDate(day, { style: name }) + ' ' + dayMonth(day) + (far ? ' ' + day.slice(0, 4) : '') + (time ? ', ' + time : '')

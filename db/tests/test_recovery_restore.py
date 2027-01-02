@@ -1,9 +1,6 @@
 """Restore the real migration-built schema, file bytes and vector data on isolated databases."""
-from datetime import datetime, timedelta, timezone
-import json
+from datetime import datetime, timedelta
 import os
-from pathlib import Path
-import uuid
 
 import psycopg
 import pytest
@@ -11,15 +8,9 @@ import pytest
 from db.cluster import Cluster
 from db.migrate import SHIM
 from db.tests import appstack
+from db.tests.conftest import _broken_foreign_keys
 from db.tests.seed import Plan
 from tools.recovery import backup as b
-
-
-def evidence(name, result):
-    if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
-        path = Path(__file__).resolve().parents[2] / 'docs/evidence/recovery' / (name + '.json')
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
 
 
 def fingerprint(c):
@@ -76,7 +67,6 @@ def saved(backup_source, tmp_path_factory):
         c.commit()
         original = fingerprint(c)
     result = b.create(s.stack.dsn(), storage, root / 'yesterday', root / 'outside', maintenance=True)
-    evidence('backup', result)
     return s, wa, wb, root, storage, original
 
 
@@ -86,11 +76,10 @@ def test_full_restore_in_targets(saved, new_db):
     result = b.full_restore(dsn, root / 'yesterday', root / 'full-files')
     with psycopg.connect(dsn) as c:
         assert fingerprint(c) == original
-        b.validate_foreign_keys(c)
+        assert list(_broken_foreign_keys(c)) == []
         assert c.execute("select count(*) from pg_index where indclass::text like '%%'").fetchone()[0] > 0
     assert b.files(root / 'full-files') == b.files(storage)
     assert result['rpo_pass'] and result['rto_pass']
-    evidence('full-restore', {**result, 'tables_identical': len(original), 'file_bytes_identical': True})
 
 
 def test_outside_copy_restores_without_primary(saved, new_db):
@@ -99,44 +88,7 @@ def test_outside_copy_restores_without_primary(saved, new_db):
     result = b.full_restore(dsn, root / 'outside', root / 'outside-files')
     with psycopg.connect(dsn) as c:
         assert fingerprint(c) == original
-    assert b.files(root / 'outside-files') == b.files(root / 'outside/files')
-    evidence('outside-copy', {**result, 'readable': True, 'restored_from_outside': True})
-
-
-def test_one_business_yesterday_leaves_every_other_row_and_file_identical(saved):
-    s, wa, wb, root, storage, original = saved
-    with psycopg.connect(s.stack.dsn()) as c:
-        c.execute("update public.workspaces set name='Today A' where id=%s", (wa,))
-        c.execute("update public.workspaces set name='Today B' where id=%s", (wb,))
-        for ws, title in ((wa, 'Today A'), (wb, 'Today B')):
-            assert c.execute('update public.tasks set title=%s where user_id=%s', (title, ws)).rowcount
-        plan = Plan.read(c)
-        before_b = plan.checksum(c, wb)
-        outside_rows = {}
-        for table, col in b.catalog(c).items():
-            outside_rows[table] = [r[0] for r in c.execute(b.sql.SQL(
-                'select to_jsonb(t) from {} t where {} is distinct from %s order by to_jsonb(t)::text'
-            ).format(b.ident(table), b.sql.Identifier(col)), (wa,))]
-    a_file = storage / f'kalmex-work-private/sources/{wa}/fixture.pdf'
-    a_file.write_bytes(b'Today A bytes')
-    b_file = storage / f'kalmex-work-private/sources/{wb}/fixture.pdf'
-    b_file.write_bytes(b'Today B bytes')
-    b.create(s.stack.dsn(), storage, root / 'before', root / 'outside-before', maintenance=True)
-    # Represents yesterday's valid point. The command restores the selected snapshot, not the current time.
-    result = b.workspace_restore(s.stack.dsn(), root / 'yesterday', storage, wa,
-                                 maintenance=True, before_backup=root / 'before')
-    with psycopg.connect(s.stack.dsn()) as c:
-        assert plan.checksum(c, wb) == before_b
-        for table, col in b.catalog(c).items():
-            after = [r[0] for r in c.execute(b.sql.SQL(
-                'select to_jsonb(t) from {} t where {} is distinct from %s order by to_jsonb(t)::text'
-            ).format(b.ident(table), b.sql.Identifier(col)), (wa,))]
-            assert after == outside_rows[table], table
-        assert c.execute('select name from public.workspaces where id=%s', (wa,)).fetchone()[0] == 'Restore A'
-        b.validate_foreign_keys(c)
-    assert a_file.read_bytes() == (root / f'yesterday/files/kalmex-work-private/sources/{wa}/fixture.pdf').read_bytes()
-    assert b_file.read_bytes() == b'Today B bytes'
-    evidence('one-business', {**result, 'other_business_tables_unchanged': len(outside_rows), 'other_file_identical': True})
+    assert b.files(root / 'outside-files') == {name: seen for name, (_, seen) in b.stored_files(b.verify(root / 'outside')).items()}
 
 
 def test_corruption_and_stale_backup_are_not_certified(saved, new_db, tmp_path):

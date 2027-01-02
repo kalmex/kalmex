@@ -1,31 +1,23 @@
-"""The phone app's minimum version: an old app never breaks against a changed server; it
-gets a clear "please update" instead.
+"""The oldest web page the server still serves: a page that stayed open over many updates gets a clear "please update"
+instead of breaking against a changed server.
 
-The app names itself in every request with the header
+The page names itself with the header
 
-    X-Kalmex-App: <platform>/<version>          for example  X-Kalmex-App: ios/1.4.2
+    X-Kalmex-App: web/<version>          for example  X-Kalmex-App: web/1.4.2
 
-(platform ios, android or web; the version is numbers with dots, a "-beta.1" or "+build" tail is
-ignored). The web app sends it with its start-up check; the phone app sends it on every call, the
-WebSocket handshake included.
+(the version is numbers with dots, a "-beta.1" or "+build" tail is ignored).
 
-Settings (the deploy sets them; empty = no minimum for that platform):
-  KALMEX_MIN_APP_VERSION_IOS, KALMEX_MIN_APP_VERSION_ANDROID, KALMEX_MIN_APP_VERSION_WEB
-  KALMEX_LATEST_APP_VERSION_IOS / _ANDROID / _WEB   optional: "a newer version is available" (never blocks)
-  KALMEX_APP_UPDATE_URL_IOS / _ANDROID              store pages the update screen opens (web: reload)
+Settings (empty = no minimum):
+  KALMEX_MIN_APP_VERSION_WEB      the oldest version that is still served
+  KALMEX_LATEST_APP_VERSION_WEB   optional: "a newer version is available" (never blocks)
 
 Below the minimum, every request with that header is answered before any other check runs:
-  HTTP   426 Upgrade Required, JSON {"error": "app_update_required", "title", "message", "platform",
-         "version", "minimum_version", "update_url"}, header X-Kalmex-Min-App-Version
-  socket closed with code 4426, reason "app_update_required" (or, where the server supports it, the
-         same 426 answer to the handshake)
-The words follow the app's language (the `lang` of the check, else the Accept-Language header): English
-and Hebrew today, English otherwise.
-GET /app/version-check?platform=ios&version=1.0.0 answers the same question with 200 at any version
-(status ok | update_available | update_required), so the app can show the screen before it does
-anything else. /health and the check itself are never blocked, and a request without the header (the
-website tracker, webhooks, older web pages) is never blocked either. A version that cannot be read is
-let through and logged: blocking a working app over a typo in its version would be worse.
+         426 Upgrade Required, JSON {"error": "app_update_required", "title", "message", "platform",
+         "version", "minimum_version"}, header X-Kalmex-Min-App-Version
+GET /app/version-check?platform=web&version=1.0.0 answers the same question with 200 at any version
+(status ok | update_available | update_required), so the page can show the screen before it does anything else.
+/health and the check itself are never blocked, and a request without the header is never blocked either. A version
+that cannot be read is let through and logged: blocking a working page over a typo in its version would be worse.
 """
 from __future__ import annotations
 
@@ -38,10 +30,12 @@ logger = logging.getLogger(__name__)
 
 HEADER = 'x-kalmex-app'
 MIN_HEADER = 'X-Kalmex-Min-App-Version'
-PLATFORMS = ('ios', 'android', 'web')
 EXEMPT_PATHS = ('/health', '/app/version-check')
-WS_CLOSE_CODE = 4426
 ERROR_CODE = 'app_update_required'
+TITLE = 'Please update Kalmex'
+MESSAGE = ('This version of the Kalmex app ({version}) no longer works with Kalmex. Version {minimum} or newer is needed. '
+           'Reload the page to get the new version. Nothing you have saved is lost.')
+AVAILABLE = 'Kalmex {latest} is available. Update when it suits you.'
 _VERSION = re.compile(r'^\s*v?(\d{1,6})(?:\.(\d{1,6}))?(?:\.(\d{1,6}))?(?:\.(\d{1,6}))?(?:[-+][0-9A-Za-z.+-]*)?\s*$')
 
 
@@ -63,7 +57,7 @@ def show(version: tuple | None) -> str:
 
 
 def parse_app_header(value) -> tuple[str, str] | None:
-    """'ios/1.4.2' -> ('ios', '1.4.2'); None when absent or not of that shape."""
+    """'web/1.4.2' -> ('web', '1.4.2'); None when absent or not of that shape."""
     raw = str(value or '').strip()
     if not raw or '/' not in raw:
         return None
@@ -72,138 +66,52 @@ def parse_app_header(value) -> tuple[str, str] | None:
     return (platform, version.strip()) if platform else None
 
 
-def _setting(prefix: str, platform: str) -> str:
-    return (os.getenv(f'{prefix}_{platform.upper()}') or '').strip()
+def policy() -> dict:
+    return {'minimum': parse_version(os.getenv('KALMEX_MIN_APP_VERSION_WEB')),
+            'latest': parse_version(os.getenv('KALMEX_LATEST_APP_VERSION_WEB'))}
 
 
-def policy(platform: str) -> dict:
-    """The deploy's settings for one platform."""
-    minimum = parse_version(_setting('KALMEX_MIN_APP_VERSION', platform))
-    latest = parse_version(_setting('KALMEX_LATEST_APP_VERSION', platform))
-    url = _setting('KALMEX_APP_UPDATE_URL', platform) or None
-    return {'minimum': minimum, 'latest': latest, 'update_url': url}
-
-
-LANGUAGES = ('en', 'he')
-TEXT = {
-    'en': {
-        'title': 'Please update Kalmex',
-        'store': {'ios': 'the App Store', 'android': 'Google Play'},
-        'how_app': 'Update it from {where} to carry on.',
-        'how_web': 'Reload the page to get the new version.',
-        'message': 'This version of the Kalmex app ({version}) no longer works with Kalmex. Version {minimum} or '
-                   'newer is needed. {how} Nothing you have saved is lost.',
-        'available': 'Kalmex {latest} is available. Update when it suits you.',
-    },
-    'he': {
-        'title': 'נא לעדכן את Kalmex',
-        'store': {'ios': 'ה-App Store', 'android': 'Google Play'},
-        'how_app': 'אפשר לעדכן אותה מ{where} כדי להמשיך.',
-        'how_web': 'יש לטעון מחדש את הדף כדי לקבל את הגרסה החדשה.',
-        'message': 'הגרסה הזו של אפליקציית Kalmex ({version}) כבר לא עובדת עם Kalmex. '
-                   'נדרשת גרסה {minimum} ומעלה. {how} שום דבר ששמרת לא אבד.',
-        'available': 'Kalmex {latest} זמינה. אפשר לעדכן מתי שנוח.',
-    },
-}
-
-
-def language(value) -> str:
-    """'he-IL,he;q=0.9,en;q=0.8' or 'he' -> 'he'; the first language we have words for, else English."""
-    for part in str(value or '').split(','):
-        base = part.split(';')[0].strip().lower().replace('_', '-').split('-')[0]
-        if base == 'iw':
-            base = 'he'
-        if base in LANGUAGES:
-            return base
-    return 'en'
-
-
-def check(platform, version, lang: str = 'en') -> dict:
-    """-> {'status': 'ok' | 'update_available' | 'update_required' | 'unknown', ...} for one app, its words
-    in `lang` (English or Hebrew)."""
-    lang = language(lang)
+def check(platform, version) -> dict:
+    """-> {'status': 'ok' | 'update_available' | 'update_required' | 'unknown', ...} for one page."""
     platform = str(platform or '').strip().lower()
-    if platform not in PLATFORMS:
+    if platform != 'web':
         return {'status': 'unknown', 'reason': 'unknown platform', 'platform': platform}
-    p = policy(platform)
+    p = policy()
     have = parse_version(version)
     out = {'platform': platform, 'version': str(version or '').strip()[:40],
-           'minimum_version': show(p['minimum']) or None, 'latest_version': show(p['latest']) or None,
-           'update_url': p['update_url'], 'lang': lang}
+           'minimum_version': show(p['minimum']) or None, 'latest_version': show(p['latest']) or None}
     if have is None:
         return {**out, 'status': 'unknown', 'reason': 'the version cannot be read'}
     if p['minimum'] and have < p['minimum']:
-        return {**out, 'status': 'update_required', **update_required_text(platform, out['version'],
-                                                                             show(p['minimum']), lang)}
+        return {**out, 'status': 'update_required', 'title': TITLE,
+                'message': MESSAGE.format(version=out['version'], minimum=out['minimum_version'])}
     if p['latest'] and have < p['latest']:
-        return {**out, 'status': 'update_available',
-                'message': TEXT[lang]['available'].format(latest=show(p['latest']))}
+        return {**out, 'status': 'update_available', 'message': AVAILABLE.format(latest=out['latest_version'])}
     return {**out, 'status': 'ok'}
 
 
-def update_required_text(platform: str, version: str, minimum: str, lang: str = 'en') -> dict:
-    t = TEXT[language(lang)]
-    where = t['store'].get(platform)
-    how = t['how_app'].format(where=where) if where else t['how_web']
-    return {'title': t['title'], 'message': t['message'].format(version=version, minimum=minimum, how=how)}
-
-
-def update_required_body(result: dict) -> dict:
-    return {'error': ERROR_CODE, 'title': result.get('title'), 'message': result.get('message'),
-            'platform': result.get('platform'), 'version': result.get('version'),
-            'minimum_version': result.get('minimum_version'), 'update_url': result.get('update_url'),
-            'lang': result.get('lang', 'en')}
-
-
 class AppVersionGate:
-    """Pure ASGI middleware: answers an app below its platform's minimum version before anything else
+    """Pure ASGI middleware: answers a page below the minimum version before anything else
     runs (sign-in, routing, body parsing). Sits just inside CORS, so the browser can read the answer."""
 
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope['type'] not in ('http', 'websocket'):
+        if scope['type'] != 'http' or scope.get('method') == 'OPTIONS' or (scope.get('path') or '') in EXEMPT_PATHS:
             return await self.app(scope, receive, send)
-        if scope['type'] == 'http' and scope.get('method') == 'OPTIONS':
-            return await self.app(scope, receive, send)
-        path = scope.get('path') or ''
-        if path in EXEMPT_PATHS:
-            return await self.app(scope, receive, send)
-        raw, accept = None, ''
-        for k, v in scope.get('headers') or []:
-            name = k.decode('latin-1').lower()
-            if name == HEADER:
-                raw = v.decode('latin-1')
-            elif name == 'accept-language':
-                accept = v.decode('latin-1')
+        raw = next((v.decode('latin-1') for k, v in scope.get('headers') or [] if k.decode('latin-1').lower() == HEADER), None)
         app = parse_app_header(raw)
         if app is None:
             return await self.app(scope, receive, send)
-        result = check(*app, lang=accept)
-        if result['status'] == 'unknown' and result.get('platform') in PLATFORMS:
-            logger.info('app version gate: %s', result.get('reason'))
+        result = check(*app)
+        if result['status'] == 'unknown' and result['platform'] == 'web':
+            logger.info('app version gate: %s', result['reason'])
         if result['status'] != 'update_required':
             return await self.app(scope, receive, send)
-        body = update_required_body(result)
-        logger.info('app version gate: %s %s is below the minimum %s', result['platform'], result['version'],
-                    result['minimum_version'])
-        payload = json.dumps(body, ensure_ascii=False).encode('utf-8')
+        logger.info('app version gate: %s is below the minimum %s', result['version'], result['minimum_version'])
+        body = {'error': ERROR_CODE, **{k: result[k] for k in ('title', 'message', 'platform', 'version', 'minimum_version')}}
         headers = [(b'content-type', b'application/json; charset=utf-8'), (b'cache-control', b'no-store'),
-                   (b'content-language', body['lang'].encode('latin-1')), (b'vary', b'Accept-Language'),
-                   (MIN_HEADER.lower().encode('latin-1'), (result['minimum_version'] or '').encode('latin-1'))]
-        if scope['type'] == 'http':
-            await send({'type': 'http.response.start', 'status': 426, 'headers': headers})
-            await send({'type': 'http.response.body', 'body': payload})
-            return
-        # WebSocket: answer the handshake with the same 426 where the server supports it, else open
-        # and close at once with an application close code the app recognises.
-        if 'websocket.http.response' in (scope.get('extensions') or {}):
-            await send({'type': 'websocket.http.response.start', 'status': 426, 'headers': headers})
-            await send({'type': 'websocket.http.response.body', 'body': payload})
-            return
-        message = await receive()
-        if message.get('type') != 'websocket.connect':
-            return
-        await send({'type': 'websocket.accept'})
-        await send({'type': 'websocket.close', 'code': WS_CLOSE_CODE, 'reason': ERROR_CODE})
+                   (MIN_HEADER.lower().encode('latin-1'), result['minimum_version'].encode('latin-1'))]
+        await send({'type': 'http.response.start', 'status': 426, 'headers': headers})
+        await send({'type': 'http.response.body', 'body': json.dumps(body).encode('utf-8')})

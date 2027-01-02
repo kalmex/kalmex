@@ -37,6 +37,6 @@ export function useActionPosts(actions, mine, backend) {
     }
   }
   const waiting = actions.filter(a => a.state === 'waiting')
-  const eligible = waiting.filter(a => bulk.has(a.tool))
+  const eligible = waiting.filter(a => bulk.has(a.tool) && !a.fields.some(f => f.key === 'earlier'))          // what may be there already has a yes of its own
   return { post, eligible, waiting, pending: a => pending.has(a), error: a => refused.has(a) }
 }

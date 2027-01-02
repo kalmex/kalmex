@@ -46,13 +46,11 @@ def test_contract_examples_and_fixtures():
     near = dict(contract.SCHEMA['examples']['text.conversation'], part='control')
     assert contract.problems(near, 'receiver')
     assert contract.kind_of(dict(near, by='model')) is None
-    assert set(contract.SCHEMA['screen_views']) == {'sending', 'waiting', 'words', 'decided', 'working', 'confirm',
-                                                    'tapped', 'answered', 'failed'}
+    assert set(contract.SCHEMA['screen_views']) == {'sending', 'waiting', 'words', 'decided', 'answered', 'failed'}
 
 
 def test_durable_events_match_the_contract():
-    """The durable event constructors (tests/record_events.py, the shapes the database functions write too) give data
-    the contract accepts from a sender, with the conversation's routing; every durable type of
+    """The durable event constructors (tests/record_events.py, the shapes of the database functions) give data the contract accepts from a sender, with the conversation's routing; every durable type of
     events.DURABLE is in the contract and the contract has no type events.py does not know."""
     assert set(contract.DURABLE) == set(ev.DURABLE)
     routing = {'conversation': 'claude-sonnet-5-5@low', 'reason': 'conversation_fixed', 'fallback_from': None,
@@ -60,31 +58,16 @@ def test_durable_events_match_the_contract():
     datas = {
         'request.received': ev.request_received(author_id='p1', message='Hi', origin='person', origin_ref=None,
                                                 request_seq=1),
-        'request.outcome': ev.request_outcome(outcome='answer', basis='social', routing=routing),
-        'ack.committed': ev.ack_committed(text='On it.', reply_to_seq=1),
+        'request.outcome': ev.request_outcome(outcome='answer', basis='chat', routing=routing),
         'answer.committed': ev.answer_committed(kind='answer', text='Hello.', written_by='conversation',
                                                 reply_to_seq=1),
         'request.state': ev.request_state(state='answered', failure=None),
-        'work.created': ev.work_created(work_item_id='w1', kind='long', title='Solar tenders', executor='worker',
-                                        budget_usd=2.0),
-        'work.planned': ev.work_planned(work_item_id='w1', steps=[{'id': 's1', 'n': 1, 'title': 'Search',
-                                                                   'state': 'queued'}]),
-        'work.step': ev.work_step(work_item_id='w1', step={'id': 's1', 'n': 1, 'title': 'Search', 'state': 'done'}),
-        'work.state': ev.work_state(work_item_id='w1', state='running', stopping=False, reason_code=None,
-                                    spent_usd=0.01, budget_usd=2.0, executor='worker'),
-        'receipt.recorded': ev.receipt_recorded(receipt_id='x1', work_item_id='w1', step_id=None, kind='draft',
+        'receipt.recorded': ev.receipt_recorded(receipt_id='x1', kind='draft',
                                                 action='draft_message', summary='A draft', told={}, allowed_by='rule'),
-        'output.added': ev.output_added(output_id='o1', work_item_id='w1', kind='document', title='Tenders',
+        'output.added': ev.output_added(output_id='o1', kind='document', title='Tenders',
                                         result_id='r1'),
         'form.answered': ev.form_answered(form_request_id='q2', by_request_id='q3'),
-        'notice': ev.notice(code='plain'),
-        'approval.opened': {'approval_id': 'a1'},
-        'approval.decided': {'approval_id': 'a1', 'state': 'approved'},
-        'plan.proposed': {'plan_id': 'p1', 'work_item_id': 'w1', 'version': 1, 'state': 'proposed'},
-        'plan.decided': {'plan_id': 'p1', 'work_item_id': 'w1', 'version': 1, 'state': 'approved'},
-        # the slip record of a lookup and the price mark of a reply
-        'lookup.done': ev.lookup_done(item='costs.charges', op='one', asked={'of': 'last'}, recorded=True,
-                                      figures={'cost_usd': 0.00412, 'models': ['claude-sonnet-5-5']}),
+        # the price mark of a reply
         'request.charged': ev.request_charged(cost_usd=0.00412, total_usd=0.00412, basis='measured', open=0,
                                               charges=2, parts=[{'part': 'conversation', 'cost_usd': 0.00412}],
                                               models=[{'part': 'conversation', 'provider': 'anthropic',
@@ -97,7 +80,7 @@ def test_durable_events_match_the_contract():
     datas['action.opened'] = actions.view(card)
     datas['action.changed'] = actions.view({**card, 'status': 'done', 'finished_at': '2026-12-23T10:00:00+00:00', 'result': {}})
     assert datas['action.opened']['state'] == 'waiting' and datas['action.changed']['state'] == 'done'
-    assert set(datas) == set(ev.DURABLE)
+    assert set(datas) == set(contract.DURABLE)
     for n, (t, data) in enumerate(datas.items(), start=1):
         request_id = None if t == 'memory.hidden' else 'q1'
         _in_contract(ev.envelope(n, t, request_id, data), t)
@@ -105,34 +88,18 @@ def test_durable_events_match_the_contract():
         _in_contract(f, f['type'])
 
 
-def test_contract_historical_reason_is_for_the_screen_only():
-    """History accepts stored routing data. Current senders must specify a current routing reason."""
-    routing = {'conversation': None, 'served_by': 'model-x', 'reason': 'old_runtime'}
-    outcome = ev.envelope(2, 'request.outcome', 'q1', ev.request_outcome(outcome='answer', basis=None, routing=routing))
-    assert contract.problems(outcome, 'receiver') == []
-    # a sender-complete routing, so the reason alone is what a sender is refused for
-    complete = {'conversation': 'claude-sonnet-5-5@low', 'reason': 'old_runtime', 'fallback_from': None, 'retries': 0,
-                'first_word_ms': 900, 'tainted': False}
-    sent = ev.envelope(2, 'request.outcome', 'q1',
-                       ev.request_outcome(outcome='answer', basis='social', routing=complete))
-    got = contract.problems(sent, 'sender')
-    assert len(got) == 1 and 'routing.reason' in got[0] and 'old_runtime' in got[0], got
-    fallback = dict(sent, data=dict(sent['data'], routing=dict(complete, reason='fallback')))
-    assert contract.problems(fallback, 'sender') == []
-    assert contract.problems(sent, 'receiver') == []
-    # a receiver_enum on a field with no enum is refused when the schema loads
-    assert contract.language_problems({'fields': {'x': {'type': 'string', 'receiver_enum': ['a']}}})
-    assert contract.language_problems({k: v for k, v in contract.SCHEMA.items() if k != 'language'}) == []
-    unknown = ev.envelope(2, 'request.outcome', 'q1', ev.request_outcome(outcome='answer', basis=None,
-                                                                          routing={**routing, 'reason': 'made_up'}))
-    assert contract.problems(unknown, 'receiver'), 'only the named legacy value is accepted'
-    reason = contract.DURABLE['request.outcome']['data']['routing']['fields']['reason']
-    assert reason['receiver_enum'] == ['old_runtime'] and 'old_runtime' not in reason['enum']
-    title = 'x' * 79 + '\U0001F600'  # 80 characters, 81 UTF-16 units: the database allows it
-    work = ev.envelope(3, 'work.created', 'q1', ev.work_created(work_item_id='w1', kind='long', title=title,
-                                                                executor='worker', budget_usd=None))
-    assert contract.problems(work, 'receiver') == []
-    assert contract.problems(dict(work, data=dict(work['data'], title=title + 'x')), 'receiver')
+def test_contract_takes_only_its_own_words_and_counts_characters_as_the_database():
+    routing = {'conversation': 'claude-sonnet-5-5@low', 'reason': 'fallback', 'fallback_from': None, 'retries': 0, 'first_word_ms': 900, 'tainted': False}
+    for reason, fits in (('fallback', True), ('made_up', False)):
+        sent = ev.envelope(2, 'request.outcome', 'q1', ev.request_outcome(outcome='answer', basis='chat', routing={**routing, 'reason': reason}))
+        for mode in ('sender', 'receiver'):
+            assert (contract.problems(sent, mode) == []) is fits, (reason, mode)
+    title = 'x' * 199 + '\U0001F600'  # 200 characters, 201 UTF-16 units: the database allows it
+    ask = ev.envelope(3, 'answer.committed', 'q1', ev.answer_committed(kind='ask', text='Which one?', written_by='conversation', reply_to_seq=1,
+                                                                       form={'form_id': 'q1', 'title': title, 'fields': []}))
+    assert contract.problems(ask, 'receiver') == []
+    ask['data']['form']['title'] += 'x'
+    assert contract.problems(ask, 'receiver')
 
 
 # ------------------------------------------------------------------ the server's own frames
@@ -145,7 +112,7 @@ def test_text_and_drop_frames_carry_attempt_and_generation():
         _missing('services.brain.events.text_frame(attempt=, generation=)')
     if not hasattr(ev, 'drop_frame'):
         _missing('services.brain.events.drop_frame')
-    f = ev.text_frame('q1', 'answer', 0, 'Hello.', by='conversation', attempt=2, generation=3)
+    f = ev.text_frame('q1', 'answer', 0, 'Hello.', attempt=2, generation=3)
     _in_contract(f, 'text_frame')
     assert (f['attempt'], f['generation']) == (2, 3)
     d = ev.drop_frame('q1', 'answer', attempt=1, generation=3)
@@ -153,11 +120,8 @@ def test_text_and_drop_frames_carry_attempt_and_generation():
     assert 'text' not in d and d['drop'] is True        # the acceptance tests tell frames apart by these
     for bad in ({'part': 'cannot'}, {'attempt': 0}, {'generation': 0}):
         with pytest.raises((ValueError, TypeError)):
-            ev.text_frame('q1', bad.get('part', 'answer'), 0, 'x', by='conversation', attempt=bad.get('attempt', 1),
+            ev.text_frame('q1', bad.get('part', 'answer'), 0, 'x', attempt=bad.get('attempt', 1),
                           generation=bad.get('generation', 1))
-
-
-SAY = 'Hello there. This is a short answer of two sentences.'
 
 
 def test_stream_replays_attempt_and_generation():
@@ -196,63 +160,46 @@ def test_stream_replays_attempt_and_generation():
 
 
 def test_route_takes_the_screen_messages():
-    """The routes accept exactly what the screen sends (send.person with client_free_ms, send.form with
-    values.choice, warm) and refuse a form tap that names its own target: the server reads the target and the action
-    from its own stored ask, never from the tap."""
+    """The routes accept exactly what the screen sends (send.person, send.retry, warm) and refuse
+    a message that says two things at once or holds a field the screen does not send."""
     from routers import brain_v2
-    fields = getattr(brain_v2.NewRequest, 'model_fields', {})
-    if 'client_free_ms' not in fields:
-        _missing('brain_v2.NewRequest.client_free_ms')
-    if 'values' not in fields:
-        _missing('brain_v2.NewRequest.values')
     paths = {(m, r.path) for r in brain_v2.router.routes for m in getattr(r, 'methods', ())}
     if ('POST', '/brain/v2/chats/{cid}/warm') not in paths:
         _missing('POST /brain/v2/chats/{cid}/warm')
     rid, form = str(uuid.uuid4()), str(uuid.uuid4())
-    for kind, body in (('send.person', {'id': rid, 'message': 'Hi', 'client_free_ms': 40}),
-                       ('send.person', {'id': rid, 'message': 'Keep',
-                                        'confirmation': {'question': form, 'kind': 'style_confirm', 'accept': False}}),
+    for kind, body in (('send.person', {'id': rid, 'message': 'Hi'}),
                        ('send.person', {'id': rid, 'message': 'Use your defaults',
                                         'ask_reply': {'question': form, 'rows': ['height'], 'pick': True}}),
                        ('send.person', {'id': rid, 'message': 'open youtube', 'opened': {'address': 'https://www.youtube.com/', 'tab': True}}),
-                       ('send.form', {'id': rid, 'message': 'Stop Solar tenders', 'origin': 'form',
-                                      'origin_ref': form, 'values': {'choice': 0}}),
                        ('send.retry', {'id': rid, 'message': 'Hi', 'origin': 'retry', 'origin_ref': form})):
         assert contract.message_kind('POST', '/brain/v2/chats/c1/requests', body) == kind
         brain_v2.NewRequest(**body)
+    # a page of v0.1.1 that stayed open over the update can still write
+    assert 'client_free_ms' not in brain_v2.NewRequest(id=rid, message='Hi', client_free_ms=40).model_dump()
     from pydantic import ValidationError
-    for bad in ({'confirmation': {'question': form, 'kind': 'style_confirm', 'accept': True}},
+    for bad in ({'confirmation': {'question': form, 'kind': 'style_confirm', 'accept': True}}, {'regenerate': form},
                 {'ask_reply': {'question': form, 'rows': [], 'pick': True}},
-                {'values': {'choice': 0, 'work_item_id': 'w9'}}, {'values': {'choice': -1}}, {'client_free_ms': -5},
+                {'values': {'choice': 0}}, {'origin': 'form'},
                 {'work_item_id': 'w9'}, {'opened': {'address': 'https://www.youtube.com/', 'tab': True}}):
         with pytest.raises(ValidationError):
-            brain_v2.NewRequest(**{'id': rid, 'message': 'Stop', 'origin': 'form', 'origin_ref': form,
-                                   'values': {'choice': 0}, **bad})
+            brain_v2.NewRequest(**{'id': rid, 'message': 'Hi', 'origin': 'retry', 'origin_ref': form, **bad})
 
 
 # ------------------------------------------------------------------ the routes' answers
 
-_SEND_ROUTES = ('send.person', 'send.retry', 'send.form', 'stop')
+_SEND_ROUTES = ('send.person', 'send.retry', 'stop')
 
 
 def test_screen_answers_list_every_answer_of_the_routes():
-    """The Python side: every entry of the send route's ANSWERS (also `_work_call`'s, which answers through the
-    same table), every ApprovalError code of the decide route, and the 202 shape are listed in `screen_answers`."""
-    import re as _re
-    from pathlib import Path
+    """The Python side: every entry of the send route's ANSWERS and the 202 shape are listed in `screen_answers`."""
     from routers import brain_v2
     for code, (status, detail) in brain_v2.ANSWERS.items():
         for route in _SEND_ROUTES:
             assert contract.listed(route, status, detail), f'{route}: {status} {detail} ({code}) is not in screen_answers'
-    for route in ('send.person', 'send.retry', 'send.form'):
+    for route in ('send.person', 'send.retry'):
         for writer in ('started', 'alive', 'null'):
             assert contract.listed(route, '2xx', f'writer {writer}'), f'{route}: the 202 writer {writer}'
-    source = (Path(__file__).resolve().parents[1] / 'services' / 'chat_approvals.py').read_text(encoding='utf-8')
-    codes = set(_re.findall(r"ApprovalError\('([a-z_]+)',\s*'[^']*',\s*(\d+)", source))
-    assert codes, 'no ApprovalError found in services/chat_approvals.py'
-    for code, status in codes:
-        assert contract.listed('decide', int(status), code), f'decide: {status} {code} is not in screen_answers'
-    for route in ('send.person', 'send.form', 'stop', 'decide'):
+    for route in ('send.person', 'stop'):
         assert contract.listed(route, 'other', 'any') and contract.listed(route, 'none', 'any'), route
 
 
@@ -260,16 +207,11 @@ def test_screen_answers_reader_refuses_a_broken_section():
     good = contract.SCREEN_ANSWERS
     assert contract.answer_problems(good) == []
     broken = json.loads(json.dumps(good))
-    broken['routes']['send.form'][0]['event'] = 'maybe'
+    broken['routes']['send.person'][0]['event'] = 'maybe'
     assert contract.answer_problems(broken)
     broken = json.loads(json.dumps(good))
-    broken['routes']['send.form'] = [r for r in broken['routes']['send.form'] if r['status'] != 'other']
+    broken['routes']['send.person'] = [r for r in broken['routes']['send.person'] if r['status'] != 'other']
     assert any('no row other any' in p for p in contract.answer_problems(broken))
     broken = json.loads(json.dumps(good))
     broken['routes']['nowhere'] = {'same_as': 'send.person'}
     assert contract.answer_problems(broken)
-
-
-def test_order_rule_of_a_tap_is_in_the_contract():
-    assert any('origin form' in r['rule'] and 'same transaction' in r['rule'] and 'form.answered' in r['rule']
-               for r in contract.ORDER_RULES)

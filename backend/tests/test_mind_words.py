@@ -6,6 +6,12 @@ from pathlib import Path
 from services.mind import WORDS, actions, facts, flow, tools
 
 EN = json.loads((Path(__file__).resolve().parents[2] / 'frontend/src/shell/i18n/locales/en.json').read_text(encoding='utf-8'))
+# arguments of Kalmex's own tools that no step shows, each on purpose
+HIDDEN = ('id', 'ids', 'action_id', 'file_id', 'draft_id', 'mail_id', 'text_asked', 'remove_files', 'another', 'replaces', 'files', 'kind', 'quote', 'goal', 'known', 'research', 'answers',
+          'other_titles', 'instead_of', 'confirmed', 'start_from', 'transparent',
+          'also_fits', 'overview', 'show',
+          'set', 'remove',          # of a card that is changed: the card itself shows it
+          'close', 'everything', 'whats_new')          # of Kalmex's own windows and news: the screen shows them
 
 
 def test_every_argument_of_a_tool_is_shown_with_words_or_hidden():
@@ -14,7 +20,7 @@ def test_every_argument_of_a_tool_is_shown_with_words_or_hidden():
         given = set(tool.parameters.get('properties') or {})
         shown = set(flow.SHOWN[name])
         assert shown <= given, name
-        hidden = given - shown - set(flow.HIDDEN)
+        hidden = given - shown - set(HIDDEN)
         assert not hidden or (name, hidden) in (('read_file', {'start'}), ('create_document', {'text'}), ('remember', {'change'})), (name, hidden)
         assert f'hud.flow.tool.{name}' in EN, name
         for key in shown:
@@ -125,5 +131,10 @@ def test_what_a_tool_gave_never_shows_its_own_fields():
     assert out == ['dana@y.example: Hello']
     out, _, _ = flow.brief('find_customers', {'total': 0, 'matches': []})
     assert out == []
+    found = [{'id': 'c1', 'name': 'Dana Levi', 'email': 'dana@y.example'}, {'id': 'c2', 'name': 'Dana Mizrahi', 'phone': '03-5550123'}]
+    out, _, _ = flow.brief('find_customers', {'total': 2, 'shown': 2, 'matches': found})        # as customers.find gives it: a count
+    assert out == ['Dana Levi, dana@y.example', 'Dana Mizrahi']
+    assert flow.brief('own_tool', {'shown': 3}) == (['Shown: 3'], 0, [])
+    assert flow.brief('ask_choices', {'shown': True, 'note': 'x'}) == flow.brief('search_mail', {'shown': 'x', 'messages': [{'subject': 'y'}]}) == ([], 0, [])
     out, _, _ = flow.brief('own_tool', {'stock_level': 4, 'reserved': True, 'by_place': {'north': 2}})
     assert out == ['Stock level: 4', 'Reserved: yes', 'By place: North: 2']

@@ -1,21 +1,23 @@
 """Private data: the chat keeps, corrects and forgets facts through the one fact
 store and its rights, on a database built with every migration, through the real backend, PostgREST and functions.
-Fakes only: no model (the tools are called as the conversation calls them, services/stated_facts/chat.py).
+Fakes only: no model (a fact is kept as the chat's own tool keeps it, services/mind/facts.py; a forget is the
+chat's card and its yes, services/mind/actions.py).
 
-    K1  remember keeps a fact from the person's own message (its chat turn, the request begin's), with the person as
-        its author; the Facts window shows it; a quote that is not in the message keeps nothing and says so
-    K2  a member's personal fact never reaches the owner (their Facts window, their business block, the lookup)
-    K3  a correction (remember naming the fact it replaces) replaces it: one value in force, the earlier kept as history
-    K4  forget runs only as What Kalmex may do allows deleting: ask first (the default) and Pause all forget nothing
-        and say so; with deleting allowed it removes the fact; a member cannot forget the owner's business fact
-    K5  nobody keeps a fact through another person's message, and nothing is kept while keeping facts is off
+    K1  a fact is kept from the person's own message (its chat turn, the request begin's), with the person as
+        its author; the Facts window shows it; a quote that is not in the message keeps nothing
+    K2  a member's personal fact never reaches the owner (their Facts window, what their chat is given)
+    K3  a correction (naming the fact it replaces) replaces it: one value in force, the earlier kept as history
+    K4  a forget asks first: its card forgets nothing before the yes, nothing while everything is paused, and nothing of
+        the owner's business fact by a member's yes; the owner's yes forgets it
+    K5  nobody keeps a fact through another person's message
 """
 from __future__ import annotations
 
 import asyncio
-import json
+from datetime import date, datetime, timezone
 
 import pytest
+from postgrest.exceptions import APIError
 
 from db.tests.test_facts_isolation import db  # noqa: F401
 from db.tests.test_request_record import begin
@@ -42,16 +44,55 @@ def say(w, who, message):
     return rid
 
 
-def remember(w, who, message, **args):
-    from services.stated_facts import chat
-    rid = say(w, who, message)
-    got = asyncio.run(chat.remember(client_of(w[who], w['ws']), w['ws'], w[who].user_id, rid, message, args))
-    return json.loads(got)
+def kept(w, who, rid, about, value, quote, *, kind='business', replaces=None) -> dict:
+    """One fact kept from this message, as the chat keeps it, with the person's own token."""
+    from services.mind import facts
+    return asyncio.run(facts.save(client_of(w[who], w['ws']), w['ws'], w[who].user_id, rid, {
+        'about': about, 'value': value, 'quote': quote, 'kind': kind, 'replaces': replaces}))
 
 
-def forget(w, who, ids):
-    from services.stated_facts import chat
-    return json.loads(asyncio.run(chat.forget(client_of(w[who], w['ws']), w['ws'], w[who].user_id, {'ids': ids})))
+def remember(w, who, message, about, value, quote, **more):
+    return kept(w, who, say(w, who, message), about, value, quote, **more)
+
+
+def written(w, who, rid, **fact) -> dict:
+    """One fact through the guarded function every fact goes through, with the subject, source and dates this test names."""
+    return client_of(w[who], w['ws']).rpc('kalmex_fact_remember_v2', {'p_user': w['ws'], 'p_turn': rid, 'p_facts': [
+        {'scope': 'business', 'category': 'other', 'source': 'direct', **fact}]}).execute().data[0]
+
+
+def as_loop(w, who):
+    """The person's own request, as the chat runs it."""
+    from db.tests.test_mind_db import as_person
+    return as_person(w, w[who], 'member' if who == 'member' else 'owner')
+
+
+def forget_card(w, who, cid, rid, facts) -> str:
+    """The card that asks the person before a forget, as the chat's own tool makes it."""
+    from services.mind import actions, context
+    with as_loop(w, who) as client:
+        async def go():
+            ctx = context.Ctx(w['ws'], w[who].user_id, cid, turn_id=rid, client=client, request_id=rid, question='x')
+            ctx.now = datetime.now(timezone.utc)
+            return await actions.ask(ctx, 'forget', {'ids': list(facts)})
+        return asyncio.run(go())['action_id']
+
+
+def press(w, who, aid, decision='approve'):
+    """The person's answer on the card, with the mark of the card they saw."""
+    from services.mind import actions
+    with as_loop(w, who) as client:
+        row = actions.one(client, w['ws'], aid)
+    return w['s'].call('POST', f'/brain/v2/actions/{aid}/decide', w[who].token, w['ws'], json={
+        'decision': decision, **({'seen': actions.view(row)['seen'] if row else ''} if decision == 'approve' else {})})
+
+
+def forget(w, who, facts):
+    """Ask for the forget in a new message of the person and say yes: the card as it stands then."""
+    rid = say(w, who, 'Forget this, please.')
+    with db(w['s']) as c:
+        cid = str(c.execute('select conversation_id from public.kalmex_requests where id = %s', (rid,)).fetchone()[0])
+    return press(w, who, forget_card(w, who, cid, rid, facts)).json()
 
 
 def window(w, who):
@@ -73,170 +114,95 @@ def w(app_stack):
     return {'s': s, 'ws': ws, 'owner': owner, 'member': member, 'chats': {}}
 
 
-def test_k1_remember_keeps_a_fact_from_the_persons_own_message(w):
-    got = remember(w, 'owner', 'Remember that the oven service is every Tuesday.', fact='Oven service every Tuesday',
-                   label='Oven service', value='every Tuesday', quote='the oven service is every Tuesday',
-                   scope='business', subject='oven.service')
-    assert got['saved'] is True and got['in_force'] is True, got
+def test_k1_a_fact_is_kept_from_the_persons_own_message(w):
+    got = remember(w, 'owner', 'Remember that the oven service is every Tuesday.', 'Oven service', 'every Tuesday',
+                   'the oven service is every Tuesday')
+    assert got['in_force'] is True and got['note']['value'] == 'every Tuesday', got
     seen = window(w, 'owner')
     assert seen['Oven service']['value'] == 'every Tuesday'
     assert seen['Oven service']['origin']['by']['id'] == w['owner'].user_id
-    bad = remember(w, 'owner', 'Remember the flour supplier.', label='Supplier', value='Mills', scope='business',
-                   quote='our supplier is Mills', subject='supplier')
-    assert bad['saved'] is False and bad.get('note'), bad
+    with pytest.raises(APIError):
+        remember(w, 'owner', 'Remember the flour supplier.', 'Supplier', 'Mills', 'our supplier is Mills')
     assert 'Supplier' not in window(w, 'owner')
 
 
 def test_k2_a_members_personal_fact_never_reaches_the_owner(w):
     from db.tests.facts_read import facts_text
-    got = remember(w, 'member', 'Please remember I do not eat meat.', label='Food', value='does not eat meat',
-                   quote='I do not eat meat', scope='personal', subject='pref.food')
-    assert got['saved'] is True, got
+    remember(w, 'member', 'Please remember I do not eat meat.', 'Food', 'does not eat meat', 'I do not eat meat', kind='me')
     assert 'Food' in window(w, 'member') and 'Food' not in window(w, 'owner')
     assert 'does not eat meat' in facts_text(client_of(w['member'], w['ws']), w['ws'], w['member'].user_id)
     assert 'does not eat meat' not in facts_text(client_of(w['owner'], w['ws']), w['ws'], w['owner'].user_id)
 
 
 def test_k3_a_correction_replaces_the_fact(w):
-    sid = window(w, 'owner')['Oven service']['id'].replace('-', '')[:8]
-    got = remember(w, 'owner', 'Correction: the oven service is every Wednesday now.', label='Oven service',
-                   value='every Wednesday', quote='the oven service is every Wednesday now', scope='business',
-                   subject='oven.service', replaces=sid)
-    assert got['saved'] is True, got
+    old = window(w, 'owner')['Oven service']['id']
+    got = remember(w, 'owner', 'Correction: the oven service is every Wednesday now.', 'Oven service', 'every Wednesday',
+                   'the oven service is every Wednesday now', replaces=old)
+    assert got['in_force'] is True and got['note']['old']['id'] == old, got
     seen = window(w, 'owner')
     assert seen['Oven service']['value'] == 'every Wednesday' and seen['Oven service']['corrects'] is not None
 
 
-def test_k4_forget_follows_what_kalmex_may_do(w):
-    from services.stated_facts import chat
+def test_k4_forget_asks_first_and_follows_what_kalmex_may_do(w):
     s = w['s']
     fid = window(w, 'owner')['Oven service']['id']
-    sid = fid.replace('-', '')[:8]
-    got = forget(w, 'owner', [sid])                                  # the default: ask first, in the chat
-    assert got['forgotten'] is False and got['note'] == chat.WORDS['no_question'] and 'Oven service' in window(w, 'owner')
-    r = s.call('PUT', '/agent/settings/modes/delete', w['owner'].token, w['ws'], json={'mode': 'auto'})
-    assert r.status_code == 200, r.text
+    rid = say(w, 'owner', 'Forget the oven service.')
+    with db(s) as c:
+        cid = str(c.execute('select conversation_id from public.kalmex_requests where id = %s', (rid,)).fetchone()[0])
+    aid = forget_card(w, 'owner', cid, rid, [fid])
+    assert window(w, 'owner')['Oven service']['status'] == 'active', 'asking forgets nothing'
+    assert s.call('POST', '/agent/pause', w['owner'].token, w['ws']).status_code == 200
     try:
-        assert s.call('POST', '/agent/pause', w['owner'].token, w['ws']).status_code == 200
-        got = forget(w, 'owner', [sid])
-        assert got['forgotten'] is False and 'paused' in got['note'] and 'Oven service' in window(w, 'owner')
-        assert s.call('POST', '/agent/resume', w['owner'].token, w['ws']).status_code == 200
-        got = forget(w, 'member', [sid])                             # a member cannot forget the owner's fact
-        assert got['forgotten'] is False and 'Oven service' in window(w, 'owner'), got
-        got = forget(w, 'owner', [sid])
-        assert got['forgotten'] is True and got['facts'] == 1 and window(w, 'owner')['Oven service']['status'] == 'forgotten', got
+        assert press(w, 'owner', aid).json()['state'] == 'failed' and window(w, 'owner')['Oven service']['status'] == 'active'
     finally:
-        s.call('POST', '/agent/resume', w['owner'].token, w['ws'])
-        s.call('PUT', '/agent/settings/modes/delete', w['owner'].token, w['ws'], json={'mode': 'ask'})
+        assert s.call('POST', '/agent/resume', w['owner'].token, w['ws']).status_code == 200
+    assert forget(w, 'member', [fid])['state'] == 'failed'           # a member cannot forget the owner's fact
+    assert window(w, 'owner')['Oven service']['status'] == 'active'
+    assert forget(w, 'owner', [fid])['state'] == 'done' and window(w, 'owner')['Oven service']['status'] == 'forgotten'
 
 
 def test_k5_no_fact_through_another_persons_message(w):
-    from services.stated_facts import chat
     rid = say(w, 'owner', 'Remember that the gate code is 4411.')
-    got = json.loads(asyncio.run(chat.remember(client_of(w['member'], w['ws']), w['ws'], w['member'].user_id, rid,
-                                               'Remember that the gate code is 4411.',
-                                               {'label': 'Gate code', 'value': '4411', 'scope': 'business',
-                                                'quote': 'the gate code is 4411', 'subject': 'gate.code'})))
-    assert got['saved'] is False and 'Gate code' not in window(w, 'owner') and 'Gate code' not in window(w, 'member')
+    with pytest.raises(APIError):
+        kept(w, 'member', rid, 'Gate code', '4411', 'the gate code is 4411')
+    assert 'Gate code' not in window(w, 'owner') and 'Gate code' not in window(w, 'member')
 
 
 def test_k6_nobody_forgets_a_personal_fact_they_cannot_see(w):
     """The ids a forget names are resolved among the facts the asker may see: the owner cannot forget a member's
     unshared personal fact, even by its id, as he cannot read it."""
-    s = w['s']
+    from services.mind import facts
     fid = window(w, 'member')['Food']['id']
-    r = s.call('PUT', '/agent/settings/modes/delete', w['owner'].token, w['ws'], json={'mode': 'auto'})
-    assert r.status_code == 200, r.text
-    try:
-        got = forget(w, 'owner', [fid.replace('-', '')[:8], fid])
-        assert got['forgotten'] is False and 'Food' in window(w, 'member'), got
-    finally:
-        s.call('PUT', '/agent/settings/modes/delete', w['owner'].token, w['ws'], json={'mode': 'ask'})
+    seen = facts.read(client_of(w['owner'], w['ws']), w['ws'], w['owner'].user_id, date.today())
+    assert fid not in [str(r['id']) for r in seen] and facts.resolve([fid.replace('-', '')[:8], fid], seen) == []
+    forget(w, 'owner', [fid])
+    with pytest.raises(Exception, match='fact_forget_role'):
+        asyncio.run(facts.forget(client_of(w['owner'], w['ws']), w['ws'], w['owner'].user_id, [fid], None))
+    assert window(w, 'member')['Food']['status'] == 'active'
+
+
+def in_store(w, *labels) -> int:
+    with db(w['s']) as c:
+        return c.execute('select count(*) from public.kalmex_stated_facts where user_id = %s and label = any(%s)',
+                         (w['ws'], list(labels))).fetchone()[0]
 
 
 def test_k7_a_fact_with_an_amount_is_kept_and_a_retry_keeps_one(w):
-    """A price the person said is kept as said; the same request
-    asked again keeps one fact."""
-    from services.stated_facts import chat
-    message = 'Remember that a bike wash costs 40 ILS.'
-    rid = say(w, 'owner', message)
-    args = {'label': 'Bike wash price', 'value': '40 ILS', 'quote': 'a bike wash costs 40 ILS', 'scope': 'business',
-            'subject': 'bike_wash.price'}
+    """A price the person said is kept as said; the same request asked again keeps one fact."""
+    rid = say(w, 'owner', 'Remember that a bike wash costs 40 ILS.')
     for _ in range(2):
-        got = json.loads(asyncio.run(chat.remember(client_of(w['owner'], w['ws']), w['ws'], w['owner'].user_id, rid,
-                                                   message, args)))
-        assert got['saved'] is True, got
-    seen = window(w, 'owner')
-    assert seen['Bike wash price']['value'] == '40 ILS'
-    with db(w['s']) as c:
-        n = c.execute("select count(*) from public.kalmex_stated_facts where user_id = %s and subject = 'bike_wash.price'",
-                      (w['ws'],)).fetchone()[0]
-    assert n == 1, n
+        assert kept(w, 'owner', rid, 'Bike wash price', '40 ILS', 'a bike wash costs 40 ILS')['in_force'] is True
+    assert window(w, 'owner')['Bike wash price']['value'] == '40 ILS' and in_store(w, 'Bike wash price') == 1
 
 
 def test_k8_two_facts_with_one_amount_in_one_message_are_two_facts(w):
     """Two facts with the same price in one message are both kept, each with its own id; the
     same fact asked again in that request is still kept once."""
-    from services.stated_facts import chat
-    message = 'Remember that gift wrapping costs 40 ILS and the cleaning fee is 40 ILS too.'
-    rid = say(w, 'owner', message)
-    client = client_of(w['owner'], w['ws'])
-    wrap = {'label': 'Gift wrapping price', 'value': '40 ILS', 'quote': 'gift wrapping costs 40 ILS',
-            'scope': 'business', 'subject': 'gift_wrapping.price'}
-    clean = {'label': 'Cleaning fee', 'value': '40 ILS', 'quote': 'the cleaning fee is 40 ILS',
-             'scope': 'business', 'subject': 'cleaning.fee'}
-    ids = []
-    for args in (wrap, clean, clean):
-        got = json.loads(asyncio.run(chat.remember(client, w['ws'], w['owner'].user_id, rid, message, args)))
-        assert got['saved'] is True, got
-        ids.append(got['id'])
+    rid = say(w, 'owner', 'Remember that gift wrapping costs 40 ILS and the cleaning fee is 40 ILS too.')
+    wrap = ('Gift wrapping price', '40 ILS', 'gift wrapping costs 40 ILS')
+    clean = ('Cleaning fee', '40 ILS', 'the cleaning fee is 40 ILS')
+    ids = [kept(w, 'owner', rid, *fact)['id'] for fact in (wrap, clean, clean)]
     assert ids[0] != ids[1] and ids[1] == ids[2], ids
     seen = window(w, 'owner')
     assert seen['Gift wrapping price']['value'] == '40 ILS' and seen['Cleaning fee']['value'] == '40 ILS'
-    with db(w['s']) as c:
-        n = c.execute("select count(*) from public.kalmex_stated_facts where user_id = %s and subject in "
-                      "('gift_wrapping.price', 'cleaning.fee')", (w['ws'],)).fetchone()[0]
-    assert n == 2, n
-
-
-def test_k9_a_chat_style_change_is_confirmed_in_a_later_request_of_the_same_chat(w):
-    """In the chat, a new answer style that would replace a saved one is held
-    and asked about; the request keeps what it asked as a note of its answer (provider.asked_metrics), which the
-    person's own token reads; their yes in a later request of the same chat replaces the style, and its words come
-    from the request that stated it. The confirmation is not looked for in the old turns, which the person's
-    token cannot read."""
-    from db.tests.test_request_record import as_person, call
-    from services.brain import answer_rules
-    from services.stated_facts import chat as facts_chat
-    from services.stated_facts.provider import asked_metrics
-    s, ws, owner = w['s'], w['ws'], w['owner']
-    client = client_of(owner, ws)
-    cid = new_chat(s, owner, ws)
-
-    def request(message, args, asked=None):
-        with db(s) as c:
-            rid, _ = begin(c, owner, ws, cid, message)
-        got = json.loads(asyncio.run(facts_chat.remember(client, ws, owner.user_id, rid, message, args, chat=cid,
-                                                         asked=asked)))
-        notes = [asked_metrics(asked)] if asked else []
-        with db(s) as c, as_person(c, owner, ws):
-            call(c, 'kalmex_request_outcome', ws, rid, {'outcome': 'answer', 'answer': {'text': 'Noted.',
-                                                                                        'notes': notes}})
-        return rid, got
-    style = {'label': 'How to answer me', 'scope': 'personal', 'style': 'chat', 'subject': 'answer_length'}
-    wish = 'From now on keep your answers short: two sentences at most.'
-    _, kept = request(wish, {**style, 'value': 'two sentences at most', 'quote': wish})
-    assert kept['saved'] is True, kept
-    again = 'You can write longer answers again.'
-    asked: list = []
-    first, held = request(again, {**style, 'value': 'longer answers', 'quote': again, 'replaces': kept['id']}, asked)
-    assert held.get('needs_confirmation') and 'confirm' not in held and len(asked) == 1, held
-    _, done = request('Yes, please replace it.', {**style, 'value': 'longer answers', 'quote': again,
-                                                  'replaces': kept['id']})
-    assert done['saved'] is True, done
-    seen = window(w, 'owner')['How to answer me']
-    assert seen['value'] == 'longer answers', seen
-    with db(s) as c:
-        row = c.execute("select source_turn_id, source_quote from public.kalmex_stated_facts where user_id = %s "
-                        "and status = 'active' and subject like 'style.chat.%%'", (ws,)).fetchone()
-    assert str(row[0]) == first and [r.kind for r in answer_rules.read(row[1])] == ['other'], row
+    assert in_store(w, 'Gift wrapping price', 'Cleaning fee') == 2

@@ -1,6 +1,6 @@
 // The one hook every screen that shows a registry item uses to stay current:
 //   useLive(['chats.chats'], reread)
-// `kinds` are registry item keys (backend/services/registry/stores.json, the `live` notes); `reread` is the screen's
+// `kinds` are the keys of the live notes (kalmex_private.live_kinds); `reread` is the screen's
 // own read, the same one it makes when it opens. When something of those kinds changes, the reader (liveChannel.js,
 // one per business, mounted by WorkspaceProvider) calls reread() again, with no argument: a note carries no data, and
 // whatever the screen shows comes from its own read with the person's own rights. Folded: a burst of notes gives a

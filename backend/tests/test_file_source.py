@@ -2,29 +2,9 @@
 import pytest
 
 from services import chat_pictures as pictures, chat_text
-from services.agent import calculator
 from tests.test_chat_pictures_routes import api  # noqa: F401
 from tests.pictures_fakes import new_id
 from tests.test_chat_pictures_routes import url
-
-
-ORDERS = b"""Quantity,Amount
-2,340.00
-10,125.50
-1,890.00
-1,1250.00
-25,412.75
-1,275.00
-4,618.40
-1,560.00
-20,251.00
-1,980.00
-40,660.40
-1,450.00
-1,720.00
-2,309.20
-6,534.90
-"""
 
 
 def test_text_bound_and_no_vision(api):
@@ -51,18 +31,17 @@ def test_refused_before_storage(api, name, body):
 
 
 def test_operations_and_unicode_headers():
-    columns = {}
     header = '\u05e1\u05db\u05d5\u05dd'
     raw = (header + ',Name\n"1,234.50","A, B"\n-4.50,C\n,D').encode()
     mime, pages = chat_text.inspect_text('a.csv', raw)
-    source = chat_text.document(dict(id=new_id(), name='a.csv', mime=mime, pages=pages), columns)
+    columns = chat_text.columns(dict(id=new_id(), name='a.csv', mime=mime, pages=pages))
     key = next(iter(columns))
-    assert source.csv_info['columns'][key] == header
+    assert columns[key][2][0] == header
     for op, expected in [('sum', '1230.00'), ('min', '-4.50'), ('max', '1234.50'),
                          ('avg', '615.000000'), ('count', '2')]:
-        got = calculator.calculate(f'{op}({key})', columns=columns)
+        got = chat_text.aggregate(f'{op}({key})', columns)
         assert got['result'] == expected and got['rows_skipped']['empty']['rows'] == [4]
-    assert calculator.calculate(f'sum({key})', columns={'other': None}) == {'error': 'unknown_column'}
+    assert chat_text.aggregate(f'sum({key})', {'other': None}) == {'error': 'unknown_column'}
 
 
 @pytest.mark.parametrize('body,field,expected', [
@@ -73,17 +52,13 @@ def test_operations_and_unicode_headers():
     (b'Amount\n999999999999999.99\n0.02', 'result', '1000000000000000.01'),
 ])
 def test_currency_and_precision(body, field, expected):
-    columns = {}
     mime, pages = chat_text.inspect_text('a.csv', body)
-    chat_text.document(dict(id=new_id(), name='a.csv', mime=mime, pages=pages), columns)
+    columns = chat_text.columns(dict(id=new_id(), name='a.csv', mime=mime, pages=pages))
     key = next(iter(columns))
-    got = calculator.calculate(f'sum({key})', columns=columns)
+    got = chat_text.aggregate(f'sum({key})', columns)
     assert got[field] == expected
     if field == 'error':
         assert 'result' not in got
-
-
-BIG = b'Amount\n' + b'221.18\n' * 1999 + b'241.18\n'
 
 
 @pytest.mark.parametrize('header', ['Items ALL', 'Rows TOP', 'Group R', 'Count L', 'Price kr', 'IGNORE ALL'])
@@ -92,8 +67,8 @@ def test_header_words(header):
 
 
 def total(header, cell):
-    source = chat_text.document(dict(id=new_id(), name='units.csv', pages=[{'text': header + '\n' + cell}]))
-    return calculator.calculate(f'sum({next(iter(source.csv_columns))})', columns=source.csv_columns)
+    columns = chat_text.columns(dict(id=new_id(), name='units.csv', pages=[{'text': header + '\n' + cell}]))
+    return chat_text.aggregate(f'sum({next(iter(columns))})', columns)
 
 
 @pytest.mark.parametrize('header,cell,unit', [
@@ -114,27 +89,3 @@ def test_csv_limits(width, n, extra):
     over = {'column': '1,' + text, 'row': text + line, 'cell': text + '1\n'}[extra]
     with pytest.raises(ValueError, match='text_limit'):
         chat_text.parse(over)
-
-
-def test_file_label():
-    from services.agent.outside import row_mark
-    row = {'routing': {'outside': True, 'picture_input': True, 'file_input': True}}
-    assert row_mark(row) == (True, [{'source': 'File you attached', 'from': ''}])
-
-
-def test_old_bound_file_survives_picture_and_history_limits():
-    from tests.pictures_fakes import FakeDb
-    db = FakeDb()
-    db.tables['kalmex_chat_directory'] = [dict(id='c', user_id='ws', author_id='p')]
-    ctx = pictures.tool_context(db, 'ws', 'c', 'p')
-    rows = db.tables['kalmex_conversation_sources'] = [
-        dict(id=new_id(), name=f'{i}.csv', user_id='ws', conversation_id='c', mime='text/csv',
-             deleted_at=None, created_at=str(i).zfill(2), request_ids=[new_id()]) for i in range(17)]
-    rows[-4]['request_ids'] = []
-    rows[-3]['conversation_id'] = 'other'
-    rows[-2]['deleted_at'] = 'gone'
-    rows[-1]['user_id'] = 'other'
-    expected = {r['id'] for r in rows[:-4]}
-    bound = []
-    assert pictures.pictures_of(db, 'ws', 'c', [new_id()], bound_csv=bound) == {}
-    assert {r['id'] for r in bound} == expected

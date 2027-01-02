@@ -2,7 +2,6 @@
 real Usage route."""
 
 from datetime import datetime, timezone
-import json
 import os
 from pathlib import Path
 from statistics import median
@@ -90,33 +89,6 @@ def test_the_usage_path_reads_no_zone_catalogue(app_stack):
         assert_no_zone_catalogue(CATALOGUE_READER)
 
 
-@pytest.mark.needs_source('tools/release/providers.py')
-def test_release_refreshes_zone_names_without_new_migrations(app_stack):
-    from tools.release.providers import PostgresDatabase, Release
-    dsn = app_stack.stack.dsn()
-    release = Release(sha='local-test', source=MIGRATIONS.parents[1])
-    with psycopg.connect(dsn, autocommit=True) as db:
-        expected = db.execute('select name from pg_catalog.pg_timezone_names order by name').fetchall()
-        assert expected
-        assert db.execute('select name from kalmex_private.zone_names order by name').fetchall() == expected
-        for role in ('anon', 'authenticated', 'service_role'):
-            allowed = db.execute("""
-                select has_table_privilege(%s, 'kalmex_private.zone_names',
-                         'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
-                    or has_function_privilege(%s, 'kalmex_private.refresh_zone_names()', 'EXECUTE')
-            """, (role, role)).fetchone()[0]
-            assert not allowed, role
-
-        try:
-            with db.transaction():
-                db.execute("delete from kalmex_private.zone_names where name = 'UTC'")
-                db.execute("insert into kalmex_private.zone_names values ('Planted/Stale')")
-            assert PostgresDatabase(dsn, log=lambda *_: None).migrate(release) == []
-            assert db.execute('select name from kalmex_private.zone_names order by name').fetchall() == expected
-        finally:
-            db.execute('select kalmex_private.refresh_zone_names()')
-
-
 def test_self_host_upgrade_refreshes_zone_names_without_new_migrations(app_stack):
     dsn = app_stack.stack.dsn()
     owner, workspace = app_stack.owner_with_workspace('Self-host zone upgrade')
@@ -200,22 +172,6 @@ def _assert_speed(results):
         assert timing['p50_ms'] < 150, f'{count} ledger rows: p50 {timing["p50_ms"]} ms >= 150 ms'
 
 
-def _machine():
-    """What else ran while the route was timed (the speed is measured on a busy machine too, and says so)."""
-    seen = {}
-    try:
-        out = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True, timeout=30).stdout
-        for line in out.splitlines():
-            name = line.split('","')[0].strip('"').lower()
-            if name:
-                seen[name] = seen.get(name, 0) + 1
-    except (OSError, subprocess.SubprocessError):
-        return {'processes': 'not readable'}
-    busy = ('postgres.exe', 'postgrest.exe', 'python.exe', 'node.exe', 'chrome.exe', 'msedge.exe', 'codex.exe',
-            'claude.exe', 'msmpeng.exe', 'searchindexer.exe')
-    return {'processes': {name: seen[name] for name in busy if name in seen}}
-
-
 def test_usage_zone_speed(app_stack):
     """The Usage window's own route on the new path: p50 under 150 ms with 3 and 12 rows (KALMEX_USAGE_ZONE_MEASURE=1);
     the catalogue scan put back in the reader is caught by the catalogue check and, when measured, by the speed."""
@@ -223,8 +179,6 @@ def test_usage_zone_speed(app_stack):
     measure_speed = os.getenv('KALMEX_USAGE_ZONE_MEASURE') == '1'
     owner = app_stack.sign_up()
     sizes = {count: app_stack.new_workspace(owner, f'Usage timing {count}') for count in (3, 12)}
-    evidence = {'route': 'GET /usage/period', 'actor': 'owner', 'target_p50_ms': 150, 'warmups_per_size': 1,
-                'path': 'kalmex_usage_figures_v2, kalmex_usage_bounds, kalmex_private.business_zone'}
     with psycopg.connect(app_stack.stack.dsn(), autocommit=True, options='-c statement_timeout=15000') as db:
         for count, workspace in sizes.items():
             response = app_stack.call('PUT', '/workspace/settings', owner.token, workspace, json={'timezone': 'UTC'})
@@ -234,28 +188,19 @@ def test_usage_zone_speed(app_stack):
             "select pg_get_functiondef('kalmex_private.business_zone(uuid)'::regprocedure)").fetchone()[0]
         try:
             if measure_speed:
-                evidence['machine_before'] = _machine()
-                evidence['after'] = _timings(app_stack, owner, sizes)
+                _assert_speed(_timings(app_stack, owner, sizes))
             db.execute(CATALOGUE_READER)
             planted = db.execute(
                 "select prosrc from pg_proc where oid = 'kalmex_private.business_zone(uuid)'::regprocedure"
             ).fetchone()[0]
             with pytest.raises(AssertionError, match='Usage reads a time zone catalogue'):
                 assert_no_zone_catalogue(planted)
-            evidence['catalogue_read_regression_caught'] = True
-            if measure_speed:
-                evidence['planted'] = _timings(app_stack, owner, sizes)
-                evidence['machine_after'] = _machine()
+            planted_timings = _timings(app_stack, owner, sizes) if measure_speed else {}
         finally:
             db.execute(original)
             restored = db.execute(
                 "select pg_get_functiondef('kalmex_private.business_zone(uuid)'::regprocedure)").fetchone()[0]
             assert restored == original
-    evidence['function_definition_restored_byte_for_byte'] = True
-    if path := os.getenv('KALMEX_USAGE_ZONE_EVIDENCE'):
-        Path(path).write_text(json.dumps(evidence, indent=2) + '\n', encoding='utf-8')
-    if measure_speed:
-        _assert_speed(evidence['after'])
-        for count, timing in evidence['planted'].items():
-            with pytest.raises(AssertionError, match='>= 150 ms'):
-                _assert_speed({count: timing})
+    for count, timing in planted_timings.items():
+        with pytest.raises(AssertionError, match='>= 150 ms'):
+            _assert_speed({count: timing})

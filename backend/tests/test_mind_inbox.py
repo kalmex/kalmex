@@ -1,4 +1,4 @@
-"""What Kalmex knows of the inbox itself (seen in use, 27 Dec 2026: a small model counted 12 and 4 where Gmail said 11 and 9)."""
+"""What Kalmex knows of the inbox itself (a small model counted 12 and 4 where Gmail said 11 and 9)."""
 import asyncio
 from types import SimpleNamespace
 
@@ -107,12 +107,12 @@ def test_how_many_at_all_says_the_unread_and_the_whole(monkeypatch, message):
 
 
 SHOWN = [{'id': f'c:{n}', 'who': who, 'address': address, 'subject': subject, 'time': time, 'url': f'u{n}'} for n, (who, address, subject, time) in enumerate([
-    ('Google', 'no-reply@google.example', 'Security alert', '27 Dec 2026, 12:34'), ('Railway', 'team@railway.example', 'Build failed for a-project', '27 Dec 2026, 08:19'),
+    ('Google', 'no-reply@google.example', 'Security alert', '27 Dec 2026, 12:34'), ('Harbor Cloud', 'team@harborcloud.example', 'Build failed for a-project', '27 Dec 2026, 08:19'),
     ('Dana Levi', 'dana@example.com', 'Declined: football', '26 Dec 2026, 19:42'), ('Dana Levi', 'dana@example.com', 'Accepted: football', '26 Dec 2026, 19:40')])]
 
 
 @pytest.mark.parametrize('said,way,which', [
-    ('open the second one', 'open', 1), ('open number 3', 'open', 2), ('open the one from railway', 'open', 1), ('open the railway mail', 'open', 1),
+    ('open the second one', 'open', 1), ('open number 3', 'open', 2), ('open the one from harbor cloud', 'open', 1), ('open the harbor cloud mail', 'open', 1),
     ('open the security alert', 'open', 0), ('open dana accepted', 'open', 3), ('open the last one from dana', 'open', 2), ('what is the last one', 'see', inbox.NEWEST),
     ('the newest', 'see', inbox.NEWEST), ('which one is the latest', 'see', inbox.NEWEST), ('open the last one', 'open', inbox.NEWEST)])
 def test_which_mail_is_meant_is_worked_out_from_what_was_shown(said, way, which):
@@ -127,7 +127,7 @@ def test_what_fits_no_mail_or_several_is_for_the_ai(said):
 
 @pytest.mark.parametrize('said,opens', [('open the mail about older', True), ('open the second mail', True), ('open the second one', False), ('open older', False)])
 def test_a_list_a_few_answers_back_is_meant_only_when_they_say_mail(said, opens):
-    """"open the cloudhost mail" two messages after the list got "mail open", and nothing opened (qwen, 27 Dec 2026)."""
+    """"open the cloudhost mail" two messages after the list got "mail open", and nothing opened (qwen)."""
     listed = [{'key': 'mail.list', 'mails': [{'id': n, 'who': 'Google', 'address': 'no-reply@example.com', 'subject': subject, 'time': '', 'url': f'https://mail.google.com/{n}'}
                                              for n, subject in (('conn:1', 'Security alert'), ('conn:2', 'Older'))]}]
     went = []

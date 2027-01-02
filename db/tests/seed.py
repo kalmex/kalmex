@@ -19,16 +19,12 @@ from datetime import date, datetime, timezone
 
 # tables that hold no business rows (job worker system tables) and the workspace tables themselves
 SYSTEM = {'workspace_access_events',
-          # feature flags: service configuration, written only by service admins
-          'kalmex_feature_flags', 'kalmex_flag_workspaces', 'kalmex_flag_groups', 'kalmex_flag_group_members',
-          'kalmex_flag_changes',
-          # the backend's log lines kept in the EU, service role only
-          'kalmex_service_logs',
+          'kalmex_feature_flags',          # the switches of the installation
           # the chat trash: service role only, reached through its server functions
           'kalmex_chat_trash', 'kalmex_chat_erase_log',
           # the stored files that wait for removal: their names are read by the server's clean-up only
           'kalmex_chat_blob_cleanup'}
-WORKSPACE_TABLES = {'workspaces', 'workspace_members', 'workspace_invites'}
+WORKSPACE_TABLES = {'workspaces', 'workspace_members'}
 TENANT_COLUMN = {}
 # columns that name a person of the workspace (the author of a chat, a message, a result):
 # seeded with the workspace's first owner, so the seeded rows are that person's own
@@ -49,11 +45,10 @@ PERSON_TABLE_COLUMNS = {('kalmex_profile_pictures', 'person_id'),
 OVERRIDES = {
     ('kalmex_profile_pictures', 'pixels'): r'\x' + 'ab' * 49152,
     ('kalmex_chat_erase_log', 'counts'): json.dumps({'kalmex_chat_turns': 0}),
-    ('kalmex_request_reads', 'part'): 'work',
+    ('kalmex_request_reads', 'part'): 'answer',
     ('kalmex_usage_ledger', 'specialist'): 'seed',          # a charge names a specialist or a build
     ('workspace_settings', 'timezone'): 'UTC',
     ('workspace_settings', 'currency'): 'USD',
-    ('workspace_settings', 'report_currency'): 'USD',
     ('workspace_settings', 'country'): 'US',
     ('workspace_secrets', 'name'): 'SEED_KEY',
     ('workspace_secrets', 'lookup_hash'): None,
@@ -65,12 +60,8 @@ OVERRIDES = {
     # the one model setting: a seeded row is a chat pick (it names its chat and its person, the
     # shape check of the table), one per kind of work so two rows of one chat never share the unique key
     ('kalmex_model_settings', 'level'): 'chat',
-    ('kalmex_model_settings', 'kind'): lambda n: ('conversation', 'jobs', 'search', 'pictures', 'speech', 'listening',
-                                                  'voice', 'images', 'video')[n % 9],
+    ('kalmex_model_settings', 'kind'): lambda n: ('conversation', 'jobs', 'search', 'pictures', 'images')[n % 5],
     ('kalmex_model_settings', 'model'): 'claude-haiku-5-5',
-    ('kalmex_model_allowance', 'kind'): lambda n: ('conversation', 'jobs', 'search', 'pictures', 'speech', 'listening',
-                                                   'voice', 'images', 'video')[n % 9],
-    ('kalmex_model_allowance', 'mode'): 'any',
     # the mover's notices: a seeded row is a chat pick's notice (it names its chat and its
     # person, the shape check of the table) on a retired model of a provider
     ('kalmex_model_moves', 'level'): 'chat',
@@ -89,34 +80,15 @@ OVERRIDES = {
     ('kalmex_task_entries', 'asked'): 'add',
     # an action kind is lower-case words joined by dots
     ('kalmex_chat_approvals', 'kind'): 'seed.action',
-    ('kalmex_chat_approvals', 'status'): 'approved',          # a waiting one needs open work of its own chat
+    ('kalmex_chat_approvals', 'status'): 'approved',          # decided: no seeded card waits for anybody
     # the smart router: ids, models and options have a fixed shape; a card id is unique per
     # business, so each generated row gets its own
-    # the request record: a request starts without an ack; a chat's requests, events, a work item's steps and
-    # plan versions are numbered 1, 2, 3 without a gap; reason codes are lower-case words; the seeded answer is the
-    # work's (it names the seeded work item)
-    ('kalmex_requests', 'ack'): None,
+    # the request record: a chat's requests and events are numbered 1, 2, 3 without a gap
     ('kalmex_requests', 'seq'): lambda n: n + 1,
+    ('kalmex_requests', 'live_part'): 'answer',
     ('kalmex_request_events', 'seq'): lambda n: n + 1,
-    ('kalmex_work_items', 'reason_code'): None,
-    ('kalmex_work_steps', 'reason_code'): None,
-    ('kalmex_work_steps', 'n'): lambda n: n + 1,
-    ('kalmex_request_answers', 'written_by'): 'work',
-    ('kalmex_request_answers', 'kind'): 'result',
-    ('kalmex_work_plans', 'version'): lambda n: n + 1,
-    # A work item starts queued with nothing spent or reserved; the seeded items are quick work (a long item's
-    # steps exist only with its approved plan)
-    ('kalmex_work_items', 'kind'): 'quick',
-    ('kalmex_work_items', 'spent_usd'): 0,
-    ('kalmex_work_items', 'reserved_usd'): 0,
-    ('kalmex_work_items', 'waiting_for'): None,
-    ('kalmex_work_items', 'pause_requested_at'): None,
-    ('kalmex_work_plans', 'rule'): None,
-    ('kalmex_work_plans', 'decided_by'): None,
-    ('kalmex_work_plans', 'decided_at'): None,
-    ('kalmex_work_plans', 'approved_usd'): None,
-    ('kalmex_work_plans', 'expires_at'): None,
-    # A correction names an event of a corrected type, for the one reason there is
+    ('kalmex_request_answers', 'written_by'): 'conversation',
+    ('kalmex_request_answers', 'kind'): 'answer',
 }
 
 try:                    # tables that later changes dropped, for a schema from before them (not part of a public copy)
@@ -383,7 +355,7 @@ class Plan:
                 alias = f'p{i}'
                 select = ', '.join(f'p.{rc}' for _, rc in pairs)
                 shared = [(c, rc) for c, rc in pairs if c in fk_cols]
-                # two references that share a column (a step's work item and its request): the later parent is the
+                # two references that share a column (a saved result and its request): the later parent is the
                 # one the earlier already names, so the row is consistent under both
                 on = (' and '.join(f'{alias}.{rc} = {fk_cols[c]}' for c, rc in shared) if shared
                       else f'{alias}.rn = mod(g - 1, {int(n)}) + 1')
@@ -448,8 +420,8 @@ class Plan:
                     exprs.append('%s')
                 params.append(v)
             join_params = [workspace] * len(joins)
-            # in parts of at most 1,000 rows, each its own transaction: a work item takes its chat's advisory lock as
-            # it is numbered, and 10,000 chats' locks in one transaction overflow the lock table
+            # in parts of at most 1,000 rows, each its own transaction: a row can take its chat's advisory lock (a research
+            # record does), and 10,000 chats' locks in one transaction overflow the lock table
             done_all = 0
             for start in range(1, int(limit) + 1, 1000):
                 end = min(int(limit), start + 999)

@@ -17,13 +17,13 @@ async function collect(page) {
     };
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     // notices float above the page: text under them is covered (blurred), not read
-    const covers = [...document.querySelectorAll(".k-toast.is-on, .k-captions.is-on")].map((e) => e.getBoundingClientRect());
+    const covers = [...document.querySelectorAll(".k-toast.is-on")].map((e) => e.getBoundingClientRect());
     const covered = (r) => covers.some((c) => r.left < c.right && c.left < r.right && r.top < c.bottom && c.top < r.bottom);
     let n;
     while ((n = walker.nextNode())) {
       if (!n.data.trim()) continue;
       const el = n.parentElement;
-      if (!el || el.closest("[hidden], .k-sr, svg, script, style, canvas")) continue;
+      if (!el || el.closest("[hidden], svg, script, style, canvas")) continue;
       const cs = getComputedStyle(el);
       if (cs.visibility === "hidden" || cs.display === "none") continue;
       let op = 1;
@@ -42,7 +42,7 @@ async function collect(page) {
         for (const c of clips) { l = Math.max(l, c.left); t = Math.max(t, c.top); rr = Math.min(rr, c.right); b = Math.min(b, c.bottom); }
         l = Math.max(l, 0); t = Math.max(t, 0); rr = Math.min(rr, innerWidth); b = Math.min(b, innerHeight);
         if (rr - l < 2 || b - t < 4 || (rr - l) * (b - t) < 0.6 * r0.width * r0.height) continue;
-        if (!el.closest(".k-toast, .k-captions") && covered(r0)) continue;
+        if (!el.closest(".k-toast") && covered(r0)) continue;
         runs.push({ text: n.data.trim().slice(0, 40), cls: String(el.className || el.tagName).slice(0, 40), color: toRgb(cs.color), op, x: l, y: t, w: rr - l, h: b - t });
       }
     }
@@ -50,6 +50,7 @@ async function collect(page) {
       if (inp.value || !inp.offsetParent) continue;
       const pcs = getComputedStyle(inp, "::placeholder"), ics = getComputedStyle(inp);
       const b = inp.getBoundingClientRect();
+      if (covered(b)) continue;
       const c = document.createElement("canvas").getContext("2d");
       c.font = `${ics.fontWeight} ${ics.fontSize} ${ics.fontFamily}`;
       const tw = Math.min(c.measureText(inp.placeholder).width, b.width - parseFloat(ics.paddingLeft));
@@ -122,22 +123,13 @@ export function lowest(results) {
   return [...by.values()].sort((a, b) => a.median - b.median);
 }
 
-/** Every screen of the demo: home (whole page, every More open), toast and captions, every center. */
+/** The demo scrolled through with its More open, and a notice over it. */
 export async function measureDemo(page) {
-  await page.evaluate(() => document.querySelectorAll(".k-win__more").forEach((m) => { m.hidden = false; }));
+  await page.locator("[data-k-more]").click();
   await page.waitForTimeout(250);
-  const results = await sweep(page, "home");
-  await page.evaluate(() => { window.__kalmex.toast.show("Layout saved"); window.__kalmex.captions.say("I'm listening. Ask me anything about the business."); });
+  const results = await sweep(page, "page");
+  await page.locator('.k-btn--main').click();
   await page.waitForTimeout(600);
-  results.push(...await measureView(page, "toast and captions"));
-  await page.evaluate(() => { window.__kalmex.toast.hide(); window.__kalmex.captions.clear(); });
-  await page.waitForTimeout(450);
-  for (const id of ["money", "needs", "leads", "today", "insight", "loops", "inbox"]) {
-    await page.evaluate((i) => { location.hash = "center=" + i; }, id);
-    await page.waitForTimeout(450);
-    results.push(...await measureView(page, "center " + id));
-  }
-  await page.evaluate(() => { location.hash = ""; });
-  await page.waitForTimeout(300);
+  results.push(...await measureView(page, "notice"));
   return { all: lowest(results), samples: results.length };
 }

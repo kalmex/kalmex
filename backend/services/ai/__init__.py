@@ -10,7 +10,7 @@ ServerError, ProviderTimeoutError and RateLimitError are retried). Model ids, li
 services/ai/models.json.
 """
 from services.ai import errors
-from services.ai.catalog import cost, launch_proposal, model_info
+from services.ai.catalog import cost, model_info
 from services.ai.client import adapter_for, background_http, complete, prepare, stream, stream_events
 from services.ai.errors import (AuthenticationError, BadRequestError, InputTooLongError, InvalidResponseError,
                                 ModelNotFoundError, NetworkError, NotConfiguredError, PermissionDeniedError,
@@ -21,7 +21,7 @@ from services.ai.types import (Image, JsonOutput, Message, Native, Request, Resp
                                ToolCall, ToolResult, Usage)
 
 __all__ = [
-    'errors', 'cost', 'launch_proposal', 'model_info', 'adapter_for', 'background_http', 'complete', 'prepare', 'stream',
+    'errors', 'cost', 'model_info', 'adapter_for', 'background_http', 'complete', 'prepare', 'stream',
     'stream_events', 'AuthenticationError', 'BadRequestError', 'InputTooLongError', 'InvalidResponseError',
     'ModelNotFoundError', 'NetworkError', 'NotConfiguredError', 'PermissionDeniedError', 'ProviderError',
     'ProviderTimeoutError', 'QuotaExceededError', 'RateLimitError', 'RefusalError', 'ServerError',

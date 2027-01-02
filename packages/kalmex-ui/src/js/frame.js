@@ -4,7 +4,6 @@
 
 import { frameGeometry, seedOf, initialLights, wrap01 } from "./geometry.js";
 import { readFrom, isRtl, FRAME_SCHEMA } from "./settings.js";
-import { glassFrame } from "./glass.js";
 import { cachedPath } from "./path-points.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -63,20 +62,13 @@ export function writeLights(positions, force = false) {
 
 export function placeLights(el) {
   // A freshly rebuilt SVG must initialize both coordinates, including an unchanged zero.
-  // Keep the original initial paint; only animation ticks omit redundant writes.
   writeLights(lightPositions(el), true);
 }
 
 /** What the drawing of one part needs from the browser: its size, its settings and its direction. Reads only. */
 function measure(el) {
-  if (el.classList.contains("k-glass")) return null;      // it draws its own rim
   const w = el.offsetWidth, h = el.offsetHeight;
   return w && h ? { w, h, cfg: readFrom(el, FRAME_SCHEMA), rtl: isRtl(el) } : null;
-}
-
-/** Draw (or redraw) the frame of one part. Returns false when the part has no size yet. */
-export function drawFrame(el) {
-  return paint(el, measure(el));
 }
 
 /**
@@ -95,8 +87,7 @@ export function drawFrames(els) {
 
 /** Writes only: nothing in here may ask the page for a size. */
 function paint(el, size) {
-  if (glassFrame(el)) return true;
-  if (!size) return false;
+  if (!size) return;
   const { w, h, cfg, rtl } = size;
   const s = partState(el);
   const shape = cfg.shape === "round" ? "round" : "cut";
@@ -139,10 +130,9 @@ function paint(el, size) {
     if (inner) inner.style.clipPath = `path("${d}")`;
     s.lite = null;
     s.moves = false;
-    s.hasPieces = g.pieces.length > 0;
-    s.w = w; s.h = h; s.rtl = rtl;
+    s.w = w; s.h = h;
     listeners.forEach((fn) => fn(el));
-    return true;
+    return;
   }
   const pieces = g.pieces.map((pc, i) => {
     const cls = `k-piece k-piece--${i ? "b" : "a"} k-piece--${pc.kind}`;
@@ -202,11 +192,9 @@ function paint(el, size) {
   };
   if (!s.lights) s.lights = initialLights(seedOf(id));
   s.moves = cfg.moves >= 1;
-  s.hasPieces = g.pieces.length > 0;
-  s.w = w; s.h = h; s.rtl = rtl;
+  s.w = w; s.h = h;
   placeLights(el);
   listeners.forEach((fn) => fn(el));
-  return true;
 }
 
 let ro = null, io = null, mo = null;
@@ -214,7 +202,7 @@ let ro = null, io = null, mo = null;
 function observers() {
   if (!ro && typeof ResizeObserver === "function") {
     ro = new ResizeObserver((entries) => drawFrames(entries.map(({ target }) => target).filter((target) => {
-      // frame() already drew the initial size. The observer's initial notification must not
+      // frameAll() already drew the initial size. The observer's initial notification must not
       // rebuild both SVGs (and force their layout) again for every newly mounted control.
       // Token, font and direction changes still explicitly redraw through refreshFrames().
       const state = partState(target);
@@ -241,11 +229,6 @@ export function frameAll(els) {
     if (io) io.observe(el);
   }
   drawFrames(fresh);
-}
-
-/** Start framing one part (idempotent). */
-export function frame(el) {
-  frameAll([el]);
 }
 
 /** Stop framing one part (its drawing stays until the part is removed). */

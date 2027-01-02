@@ -188,15 +188,10 @@ begin
 end $$;
 grant execute on function storage.foldername(text) to anon, authenticated, service_role;
 
--- What the hosted Supabase project grants on everything the migration user creates in public: the same default
--- privileges as the staging database (read from its catalog on 13 Nov 2026, kept in
--- db/live/staging-grants-2026-11-13.json). The browser roles get only REFERENCES and TRIGGER on a new table (and
--- MAINTAIN, which PostgreSQL 16 does not have) and nothing of their own on a new sequence or function (PostgreSQL's
--- own default lets everyone execute a new function); the service role gets everything. A table the browser roles
--- may read says so in its own migration ("grant select ... to authenticated"), so the test databases run with
--- exactly the rights staging has. Until 13 Nov this file granted everything to the browser roles: a row rule that
--- read workspace_members directly passed every local test and failed on staging (permission denied, 42501).
--- db/tests/test_staging_grants.py checks that a migration-built database matches the staging export.
+-- The browser roles get only REFERENCES and TRIGGER on a new table and nothing of their own on a new sequence or function
+-- (PostgreSQL's own default lets everyone execute a new function); the service role gets everything. A table the browser
+-- roles may read says so in its own migration ("grant select ... to authenticated"), so a row rule that reads a table
+-- without such a grant fails here as it would fail for a person. db/tests/test_browser_role_rights.py keeps it so.
 alter default privileges in schema public grant references, trigger on tables to anon, authenticated;
 alter default privileges in schema public grant all on tables to service_role;
 alter default privileges in schema public grant all on sequences to service_role;

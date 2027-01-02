@@ -1,13 +1,10 @@
-"""The agent runtime: the parts the chat's loop (services/mind) stands on. docs/ARCHITECTURE.md.
+"""The parts the chat's loop (services/mind) stands on. docs/ARCHITECTURE.md.
 
-    services/agent/gate.py         every tool call: money block, modes, pause, approvals bound to exact content
-    services/agent/tools.py        the tools, their kinds and the limits of their connections
-    services/agent/kinds.py        the kinds of action and their modes (off, ask first, automatic)
-    services/agent/checks.py       coverage, grounding and internal-name checks before a reply stands
-    services/agent/receipts.py     one receipt per outcome
-    services/agent/handlers.py     the approved actions (the approval contract)
-    services/agent/autonomy.py     the modes, the pause switch, suggestions from the track record
-    services/agent/memory.py       the memory interface (remember, recall, forget with confirmation)
-    services/agent/connectors.py   the business's connections (live) and the seam for fakes
-    services/agent/store.py        where turns, approvals, receipts are kept
+    services/agent/gate.py          the name of exactly one action, which its approval is bound to
+    services/agent/kinds.py         the kinds of action and their modes (off, ask first, automatic)
+    services/agent/receipts.py      one receipt per outcome
+    services/agent/autonomy.py      the modes and the pause switch
+    services/agent/connectors.py    what an approved card does outside the chat's own tables
+    services/agent/custom_tools.py  the tools a developer adds
+    services/agent/store.py         where receipts are kept
 """

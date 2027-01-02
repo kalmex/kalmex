@@ -128,8 +128,3 @@ def client_ip(scope_or_request) -> str | None:
             if _public_forwarded(ip) or (ip is not None and os.getenv('KALMEX_SELF_HOST') == '1'):
                 return str(ip)
     return peer
-
-
-def reset():
-    with _lock:
-        _tables.clear()

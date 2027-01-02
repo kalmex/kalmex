@@ -6,10 +6,9 @@
 
 The rule: in one transaction the rows of a chat are locked in this order, and the chat's
 advisory lock comes after them:
-  1. work items (class item);
-  2. their requests, then the caller's own request (class request);
-  3. rows owned by a held item or request: leases, plans, reservations, actions, ledger rows, the turn (class owned);
-     3a. a turn of a request (the turn and its request share one id) is locked or written only by a transaction that
+  1. the requests, then the caller's own request (class request);
+  2. rows owned by a held request: its front lease, its answer, ledger rows, the turn (class owned);
+     2a. a turn of a request (the turn and its request share one id) is locked or written only by a transaction that
      already holds that request; classed by the data a statement names: one turn by its id needs
      that request; a set of turns needs the requests of the set, locked first by one statement that takes its ids
      from the turns (`q.id in (select t.id from kalmex_chat_turns t ...)`), and a write of a set is limited to an
@@ -17,11 +16,11 @@ advisory lock comes after them:
      of a chat need all the requests of that chat (`q.conversation_id = p_chat`); a set the statement itself limits
      to turns without a request (`not exists (select 1 from kalmex_requests q where q.id = t.id)`)
      needs none;
-  4. then the chat's lock C (pg_advisory_xact_lock(hashtextextended(<chat>, 0))), one chat per transaction;
-  5. holding C, the transaction waits for no row of class 1 to 3 again: it locked it before C (the same row, then
-     the lock is re-entrant), or it uses skip locked / nowait; the rows written under C are the chat's events and
-     the item number rows (class after-chat), which are never touched without C;
-  6. item and request rows are locked FOR NO KEY UPDATE, never FOR UPDATE, so a foreign key check (key share) that
+  3. then the chat's lock C (pg_advisory_xact_lock(hashtextextended(<chat>, 0))), one chat per transaction;
+  4. holding C, the transaction waits for no row of class 1 or 2 again: it locked it before C (the same row, then
+     the lock is re-entrant), or it uses skip locked / nowait; the rows written under C are the chat's events
+     (class after-chat), which are never touched without C;
+  5. request rows are locked FOR NO KEY UPDATE, never FOR UPDATE, so a foreign key check (key share) that
      names them never waits.
 
 The class "live, leaf, last": the business's note lock
@@ -32,27 +31,22 @@ is written. Holding it, a transaction waits for nothing and writes nothing but t
 no chat lock, no other advisory lock, no write of another table (another business's note lock, taken in business order
 by the same writer, is allowed). Every public function is walked for this rule, not only the chat-writing ones.
 
-How it reads the migrations: the latest definition of every function in migration order, the files that wait for the
-owner's review in supabase/review/ among them in version order (the schema as it will run after the review, as the
-test databases build it with KALMEX_APPLY_REVIEW=1; a guard migration moves an original to kalmex_private, `alter
+How it reads the migrations: the latest definition of every function in migration order (a guard migration moves an original to kalmex_private, `alter
 function ... set schema`), every trigger on a table, and for every entry point
 (every function in the public schema, which the guard migrations grant to the signed-in role or to the server) the
 statements in order, with the calls to other kalmex functions and the triggers of the rows it writes expanded in
 place, and every loop run twice (a loop not bound to one chat may reach another chat in its second round).
 
-Which row a lock takes is followed by name (`select * into w ... where x.id = p_work`, a parameter bound to the
-caller's argument, `w.request_id`, a jsonb argument built with `jsonb_build_object('work_item_id', w.id)`), so a
-second lock of a row already held is known to be re-entrant (it never waits). One request has at most one work item
-(an outcome delegates once), so "the item of request R" and "the item whose request is R" are the same row. A lock
-whose row cannot be followed is counted as a new row: the check errs on the side of a wait.
+Which row a lock takes is followed by name (`select * into r ... where x.id = p_request`, a parameter bound to the
+caller's argument, a jsonb argument built with `jsonb_build_object('request_id', r.id)`), so a second lock of a row
+already held is known to be re-entrant (it never waits). A lock whose row cannot be followed is counted as a new row: the check errs on the side of a wait.
 
 It fails when, for any entry point:
-  - a wait for an item, request or owned row follows the chat's lock;
-  - an item is waited for after a request was locked;
-  - a turn of a request is waited for without that request held (rule 3a);
+  - a wait for a request or owned row follows the chat's lock;
+  - a turn of a request is waited for without that request held (rule 2a);
   - a second chat's lock is waited for in one transaction;
-  - an event or number row is written without the chat's lock;
-  - `for update` (not `for no key update`) locks kalmex_requests or kalmex_work_items in any function;
+  - an event row is written without the chat's lock;
+  - `for update` (not `for no key update`) locks kalmex_requests in any function;
   - an entry point writes a chat table and is missing from PATHS (a new path is classed before
     it merges), or PATHS names a function that writes no chat table any more.
 Exceptions only through EXCEPTIONS below, each with its reason and the race test that covers it. There is none.
@@ -72,15 +66,13 @@ if __package__ in (None, ''):                     # run as a file (tools/check.p
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = ROOT / 'supabase' / 'migrations'
 
-ITEM, REQUEST, OWNED, CHAT, AFTER = 'item', 'request', 'owned', 'chat', 'after-chat'
+REQUEST, OWNED, CHAT, AFTER = 'request', 'owned', 'chat', 'after-chat'
 TABLE_CLASS = {
-    'kalmex_work_items': ITEM,
     'kalmex_requests': REQUEST,
-    'front_leases': OWNED, 'leases': OWNED, 'kalmex_work_plans': OWNED, 'work_reservations': OWNED,
-    'work_actions': OWNED, 'kalmex_chat_turns': OWNED, 'kalmex_usage_ledger': OWNED, 'kalmex_work_steps': OWNED,
+    'front_leases': OWNED, 'kalmex_chat_turns': OWNED, 'kalmex_usage_ledger': OWNED,
     'kalmex_request_answers': OWNED, 'kalmex_request_outputs': OWNED,
     'kalmex_request_reads': OWNED, 'front_released': OWNED,
-    'kalmex_request_events': AFTER, 'work_item_numbers': AFTER,
+    'kalmex_request_events': AFTER,
 }
 # tables whose writing makes a function a chat path (the ledger alone does not: it is the business's money)
 CHAT_TABLES = set(TABLE_CLASS) - {'kalmex_usage_ledger'}
@@ -98,31 +90,17 @@ PATHS: dict[str, str] = {
     'public.kalmex_front_begin/10': '2 the trip',
     'public.kalmex_front_release/4': '3 front release',
     'public.kalmex_front_beat/4': '4 front beat',
-    'public.kalmex_request_outcome/4': '6 leased outcome',
-    'public.kalmex_request_outcome_v4/5': '6 leased outcome (with the fallback allowance)',
+    'public.kalmex_request_outcome_v4/4': '6 leased outcome',
     'public.kalmex_request_fail/4': '7 leased fail',
     'public.kalmex_request_live/7': '8 leased live words',
-    'public.kalmex_request_outcome/3': '10 legacy outcome',
     'public.kalmex_request_answer/3': '11 legacy answer',
     'public.kalmex_request_fail/3': '12 legacy fail',
     'public.kalmex_request_live/5': '13 legacy live words',
     'public.kalmex_request_routing_add/3': '13 routing add',
-    'public.kalmex_request_event_v2/6': '14 request event that names its own id',
     'public.kalmex_request_note_v2/6': '14 request note that names its own id',
-    'public.kalmex_request_receipt_record/9': '14 receipt record',
-    'public.kalmex_request_output_put/3': '15 output add with the stop rule',
-    'public.kalmex_research_keep/6': '15 the research of a request, written by the server',
-    'public.kalmex_work_update/4': '18 engine update',
-    'public.kalmex_work_plan_propose/4': '19 plan propose (four arguments, the live release)',
-    'public.kalmex_work_plan_propose/5': '19 plan propose (previous release)',
-    'public.kalmex_work_plan_propose_v2/5': '19 plan propose',
-    'public.kalmex_work_reserve_v2/5': '21 reserve',
-    'public.kalmex_work_settle/5': '21 settle (five arguments, the live release)',
-    'public.kalmex_work_settle/6': '21 settle',
-    'public.kalmex_work_sweep/0': '23 sweep',
-    'public.kalmex_work_sweep/1': '23 sweep',
-    'public.kalmex_work_sweep/2': '23 sweep',
-    'public.kalmex_work_sweep_v2/2': '23 sweep with settled cost',
+    'public.kalmex_request_receipt_record/7': '14 receipt record',
+    'public.kalmex_request_output_put/3': '15 output add',
+    'public.kalmex_work_sweep_v2/2': '23 sweep of messages whose writer is gone',
     'public.kalmex_chat_release_turns/2': '25 old chat release',
     'public.kalmex_fact_forget_finish/2': '31 finish a pending forget and append its chat events',
     'public.kalmex_fact_forget_soft/4': '31 a stated fact put aside, its marks on the turns that used it',
@@ -137,20 +115,13 @@ PATHS: dict[str, str] = {
     # unqualified call
     'public.kalmex_agent_receipt_record/7': '32 an agent receipt (server): its trigger opens an automatic action in its '
                                             'turn and closes stale claimed turns of the business',
-    # the chat trash: the mark that replaces the legacy delete, its undo, the final erase, the
-    # outbox send fence, and the paths the late-write trigger (reject_erased_chat_insert, supabase/review) makes chat
-    # paths: it takes the chat's lock inside their insert, after every row they lock
+    # the chat trash: the mark, its undo, the final erase, and the paths the late-write trigger
+    # (reject_erased_chat_insert) makes chat paths: it takes the chat's lock inside their insert, after every row they lock
     'public.kalmex_chat_trash/2': '33 chat trash: the chat lock, then its trash row (a mark; nothing deleted, no row of '
                                   'class 1 to 3 locked)',
     'public.kalmex_chat_restore/2': '33 chat restore: the chat lock, then its trash row',
-    'public.kalmex_chat_erase/2': '34 final erase: the chat\'s items, requests and outbox rows nowait, the chat lock '
-                                  'last; under it items, requests and turns again nowait, then the rows they own',
-    'public.kalmex_outbox_claim/3': '35 outbox claim (server): its outbox row, then the lock of the chat that row names',
-    'public.kalmex_research_save/5': '36 research record (server): its insert takes the chat lock in the late-write '
-                                     'trigger, nothing locked after',
-    'public.kalmex_chat_approval_propose_v2/8': '39 a card asked by a work: the work item, then its new card',
-    'public.settle_kalmex_usage/9': '38 a charge corrected once (server): the work item of a linked charge, then its '
-                                    'ledger row, as the work\'s own close takes them',
+    'public.kalmex_chat_erase/2': '34 final erase: the chat\'s requests nowait, the chat lock '
+                                  'last; under it requests and turns again nowait, then the rows they own',
 }
 
 # Exceptions: {entry point: (reason, the race test that covers it)}. None: db/tests/test_lock_order_static.py fails when
@@ -158,12 +129,8 @@ PATHS: dict[str, str] = {
 EXCEPTIONS: dict[str, tuple[str, str]] = {}
 
 SKIP_CALLS = {'require_chat_access', 'require_workspace_access', 'event_text', 'require_ids_in_workspace',
-              'require_ids_present', 'signed_in_person', 'work_state_data', 'lease_serves', 'work_check_inputs',
-              'requested_workspace', 'my_workspaces', 'own_chats', 'flag_on', 'second_step_ok', 'my_role',
-              'role_rank', 'require_role', 'trusted_caller', 'work_plan_data', 'work_money_keys', 'work_estimate',
-              'work_closing', 'work_ceil05', 'work_call_amount', 'work_plan_steps', 'turn_session_ended',
-              'request_writer_gone', 'front_form_open', 'work_charged', 'work_changed',
-              'work_approval_pending', 'request_auto_ok'}
+              'require_ids_present', 'signed_in_person', 'requested_workspace', 'my_workspaces', 'own_chats', 'flag_on', 'second_step_ok', 'my_role',
+              'role_rank', 'require_role', 'trusted_caller', 'turn_session_ended', 'request_writer_gone'}
 
 
 # ---------------------------------------------------------------- reading the migrations
@@ -270,16 +237,14 @@ class Schema:
 
 
 def migration_files(folder: Path = MIGRATIONS) -> list[Path]:
-    """The migrations of a folder and, beside it, the files waiting for review (`review/` next to `migrations/`), in
-    version order. A copy of the source without the oldest files has the start file in their place: it holds
-    the last definition of everything up to its version."""
-    review = folder.parent / 'review'
-    files = list(folder.glob('*.sql')) + (list(review.glob('*.sql')) if review.is_dir() else [])
+    """The migrations of a folder, in version order. A copy of the source without the oldest files has the start file in
+    their place: it holds the last definition of everything up to its version."""
+    files = {f.name[:14]: f for f in folder.glob('*.sql')}
     start = sorted((ROOT / 'supabase' / 'baseline').glob('*.json'))[-1]
-    covered, here = json.loads(start.read_text(encoding='utf-8'))['files'], {f.name for f in files}
-    if covered[0] not in here and here & set(covered):
-        files = [start.with_suffix('.sql')] + [f for f in files if f.name not in set(covered)]
-    return sorted(files, key=lambda f: f.name)
+    covered = json.loads(start.read_text(encoding='utf-8'))['versions']
+    if covered[0] not in files and files.keys() & set(covered):
+        files = {v: f for v, f in files.items() if v not in covered} | {start.stem: start.with_suffix('.sql')}
+    return sorted(files.values(), key=lambda f: f.name)
 
 
 COMPARED = re.compile(r"\(((?:new|old)\.\w+ (?:=|<>|is (?:not )?(?:null|distinct from))(?: (?:'[^']*'|(?:new|old)\.\w+))?)\)")
@@ -518,15 +483,6 @@ def _norm(expr: str) -> str:
     return e
 
 
-def _canon(x: str) -> str:
-    """itemid(reqid(X)) is X, reqid(itemid(Y)) is Y: one request has at most one item."""
-    while True:
-        m = re.fullmatch(r'itemid\(reqid\((.*)\)\)', x) or re.fullmatch(r'reqid\(itemid\((.*)\)\)', x)
-        if not m:
-            return x
-        x = m.group(1)
-
-
 def resolve(expr: str, frame: Frame, depth: int = 0) -> str:
     e = _norm(expr)
     if depth > 12:
@@ -539,7 +495,7 @@ def resolve(expr: str, frame: Frame, depth: int = 0) -> str:
         if name in frame.params:
             raw, caller = frame.params[name]
             return raw if caller is None else resolve(raw, caller, depth + 1)
-        if name in frame.vars and frame.vars[name][0] in ('item', 'request'):
+        if name in frame.vars and frame.vars[name][0] == 'request':
             return frame.vars[name][1]
         return f'{name}@{frame.uid}'
     m = re.fullmatch(r'(\w+)\.(\w+)', e)
@@ -549,12 +505,10 @@ def resolve(expr: str, frame: Frame, depth: int = 0) -> str:
             return frame.new[col]
         if var in frame.vars:
             kind, ident = frame.vars[var]
-            if col == 'id' and kind in ('item', 'request'):
+            if col == 'id' and kind == 'request':
                 return ident
-            if col == 'request_id' and kind == 'item':
-                return _canon(f'reqid({ident})')
         if var in frame.params and col in ('id', 'request_id'):
-            # a row passed whole (work_sweep_fail(w, ...)): its fields are the caller's
+            # a row passed whole: its fields are the caller's
             raw, caller = frame.params[var]
             if caller is not None and re.fullmatch(r'\w+', raw.strip()):
                 return resolve(f'{raw.strip()}.{col}', caller, depth + 1)
@@ -571,7 +525,7 @@ def resolve(expr: str, frame: Frame, depth: int = 0) -> str:
     return f'?{e}@{frame.uid}'
 
 
-KEY_EQ = re.compile(r'(?:\b(\w+)\.)?\b(id|request_id|work_item_id|subject_id|conversation_id)(?:::text)?\s*=\s*', re.I)
+KEY_EQ = re.compile(r'(?:\b(\w+)\.)?\b(id|request_id|conversation_id)(?:::text)?\s*=\s*', re.I)
 
 
 def _key_values(where: str, frame: Frame, own: str = '') -> list[tuple[str, str]]:
@@ -596,21 +550,16 @@ def identities(table: str, where: str, frame: Frame, own: str = '') -> set[str]:
         if col == 'conversation_id':
             chats.append(val)
             continue
-        if cls == ITEM:
-            if col == 'id':
-                ids.add('I[' + _canon(val) + ']')
-            elif col == 'request_id':
-                ids.add('I[' + _canon(f'itemid({val})') + ']')
-        elif cls == REQUEST and col == 'id':
-            ids.add('R[' + _canon(val) + ']')
-        elif cls == OWNED and col in ('request_id', 'work_item_id', 'subject_id', 'id'):
+        if cls == REQUEST and col == 'id':
+            ids.add('R[' + val + ']')
+        elif cls == OWNED and col in ('request_id', 'id'):
             ids.add(f'{table}[{col}={val}]')
     if not ids and chats:
-        # no one row named: every row of the chat (the chat delete locks all its items, requests and
+        # no one row named: every row of the chat (the chat delete locks all its requests and
         # turns); a set, so it is re-entrant only for a later lock of the same set
-        tag = {ITEM: 'I', REQUEST: 'R'}.get(cls, table if table == TURNS else None)
+        tag = 'R' if cls == REQUEST else table if table == TURNS else None
         if tag:
-            ids.update(f'{tag}[chat={_canon(v)}]' for v in chats)
+            ids.update(f'{tag}[chat={v}]' for v in chats)
     return ids
 
 
@@ -667,28 +616,20 @@ def _inserts_another(cond: str, rest: str) -> bool:
     return False
 
 
-OWNER_KEYS = ('request_id', 'work_item_id', 'subject_id')
-OTHER_OWNER = re.compile(r'\b(?:request_id|work_item_id|subject_id)\s*(?:<>|!=|\bnot\s+in\b)', re.I)
+OTHER_OWNER = re.compile(r'\brequest_id\s*(?:<>|!=|\bnot\s+in\b)', re.I)
 
 
 def _owner_ok(ids: set, held: frozenset, owner_held: bool, text: str) -> bool:
-    """An owned row waited for under the chat's lock belongs to a held item or request. When the statement names its
-    owner (request_id, work_item_id, subject_id = ...), that owner must be held; when it names another owner (`<>`,
-    `not in`), it is another item's row; when it names none (rows reached through a join or a helper), a held item or
-    request is taken as its owner."""
+    """An owned row waited for under the chat's lock belongs to a held request. When the statement names its owner
+    (request_id = ...), that owner must be held; when it names another owner (`<>`, `not in`), it is another request's
+    row; when it names none (rows reached through a join or a helper), a held request is taken as its owner."""
     named = False
     for i in ids:
-        m = re.fullmatch(r'(\w+)\[(\w+)=(.*)\]', i)
-        if not m or m.group(2) not in OWNER_KEYS:
+        m = re.fullmatch(r'\w+\[request_id=(.*)\]', i)
+        if not m:
             continue
         named = True
-        col, val = m.group(2), _canon(m.group(3))
-        owners = {f'I[{val}]', f'R[{val}]'}
-        if col == 'request_id':
-            owners.add('I[' + _canon(f'itemid({val})') + ']')
-        if col in ('work_item_id', 'subject_id'):
-            owners.add('R[' + _canon(f'reqid({val})') + ']')
-        if owners & held:
+        if f'R[{m.group(1)}]' in held:
             return True
     if named or OTHER_OWNER.search(text):
         return False
@@ -720,7 +661,7 @@ def _turn_owner_held(ids: set, held: frozenset, text: str, write: bool) -> bool:
         return True
     one = [i for i in ids if i.startswith(TURNS + '[id=')]
     if one:
-        return all('R[' + _canon(i[len(TURNS) + 4:-1]) + ']' in held for i in one)
+        return all('R[' + i[len(TURNS) + 4:-1] + ']' in held for i in one)
     chat = [i for i in ids if i.startswith(TURNS + '[chat=')]
     if chat:
         return all('R[chat=' + i[len(TURNS) + 6:-1] + ']' in held for i in chat)
@@ -737,13 +678,12 @@ def _turn_owner_held(ids: set, held: frozenset, text: str, write: bool) -> bool:
 class State:
     held: frozenset = frozenset()
     chats: frozenset = frozenset()      # the rounds whose chat's lock is held (0: the one chat of the call)
-    request_locked: bool = False
     owner_held: bool = False
     assume: frozenset = frozenset()     # (symbol, op, value) the branches taken so far assume about the arguments
     live: bool = False                  # the business's note lock is held (the class "live, leaf, last")
 
     def with_(self, **kw) -> 'State':
-        d = dict(held=self.held, chats=self.chats, request_locked=self.request_locked, owner_held=self.owner_held,
+        d = dict(held=self.held, chats=self.chats, owner_held=self.owner_held,
                  assume=self.assume, live=self.live)
         d.update(kw)
         return State(**d)
@@ -751,14 +691,13 @@ class State:
 
 def merge_all(states: list) -> list:
     """States that assume the same things about the arguments are merged: a row is held after a join only when every
-    branch holds it; a chat's lock or a request lock taken in any branch counts."""
+    branch holds it; a chat's lock taken in any branch counts."""
     groups: dict = {}
     for s in states:
         if s is None:
             continue
         g = groups.get(s.assume)
         groups[s.assume] = s if g is None else State(g.held & s.held, g.chats | s.chats,
-                                                     g.request_locked or s.request_locked,
                                                      g.owner_held and s.owner_held, s.assume, g.live or s.live)
     return list(groups.values())
 
@@ -903,23 +842,20 @@ class Walk:
             waits = not nonwait and mode != 'insert' and not reentrant
             if cls == AFTER:
                 if not st.chats and mode in ('insert', 'upsert', 'update-dml', 'delete'):
-                    self.flag(f'{table} written without the chat\'s lock (rule 5)', chain, text)
-            elif waits and st.chats and cls in (ITEM, REQUEST):
-                self.flag(f'waits for a {cls} row of {table} after the chat\'s lock (rule 5)', chain, text)
+                    self.flag(f'{table} written without the chat\'s lock (rule 4)', chain, text)
+            elif waits and st.chats and cls == REQUEST:
+                self.flag(f'waits for a {cls} row of {table} after the chat\'s lock (rule 4)', chain, text)
             elif waits and st.chats and cls == OWNED and not (
                     _turn_owner_held(ids, st.held, text, mode in ('update-dml', 'delete')) if table == TURNS
                     else _owner_ok(ids, st.held, st.owner_held, text)):
-                self.flag(f'waits for a row of {table} after the chat\'s lock, its own item or request not held '
-                          f'(rule 3, 5)', chain, text)
-            if waits and cls == ITEM and st.request_locked:
-                self.flag('waits for an item after a request was locked (rule 1, 2)', chain, text)
+                self.flag(f'waits for a row of {table} after the chat\'s lock, its own request not held '
+                          f'(rule 2, 4)', chain, text)
             if waits and table == TURNS and not _turn_owner_held(ids, st.held, text,
                                                                  mode in ('update-dml', 'delete')):
-                self.flag('locks a turn of a request without holding that request first (rule 3a)', chain, text)
+                self.flag('locks a turn of a request without holding that request first (rule 2a)', chain, text)
             out.append(st.with_(
                 held=st.held | frozenset(ids),
-                request_locked=st.request_locked or (cls == REQUEST and mode not in ('insert', 'key share', 'share')),
-                owner_held=st.owner_held or (cls in (ITEM, REQUEST) and mode not in ('key share', 'share'))))
+                owner_held=st.owner_held or (cls == REQUEST and mode not in ('key share', 'share'))))
         held_note = ' (held)' if states and set(ids) & states[0].held else ''
         self.note(depth, f'{mode.upper()} {table} [{cls}]' + (' NOWAIT/SKIP' if nonwait else '') + held_note +
                   f' {sorted(ids)}')
@@ -1014,7 +950,7 @@ class Walk:
             if asg.group(2) in RETURNS_ROW:
                 args = _split_top(text[asg.end():_close_paren(text, asg.end() - 1)])
                 if len(args) >= 2:
-                    frame.vars[asg.group(1)] = ('request', _canon(resolve(args[1], frame)))
+                    frame.vars[asg.group(1)] = ('request', resolve(args[1], frame))
             elif returned_row:
                 frame.vars[asg.group(1)] = returned_row
         rm = re.match(r'return\s+(\w+)\s*$', text)
@@ -1072,15 +1008,12 @@ class Walk:
 
     def bind(self, text: str, frame: 'Frame', ids):
         mm = re.match(r'(?:select|perform)\s+[\w.*]+\s+into\s+(\w+)\s+from\s+' + TABLE_NAME + r'\b', text)
-        if not mm or mm.group(2).lower() not in ('kalmex_work_items', 'kalmex_requests'):
+        if not mm or mm.group(2).lower() != 'kalmex_requests':
             return
         table = mm.group(2).lower()
         if ids is None:
             ids = identities(table, text[mm.end():], frame)
         for i in sorted(ids, key=lambda i: (i.count('?'), i.count('@'), i)):     # the row followed by name first
-            if i.startswith('I['):
-                frame.vars[mm.group(1)] = ('item', i[2:-1])
-                return
             if i.startswith('R['):
                 frame.vars[mm.group(1)] = ('request', i[2:-1])
                 return
@@ -1105,7 +1038,7 @@ class Walk:
         loopvar = re.match(r'for\s+(\w+)\s+in\s+select\b', text)
         if loopvar and loopvar.group(1) in frame.vars:
             kind, ident = frame.vars[loopvar.group(1)]
-            ids.add(('I[' if target == 'kalmex_work_items' else 'R[') + ident + ']')
+            ids.add('R[' + ident + ']')
         if target == 'kalmex_requests' and REQUESTS_OF_TURNS.search(before):   # with a named one or not
             ids.add(TURN_SET)
         into = INTO_ARRAY.match(text)
@@ -1149,9 +1082,9 @@ class Walk:
                 nonwait = bool(re.search(r'skip\s+locked|nowait', rest))
             states = self.access(states, table, mode, nonwait, ids, chain, text, depth)
             rm = re.search(r'\breturning\s+\*\s+into\s+(\w+)', rest)
-            if rm and table in ('kalmex_work_items', 'kalmex_requests'):
+            if rm and table == 'kalmex_requests':
                 for i in sorted(ids, key=lambda i: (i.count('?'), i.count('@'), i)):
-                    frame.vars[rm.group(1)] = ('item' if i.startswith('I[') else 'request', i[2:-1])
+                    frame.vars[rm.group(1)] = ('request', i[2:-1])
                     break
         if True:     # the triggers of every table written, a chat table or not (they may write one)
             for when, events, tfn, cond, at_commit in self.triggers(table, kind):
@@ -1259,7 +1192,7 @@ class Walk:
                     if mvar:
                         tm = re.search(r'from\s+' + TABLE_NAME, header)
                         t = tm.group(1).lower() if tm else ''
-                        kind = 'item' if t == 'kalmex_work_items' else 'request' if t == 'kalmex_requests' else 'row'
+                        kind = 'request' if t == 'kalmex_requests' else 'row'
                         frame.vars[mvar.group(1)] = (kind, f'{mvar.group(1)}@{frame.uid}r{r_}')
                     self.note(depth, f'LOOP ROUND {r_}')
                     s, r = self.stmt(header, frame, states, chain, depth + 1, rr, loop_bound) if header else (states, [])
@@ -1317,8 +1250,8 @@ def for_update_lines(schema: Schema) -> list[str]:
                     t = next((t for t, a in tables if a == m.group(2) or t == m.group(2)), None)
                 else:
                     t = tables[-1][0]
-                if t in ('kalmex_requests', 'kalmex_work_items'):
-                    out.append(f'{key} ({fn.file}): `for update` on {t} (rule 6: for no key update): '
+                if t == 'kalmex_requests':
+                    out.append(f'{key} ({fn.file}): `for update` on {t} (rule 5: for no key update): '
                                f'{" ".join(stmt.split())[:110]}')
     return out
 

@@ -1,10 +1,11 @@
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
 from services import business_context, workspace_settings
-from services.agent import tool_context, weather
-from services.agent.connectors import LiveConnectors
+from services.agent import weather
+from services.mind import context as chat, tools
 from services.tenancy import workspace_context
 
 
@@ -52,26 +53,22 @@ def world(monkeypatch):
     return state
 
 
-def context():
-    # a turn's context from the one builder, with the person's database client (no tool runs without one)
-    return tool_context.build('shop', 'person', 'chat', client=object(), turn_id='turn',
-                              business=business_context.read(None, 'shop'))
+async def look(**args):
+    """The chat's own weather tool, with the business as this message reads it."""
+    return await tools.run('get_weather', args, chat.Ctx('shop', 'person', 'chat', client=SimpleNamespace(), business=business_context.read(None, 'shop')))
 
 
 @pytest.mark.asyncio
 async def test_weather_uses_region_silently_and_named_city_for_one_answer(world):
-    connector = LiveConnectors()
     with workspace_context('shop', 'owner', 'person'):
-        first = await connector.call('get_weather', {}, context())
+        first = await look()
         assert first['location']['city'] == 'Mumbai' and 'notice' not in first and 'question' not in first
-        named = await connector.call('get_weather', {'city': 'Paris'}, context())
+        named = await look(city='Paris')
         assert named['location'] == {'city': 'Paris', 'country': 'FR'}
         assert 'question' not in named
-        specific = await connector.call('get_weather', {'city': 'Paris', 'country': 'US'}, context())
+        specific = await look(city='Paris', country='US')
         assert specific['location'] == {'city': 'Paris', 'country': 'US'}
-        assert (await connector.call('get_weather', {}, context()))['location']['city'] == 'Mumbai'
-        place = await connector.call('get_local_place', {}, context())
-        assert (place['city'], place['schedule_timezone']) == ('Mumbai', 'Asia/Kolkata')
+        assert (await look())['location']['city'] == 'Mumbai'
     assert world['settings'].region_city == REGION
     assert world['settings'].timezone == 'Asia/Kolkata'
     assert world['forecasts'][:3] == [('Mumbai', 'IN', 'Asia/Kolkata'), ('Paris', 'FR', 'Europe/Paris'),
@@ -81,18 +78,15 @@ async def test_weather_uses_region_silently_and_named_city_for_one_answer(world)
 @pytest.mark.asyncio
 async def test_city_needed_then_answers_and_a_look_at_the_weather_never_saves_it(world):
     world['settings'] = replace(world['settings'], region_city=None)
-    connector = LiveConnectors()
     with workspace_context('shop', 'owner', 'person'):
-        needed = await connector.call('get_weather', {}, context())
+        needed = await look()
         assert needed['question'] == 'Which city should I use for the weather?'
         assert world['forecasts'] == []
-        given = context()
-        result = await connector.call('get_weather', {'city': 'Mumbai'}, given)
+        result = await look(city='Mumbai')
         assert result['location']['city'] == 'Mumbai' and 'question' not in result
         assert world['settings'].region_city is None
-        for tool in ('get_weather', 'get_local_place'):             # an argument of older days, from an AI that was told so by a mail
-            again = await connector.call(tool, {'city': 'Mumbai', 'save_city': True}, context())
-            assert again['status'] == 'ok' and 'city_saved' not in again and world['settings'].region_city is None
+        again = await look(city='Mumbai', save_city=True)           # an argument of older days, from an AI that was told so by a mail
+        assert again['status'] == 'ok' and 'city_saved' not in again and world['settings'].region_city is None
 
 
 def test_city_sets_country_and_zone_together():
@@ -111,9 +105,8 @@ def test_city_zone_must_belong_to_its_country():
 
 @pytest.mark.asyncio
 async def test_unknown_named_city_does_not_forecast_the_saved_region(world):
-    connector = LiveConnectors()
     with workspace_context('shop', 'owner', 'person'):
-        result = await connector.call('get_weather', {'city': 'Unlisted Test City'}, context())
+        result = await look(city='Unlisted Test City')
     assert result == {'status': 'location_unavailable', 'days': []}
     assert world['forecasts'] == []
     assert world['settings'].region_city == REGION

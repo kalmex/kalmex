@@ -1,7 +1,6 @@
 import json
 import re
 from pathlib import Path
-from datetime import datetime, timezone
 from hashlib import sha256
 from importlib.resources import files
 from types import SimpleNamespace
@@ -12,13 +11,14 @@ from routers import account_security
 from services import account_security as security, addresses, geo, locale_defaults as defaults, workspace_settings as settings
 from services.agent.weather import forecast
 from services.agent.evidence import zones
-from services.metrics_catalog import bounds
 
 
 @pytest.mark.parametrize(('country', 'expected'), [
     ('IL', 'sunday'), ('DE', 'monday'), ('US', 'sunday'), ('AE', 'monday'),
     ('MV', 'friday'), ('IN', 'sunday'), ('SA', 'sunday'), ('AF', 'saturday'),
 ])
+
+
 def test_new_business_uses_the_country_calendar(country, expected):
     assert settings.starting_settings({'country': country}) == ({'country': country, 'week_start': expected}, [])
     wrong = 'monday' if expected != 'monday' else 'sunday'
@@ -81,12 +81,6 @@ async def test_unlisted_country_is_omitted_everywhere(monkeypatch, tmp_path):
     assert history['sign_ins'][0]['country'] is None
 
 
-def test_friday_boundary():
-    now = datetime(2026, 11, 21, 12, tzinfo=timezone.utc)
-    assert bounds(now, 'UTC', 'week', 4) == (
-        datetime(2026, 11, 20, tzinfo=timezone.utc), datetime(2026, 11, 27, tzinfo=timezone.utc))
-
-
 def test_week_catalog_matches_pinned_cldr():
     reference = json.loads(Path(__file__).with_name('region_cldr48.json').read_text(encoding='utf-8'))
     assert settings.options()['country_week_starts'] == reference['countries']
@@ -105,29 +99,12 @@ def test_zone_country_names_filter_independently(monkeypatch):
     finally:
         zones._countries.cache_clear()
 
+
 def test_new_currency_options_have_display_names_and_signs():
     currencies = {row['code']: row for row in settings.options()['currencies']}
     for code, sign in {'SLE': 'Le', 'XCG': 'Cg', 'ZWG': 'ZiG'}.items():
         assert currencies[code]['name'] and currencies[code]['name'] != code
         assert currencies[code]['sign'] == sign
-
-
-@pytest.mark.needs_source('supabase/migrations/20261122130500_region_week_backfill.sql')
-def test_backfill_sql_week_table_matches_the_runtime_for_every_country():
-    path = Path(__file__).resolve().parents[2] / 'supabase/migrations/20261122130500_region_week_backfill.sql'
-    sql = path.read_text(encoding='utf-8')
-    case, = re.findall(r"set week_start = case\s+(.*?)\bend\s*,", sql, re.DOTALL)
-    rules = re.findall(r"when country in \(([^)]*)\) then '([a-z]+)'", case)
-    backfill = {}
-    for countries, day in rules:
-        for country in re.findall(r"'([A-Z]{2})'", countries):
-            assert country not in backfill
-            backfill[country] = day
-    fallback, = re.findall(r"else '([a-z]+)'", case)
-    assert backfill == defaults.FIRST_DAY
-    assert {code: backfill.get(code, fallback) for code in defaults.COUNTRY_CODES} == {
-        code: defaults.week_start(code) for code in defaults.COUNTRY_CODES
-    }
 
 
 def test_dialing_codes_match_exactly_the_region_picker():
@@ -145,3 +122,9 @@ def test_dialing_codes_match_exactly_the_region_picker():
         international('025550100', None, 60)
     with pytest.raises(PhoneError, match='digits'):
         international('call 123', 'IL', 60)
+
+
+def test_the_page_reads_only_choices_the_server_gives():
+    page = Path(__file__).resolve().parents[2] / 'frontend/src/shell/workspace'
+    read = {name for f in page.glob('*.js*') if '.test.' not in f.name for name in re.findall(r'\boptions\?\.(\w+)', f.read_text(encoding='utf-8'))}
+    assert {'defaults', 'countries', 'currencies'} <= read and read <= set(settings.options()), read - set(settings.options())

@@ -2,21 +2,18 @@
 
     POST /brain/v2/chats                  a new chat of the signed-in person: 201 {"conversation_id"} (the same
                                           kalmex_chat_sessions insert as services/brain/record.py create_chat)
-    POST /brain/v2/approvals/{aid}/decide approve or reject one pending action of a chat, once:
-                                          through services/chat_approvals.decide with the author's rights
+    POST /brain/v2/actions/{aid}/decide   approve or reject one action of a chat, once (services/mind/actions.py)
     POST /brain/v2/chats/{cid}/requests   send a message (a form, a retry): the one begin trip, then 202; the
                                           chat writer (services/mind/talk.py) writes the answer
     POST /brain/v2/chats/{cid}/pictures   one picture for the composer (raw bytes; ?name=); 201 {id, name, mime}
     GET  /brain/v2/chats/{cid}/pictures   the chat's pictures and the messages they were sent with
     GET  /brain/v2/chats/{cid}/pictures/{pid}  the stored picture (its author only); DELETE: an upload never sent
     POST /brain/v2/chats/{cid}/warm       the screen's warm ping: no body, nothing saved; a model call only to load the person's own local model
-    GET  /brain/v2/abilities              the ability list as a chat sees it
     GET  /brain/v2/sites                  what "open youtube" and "open settings" open in the press that sends them: the sites,
                                           each at the address it opens at for this person (services/mind/accounts.py), and
                                           Kalmex's own pages (places.py)
     GET  /brain/v2/stats?from=&to=        the speed and cost numbers for owners and admins
     GET  /brain/v2/chats/{cid}/stream     the chat's one stream, ?after=<seq> (services/brain/stream.py)
-    GET  /brain/v2/chats/{cid}/state      the state the stream builds, as one object (tests, the first paint)
     GET  /brain/v2/live?after=<cursor>    the person's live line in the business: notes of what changed, never data
                                           (services/live/channel.py)
     GET  /brain/v2/requests/{rid}/charge  the model and cost of one request (the price mark of a reply whose replay has
@@ -30,7 +27,6 @@ from __future__ import annotations
 from services.refusals import Refused
 
 import asyncio
-import functools
 from typing import Annotated
 from uuid import UUID
 
@@ -125,10 +121,8 @@ ANSWERS = {
     'not_kept': (422, 'invalid'),                # refused for good: sending the same again changes nothing
     'auth': (401, 'signed_out'),
     'retry': (503, 'try_again'),
-    # The ledger says it cannot count the trip's call (class usage_unavailable,
-    # services.brain.record.FAULTS): final, with its own plain line on the screen (`503 usage_unavailable`,
-    # outgoing.js); nothing was stored or sent. After the 202 the request fails with
-    # `chat.usage_unavailable` (conversation.Writer), never the month-budget words.
+    # The ledger says it cannot count the trip's call (services.brain.record.FAULTS): final, with its own plain line on the
+    # screen, never the month-budget words.
     'usage_unavailable': (503, 'usage_unavailable'),
 }
 
@@ -137,20 +131,6 @@ def _refused(exc) -> Refused:
     status, detail = ANSWERS.get(exc.code, ANSWERS['retry'])
     # the table's answer is the code itself (the chat's outbox reads it as the reason); a sentence is a note
     return Refused(status, None, detail)
-
-
-class Choice(BaseModel):
-    """A tap on a code-built choice form: the index only; the target and the action are read from
-    the stored form, never from the body."""
-    model_config = ConfigDict(extra='forbid')
-    choice: int = Field(ge=0, le=9, strict=True)
-
-
-class Confirmation(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    question: UUID
-    kind: str = Field(min_length=1, max_length=64)
-    accept: bool = Field(strict=True)
 
 
 class AskReply(BaseModel):
@@ -171,35 +151,30 @@ class Opened(BaseModel):
 
 
 class NewRequest(BaseModel):
-    """What the screen sends (send.person, send.retry, send.form): any other field
+    """What the screen sends (send.person, send.retry): any other field
     is refused (422). No model: the model of a reply is the one setting's (services/ai/
     selection.resolve), never the caller's; a `model` field is refused like any other."""
     model_config = ConfigDict(extra='forbid')
     id: UUID
     message: str | None = Field(default=None, min_length=1, max_length=32000)    # left out: a retry repeats the stored words
-    origin: str = Field(default='person', pattern=r'^(person|form|retry)$')
+    origin: str = Field(default='person', pattern=r'^(person|retry)$')
     origin_ref: UUID | None = None
-    values: Choice | None = None
-    regenerate: UUID | None = None
-    confirmation: Confirmation | None = None
     ask_reply: AskReply | None = None
     opened: Opened | None = None
-    client_free_ms: int | None = Field(default=None, ge=0, le=60000, strict=True)
     pictures: list[UUID] = Field(default_factory=list, max_length=5)   # the pictures of this chat that go with the message
 
+    @model_validator(mode='before')
+    @classmethod
+    def _a_page_from_before_the_update(cls, sent):
+        """A page of v0.1.1 that stayed open sends how long its composer was busy; refused, its person could not write."""
+        return {k: v for k, v in sent.items() if k != 'client_free_ms'} if isinstance(sent, dict) else sent
+
     @model_validator(mode='after')
-    def _values_only_on_a_tap(self):
-        if self.regenerate and (self.origin != 'person' or self.confirmation or self.ask_reply or self.pictures or self.origin_ref):
-            raise ValueError('regenerate a reply separately')
-        if self.confirmation and (self.origin != 'person' or self.ask_reply or self.pictures or self.origin_ref):
-            raise ValueError('confirm a question separately')
-        if self.opened and (self.origin != 'person' or self.origin_ref or self.confirmation or self.ask_reply or self.pictures
-                            or self.regenerate):
+    def _one_thing_at_a_time(self):
+        if self.opened and (self.origin != 'person' or self.origin_ref or self.ask_reply or self.pictures):
             raise ValueError('an opened site belongs to a message that says nothing else')
         if self.ask_reply is not None and self.origin != 'person':
             raise ValueError('question answers belong to person messages')
-        if self.values is not None and self.origin != 'form':
-            raise ValueError('values belong to a form tap')
         if self.message is None and not (self.origin == 'retry' and self.origin_ref):
             raise ValueError('a message needs its words')
         return self
@@ -217,153 +192,11 @@ async def new_chat(user=Depends(flow_on)):
     return {'conversation_id': cid}
 
 
-class Decision(BaseModel):
-    """The decision and its optional idempotency key. `always`: approve this card and let the business always
-    allow the kind of action it is (the one setting, What Kalmex may do); only with an approval."""
-    approve: bool
-    click: UUID | None = None
-    always: bool = False
-
-    @model_validator(mode='after')
-    def _always_is_an_approval(self):
-        if self.always and not self.approve:
-            raise ValueError('always allow goes with an approval')
-        return self
-
-
-def _approvals_on(user: str) -> None:
-    from services.chat_approvals import enabled
-    if not enabled(user):
-        from services.feature_flags import known
-        if not known():          # the switches could not be read: that is not "off"
-            raise Refused(503, 'try_again', '')
-        raise Refused(404, None, 'Approvals in the chat are switched off right now')
-
-
-def _approval_chat(user: str, aid: str, loop: bool = True) -> str | None:
-    """The chat of an approval the person may read (their own chat's, or a shared chat's), with their own token. `loop`
-    False: not a card of the loop, whose one door asks which card was seen (decide_action)."""
-    query = get_supabase().table('kalmex_chat_approvals').select('conversation_id').eq('user_id', user).eq('id', aid)
-    rows = (query if loop else query.neq('kind', 'mind.act')).limit(1).execute().data or []
-    return str(rows[0]['conversation_id']) if rows and rows[0].get('conversation_id') else None
-
-
-@router.post('/approvals/{aid}/decide')
-async def decide_approval(aid: UUID, value: Decision, user=Depends(flow_on)):
-    """Approve or reject one pending action, once (the old decide route's answers): approved, it runs exactly once; a
-    double click, a second tab or a retried request gets the decision that stands (409 already_decided, or the same
-    answer for the same click) and runs nothing; an expired action is refused (409 expired). Only the chat's author
-    decides (403 for a reader of a shared chat); an approval the person may not read is 404."""
-    from services import db_retry
-    from services.chat_approvals import ApprovalError, decide
-    cid = await asyncio.to_thread(_approval_chat, user, str(aid), False)
-    if cid is None:
-        raise unavailable()
-    await asyncio.to_thread(_require_author, user, cid, 'Only the author of this conversation can change it')
-    _approvals_on(user)
-    standing = await _standing_asked(user, str(aid), value) if value.always else None
-    try:
-        # an approved action runs inside this request: the request's end must not cut it between the stored yes and the
-        # action, so each of its calls has its own end, as a writer's
-        with db_retry.caller('writer'):
-            got = await decide(get_supabase(), user, cid, str(aid), approve=value.approve,
-                               click=str(value.click) if value.click else None)
-    except ApprovalError as exc:
-        # `expired` is this call's own outcome (the database closed the pending approval now); a repeat of a decision
-        # already made (409 already_decided) says nothing again: the stream holds that line once
-        if exc.code == 'expired':
-            await asyncio.to_thread(_say_decided, user, cid, str(aid))
-        body = {'detail': exc.code, 'code': exc.code}
-        if exc.approval:
-            body['approval'] = exc.approval
-        elif exc.code in ('already_decided', 'forgotten', 'stopped'):
-            body['message'] = exc.message
-        return JSONResponse(body, status_code=exc.status)
-    always = None
-    if standing and (got or {}).get('outcome') in ('approved', 'repeat') \
-            and (got or {}).get('status') in ('approved', 'done', 'failed'):
-        # the second thing the one call does, only after the approval stands: a refused, expired or already
-        # decided card never reaches here. A repeated click finds the kind already automatic and writes nothing
-        always = await asyncio.to_thread(_always_allow, user, cid, str(aid), standing)
-    if (got or {}).get('outcome') in SAID_ONCE:
-        await asyncio.to_thread(_say_decided, user, cid, str(aid))
-    return {**got, 'always': always} if always else got
-
-
-async def _standing_asked(user: str, aid: str, value: Decision) -> str:
-    """The kind an "always allow" click may set, or a refusal before anything is decided: the approval's tool must be of
-    a kind that offers it (services/agent/kinds.py `standing`), the card must not be one prepared after outside text
-    (it would ask again next time: not offered), and the person must be an owner or admin (the settings route's own
-    rule; the database's row rules hold it again)."""
-    from services.auth import principal
-    who = principal()
-    if who is None or who.role not in ('owner', 'admin'):
-        raise Refused(403, 'needs_role', 'This needs the admin role in this business')
-    kind = await asyncio.to_thread(standing_kind, get_supabase(), user, aid)
-    if kind is None:
-        raise Refused(422, 'not_allowed', 'This kind of action cannot be allowed for good')
-    return kind
-
-
-def standing_kind(client, user: str, aid: str) -> str | None:
-    """The kind of action a card's tool is when its card may offer "always allow", else None."""
-    from services.agent.kinds import KINDS
-    from services.agent.tools import BY_NAME
-    rows = (client.table('kalmex_chat_approvals').select('kind,payload').eq('user_id', user).eq('id', aid)
+def _approval_chat(user: str, aid: str) -> str | None:
+    """The chat of an approval the person may read (their own chat's, or a shared chat's), with their own token."""
+    rows = (get_supabase().table('kalmex_chat_approvals').select('conversation_id').eq('user_id', user).eq('id', aid)
             .limit(1).execute().data or [])
-    if not rows:
-        return None
-    payload = rows[0].get('payload') or {}
-    spec = BY_NAME.get(str(payload.get('tool') or ''))
-    if spec is None or not KINDS[spec.kind].standing or payload.get('outside'):
-        return None
-    return spec.kind
-
-
-def _always_allow(user: str, cid: str, aid: str, kind: str) -> dict:
-    """Set the kind to automatic through the one setting and say it on the work's request, so every screen of the chat
-    draws the confirmation (where to take it back) or the line that it was not saved."""
-    from services.agent import autonomy
-    saved = autonomy.set_always(get_supabase(), user, kind)
-    out = {'kind': kind, 'saved': saved}
-    return out
-
-
-# the outcomes of a decide call that made the decision (said on the stream once); `repeat` (the same click again) and
-# `already_decided` are the decision that stands, already said
-SAID_ONCE = ('approved', 'rejected')
-
-
-def _say_decided(user: str, cid: str, aid: str) -> None:
-    """The chat's stream says the decision that stands: `approval.decided` under the request the
-    approval was asked in, when that request is the runtime's, so every screen of the chat closes its approval card
-    (the screen's decision item settles on it, outgoing.js). Written with the person's own token; a failure to say it
-    never changes the decision (a reload reads the approval's own row through History)."""
-    try:
-        from services import chat_approvals
-        rows = (get_supabase().table('kalmex_chat_approvals')
-                .select('turn_id,status,kind,result,error,decided_at,payload').eq('user_id', user).eq('id', aid)
-                .limit(1).execute().data or [])
-        if not rows or rows[0].get('status') == 'pending':
-            return
-        row = rows[0]
-        if row.get('kind') == 'mind.act':            # an action of the loop, decided from another window
-            from services.mind import actions
-            return actions.say(get_supabase(), user, actions.one(get_supabase(), user, aid))
-        rid = row.get('turn_id')
-        if not rid:
-            return
-        card = chat_approvals.view(row, None)
-        data = {'approval_id': aid, 'state': card['state']}
-        if card['error_code']:
-            data['error_code'] = card['error_code']
-        if row.get('status') in ('done', 'failed'):
-            data['action_outcome'] = card['action_outcome']
-        _record(user, cid).event(str(rid), 'approval.decided', data)
-        from services.brain import stream as stream_mod
-        stream_mod.wake(cid)
-    except Exception:  # noqa: BLE001 - not a runtime request, or the record refused: the decision stands as saved
-        return
+    return str(rows[0]['conversation_id']) if rows and rows[0].get('conversation_id') else None
 
 
 class ActionDecision(BaseModel):
@@ -506,7 +339,6 @@ async def send(cid: UUID, value: NewRequest, user=Depends(flow_on)):
         await _bind_pictures(user, str(cid), rid, value)
     writer = _writer(user, str(cid), record, rid, value.message, origin=value.origin,
                      origin_ref=str(value.origin_ref) if value.origin_ref else None,
-                     regenerate=str(value.regenerate) if value.regenerate else None,
                      answers=str(value.ask_reply.question) if value.ask_reply else None,
                      opened=value.opened.model_dump() if value.opened else None)
     try:
@@ -638,8 +470,8 @@ def resume_id(rid: str) -> str:
 
 
 def waiting_reason(state: dict, rid: str, new_id: str) -> str | None:
-    """None when request `rid` is the waiting message: the newest request of the chat, failed for the AI, a plain message of
-    the person (not a form tap), with words. Else why not (already_sent when its resend exists, already_tried when it is a
+    """None when request `rid` is the waiting message: the newest request of the chat, failed for the AI, a message of
+    the person with words. Else why not (already_sent when its resend exists, already_tried when it is a
     resend itself: the AI that seemed to work refused it again; not_waiting otherwise)."""
     rows = [(k, r) for k, r in state['requests'].items() if r.get('seq') is not None]
     if any(k == new_id for k, _ in rows):
@@ -647,7 +479,7 @@ def waiting_reason(state: dict, rid: str, new_id: str) -> str | None:
     if not rows:
         return 'not_waiting'
     last_id, last = max(rows, key=lambda kr: kr[1]['seq'])
-    if (last_id != rid or last.get('state') != 'failed' or last.get('origin') == 'form'
+    if (last_id != rid or last.get('state') != 'failed'
             or (last.get('failure') or {}).get('plain_key') not in WAITING_FAILS or not last.get('message')):
         return 'not_waiting'
     if last.get('origin_ref') and resume_id(str(last['origin_ref'])) == rid:
@@ -690,69 +522,6 @@ async def resume(cid: UUID, rid: UUID, user=Depends(flow_on), who=Depends(curren
     if ai['state'] != 'works':
         return {'sent': False, 'reason': 'no_working_key'}
     writer = _writer(user, str(cid), record, new_id, last['message'], origin='retry', origin_ref=str(rid))
-    try:
-        got = await writer.begin()
-    except RecordRefused as exc:
-        raise _refused(exc) from exc
-    except asyncio.TimeoutError as exc:
-        raise Refused(503, 'try_again', '') from exc
-    stream_mod.wake(str(cid))
-    if got.get('writer') == 'yours':
-        _start(writer)
-    return {'sent': True, 'request_id': new_id}
-
-
-
-def cloud_reason(state: dict, rid: str, new_id: str) -> str | None:
-    """None when request `rid` was answered by the person's model on their computer as a guide, talk only (the answer's
-    own note says so, written by the server), and nothing was sent again yet. Else why not (already_sent, not_a_guide)."""
-    requests = state['requests']
-    if new_id in requests and requests[new_id].get('seq') is not None:
-        return 'already_sent'
-    got = requests.get(rid) or {}
-    notes = ((got.get('answer') or {}).get('notes')) or []
-    if got.get('origin') == 'form' or not got.get('message') or not any(
-            isinstance(n, dict) and n.get('key') == 'local.guide' for n in notes):
-        return 'not_a_guide'
-    return None
-
-
-@router.post('/chats/{cid}/requests/{rid}/cloud', dependencies=[Depends(_author_only)])
-async def do_with_cloud(cid: UUID, rid: UUID, user=Depends(flow_on), who=Depends(current_principal)):
-    """The button "Do this with a cloud model": the message that a model on this computer answered as a
-    guide goes ONCE to a cloud model, because the person pressed it. The SERVER decides: only a request whose answer carries
-    the guide's own note, only with a cloud key that works now (a local model that works for everything is not one), the
-    stored words and never the caller's, and one id made from the request (uuid5) so a second press, a second tab or a retry
-    of this call is the same request (`already_sent`) and never a second paid call. The new request runs on a cloud model
-    only (its id says so: conversation.cloud_request_id). Answers {sent, reason?, request_id?}."""
-    from routers import ai_models
-    from services.brain import stream as stream_mod
-    from services.mind.talk import cloud_request_id
-    from services.brain.record import RecordRefused, REPLAY_LIMIT
-    if not await asyncio.to_thread(_readable, user, str(cid)):
-        raise unavailable()
-    record = _record(user, str(cid))
-    newest = await asyncio.to_thread(record.newest_seq)
-    events, after = [], max(0, newest - REPLAY_LIMIT)
-    while True:
-        batch = await asyncio.to_thread(record.events_after, after)
-        if not batch:
-            break
-        events += batch
-        after = batch[-1]['seq']
-    state = stream_mod.state_of(await asyncio.to_thread(stream_mod._filled, record, events))
-    new_id = cloud_request_id(str(rid))
-    why = cloud_reason(state, str(rid), new_id)
-    if why == 'already_sent':
-        return {'sent': False, 'reason': why, 'request_id': new_id}
-    if why:
-        return {'sent': False, 'reason': why}
-    from services.tenancy import current_workspace_id
-    ai = await ai_models.compute_state(str(current_workspace_id()), user, who.has_role('admin'))
-    if not any(row.get('provider') != 'local' and row.get('state') in ('works', 'not_tried') for row in ai.get('providers') or ()):
-        return {'sent': False, 'reason': 'no_working_key'}
-    message = await asyncio.to_thread(_may_go_again, user, str(rid), state['requests'][str(rid)]['message'])
-    writer = _writer(user, str(cid), record, new_id, message, origin='retry', origin_ref=str(rid))
     try:
         got = await writer.begin()
     except RecordRefused as exc:
@@ -934,13 +703,6 @@ async def sites(user=Depends(flow_on)):
     return await asyncio.to_thread(accounts.for_screen, get_supabase(), user, str(_person()))
 
 
-@router.get('/abilities')
-async def abilities_list(user=Depends(flow_on)):
-    """The ability list as a chat sees it: read fresh from the gate's own sources."""
-    from services.brain import abilities
-    return {'items': await abilities.build(user, _person())}
-
-
 def _day(text: str):
     """A day of the stats range: exactly YYYY-MM-DD (ten characters: digits and two hyphens), a
     real date, years 2000 to 2100; anything else is 422 bad_range before any read."""
@@ -959,18 +721,14 @@ def _day(text: str):
 @router.get('/stats')
 async def stats(from_: str = Query(alias='from'), to: str = Query(), user=Depends(flow_on)):
     """The speed and cost numbers: owners and admins of the business, numbers only."""
-    import importlib
+    from services.brain.stats import StatsRefused, StatsShapeError, read
     start, end = _day(from_), _day(to)
     try:
-        stats_mod = importlib.import_module('services.brain.stats')
-    except ImportError as exc:
-        raise Refused(501, 'not_built', '') from exc
-    try:
-        return await asyncio.to_thread(stats_mod.read, user, start, end, client=get_supabase())
-    except getattr(stats_mod, 'StatsRefused', LookupError) as exc:
+        return await asyncio.to_thread(read, user, start, end, client=get_supabase())
+    except StatsRefused as exc:
         code = str(exc.args[0] if exc.args else '')
         raise Refused(422 if code == 'bad_range' else 403, code or 'forbidden') from exc
-    except getattr(stats_mod, 'StatsShapeError', ValueError) as exc:
+    except StatsShapeError as exc:
         raise Refused(500, 'stats_shape', '') from exc
 
 
@@ -1007,34 +765,6 @@ async def live(after: int | None = Query(default=None, ge=0, le=LIVE_AFTER_MAX),
     return sse.response(channel.follow(get_supabase(), line, after))
 
 
-@router.get('/chats/{cid}/state')
-async def state(cid: UUID, user=Depends(flow_on), proof: UUID | None = None, found: UUID | None = None):
-    from services.brain import stream as stream_mod
-    from services.brain.record import REPLAY_LIMIT
-    if not await asyncio.to_thread(_readable, user, str(cid)):
-        raise unavailable()
-    record = _record(user, str(cid))
-    if proof is not None:
-        from services.brain.search_proof import private_for
-        return {'sources': await asyncio.to_thread(private_for, record, str(proof), _person())}
-    if found is not None:               # what the work of this message had found when it ended without its result
-        from services.brain.search_proof import unfinished
-        return {'sources': await asyncio.to_thread(functools.partial(
-            unfinished, get_supabase(), user, _person(), request=str(found), chat=str(cid)))}
-    newest = await asyncio.to_thread(record.newest_seq)
-    events, after = [], max(0, newest - REPLAY_LIMIT)
-    while True:
-        batch = await asyncio.to_thread(record.events_after, after)
-        if not batch:
-            break
-        events += batch
-        after = batch[-1]['seq']
-    events = await asyncio.to_thread(stream_mod._filled, record, events)
-    out = stream_mod.state_of(events)
-    out['live'] = await asyncio.to_thread(record.live_parts)
-    return out
-
-
 @router.post('/chats/{cid}/requests/{rid}/open-items')
 async def open_items(cid: UUID, rid: UUID, mode: str = Query(pattern='^(claim|check|dismiss)$'),
                      user=Depends(flow_on)):
@@ -1044,10 +774,10 @@ async def open_items(cid: UUID, rid: UUID, mode: str = Query(pattern='^(claim|ch
 
 @router.get('/requests/{rid}/charge')
 async def charge(rid: UUID, user=Depends(flow_on)):
-    """The price mark of one request, read with the person's own token through services.registry.look.charge (the
-    read the lookup and `request.charged` use), its answer as the read gives it: the figures of the settled charges,
+    """The price mark of one request, read with the person's own token through services.registry.reads.charge (the
+    read `request.charged` uses), its answer as the read gives it: the figures of the settled charges,
     `recorded: false, why: open` while none is settled, and a request whose cost this person may not read answers as
     nothing recorded; never a zero."""
-    from services.registry import look
-    got = await asyncio.to_thread(answer_reads.needed, lambda: look.charge(get_supabase(), user, str(rid)))
+    from services.registry import reads
+    got = await asyncio.to_thread(answer_reads.needed, lambda: reads.charge(get_supabase(), user, str(rid)))
     return got or {'recorded': False}

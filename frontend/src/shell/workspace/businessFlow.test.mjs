@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const read = (name) => readFileSync(join(HERE, name), 'utf8')
-const locale = (l) => JSON.parse(readFileSync(join(HERE, '..', 'i18n', 'locales', `${l}.json`), 'utf8'))
+const en = JSON.parse(readFileSync(join(HERE, '..', 'i18n', 'locales', 'en.json'), 'utf8'))
 const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)))
 
 test('no business: the orb page asks for one, with a name field and Create', () => {
@@ -20,21 +20,16 @@ test('no business: the orb page asks for one, with a name field and Create', () 
   assert.match(screen, /data-testid="no-business"/)
 })
 
-test('the no-business words say what happened, in English and Hebrew', () => {
-  const en = locale('en'), he = locale('he')
+test('the no-business words say what happened', () => {
   assert.equal(en['ws.gate.nameTitle'], 'Create your business')
   assert.match(en['ws.gate.nameLead'], /no business/)
-  assert.ok(he['ws.gate.nameTitle'] && he['ws.gate.nameTitle'] !== en['ws.gate.nameTitle'])
-  assert.ok(he['ws.gate.nameLead'] && he['ws.gate.nameLead'] !== en['ws.gate.nameLead'])
 })
 
-test('the last-business refusal is the centered pop-up, in English and Hebrew', () => {
+test('the last-business refusal is the centered pop-up', () => {
   const dialog = between(read('BusinessWindows.jsx'), 'function DeleteBusinessDialog', 'function ErrorDialog')
   assert.match(dialog, /err\.code === 'last_business'/)
   assert.match(dialog, /<ErrorDialog refused=\{refused\}/)
-  const en = locale('en'), he = locale('he')
   assert.match(en['ws.biz.lastBusiness'], /only business/)
-  assert.ok(he['ws.biz.lastBusiness'] && he['ws.biz.lastBusiness'] !== en['ws.biz.lastBusiness'])
 })
 
 test('the only business is offered no delete: only a rename', () => {

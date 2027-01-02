@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Bar, Button, Data, IconButton, Popover, Stack, Text } from '@kalmex/ui/react'
+import { Bar, Button, IconButton, Popover, Stack, Text } from '@kalmex/ui/react'
 
 // Use the kit's list focus behavior so Tab can continue past either edge.
 const focusMeter = panel => panel.querySelector('button')
@@ -29,12 +29,7 @@ export function ConversationMeter({ meter }) {
       <Stack>
         <Bar><Text>{label}</Text><IconButton icon="close" label={t('kit.window.close')} onClick={close} /></Bar>
         <Text>{t('hud.chat2.contextHelp')}</Text>
-        {meter?.summarizing ? <Text>{t('hud.chat2.contextSummarizing')}</Text> : null}
-        {meter?.summarized_upto_seq ? <Text>{t('hud.chat2.contextSummarized', { message: meter.summarized_upto_seq })}</Text> : null}
       </Stack>
-      {meter?.summary ? <div className="k-pop__list" tabIndex={0} aria-label={t('hud.chat2.contextSummary')}>
-        <Text><Data of="model" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{meter.summary}</Data></Text>
-      </div> : null}
     </Popover> : null}
   </div>
 }

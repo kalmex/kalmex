@@ -6,9 +6,7 @@ import asyncio
 import hashlib
 import json
 import uuid
-from contextlib import contextmanager
-from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from services.agent.evidence import limits
 
@@ -22,55 +20,6 @@ class SourceText:
     text: str
     cache_key: str = ''
     attachment: str | None = None
-    picture_headings: tuple[tuple[int, int], ...] = ()
-    picture_failures: tuple[str, ...] = ()
-    picture_checks: tuple[str, ...] = ()
-    csv_info: dict | None = None
-    csv_columns: dict | None = field(default=None, repr=False, compare=False)
-    record_ends: tuple = ()
-    file_version: str = ''
-    characters: int = 0
-
-    def view(self):
-        shown = len(self.record_ends)
-        rows = self.csv_info['rows']
-        return dict(self.csv_info, shown=shown, preview=shown < rows, coverage=f'showing {shown} of {rows} rows')
-
-    @classmethod
-    def page_pictures(cls, page: str, pictures: list[tuple[str, str, str]],
-                      failures: tuple[str, ...] = ()) -> SourceText:
-        keys, headings = [], []
-        text = ''
-        for key, address, agreed in pictures:
-            keys.append(key)
-            heading = address + '\n'
-            headings.append((len(text), len(text) + len(heading)))
-            text += heading + agreed + '\n\n'
-        return cls(page, page, 'page picture', 'transcribed', text.rstrip(), ','.join(keys),
-                   picture_headings=tuple(headings), picture_failures=failures)
-
-    def _picture_sections(self):
-        for index, (start, end) in enumerate(self.picture_headings):
-            if end > len(self.text):
-                break
-            next_heading = self.picture_headings[index + 1][0] if index + 1 < len(self.picture_headings) else None
-            yield self.text[start:end], self.text[end:next_heading]
-
-    def grounded(self) -> str:
-        if self.picture_headings:
-            return ''.join(text for _, text in self._picture_sections())
-        return self.text
-
-
-def extracted(row: dict) -> SourceText:
-    from services import chat_text
-    if row.get('mime') == chat_text.CSV:
-        return chat_text.document(row)
-    pages = row.get('pages') or ()
-    texts = [p.get('text') or '' for p in pages if isinstance(p, dict)]
-    text = row.get('text') or '\n'.join(texts)
-    return SourceText(str(row['id']), row['name'][:2048], 'attachment', 'extracted', _bounded(text),
-                      attachment=str(row['id']), characters=len(text) if row.get('mime') == chat_text.PLAIN else 0)
 
 
 def _bounded(text: str) -> str:
@@ -129,32 +78,9 @@ def _cache_identity(kind: str, id: str, digest: str) -> str:
     return str(uuid.UUID(bytes=identity[:16]))
 
 
-_review = ContextVar('picture_review', default=None)
-
-
-@contextmanager
-def picture_review():
-    """A tool may read several pictures concurrently. Keep its review notes out of model results."""
-    checks = []
-    token = _review.set(checks)
-    try:
-        yield checks
-    finally:
-        _review.reset(token)
-
-
-def _cache_text(reading) -> str:
-    """Keep review options outside the evidence, within the same 5000 character cache limit."""
-    text = _bounded(reading.text)
-    for check in reading.checks:
-        if len(text) + 1 + len(check) <= min(limits.SOURCE_CHARS, 5000):
-            text += '\x1f' + check
-    return text
-
-
 def _unpack(row):
-    text, *checks = row['text'].split('\x1f')
-    return {**row, 'text': text, 'checks': tuple(checks)}
+    """An older release kept its notes about a picture behind the words, after a mark of their own."""
+    return {**row, 'text': row['text'].partition('\x1f')[0]}
 
 
 async def picture(ctx, *, id: str, label: str, kind: str, mime: str, data: bytes,
@@ -182,7 +108,7 @@ async def picture(ctx, *, id: str, label: str, kind: str, mime: str, data: bytes
             raise ToolFailed(RULE['unavailable']) from None
         if 'text' not in cached:
             try:
-                text = _cache_text(await read_twice(ctx, ai.Image.from_bytes(data, mime)))
+                text = _bounded((await read_twice(ctx, ai.Image.from_bytes(data, mime))).text)
             except BaseException:
                 await asyncio.shield(saves.note('a picture that was not read', _give_back, ctx, key, claim))
                 raise
@@ -190,7 +116,4 @@ async def picture(ctx, *, id: str, label: str, kind: str, mime: str, data: bytes
         if 'text' not in cached:
             raise ToolFailed(RULE['unavailable'])
         cached = _unpack(cached)
-    checks = cached.get('checks', ())
-    if (review := _review.get()) is not None:
-        review.extend(checks)
-    return SourceText(id, label, kind, 'transcribed', cached['text'], key, attachment, picture_checks=checks)
+    return SourceText(id, label, kind, 'transcribed', cached['text'], key, attachment)

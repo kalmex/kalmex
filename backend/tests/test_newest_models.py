@@ -1,10 +1,11 @@
-"""The four rows of 24 Dec 2026 against their official pages: every number is typed from the page, none is read from the file."""
+"""The four newest rows against their official pages: every number is typed from the page, none is read from the file."""
 from __future__ import annotations
 
 import pytest
 
 from services import ai
 from services.ai import catalog, client, router, selection
+from tests import model_rules
 from services.ai.types import Tool, Usage
 from services.mind import money
 
@@ -51,7 +52,7 @@ def test_what_these_models_refuse_is_refused_before_it_is_sent(model):
 
 def test_nothing_chooses_them_by_itself_and_a_model_without_a_row_is_still_new():
     cat = catalog.default()
-    assert set(PAGES) <= set(cat.chat_models())
+    assert set(PAGES) <= set(model_rules.chat_models(cat))
     named = {m for kind in ('conversation', 'jobs', 'search') for p in ('anthropic', 'openai', 'google') for m in cat.recommended(kind, p)}
     assert not named & set(PAGES)
     assert [cat.recommended(k)[0] for k in ('conversation', 'jobs', 'search')] == ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5']

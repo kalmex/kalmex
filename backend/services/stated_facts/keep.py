@@ -1,62 +1,20 @@
-"""One keep path, owned by code.
+"""The saved line of a fact a message kept: what it says, what it reads now, and its Undo.
 
-Why it failed: whether a stated fact was kept depended on the model choosing to call remember. A miss was only
-detected and the same model asked again; a refused remember was recorded nowhere; the line under the answer was the
-model's own words ("send it again", "Kalmex does not keep it as a business fact"), which blamed the person or stated a
-policy that did not exist.
-
-The general feature: when the answer's keep field says yes and no fact was kept in the turn, the code makes the save
-(`chat_keep`, on the request's own writer); every save or correction of a turn is a `fact.saved` note of the answer
-that the screen draws as "Saved: ..." with an Undo; every refusal is a `tool.refused` note (tool, field, rule); and a
-line that says Kalmex cannot keep something is chosen here by the rule that refused, from the words file, never
-written by the model.
-
-    describe(...)     the saved rows of a request as the note holds them (blocking)
+    describe(...)     the saved row of a request as its line holds it (blocking)
     states(...)       what each saved line reads now: saved, undone or changed, and who may undo it (blocking)
     undo(...)         remove a new fact, or bring back the value a correction replaced (the store's own operations)
-    rule_of / why_of  the refusal's rule, from the argument acceptor's refusal or the store's own note
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 
-from services.stated_facts import provider, store
+from services.stated_facts import store
 
 logger = logging.getLogger(__name__)
 
 NOTE_SAVED = 'fact.saved'
-# the rules a person can be told about, each with its line `chat.keep.<rule>` in the words file
-RULES = ('quote', 'stated', 'not_asked', 'restated', 'incomplete', 'partial', 'store', 'not_in_chat', 'invalid')
 ALL = (*store.REVIEW, 'undone')
-
-
-def rule_of(kind: str) -> str:
-    """The refusal rule of an argument the acceptor refused (its declared kind, `closed:stated`)."""
-    tail = str(kind or '').rsplit(':', 1)[-1]
-    return tail if tail in ('quote', 'stated') else 'invalid'
-
-
-def why_of(note: str) -> str:
-    """The rule of a save the store itself did not make, from the store's own note (the constants of the provider)."""
-    note = str(note or '')
-    if note == provider.NOT_ASKED:
-        return 'not_asked'
-    if note == provider.NO_QUOTE:
-        return 'quote'
-    if note == provider.NOT_IN_CHAT:
-        return 'not_in_chat'
-    if note.startswith('Not kept: the value repeats'):
-        return 'restated'
-    if note.startswith('Not kept: a fact needs'):
-        return 'incomplete'
-    if note.startswith('Not kept: the saved value also says'):
-        return 'partial'
-    return 'store'
-
-
-def _viewer(client, workspace_id: str, person_id: str):
-    return provider._viewer(client, str(workspace_id), str(person_id))
 
 
 def _short(row: dict) -> str:
@@ -66,7 +24,7 @@ def _short(row: dict) -> str:
 def describe(client, workspace_id: str, person_id: str, short_id: str, request_id: str) -> dict | None:
     """The fact a save made in this request, as its saved line holds it: its id, its words, whether it is in force, and
     the value it replaced when it is a correction. None when the row cannot be read (no line is shown then)."""
-    viewer = _viewer(client, workspace_id, person_id)
+    viewer = store.viewer(client, workspace_id, person_id)
     rows = list(store.read(client, viewer, statuses=ALL))
     row = next((r for r in rows if _short(r) == short_id and str(r.get('source_turn_id')) == str(request_id)), None)
     if row is None:
@@ -76,7 +34,7 @@ def describe(client, workspace_id: str, person_id: str, short_id: str, request_i
 
 def saved_in(client, workspace_id: str, person_id: str, fact_id: str, request_id: str) -> dict | None:
     """The same words for a fact this message saved, by its full id. None for a fact of any other message."""
-    rows = list(store.read(client, _viewer(client, workspace_id, person_id), statuses=ALL))
+    rows = list(store.read(client, store.viewer(client, workspace_id, person_id), statuses=ALL))
     row = store.index(rows).get(str(fact_id))
     return _described(row, rows) if row is not None and str(row.get('source_turn_id')) == str(request_id) else None
 
@@ -115,7 +73,7 @@ def states(client, workspace_id: str, person_id: str, facts: list[dict]) -> list
     """For each fact of a `fact.saved` note: {id, state, may_undo}. `may_undo` is the store's own rule for changing
     that fact (the person who said it, or an owner or admin), so only they are offered the button."""
     from services.stated_facts.chat import _may_forget
-    viewer = _viewer(client, workspace_id, person_id)
+    viewer = store.viewer(client, workspace_id, person_id)
     rows = list(store.read(client, viewer, statuses=ALL))
     by_id = store.index(rows)
     out = []

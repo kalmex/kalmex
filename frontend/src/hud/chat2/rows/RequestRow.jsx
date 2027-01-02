@@ -1,6 +1,6 @@
 // One request of the chat: ONE exchange window (the kit's
 // Exchange). The person's words are the window's title on the start side; Kalmex's answer fills its body in plain
-// document type (its words, a document card, the status line of its work, a part asking approval, a failure).
+// document type (its words, a document card, a status line, a failure).
 // Only the document card has a frame. The foot holds the reply dot
 // (model and cost). Copy and Share sit beside the speaker. Every row is drawn from the runtime's state (requestState.js) and the outbox's
 // looks (outgoing.js) only; a control that posts is drawn only from the look of its place and acts only as that look
@@ -9,33 +9,26 @@ import { ActionCards } from './ActionCards.jsx'
 import { RunningLine, StopFailed, runsBehind } from '../Running.jsx'
 import { UserPicture } from '../UserPicture.jsx'
 import { AnswerPicture, PictureTools, SentPictures, madePictureOf } from '../PictureViews.jsx'
-import { FoundSoFar, SearchProof } from '../SearchProof.jsx'
-import { useResultVisit, visitJob, visitResult } from '../../../components/history/useResultVisit.js'
+import { useResultVisit, visitJob } from '../../../components/history/useResultVisit.js'
 import { pressedInChat } from '../../../lib/connectFromChat.js'
 import { AI_FAILS as repairFailures } from '../aiResume.js'
-import { useContext, useState } from 'react'
+import { useContext } from 'react'
 import { repairsOf, RepairContext } from '../repairs.js'
 import { OpenItemsLine, OpenItemActions, withoutCards } from './OpenItemsLine.jsx'
 import { refusal } from '../../../shell/backend/refusal.js'
-import { formatMoneyByKind } from '../../../lib/format.js'
-import { createFormats } from '../../../shell/i18n/format.js'
-import { reconnectNotices } from '../../../shell/workspace/connectionsClient.js'
 import { Refusal } from '../../../shell/ui/refusal.jsx'
-import { Cluster, Data, Hint, Icon, WindowFoot, QuietButton, Picks, Pick } from '@kalmex/ui/react'
+import { Cluster, Data, Hint, Icon, WindowFoot, QuietButton } from '@kalmex/ui/react'
 import { Button, DocumentLink, Exchange } from '../../../lib/kit.js'
-import { lookedUpLine } from '../lookedUp.js'
-import { actionRowsOf, ceilingOf, confirmationOf, settledWorkCost, failureKeyOf, isMine, openApprovals, questionOf, waitsForReplyOf, workDefaultFallbackOf, workDone } from '../requestState.js'
+import { failureKeyOf, isMine, questionOf, receiptsOf } from '../requestState.js'
 import { actionOutcome, gmailLink, savedSummary } from '../actionOutcome.js'
 import { WORDS } from '../outgoing.js'
-import { modelName } from '../../chat/models.js'
 import { CheckingLine } from '../../chat/CheckingLine.jsx'
-import { approvalPlace, placesOf, rowLook } from '../useChatRuntime.js'
+import { placesOf, rowLook } from '../useChatRuntime.js'
 import { KalmexWords, OneLine } from './KalmexWords.jsx'
 import { DroppedLines, ReplyDot, hasDot, hasDropped } from './ReplyDot.jsx'
 import { StatusLine } from './StatusLine.jsx'
-import { AskChoices, ItemButtons } from './AskChoices.jsx'
-import { ApprovalCard, FailedCard, ReconnectAction, StandingLines } from './Cards.jsx'
-import { actionText } from '../actionText.js'
+import { AskQuestion, ItemButtons } from './AskChoices.jsx'
+import { FailedCard } from './Cards.jsx'
 import { canManage } from '../../../components/account/roles.js'
 
 // the failures that say the AI cannot answer for this business; each ends in "Add a key" and a message that is sent by itself
@@ -49,13 +42,11 @@ import { ActionsShown, actionsShownOf } from './ActionsShown.jsx'
 import { closingOf, OpenNow, OpenThis } from './OpenThis.jsx'
 import { MailList } from './MailList.jsx'
 import { PlaceList } from './PlaceList.jsx'
-import { sentHere } from '../openTabs.js'
-import { MailDrafts, WordsWithDrafts } from './DraftCard.jsx'
+import { MailDrafts } from './DraftCard.jsx'
 import { ClientScope } from '../ClientName.jsx'
 import { usePlaces } from '../../../shell/places/Places.jsx'
 import { Described, TitleSlot } from './Titles.jsx'
 
-const ceilings = createFormats({ country: 'US' })
 const COLUMN = { display: 'flex', flexDirection: 'column', gap: '12px' }
 // the person's words inside the window's title (the kit's Exchange folds them to two lines; a tap shows them all)
 const USER_LINE = { display: 'inline', whiteSpace: 'pre-wrap' }
@@ -83,66 +74,6 @@ export function PersonLine({ text, origin, pictures, backend, cid }) {
 /** The title a shared answer's PDF and JPG carry: the question's first line, at most 120 characters. */
 const questionTitle = (message) => String(message || '').split('\n')[0].trim().slice(0, 120)
 
-// The answer's notes are its typed record (kind and code), kept on the answer as data (data-held). What the person has to
-// know is a line of the answer's own text.
-const heldOf = (answer) => (answer.notes || []).filter(n => n && typeof n === 'object' && n.kind).length
-
-// the words, with their drafts drawn as draft cards when the answer holds one
-function ReleasedAnswer({ answer, t }) {
-  return <WordsWithDrafts answer={answer} testid="chat2-answer-text" t={t} />
-}
-
-// The guide's windows by the guide entry's screen id (backend/services/brain/data/local_guide.json); a screen with no window
-// here is told in words (its `where`), never a dead button. The button comes from the server's note, never the model's words.
-// a key is added in the AI models window, over the chat the person is in: the first setup page is only for the first setup
-const GUIDE_WINDOWS = new Map(Object.entries({
-  'ai-models': 'models', connections: 'connections', businesses: 'businesses', workspace: 'businesses',
-  'system-check': 'system-check', 'system-service': 'service', 'system-update': 'system-update',
-  'settings-profile': 'settings:profile', 'settings-region': 'settings:region',
-  'settings-connections': 'connections', 'settings-advanced': 'settings:advanced',
-  'business-profile': 'settings:business-profile', customers: 'settings:business-profile:customers', 'brain-stats': 'settings:speed', settings: 'settings',
-  'agent-settings': 'agent', 'action-log': 'actions', facts: 'facts', background: 'background', usage: 'usage',
-  tasks: '/tasks', deck: '/deck', history: '/history', recovery: '/recovery',        // full pages, by their address
-  security: 'security', 'security-two-step': 'security:two-step', 'security-devices': 'security:devices',
-  'security-methods': 'security:methods', work: 'work', chats: 'chats', 'chat-trash': 'chats:trash',
-}))
-
-/** Under a talk-only answer: the button to the screen of the picked entry and "Add a key". Server-built.*/
-function GuideActions({ notes, workspaceRole, t, cloud: cloudKey }) {
-  const note = (notes || []).find(n => n && n.key === 'local.guide')
-  const cloud = note?.window ? null : cloudKey         // a cloud model already answered: the button only opens the window
-  const { open: openPlace } = usePlaces()
-  const [sent, setSent] = useState(null)               // null, 'sending', 'sent', 'failed': the server decides "once"
-  if (!note) return null
-  // "Do this with a cloud model": shown when a cloud key works; the press asks the server, which sends the
-  // stored message once (the same press again, in this tab or another, is the same request)
-  const press = async () => {
-    setSent('sending')
-    try {
-      const r = await cloud.backend.request(`/brain/v2/chats/${encodeURIComponent(cloud.cid)}/requests/${encodeURIComponent(cloud.rid)}/cloud`, { method: 'POST' })
-      const got = r.ok ? await r.json().catch(() => null) : null
-      const { sent: sentNow, reason: said, request_id: id } = got || {}          // the route's own answer, not a fact of an item
-      if (sentNow && id) sentHere(id)
-      setSent(sentNow || said === 'already_sent' ? 'sent' : 'failed')
-    } catch { setSent('failed') }
-  }
-  const target = GUIDE_WINDOWS.get(note.screen)
-  const open = note.label && target
-  const addKey = note.add_key && !cloud && canManage(workspaceRole)
-  return (
-    <div data-testid="chat2-guide-actions">
-      {open || cloud || addKey ? <Cluster data-hud="card-buttons">
-        {open ? <Button compact variant="secondary" data-testid="chat2-guide-open" onClick={() => openPlace(target)}>{t('hud.ai.guide.open', { screen: note.label })}</Button> : null}
-        {cloud ? <QuietButton data-testid="chat2-guide-cloud" disabled={sent === 'sending' || sent === 'sent'} onClick={press}>{t('hud.ai.guide.cloud')}</QuietButton> : null}
-        {addKey ? <Button compact variant="main" data-testid="chat2-add-key-guide" onClick={() => openPlace('models')}>{t('hud.ai.chat.addKey')}</Button> : null}
-      </Cluster> : null}
-      {note.label && !target && note.where ? <Hint data-testid="chat2-guide-where"><Data of="business">{note.where}</Data></Hint> : null}
-      {sent === 'sent' ? <Hint data-testid="chat2-guide-cloud-sent">{t('hud.ai.guide.cloudSent')}</Hint> : null}
-      {sent === 'failed' ? <Hint data-testid="chat2-guide-cloud-failed">{t('hud.ai.guide.cloudFailed')}</Hint> : null}
-    </div>
-  )
-}
-
 function RepairActions({ answer, req, onConnections, workspaceRole, t, failedKey }) {
   const live = useContext(RepairContext)
   const { open: openPlace } = usePlaces()
@@ -159,7 +90,7 @@ function RepairActions({ answer, req, onConnections, workspaceRole, t, failedKey
     const connect = target === 'connect'
     const service = connect && ability && /^[a-z_]+$/.test(ability) && t(`hud.chat2.service.${ability}`, { defaultValue: '' })
     if (connect && (!onConnections || (ability && !service))) continue
-    if (!connect && !['models', 'usage', 'agent'].includes(target)) continue
+    if (!connect && !['models', 'usage'].includes(target)) continue
     const key = service || target
     if (seen.includes(key)) continue
     seen.push(key)
@@ -182,7 +113,7 @@ function RepairActions({ answer, req, onConnections, workspaceRole, t, failedKey
       <Button key={key} compact variant={failedKey || connect ? 'main' : 'secondary'} onClick={open}
         data-testid={connect ? 'chat2-connect' : models ? 'chat2-add-key' : undefined}>
         {connect ? (service ? t('ws.conn.connectService', { service }) : t('ws.conn.title'))
-          : models ? t(AI_FAILS.includes(answer.reason_code) && answer.reason_code !== 'no_model' ? 'hud.ai.line.look' : 'hud.ai.chat.addKey') : target === 'usage' ? t('hud.chat2.repair.usage') : t('hud.chat2.repair.agent')}
+          : models ? t(AI_FAILS.includes(answer.reason_code) && answer.reason_code !== 'no_model' ? 'hud.ai.line.look' : 'hud.ai.chat.addKey') : t('hud.chat2.repair.usage')}
       </Button>)
   }
   if (!controls.length) return null
@@ -195,79 +126,32 @@ function RepairActions({ answer, req, onConnections, workspaceRole, t, failedKey
   </Cluster>
 }
 
-function RepeatActions({ req, state, me, onSend, t }) {
-  if (!onSend || !isMine(req, me) || req.answer?.writtenBy !== 'conversation') return null
-  const note = req.answer.notes?.find(n => n?.repeat === 'same' || Array.isArray(n?.which))
-  if (!note) return null
-  const send = (id, label) => onSend(label, 0, { regenerate: id })
-  if (note.repeat === 'same') {
-    const label = t('hud.chat2.writeAgain')
-    return <Cluster><Button compact variant="main" vanish={false}
-      onClick={() => send(req.id, label)}>{label}</Button></Cluster>
-  }
-  const rows = note.which.map(id => state.requests[id])
-  if (rows.length !== 2 || rows[0] === rows[1] || rows.some(r =>
-    !isMine(r, me) || r.seq >= req.seq || r.answer?.writtenBy !== 'conversation' || !r.answer.text)) return null
-  return <Picks label={req.answer.text}>{rows.map((row, index) => {
-    const label = index ? t('hud.chat2.mainWork') : t('hud.chat2.latestReply')
-    const text = row.answer.text.trim().replace(/\s+/g, ' ')
-    const words = text.split(' ', 5)
-    while (words.length > 1 && words.join(' ').length > 26) words.pop()
-    const opening = Array.from(words.join(' ')).slice(0, 26).join('')
-    const excerpt = opening.length < text.length ? opening + '…' : opening
-    return <Pick key={row.id} onClick={() => send(row.id, label)} note={<bdi><q><Data of="model">{excerpt}</Data></q></bdi>}>{label}</Pick>
-  })}</Picks>
-}
-
-function Committed({ line, openItem, me, onConnections, cloud, workspaceRole, req, answer, state, options, ask, question, onOpen, onTap, onSend, onResend, onDiscard, onReconnect, t, formats,
-  backend, documents, chat, place, ownResult, retry, rt }) {
-  const notices = reconnectNotices((answer.notes || []).filter(n => n?.key === 'work.connection_notice').map(n => n.notice))
-  const refused = answer.kind === 'cannot' && notices.length > 0
+function Committed({ line, openItem, onConnections, workspaceRole, req, answer, state, question, onOpen, onSend, t,
+  backend, documents, chat, ownResult, rt }) {
   // the first document's saved result, read once: its card shows it, and when the answer's words begin with it (a
-  // work's report saved as its result) the card stands for the report: only what follows it is drawn
+  // job's report saved as its result) the card stands for the report: only what follows it is drawn
   const firstId = documents.length && typeof documents[0][1].result_id === 'string' ? documents[0][1].result_id : null
   const first = useResult(backend, firstId)
-  const job = jobEndedOf(answer)?.action_id
-  const read = useResultVisit(ownResult && (job || (!documents.length && workDone(state.work[req.workItemId]) && req.workItemId)),
-    work => (job ? visitJob(backend, work) : visitResult(backend, work)))
+  const read = useResultVisit(ownResult && jobEndedOf(answer)?.action_id, job => visitJob(backend, job))
   const words = documents.length === 1 ? answerAfterDocument(first[0], answer) : String(answer.text || '')
-  // The committed reason and ability identify the missing service. Never infer one from the model's prose.
-  const missing = answer.cannot?.reason_code === 'not_connected'
-  const repair = missing || answer.notes?.some(n => n?.key === 'chat.action')
   const actions = backend && actionsShownOf(answer.notes)
   const notSearched = answer.notes?.find(n => n?.key === 'search.failed' && typeof n.why === 'string')?.why
   return (
     <div ref={read} data-testid="chat2-answer" data-kind={answer.kind} data-state="committed" data-request-id={req.id}
-      data-held={heldOf(answer) || undefined} style={COLUMN}>
-      {answer.kind === 'failed' ? (
-        <Cluster data-testid="chat2-failed-answer">
-          <Data of="model" data-testid="chat2-answer-text">{answer.text || t('hud.chat2.failure.failed')}</Data>
-          {retry && <Button compact onClick={retry}>{t('hud.chat2.many.retry')}</Button>}
-        </Cluster>
-      ) : !refused && words !== null && words.trim() ? (
-        <ReleasedAnswer answer={words === answer.text ? answer : { ...answer, text: words }} t={t} />
-      ) : null}
+      style={COLUMN}>
+      {words !== null && words.trim() ? <KalmexWords text={words} testid="chat2-answer-text" /> : null}
       <RepairActions req={req} answer={answer} onConnections={onConnections} workspaceRole={workspaceRole} t={t} />
       <MailList notes={answer.notes} t={t} />
       <OpenThis rid={req.id} notes={answer.notes} onOpen={onOpen} t={t} />
       <PlaceList notes={answer.notes} onOpen={onOpen} t={t} />
-      {!refused && !repair && answer.cannot?.reason_code ? (
-        <Hint data-wrap data-testid="chat2-cannot-reason">{actionOutcome(t, answer.cannot, workspaceRole)}</Hint>
-      ) : null}
-      {notices.map(notice => <ReconnectAction key={notice.connection_id} notice={notice} refused={refused} onReconnect={onReconnect} t={t} />)}
       <MailDrafts notes={answer.notes} rid={req.id} requests={state.requests} t={t} />
       <ActionCards actions={req.actions} onOpen={onOpen} mine={ownResult} backend={backend} t={t} rt={rt} />
-      <AskChoices req={req} state={state} options={options} ask={ask} question={question} onTap={onTap} onSend={onSend}
-        onResend={onResend} onDiscard={onDiscard} t={t} formats={formats} />
+      <AskQuestion req={req} state={state} question={question} onSend={onSend} t={t} />
       <DocumentCards documents={documents} first={firstId ? first : null} backend={backend} onOpen={onOpen} t={t} />
-      <SearchProof req={req} chat={chat} backend={backend} />
-      {answer.writtenBy === 'work' && ['stopped', 'failed'].includes(answer.kind) && backend && place ? <FoundSoFar quiet backend={backend} chat={place} request={req.id} /> : null}
       {actions && <ActionsShown note={actions} backend={backend} onOpenChat={openItem} t={t} />}
       {line?.listed && !actions && <OpenItemActions line={line} t={t} onOpen={openItem} />}
-      <RepeatActions req={req} state={state} me={me} onSend={onSend} t={t} />
       {notSearched ? <Hint data-wrap data-testid="chat2-search-failed">{t('hud.chat2.searchFailed', { why: notSearched })}</Hint> : null}
-      <SavedFacts confirmation={chat && confirmationOf(state, req.id, me)} confirm={onSend} notes={answer.notes} backend={backend} chat={chat} rid={req.id} t={t} />
-      <GuideActions notes={answer.notes} workspaceRole={workspaceRole} t={t} cloud={cloud ? { ...cloud, rid: req.id } : null} />
+      <SavedFacts notes={answer.notes} backend={backend} chat={chat} rid={req.id} t={t} />
     </div>
   )
 }
@@ -285,7 +169,7 @@ function ChatExchange({ mine, kalmex, author, t, ...props }) {
 /** Only committed words can be copied or shared. An
  *  answer with a document shares the document from its card, so a window never has two Shares. */
 function ReplyTools({ req, answer, documents, t, backend, made, cid }) {
-  if (!answer || answer.kind === 'failed' || !String(answer.text || '').trim()) return null
+  if (!answer || !String(answer.text || '').trim()) return null
   return (
     <Cluster data-hud="reply-foot">
       <CopyButton text={answer.text} t={t} />
@@ -294,21 +178,16 @@ function ReplyTools({ req, answer, documents, t, backend, made, cid }) {
   )
 }
 
-function Foot({ req, dot, t, state, actionCount, rt, backend, mine }) {
-  const limit = ceilingOf(state, req.id)
-  const paid = settledWorkCost(req)
+function Foot({ req, dot, t, actionCount, rt, backend, mine }) {
   return (
     <>
-      {limit > 0 && paid !== null ? <Hint data-testid="chat2-plan-result">{t('hud.chat2.planCard.result', {
-        limit: ceilings.ceiling(limit), paid: formatMoneyByKind('cost', paid, 'USD'),
-      })}</Hint> : null}
       {dot ? <ReplyDot req={req} rt={rt} backend={backend} mine={mine} /> : null}
       {actionCount ? <Hint data-testid="chat2-actions" data-count={actionCount}>{t('hud.chat2.actions', { count: actionCount })}</Hint> : null}
     </>
   )
 }
 
-export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOpen, onWork, t, formats, workspaceRole, backend, cloudKey = false, pictures, instead = null, ready = null }) {
+export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOpen, onWork, t, workspaceRole, backend, pictures, instead = null, ready = null }) {
   const { state, out, me, actions: act } = rt
   const req = row.request
   const marks = rt.head?.marks?.filter(m => m.turn_id === req.id) || []
@@ -317,19 +196,17 @@ export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOp
     <Exchange data-testid="chat2-request" data-request-id={req.id} id={`chat2-request-${req.id}`}
       question={<FactMark mark={erased} />} />
   )
-  const work = req.workItemId ? state.work[req.workItemId] : null
   const answer = req.answer
-  const { view, options, ask, failed, answerStop } = placesOf(state, req, out, me)
+  const { view, failed, answerStop } = placesOf(state, req, out, me)
   const mine = isMine(req, me)
   const opening = state.opening?.[req.id] || closingOf(answer)
   const documents = answer ? documentsOf(req, answer, state.outputs).filter(([, output]) => !shownLater(output, req.id, state)) : []
   const line = withoutCards(rt.openItems?.[req.id])
   const openItem = (cid, rid) => act.openChat(cid, rid, { cid: rt.cid, rid: req.id })
   const answerPart = row.answerHere && answer ? (
-    <Committed line={line} openItem={openItem} me={me} onConnections={onConnections ? () => { pressedInChat(rt.cid, mine ? req.id : null); onConnections() } : null} cloud={mine && cloudKey ? { backend, cid: rt.cid } : null} workspaceRole={workspaceRole} req={req} answer={answer} state={state} options={options} ask={ask} question={questionOf(state, req.id, { me })}
-      onOpen={onOpen} onTap={act.tap} onSend={act.send}
-      onResend={act.resend} onDiscard={act.discard} onReconnect={act.reconnect} t={t} formats={formats}
-      backend={backend} documents={documents} rt={rt} place={rt.cid} chat={mine ? rt.cid : null} ownResult={mine} retry={view !== 'failed' && failed?.buttons.includes('retryRequest') ? () => act.retry(req) : null} />
+    <Committed line={line} openItem={openItem} onConnections={onConnections ? () => { pressedInChat(rt.cid, mine ? req.id : null); onConnections() } : null} workspaceRole={workspaceRole} req={req} answer={answer} state={state} question={questionOf(state, req.id, { me })}
+      onOpen={onOpen} onSend={act.send} t={t}
+      backend={backend} documents={documents} rt={rt} chat={mine ? rt.cid : null} ownResult={mine} />
   ) : null
   if (row.late) {
     // the notice of a late result: its answer stands under its own question; here only a line
@@ -340,7 +217,7 @@ export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOp
         <div className="hud-kit" data-hud="reply-to">
           <Hint>{t('hud.chat2.lateReady')}</Hint>
           <Described testid="chat2-jump-title" t={t} rows={[{
-            key: req.id, title: (work && work.title) || String(req.message || '').slice(0, 60),
+            key: req.id, title: String(req.message || '').slice(0, 60),
             button: (title) => <Button variant="ghost" compact data-testid="chat2-jump" data-request-id={req.id}
               aria-description={title} onClick={() => onOpen({ jump: req.id })}>{t('hud.chat2.lateShow')}</Button>,
           }]} />
@@ -350,8 +227,6 @@ export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOp
   }
   const own = rowLook(req.id, state, out)
   const live = row.live
-  const life = row.stateWord
-  const active = !!(life.line || life.stopping)
   // the person wrote on while this answer is written: the line above it carries its steps and its Stop, and no word says it
   const behind = runsBehind(rt, req)
   const answerStopButton = !behind && answerStop?.buttons.includes('stop') ? (
@@ -359,47 +234,22 @@ export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOp
       aria-disabled={answerStop.disabled ? 'true' : undefined} onClick={() => act.stop(req.id)}>{t('hud.chat2.stop')}</Button>
   ) : null
   const made = madePictureOf(answer, view === 'failed' ? null : state.drawing?.[req.id])
-  const lastLookup = req.lookups?.at(-1)
-  const reading = !behind && !answer && view !== 'failed' && lastLookup?.op === 'reading'
   // a picture being made shows its own quiet field: no line of words beside it
   const tools = !behind && !answer && view !== 'failed' ? (state.doing?.[req.id] || []).filter(tool => !made || tool !== 'create_picture') : []
   const doing = tools.length ? tools : null
-  const readLine = reading ? <StatusLine data-testid="chat2-reading">{lookedUpLine(t, lastLookup)}</StatusLine>
-    : doing ? <StatusLine data-testid="chat2-doing">{[...new Set(doing.map(tool => t(`hud.chat2.doing.${tool}`, { defaultValue: t('hud.chat2.doing.other') })))].join(' ')}</StatusLine> : null
-  const after = waitsForReplyOf(req)
-  const waits = !behind && !readLine && !made && !checkedHere && !after && (own ? own.line === 'waitingReply' : view === 'waiting')
-  const approvals = openApprovals(state, req.id)
-  const source = rt.target?.cid === rt.cid && rt.target.rid === req.id && (rt.target.from ||  approvals.length)
-  const permission = actionText('pending', workspaceRole, { mine })
-  const { receipts, settled } = actionRowsOf(state, req.id)
+  const readLine = doing ? <StatusLine data-testid="chat2-doing">{[...new Set(doing.map(tool => t(`hud.chat2.doing.${tool}`, { defaultValue: t('hud.chat2.doing.other') })))].join(' ')}</StatusLine> : null
+  const waits = !behind && !readLine && !made && !checkedHere && (own ? own.line === 'waitingReply' : view === 'waiting')
+  const source = rt.target?.cid === rt.cid && rt.target.rid === req.id && rt.target.from
+  const receipts = receiptsOf(state, req.id)
   const shownInAnswer = r => answerPart && savedSummary(r) && answer?.text?.includes(r.summary)
-  const workLine = active && work ? (
-    <StatusLine key="work" pulse={false} data-testid="chat2-prior-work">
-      {t('hud.chat2.priorWork')}
-    </StatusLine>
-  ) : null
-  const fallback = workDefaultFallbackOf(req)
-  const fallbackModels = fallback && { model: modelName(fallback.model),
-    ...(fallback.chosen ? { chosen: modelName(fallback.chosen) } : {}) }
   const answerStopFailure = answerStop?.line === 'stopFailed' ? (
     <Refusal key="asf" value={refusal(t, WORDS.stopFailed)} data-testid="chat2-stop-failed" />
   ) : null
   // it failed for the AI, and another model of theirs can answer: the one press is to go on with that one
   const other = view === 'failed' && ready && AI_FAILS.includes(req.failure?.plain_key) && failed?.buttons.includes('retryRequest') ? ready : null
   const parts = [
-    req.ack && !receipts.some(shownInAnswer) ? <div key="ack" data-testid="chat2-ack"><KalmexWords text={req.ack} /></div> : null,
-    fallback ? (
-      <Hint key="work-default-fallback" data-testid="chat2-work-default-fallback" data-wrap-name="">
-        {fallback.chosen
-          ? t(workspaceRole === 'owner' ? 'reply.model.defaultFellBackOwner' : 'reply.model.defaultFellBack', fallbackModels)
-          : t('reply.model.allowedFallback', fallbackModels)}
-      </Hint>
-    ) : null,
     made ? <AnswerPicture key="picture" made={made} backend={backend} cid={rt.cid} t={t} /> : null,
-    live && !answer && live.part === 'ack' ? (
-      // work being set up: a state, not yet the reply (the committed ack takes its place)
-      <StatusLine key="live" data-testid="chat2-starting"><Data of="model">{live.text}</Data></StatusLine>
-    ) : live && !answer ? (
+    live && !answer ? (
       <div key="live" data-testid="chat2-answer" data-kind="answer" data-state="streaming">
         <KalmexWords text={live.text} testid="chat2-answer-text" writing />
       </div>
@@ -408,11 +258,6 @@ export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOp
     answerStopFailure,
     !answer && req.actions?.length ? <ActionCards key="actions" actions={req.actions} onOpen={onOpen} mine={mine} backend={backend} t={t} rt={rt} /> : null,
     answerPart ? <div key="answer">{answerPart}</div> : null,
-    active ? workLine : null,
-    // the work's own number ("Item n") is never drawn alone: it means something only beside the work-limit question
-    life.stopped ? (
-      <StatusLine key="stopped" pulse={false} data-testid="chat2-stopped">{t(life.stopped)}</StatusLine>
-    ) : null,
     ...receipts.map(receipt => (
       <div key={receipt.receipt_id} data-testid="chat2-action-outcome" data-receipt-id={receipt.receipt_id}>
         {savedSummary(receipt) && receipt.told?.task_id ? (
@@ -425,15 +270,8 @@ export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOp
             ? <Data of="business">{receipt.summary}</Data>
             : actionOutcome(t, receipt, workspaceRole)}</Hint>
         </>}
-        <StandingLines approval={state.approvals[receipt.allowed_by?.approval_id]} allowedBy={receipt.allowed_by} t={t} />
       </div>
     )),
-    ...settled.map(a => <ApprovalCard key={a.approval_id} approval={a} workspaceRole={workspaceRole} t={t} />),
-    work?.reasonCode === 'month_budget' && !answer ? (
-      <RepairActions req={req} key="work-reason" answer={{ reason_code: work.reasonCode }} workspaceRole={workspaceRole} t={t} />
-    ) : null,
-    ...approvals.map(a => <ApprovalCard key={a.approval_id} approval={a} at={permission.approval ? approvalPlace(a.approval_id, state, out) : { buttons: [], other: true }}
-      onDecide={act.decide} workspaceRole={workspaceRole} canAlways={permission.always} t={t} />),
     own?.line === 'noReply' || own?.line === 'usageUnavailable' ? (
       <FailedCard key="undelivered" data-testid="chat2-undelivered" data-reason={own.cause}
         words={{ title: t('chat.card.errorTitle'), text: t(WORDS[own.line]) }} chip={t('chat.card.state.failed')}>
@@ -442,9 +280,8 @@ export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOp
     ) : null,
     view === 'failed' ? (
       <Cluster key="failed" data-testid="chat2-failed">
-        {answer?.kind !== 'failed' && (other ? t('hud.chat2.failure.anotherReady') : failureKeyOf(req) ? t(failureKeyOf(req)) : t(`hud.chat2.failure.${(req.failure && req.failure.plain_key) || 'failed'}`,
-          { defaultValue: t('hud.chat2.failure.failed') }))}
-        {failed?.line === 'formFailed' ? <Hint data-testid="chat2-form-failed">{t(WORDS.formFailed)}</Hint> : null}
+        {other ? t('hud.chat2.failure.anotherReady') : failureKeyOf(req) ? t(failureKeyOf(req)) : t(`hud.chat2.failure.${(req.failure && req.failure.plain_key) || 'failed'}`,
+          { defaultValue: t('hud.chat2.failure.failed') })}
         {view === 'failed' && AI_FAILS.includes(req.failure?.plain_key) ? (
           Object.values(state.requests).some((r) => r.seq > req.seq) ? null     // a later request exists: this one is no longer the waiting one
           : other ? <Cluster data-hud="card-buttons">
@@ -461,10 +298,8 @@ export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOp
   ].filter(Boolean)
   // an answer that failed has a dot too: its steps show where
   const dot = (!answer || row.answerHere) && (hasDot(req) || (mine && view === 'failed'))
-  // gold glass only while an approval or a plan in this exchange waits for a decision (the kit's rule)
-  const asking = approvals.length > 0
-  const foot = !checking && (dot || receipts.length || settled.length) ? (
-    <Foot actionCount={receipts.length + settled.length} req={req} dot={dot} state={state} t={t} rt={rt} backend={backend} mine={mine} />
+  const foot = !checking && (dot || receipts.length) ? (
+    <Foot actionCount={receipts.length} req={req} dot={dot} t={t} rt={rt} backend={backend} mine={mine} />
   ) : null
   const replyTools = !checking && row.answerHere && answer ? (
     <ReplyTools req={req} answer={answer} documents={documents} t={t} backend={backend} made={made} cid={rt.cid} />
@@ -472,13 +307,12 @@ export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOp
   return <ClientScope id={req.id} backend={backend} answer={answer?.text}>
     <ChatExchange mine={mine} kalmex={req.origin === 'schedule'} author={req.authorId} t={t} tools={replyTools} writing={!!live && !answer && !checking}
       data-testid="chat2-request" data-request-id={req.id} data-seq={req.seq} data-state={req.state || 'received'}
-      id={`chat2-request-${req.id}`} tabIndex={-1} data-view={view} data-mine={mine} tone={asking ? 'gold' : undefined}
+      id={`chat2-request-${req.id}`} tabIndex={-1} data-view={view} data-mine={mine}
       question={<>
         {!!source && rt.head?.id === rt.cid && rt.head?.title && <Cluster>
           <Hint data-wrap>{t('hud.chat2.openItems.sourceIn')} <bdi data-testid="chat2-open-item-source">{rt.head.title}</bdi></Hint>
-          {rt.target.from && <Button compact variant="ghost" data-testid="chat2-return"
-            onClick={() => act.openChat(rt.target.from.cid, rt.target.from.rid)}>
-            {t('hud.chat2.openItems.back')}</Button>}
+          <Button compact variant="ghost" data-testid="chat2-return" onClick={() => act.openChat(source.cid, source.rid)}>
+            {t('hud.chat2.openItems.back')}</Button>
         </Cluster>}
         {req.origin === 'schedule' ? <span data-testid="chat2-message" data-origin="schedule"><Data of="business">{req.message}</Data></span>
           : <PersonLine text={req.message} origin={req.origin} pictures={pictures} backend={backend} cid={rt.cid} />}
@@ -493,7 +327,6 @@ export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOp
         {readLine || <CheckingLine visible={checking.visible} t={t} />}
       </ReplySlot> : null}
       {checking ? answerStopFailure : null}
-      {checking ? workLine : null}
       {!checking && parts.length ? (
         <div data-hud="msg-kalmex" data-request-id={req.id} data-state={answer ? 'done' : live ? 'streaming' : req.state || 'received'}
           style={{ ...COLUMN, gap: 'var(--k-gap-row)', minWidth: 0 }}>
@@ -508,7 +341,6 @@ export function RequestRow({ row, rt, onConnections, checking, checkedHere, onOp
       ) : null}
       {!checking ? readLine : null}
       {!checking && waits ? <StatusLine data-testid="chat2-waiting">{t(WORDS.waitingReply)}</StatusLine> : null}
-      {after && !behind && !readLine ? <StatusLine data-testid="chat2-after-reply">{t('hud.chat2.afterReply')}</StatusLine> : null}
     </ChatExchange>
   </ClientScope>
 }

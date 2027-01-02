@@ -24,7 +24,6 @@ export function backendOf({ frames, setup = {} }, onReady = () => {}) {
       if (setup.fact && path.startsWith('/history/threads/')) {
         return { id: 'c1', can_write: true, marks: setup.marks }
       }
-      if (path.includes('/state?proof=')) return { sources: setup.sources || [] }
       if (path.includes('/open-items?')) {
         if (setup.reminderFailure) throw new Error('Fixture reminder read failed')
         if (setup.reminderSlow) {
@@ -44,7 +43,6 @@ export function backendOf({ frames, setup = {} }, onReady = () => {}) {
       }
       if (path === '/history/resume?compact=true') return { thread: { id: 'c1' } }
       if (path === '/brain/v2/sites') return setup.sites || {}
-      if (path.endsWith('/reconnect')) return { authorize_url: '/chat-exchange-provider-test' }
       const rid = path.match(/^\/history\/results\/([^/?]+)$/)?.[1]
       if (rid) {
         if (results[rid]) return results[rid]
@@ -140,6 +138,7 @@ export function backendOf({ frames, setup = {} }, onReady = () => {}) {
           window.__drafts = { ...window.__drafts, [path.split('/').at(-2)]: { subject: 'Good day', from: 'info@example.org', to: 'dana@example.org', files: [], before: '', ...body, ...(body.sender ? { from: body.sender } : {}) } }
           return response(200, { kept: 2 })
         }
+        if (setup.wentOut && path.endsWith('/ask')) return response(200, { action_id: 'm0', state: 'done', result: setup.wentOut })
         if (setup.noMailbox && path.endsWith('/ask')) return response(422, { detail: 'no_mailbox', code: 'no_mailbox', message: 'No Gmail is connected for sending.' })
         const match = path.match(/^\/brain\/v2\/actions\/([^/]+)\/(change|decide|undo)$/)
         if (match) {
@@ -161,8 +160,6 @@ export function backendOf({ frames, setup = {} }, onReady = () => {}) {
       if (path.endsWith('/requests')) window.__sent = [...(window.__sent || []), body]
       if (setup.hang) return never()
       for (const id of body.pictures || []) stored.find(r => r.id === id)?.request_ids.push(body.id)
-      if (body.regenerate) window.__regenerations = [...(window.__regenerations || []), body.regenerate]
-      if (body.confirmation) window.__confirmation = body.confirmation
       if (body.pictures) window.__attachedMessage = body.message
       if (body.pictures) window.__picturesSent = [...(window.__picturesSent || []), body.pictures]
       if (setup.replyOnSend && path.endsWith('/requests')) {

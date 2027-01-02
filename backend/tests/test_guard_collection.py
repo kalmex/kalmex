@@ -3,8 +3,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-from tests.guard_collection import command
-
 
 def _collect(path):
     # A parent selection, plugin or cached failure list must not filter this separate suite.
@@ -16,29 +14,10 @@ def _collect(path):
                           cwd=path.parent, env=env, capture_output=True, text=True, timeout=120)
 
 
-def test_every_repository_python_test_is_reachable_by_its_check_runner():
-    import ast
-    from tests.guard_collection import definitions, inventory_problems
-    root = Path(__file__).resolve().parents[2]
-    files = subprocess.check_output(['git', 'ls-files', '*.py'], cwd=root, text=True).splitlines()
-    selected = {p.resolve() for folder, pattern in [('backend/tests', '**/test_*.py'),
-                ('db/tests', '**/test_*.py'), ('db/load', 'test_*.py'), ('tools/release', 'test*.py'),
-                ('tools/journeys', 'test_*.py'), ('tools/guards', 'test_secret_scan.py'), ('checks/talks', 'test_*.py'),
-                ('tools', 'test_third_party_licenses.py')]
-                for p in (root / folder).glob(pattern)}
-    problems = []
-    for name in files:
-        path = root / name
-        if not (path.name.startswith('test_') or path.name.endswith('_test.py')):
-            continue
-        if path.resolve() not in selected:
-            problems.append(f'{name}: not selected by any check suite')
-        problems.extend(f'{name}: {problem}' for problem in inventory_problems(path))
-        tree = ast.parse(path.read_text(encoding='utf-8-sig'))
-        if name.startswith('backend/tests/') and definitions(tree):
-            if command(path, 'python')[1:3] != ['-m', 'pytest']:
-                problems.append(f'{name}: test definitions bypass discovery')
-    assert not problems, '\n'.join(problems)
+def test_every_python_test_is_reachable_by_its_check_runner():
+    from tests.guard_collection import unreachable
+    assert unreachable(('backend/', 'db/', 'tools/guards/'), [
+        ('backend/tests', '**/test_*.py'), ('db/tests', '**/test_*.py'), ('db/load', 'test_*.py'), ('tools/guards', 'test_secret_scan.py')]) == []
 
 
 def test_inventory_refuses_late_nested_and_shadowed_tests(tmp_path):

@@ -1,8 +1,7 @@
 """The one business context: what Kalmex knows about
 the business it works for, read ONCE per step through ONE function, and given to everything that thinks or acts in
-that step. A step is a chat turn, a planning call, a work run (a resumed item is a new run), an approved card, an old
-turn (voice included) or an old job. The step's ONE snapshot, with its ONE instant, goes to the model block, the
-calculator's "today", every tool context and the truth check.
+that step. A step is a chat turn, a job or an approved card. The step's ONE snapshot, with its ONE instant, goes to the model block, the
+calculator's "today" and every tool context.
 
     from services import business_context
     ctx = business_context.read(client, workspace_id)       # the step's snapshot; never raises
@@ -112,7 +111,7 @@ class _Zone:
 class BusinessContext:
     """One snapshot of the business for one step: every fact is its value or None; `not_set` names the facts never
     set; `unavailable` says the read failed (no fact then); `at` is the step's one instant, so the model block, the
-    calculator, every tool and the truth check of the step read the same clock."""
+    calculator and every tool of the step read the same clock."""
     workspace_id: str
     at: datetime
     unavailable: bool = False
@@ -126,7 +125,6 @@ class BusinessContext:
     currency: str | None = None
     language: str | None = None
     time_zone: str | None = None         # the stored zone when the database knows it
-    raw_zone: str | None = None          # the stored zone as written (tests, the check against the database)
     week_start: str | None = None
     date_order: str | None = None        # dmy, mdy or ymd (the locale pack, by country)
     dates_like: str | None = None        # the pack's numeric date of its sample day, in that order
@@ -209,8 +207,7 @@ def business_name(client, workspace_id: str) -> str:
     businesses, the guarded function the business switcher calls. A server's client (a background job's) has no
     signed-in person, so that list is empty; the name is then read with the server's own client (get_supabase()
     outside a request: the job's bound client, or the trusted scope's), never with the client handed in, and never
-    while serving a person's request. (Moved from services/agent/connectors.py `_business_name`, its rules
-    unchanged.)"""
+    while serving a person's request."""
     rows = client.rpc('kalmex_list_workspaces', {}).execute().data or []
     if rows:
         return next((str(r.get('name') or '') for r in rows if str(r.get('id')) == str(workspace_id)), '')
@@ -237,7 +234,7 @@ def _sells(services, currency=None) -> tuple:
     return tuple(out)
 
 
-# Keep free text private and ignore retired profile tags. search_crm counts actual customers.
+# Fields an older profile can still hold: who the customers are is counted from the customers themselves.
 NOT_TO_MODEL = ('typical_customer', 'kinds')
 
 
@@ -286,7 +283,7 @@ def build(workspace_id: str, settings, *, saved: bool, raw: dict, name: str | No
     not_set = tuple(k for k in FACTS if facts[k] is None and not (k == 'name' and not name_read))
     return BusinessContext(
         workspace_id=str(workspace_id), at=at, saved=bool(saved), **facts,
-        country_name=defaults.COUNTRIES.get(country) if country else None, raw_zone=raw.get('timezone'),
+        country_name=defaults.COUNTRIES.get(country) if country else None,
         region_city=dict(settings.region_city) if region else None,
         dates_like=(entry or {}).get('dates_like'),
         about=' '.join(str(basics.get('about') or '').split())[:ABOUT_MAX] or None,
@@ -310,38 +307,28 @@ def read(client, workspace_id: str, *, at: datetime | None = None) -> BusinessCo
     at = at or _utcnow()
     if not ws:
         return unavailable(ws, at=at)
-    from services import workspace_settings
-    pinned = workspace_settings.pinned(ws)
     try:
-        if pinned is not None:
-            # tests and offline tools pin settings for a workspace id (never set by production code): every value set
-            region = {'settings': pinned, 'saved': pinned.saved,
-                      'raw': {'timezone': pinned.timezone, 'currency': pinned.currency, 'language': pinned.language,
-                              'country': pinned.country, 'week_start': pinned.week_start}}
-        else:
-            from services.registry import reads
-            if client is None:
-                from services.supabase_client import get_supabase
-                client = get_supabase()
-            region = answer_reads.needed(lambda: reads.settings_region(client, ws), leaf=True)
+        from services.registry import reads
+        if client is None:
+            from services.supabase_client import get_supabase
+            client = get_supabase()
+        region = answer_reads.needed(lambda: reads.settings_region(client, ws))
     except Exception as exc:  # noqa: BLE001 - said as unavailable, never replaced by defaults
         logger.warning('business context: the settings could not be read (%s)', type(exc).__name__)
         return unavailable(ws, at=at)
     name, name_read = None, True
     try:
-        name = getattr(pinned, 'name', None) if pinned is not None and getattr(pinned, 'name', None) else (
-            business_name(client, ws) if client is not None else None)
+        name = business_name(client, ws)
     except Exception as exc:  # noqa: BLE001 - the name alone is unread; the rest stands
         logger.warning('business context: the name could not be read (%s)', type(exc).__name__)
         name_read = False
     profile, profile_read = None, True
-    if client is not None:
-        try:
-            from services import business_profile
-            profile = business_profile.identity(client, ws)
-        except Exception as exc:  # noqa: BLE001 - the profile alone is unread; the rest stands
-            logger.warning('business context: the profile could not be read (%s)', type(exc).__name__)
-            profile_read = False
+    try:
+        from services import business_profile
+        profile = business_profile.identity(client, ws)
+    except Exception as exc:  # noqa: BLE001 - the profile alone is unread; the rest stands
+        logger.warning('business context: the profile could not be read (%s)', type(exc).__name__)
+        profile_read = False
     return build(ws, region['settings'], saved=bool(region.get('saved')), raw=region.get('raw') or {}, name=name,
                 at=at, name_read=name_read, profile=profile, profile_read=profile_read)
 

@@ -1,9 +1,8 @@
-"""A recipient counts as the person's own only when it stands whole, plain and in the person's own
-lines (services/agent/recipient_words.py).
+"""A recipient counts as the person's own only when it stands whole and plain in their words
+(services/agent/recipients.py `source`).
 
-Why it failed: an address inside a web address, a quoted or pasted email, or the middle of a word could be taken as
-written by the person; and o'brien@example.com was refused as not plain.
-The general feature: one reading of the raw words, whole, plain, one order, the person's own text only.
+An address inside a web address or in the middle of a word is not one the person wrote, and o'brien@example.com is a plain one: one
+reading of the raw words, whole, plain, in one order.
 """
 from __future__ import annotations
 
@@ -11,7 +10,6 @@ import unicodedata
 
 import pytest
 
-from services.agent import recipient_words as rw
 from services.agent import recipients
 
 RLO, PDF, LRM, ZWSP, SHY = '\u202e', '\u202c', '\u200e', '\u200b', '\u00ad'
@@ -30,7 +28,7 @@ RLO, PDF, LRM, ZWSP, SHY = '\u202e', '\u202c', '\u200e', '\u200b', '\u00ad'
     ('call 054-123-4567 now', '054-123-4567'),
 ])
 def test_a_whole_plain_word_in_the_persons_own_line_is_theirs(message, ask):
-    assert rw.source(ask, [message]) == 'person'
+    assert recipients.source(ask, [message]) == 'person'
 
 
 @pytest.mark.parametrize('message,ask', [
@@ -48,25 +46,10 @@ def test_a_whole_plain_word_in_the_persons_own_line_is_theirs(message, ask):
     (f'write {RLO}moc.x@htur{PDF}', 'ruth@x.example'),
     ('write "ruth@x.example"', 'ruth@x.example'),                                        # a quote mark glued to it
     ("write 'ruth@x.example'", 'ruth@x.example'),
-    ('> ruth@x.example', 'ruth@x.example'),                                              # a quoted mail
-    ('Here is what she wrote:\n> please reply to ruth@x.example', 'ruth@x.example'),
-    ('-----Original Message-----\nFrom: ruth@x.example\nHi', 'ruth@x.example'),          # forwarded text
-    ('Pasting the email, just so you know: write to ruth@x.example', 'ruth@x.example'),  # pasted text
     ('write to ruth@exa\nmple.com', 'ruth@example.com'),                         # split over two lines
 ])
 def test_anything_else_is_not_the_persons_plain_word(message, ask):
-    assert rw.source(ask, [message]) != 'person'
-
-
-def test_the_persons_own_line_beside_a_pasted_one_still_counts():
-    message = 'Please write to ruth@x.example about this.\n\n> also cc dana@y.example'
-    assert rw.source('ruth@x.example', [message]) == 'person'
-    assert rw.source('dana@y.example', [message]) is None
-
-
-def test_text_before_and_after_a_pasted_block_never_joins_into_one_word():
-    message = 'ru\n> pasted line\nth@x.example'
-    assert rw.source('ruth@x.example', [message]) is None
+    assert recipients.source(ask, [message]) != 'person'
 
 
 def test_an_apostrophe_is_part_of_an_address_only_inside_it():
@@ -87,19 +70,6 @@ def test_every_invisible_mark_beside_or_inside_an_address_breaks_it():
         for form in (addr + ch, ch + addr, 'ru' + ch + 'th@example.com', 'ruth@exa' + ch + 'mple.com', 'x' + ch + addr):
             message = 'send to ' + form + ' please'
             for ask in (addr, 'th@example.com', 'ruth@exa', 'mple.com'):
-                if rw.source(ask, [message]) == 'person':
+                if recipients.source(ask, [message]) == 'person':
                     found.append((hex(ord(ch)), form, ask))
     assert found == []
-
-
-def test_the_card_labels_an_address_that_stands_only_in_pasted_text_as_not_the_persons():
-    from services.agent import card_recipients
-    from services.agent.owner_word import OwnerWord
-    pasted = 'Answer this mail:\n> From: ruth@x.example\n> Can you confirm?'
-
-    def label(text):
-        owner = OwnerWord()
-        assert owner._add('message', text, 'p', '', 't1')
-        return [e['source'] for e in card_recipients.build('send_email', {'to': 'ruth@x.example'}, owner)]
-    assert label('Write to ruth@x.example please') == ['person']
-    assert label(pasted) == ['not_in_words']

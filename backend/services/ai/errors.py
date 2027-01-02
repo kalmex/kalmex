@@ -50,12 +50,6 @@ class ProviderError(RuntimeError):
     def __repr__(self) -> str:
         return f'{type(self).__name__}({str(self)!r})'
 
-    def safe_dict(self) -> dict:
-        """Fields that are safe to store in history or logs (no provider text, no prompt, no key)."""
-        return {'kind': self.kind, 'provider': self.provider, 'model': self.model, 'status': self.status,
-                'code': self.code, 'request_id': self.request_id, 'retryable': self.retryable,
-                'attempts': self.attempts, 'retry_after': self.retry_after}
-
 
 class NotConfiguredError(ProviderError):
     """No key for this provider, or the model is unknown to the catalog and no provider was named."""
@@ -127,9 +121,6 @@ class RefusalError(ProviderError):
         self.usage = usage
         super().__init__(message, **kw)
 
-    def safe_dict(self) -> dict:
-        return {**super().safe_dict(), 'category': self.category}
-
 
 class StreamInterruptedError(ProviderError):
     """A streamed answer stopped before the provider finished it.
@@ -144,15 +135,7 @@ class StreamInterruptedError(ProviderError):
         self.partial_tool_calls = tuple(partial_tool_calls)
         super().__init__(message, **kw)
 
-    def safe_dict(self) -> dict:
-        return {**super().safe_dict(), 'cause': self.cause, 'partial_chars': len(self.partial_text)}
-
 
 class InvalidResponseError(ProviderError):
     """The provider answered, but not in a usable form (bad JSON, unparseable tool arguments, ...)."""
     kind = 'invalid_response'
-
-
-ALL = (NotConfiguredError, AuthenticationError, PermissionDeniedError, ModelNotFoundError, BadRequestError,
-       UnsupportedFeatureError, InputTooLongError, QuotaExceededError, RateLimitError, ServerError,
-       ProviderTimeoutError, NetworkError, RefusalError, StreamInterruptedError, InvalidResponseError)

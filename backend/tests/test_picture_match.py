@@ -1,4 +1,4 @@
-"""Replay anonymised 20 Dec replies through the product parser and matcher."""
+"""Replay anonymised replies through the product parser and matcher."""
 
 import json
 from pathlib import Path
@@ -24,8 +24,7 @@ def test_recorded_invoice():
     assert got.text.count('99.00$') == 3
     assert 'Example Company' in got.text and '0500000000' in got.text
     assert got.text.count('Example Company') == 1 and got.text.count('Copy') == 1
-    assert got.text.count(RULE['unclear']) == 1
-    assert len(got.checks) == 1 and 'Phone continuation' in got.checks[0]
+    assert 'field 3 ' + RULE['unclear'] in lines and 'Phone continuation' not in got.text, 'what one reading alone saw is not told as read'
 
 
 def test_recorded_till():
@@ -33,7 +32,7 @@ def test_recorded_till():
     assert compare(a, b, c) == compare(a, b)
     for first, second in [(a, b), (a, c), (c, b)]:
         got = compare(first, second)
-        assert not got.differs and not got.checks and RULE['unclear'] not in got.text
+        assert not got.differs and RULE['unclear'] not in got.text
         for label, amount in a.tables[0].rows:
             assert sum(label in line and amount in line for line in got.text.splitlines()) == 1
 
@@ -55,10 +54,10 @@ def test_lines_repeats_and_votes():
     a = picture(fields=[('Tea', '$4'), ('Tea', '$6'), ('Date', '20/12/2026'), ('City', 'New York')])
     b = picture(text=['Tea: $6', 'Tea 5 USD', 'Date 2026-12-20', 'City: New York', 'Milk 7.50'])
     got = compare(a, b)
-    # two lines of the same name are compared in their order (27 Dec 2026): $6 stands second in one reading and first in the other
+    # two lines of the same name are compared in their order: $6 stands second in one reading and first in the other
     assert '$4' not in got.text and '$6' not in got.text and '7.50' not in got.text
     assert '20/12/2026' in got.text and 'City New York' in got.text
-    assert len(got.checks) == 3 and '$4 / $6' in got.checks[0] and '$6 / 5 USD' in got.checks[1]
+    assert [line for line in got.text.splitlines() if RULE['unclear'] in line] == [f'{what} ' + RULE['unclear'] for what in ('Tea', 'Tea', 'line 5')]
     c = picture(rows=[['Tea', '$4'], ['Milk', '7.50'], ['New', '888']])
     got = compare(a, b, c)
     assert '$4' in got.text and 'Milk 7.50' in got.text and '888' not in got.text

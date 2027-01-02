@@ -134,19 +134,16 @@ class OpenAIAdapter(Adapter):
             elif kind == 'function_call':
                 raw_calls.append(item)
         text = ''.join(text)
-        # outcome_wire: the caller judges the stop reason and the tool input itself, as with Claude: a refusal or an input
-        # it cannot read still gives a Response with the usage
-        judged = request.outcome_wire
         refused = bool(refusal) or reason == 'content_filter'
-        if refused and not judged:
+        if refused:
             raise self.error(RefusalError, 'the model declined this request', code=reason or 'refusal',
                              provider_message=''.join(refusal), partial_text=text,
                              category='content_filter' if reason == 'content_filter' else 'refusal', usage=usage)
         truncated = status == 'incomplete' and reason == 'max_output_tokens'
-        if status != 'completed' and not truncated and not (judged and refused):
+        if status != 'completed' and not truncated:
             raise self.error(InvalidResponseError, f'the response ended as {status or "unknown"}', code=reason)
-        calls = [tool_call(self, c.get('call_id', ''), c.get('name', ''), c.get('arguments'), truncated=truncated or judged)
-                 for c in raw_calls]
+        calls = [None if truncated and c.get('status') == 'incomplete' else
+                 tool_call(self, c.get('call_id', ''), c.get('name', ''), c.get('arguments'), truncated=truncated) for c in raw_calls]
         if not data.get('id'):
             raise self.error(InvalidResponseError, 'the answer had no response id')
         return finish(self, request, id=data['id'], model_version=data.get('model') or '', text=text,
@@ -201,9 +198,6 @@ class _Stream(StreamState):
         self.calls: list[ToolCall] = []
         self.final: dict | None = None
         self.usage: dict[str, Any] = {}
-        self.streamed = 0                # bytes of every streamed piece (the outcome wire's counts)
-        self.told: set = set()           # the tool blocks whose input came in pieces
-        self.refused = False
 
     @property
     def partial_text(self) -> str:
@@ -216,41 +210,6 @@ class _Stream(StreamState):
     def feed(self, event: str, data: str) -> list[StreamEvent]:
         if data.strip() == '[DONE]':
             return []
-        events = self._read(event, data)
-        return self._wire(events, load_event(self.adapter, data), event) if self.request.outcome_wire else events
-
-    def _wire(self, events: list[StreamEvent], ev: dict, event: str) -> list[StreamEvent]:
-        """The stream format: each output item is a block with its start, its pieces
-        and its end, then the final counts and the stop, in the words every provider uses (types.py STOP_CODES)."""
-        kind, item = ev.get('type') or event, ev.get('item') or {}
-        if kind == 'response.output_item.added':
-            block = {'message': 'text', 'reasoning': 'thinking', 'function_call': 'tool_use'}.get(item.get('type'))
-            if block:
-                name = str(item.get('name') or '') if block == 'tool_use' else block
-                return [StreamEvent('block_start', block=name, kind=block)]
-        elif kind.endswith('.delta'):
-            piece = str(ev.get('delta') or '')
-            self.streamed += len(piece.encode('utf-8'))
-            if kind == 'response.function_call_arguments.delta' and piece:
-                self.told.add(ev.get('output_index'))
-                events = [StreamEvent('tool_input', text=piece)]
-            elif kind == 'response.refusal.delta':
-                self.refused = True
-            return events + [StreamEvent('usage', usage={**self.usage, 'streamed_bytes': self.streamed})]
-        elif kind == 'response.output_item.done':
-            whole = []
-            if item.get('type') == 'function_call' and ev.get('output_index') not in self.told:
-                whole = [StreamEvent('tool_input', text=str(item.get('arguments') or ''))]
-            return whole + [StreamEvent('block_end')] + events
-        elif kind in ('response.completed', 'response.incomplete'):
-            reason = ((self.final or {}).get('incomplete_details') or {}).get('reason')
-            stop = ('refusal' if self.refused or reason == 'content_filter' else 'max_tokens' if reason else
-                    'tool_use' if self.calls else 'end_turn')
-            return [StreamEvent('usage', usage={**self.usage, 'streamed_bytes': self.streamed, 'final': True}),
-                    StreamEvent('stop', text=stop)]
-        return events
-
-    def _read(self, event: str, data: str) -> list[StreamEvent]:
         ev = load_event(self.adapter, data)
         kind = ev.get('type') or event
         if kind.endswith('.delta'):
@@ -263,7 +222,7 @@ class _Stream(StreamState):
                 self.texts.append(piece)
                 return [StreamEvent('text', text=piece)]
         elif kind == 'response.output_item.added':
-            self.waiting = (ev.get('item') or {}).get('type') == 'reasoning'
+            self.waiting = (ev.get('item') or {}).get('type') in ('reasoning', 'web_search_call')
         elif kind == 'response.output_item.done':
             self.waiting = False
             item = ev.get('item') or {}

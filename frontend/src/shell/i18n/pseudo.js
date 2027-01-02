@@ -1,8 +1,9 @@
-// Test languages made from the English file, so every screen can be checked without a translator:
+// Test languages made from the English file, part of development and test builds only (main.jsx). ?lang= opens them:
 //   en-XA  "marker" language: accented letters, 30% or more longer, wrapped in [[ ]]. Any text on screen
-//          without the markers did not come from a translation file.
+//          without the markers did not come from the words file.
 //   ar-XB  right-to-left language: the same words in right-to-left letters, so the layout must mirror.
 // Placeholders ({{name}}, {title}) and markup stay untouched.
+import { testLanguages } from './testLanguages.js'
 
 const ACCENTS = {
   a: 'à', b: 'ƀ', c: 'ç', d: 'ð', e: 'é', f: 'ƒ', g: 'ĝ', h: 'ĥ', i: 'î', j: 'ĵ', k: 'ķ', l: 'ļ', m: 'ɱ',
@@ -59,7 +60,7 @@ export function mapCatalog(catalog, fn) {
 /**
  * Every plural form a language needs. English files carry `_one` and `_other`; a language such as
  * Arabic also needs `_zero`, `_two`, `_few` and `_many`, or i18next falls back to English for those
- * counts. Missing forms are copied from `_other` (real translation files must carry them all).
+ * counts. Missing forms are copied from `_other`.
  */
 export function withPluralForms(catalog, lang) {
   let categories = ['one', 'other']
@@ -78,6 +79,13 @@ export function isMarked(text) {
   return String(text).includes(MARK_OPEN) || String(text).includes(MARK_CLOSE)
 }
 
-export const testLocales = Object.fromEntries([['en-XA', pseudoLong], ['ar-XB', pseudoRtl]].map(([code, words]) => [
-  code, { words, catalog: en => withPluralForms(mapCatalog(en, words), code) }
-]))
+/** Offer them. -> the one the address asks for (?lang=), kept in this browser so that it stays on the next page. */
+export function offerTestLanguages() {
+  for (const [code, words] of [['en-XA', pseudoLong], ['ar-XB', pseudoRtl]]) {
+    testLanguages[code] = { words, catalog: (en) => withPluralForms(mapCatalog(en, words), code) }
+  }
+  const asked = new URLSearchParams(location.search).get('lang') || localStorage.getItem('kalmex.test.lang')
+  if (!testLanguages[asked]) return undefined
+  localStorage.setItem('kalmex.test.lang', asked)
+  return asked
+}

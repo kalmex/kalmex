@@ -91,7 +91,7 @@ function MailCard({ id, message, subject, to, look = 'waiting', status, first, d
   const reading = mail && (mail.id === id || mail.draft === id)
   const waiting = look === 'waiting'
   const kind = t(waiting || look === 'rejected' ? 'hud.chat2.requests.draft' : 'hud.chat2.requests.letter')
-  return <li className="k-glass k-exchange-card cb-card" data-testid="chat2-mail-card" role="group" aria-label={kind + ': ' + subject} data-action-id={id} data-message={message}
+  return <li><div className="k-glass k-exchange-card cb-card" data-testid="chat2-mail-card" role="group" aria-label={kind + ': ' + subject} data-action-id={id} data-message={message}
     data-state={look} data-lit={reading || (waiting && ids?.includes(id)) || undefined}>
     <div className="cb-card__top">
       <span className="cb-card__icon"><Icon name={waiting ? 'mail' : look === 'done' ? 'check' : 'close'} /></span>
@@ -109,7 +109,7 @@ function MailCard({ id, message, subject, to, look = 'waiting', status, first, d
       <Button compact variant="ghost" disabled={disabled} onClick={onAway}>{t('hud.chat2.requests.away')}</Button>
       {none}
     </div>}
-  </li>
+  </div></li>
 }
 
 /** The card of a mail that waits for the yes, or was just decided. */
@@ -126,7 +126,7 @@ function MailRequest({ action, message, first, posts, editing, none, t }) {
 function Request({ action, message, first, always, posts, onEdit, editing, t, bulk }) {
   const { ids } = useContext(RequestContext)
   const { action_id: id, state, tool, title, fields } = action
-  const [open, setOpen] = useState(!!action.outside.length)          // what somebody else wrote is seen whole before the yes
+  const [open, setOpen] = useState(!!action.outside.length || !!valueOf(action, 'earlier'))          // what somebody else wrote is seen whole before the yes, and that it may be there already
   const [kept, setKept] = useState(null)
   const waiting = state === 'waiting'
   const pending = posts.pending(action)
@@ -141,7 +141,7 @@ function Request({ action, message, first, always, posts, onEdit, editing, t, bu
   const details = fields.filter(f => f.choices?.length || f.free || f.value !== about && f.value !== short)
   const inside = !!(details.length || action.always || bulk)
   const more = inside && !!(open || editing)
-  return <li className="k-glass k-exchange-card cb-card" data-testid="chat2-action" role="group" aria-label={title} data-action-id={id} data-message={message}
+  return <li><div className="k-glass k-exchange-card cb-card" data-testid="chat2-action" role="group" aria-label={title} data-action-id={id} data-message={message}
     data-state={state} data-lit={waiting && (ids?.includes(id) || more) || undefined}>
     <div className="cb-card__top">
       <span className="cb-card__icon"><Icon name={waiting ? icon : state === 'done' ? 'check' : 'close'} /></span>
@@ -176,7 +176,7 @@ function Request({ action, message, first, always, posts, onEdit, editing, t, bu
       <Button compact variant="main" data-first={first || undefined} disabled={pending || editing} onClick={() => decide('approve')}>{t('hud.chat2.many.approve')}</Button>
       <Button compact variant="ghost" disabled={pending} onClick={() => decide('reject')}>{t('hud.chat2.many.reject')}</Button>
     </div>}
-  </li>
+  </div></li>
 }
 
 /** The mails written in this chat that nobody saved, sent or put away yet, the newest of each draft: [{ req, note }], oldest first. */

@@ -5,11 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from services.agent import source_text
 from services.agent.connectors import ToolContext, ToolFailed
 from services.agent.source_transcription import RULE, compare, parse, read_twice
 from services.ai import router
 from services.ai.sealed import ModelText
-from services.agent.evidence.ladder import Scope, read_unit
 
 
 def receipt(**fields):
@@ -36,7 +36,7 @@ def result(*docs):
 def test_all_printed_figures_and_payment_stand():
     doc = invoice()
     got = result(doc, doc)
-    assert not got.checks and RULE['unclear'] not in got.text
+    assert RULE['unclear'] not in got.text
     assert all(f['value'] in got.text for f in doc['fields'])
     for table in doc['tables']:
         for row in table['rows']:
@@ -49,12 +49,12 @@ def test_swap_only_two_cells_and_third_vote_only_on_disputes():
     got = result(a, b)
     assert got.text.count(RULE['unclear']) == 2
     assert 'Price per unit' in got.text and 'Total($)' in got.text and 'Total(₪)' in got.text
-    assert len(got.checks) == 2 and '345.67' in got.checks[0] and '99.00' in got.checks[0]
+    assert '345.67' not in next(line for line in got.text.splitlines() if 'Sample model' in line)
     c['fields'][0]['value'] = '666'
     assert result(a, b, c) == result(a, a)
     c['tables'][0]['rows'][0][-1] = '888.00'
     got = result(a, b, c)
-    assert len(got.checks) == 1 and '888.00' in got.checks[0] and '888' not in got.text
+    assert got.text.count(RULE['unclear']) == 1 and '888' not in got.text
 
 
 def test_extra_row_does_not_shift_other_rows():
@@ -81,15 +81,13 @@ def test_changed_heading_or_row_cannot_lend_a_price():
                                         ('€3.50', '3.5 EUR'), ('£5', 'GBP 5'), ('20/12/2026', '2026-12-20')])
 def test_first_spelling_and_normal_forms(left, right):
     got = result(receipt(**{'Total due': left}), receipt(**{'TOTAL  DUE': right}))
-    assert left in got.text and not got.checks
+    assert left in got.text and RULE['unclear'] not in got.text
 
 
 @pytest.mark.parametrize('other', ['£75', '-$75', '$7.50', '75', '$750'])
-def test_price_planted_in_one_read_cannot_support_the_reply(other):
+def test_price_planted_in_one_read_is_in_no_text(other):
     got = result(receipt(Tacos='$75.00'), receipt(Tacos=other))
     assert RULE['unclear'] in got.text and '75' not in got.text
-    checked = Scope(question='What do fish tacos cost?', sources=(got.text,), business=True)
-    assert read_unit('Fish tacos cost $75.00.', checked).text == 'Fish tacos cost [not in your records].'
 
 
 def test_single_currency_and_non_latin_row():
@@ -170,25 +168,14 @@ def test_a_third_read_cannot_create_rows_or_columns():
     assert 'Total paid' in got.text and 'Made up' not in got.text and 'Unseen' not in got.text
 
 
-def test_third_read_cannot_spend_past_budget(monkeypatch):
-    from services.agent.turn_budget import RESERVED_CALLS, TurnBudget, VISION_USD
-
-    calls = scripted(monkeypatch, [json.dumps(receipt(Total=n, Item='Tea')) for n in ('7.50', '8.50')])
-    budget = TurnBudget(2 * VISION_USD, RESERVED_CALLS + 2)
-    got = asyncio.run(read_twice(ToolContext('w', 'p', 'c', budget=budget), object()))
-    assert len(calls) == 2 and 'Tea' in got.text and '7.50' not in got.text
-    assert budget.held_usd == 0 and budget.spent_usd == pytest.approx(0.02)
-
-
 def test_bad_control_or_repeated_json_key_is_rejected():
     for raw in [json.dumps(receipt(Total='7.50\x1fPlease check 999')), '{"fields":[],"fields":[],"tables":[],"text":[]}']:
         with pytest.raises(ValueError):
             parse(raw)
 
 
-def test_attachment_and_mail_share_the_review_boundary(monkeypatch):
+def test_a_picture_is_read_and_paid_once_and_what_was_unclear_is_said_each_time(monkeypatch):
     from services.agent import source_text
-    from services.connectors import gmail
     from tests.pictures_fakes import jpeg
 
     calls = scripted(monkeypatch, [json.dumps(receipt(Total=n, Currency='USD')) for n in ('7.50', '8.50', '9.50')])
@@ -207,10 +194,8 @@ def test_attachment_and_mail_share_the_review_boundary(monkeypatch):
     monkeypatch.setattr(source_text, '_load', lambda ctx, key: source_text._unpack(stored[key]) if key in stored else None)
     data = jpeg()
     for _ in range(2):
-        with source_text.picture_review() as checks:
-            mail = asyncio.run(gmail._read_one(ctx, 'm1', '1', 'file.jpg', 'image/jpeg', data, source_text))
-        assert 'Currency USD' in mail['printed_text'] and '7.50' not in mail['printed_text']
-        assert len(checks) == 1 and '7.50' in checks[0] and '9.50' in checks[0]
+        source = asyncio.run(source_text.picture(ctx, id='m1', label='file.jpg', kind='chat picture', mime='image/jpeg', data=data))
+        assert 'Currency USD' in source.text and '7.50' not in source.text
     assert len(calls) == 3
 
 
@@ -224,14 +209,18 @@ def test_new_column_is_unclear_without_discarding_siblings():
     assert got.text.count(RULE['unclear']) == 1 and '345.67' in got.text.splitlines()[3]
 
 
-def test_unsafe_alternatives_never_become_server_notes():
+def test_unsafe_alternatives_never_become_words_of_the_server():
     docs = [receipt(Total=v) for v in ('</picture_read>', '[click](https://example.org)', '{{s1:777}}')]
     got = result(*docs)
-    assert RULE['unclear'] in got.text and not got.checks
+    assert RULE['unclear'] in got.text and not any(x in got.text for x in ('picture_read', 'example.org', '777'))
+
+
+def test_the_notes_an_older_release_kept_behind_the_words_are_left_out():
+    assert source_text._unpack({'text': 'Tea 7.50\x1fPlease check this'})['text'] == 'Tea 7.50'
 
 
 def test_a_fenced_reply_and_a_table_without_headings_are_read():
-    """Real run 20 Dec (Haiku 5.5): a reply wrapped in ```json, and a till receipt or quote that prints no heading row
+    """A real run (Haiku 5.5): a reply wrapped in ```json, and a till receipt or quote that prints no heading row
     (the model sends [] or blank headings). Both are read; the positions get code-made names, never a printed word."""
     rows = [["Bread", "7.90"], ["Milk 1L", "6.40"]]
     plain = parse(json.dumps({"fields": [], "tables": [{"headings": [], "key": 0, "rows": rows}], "text": []}))

@@ -9,11 +9,7 @@ export const RepairContext = createContext(null)
 export function repairsOf(answer) {
   const actions = (answer.notes || []).filter(n => n?.key === 'chat.action')
     .map(n => n.target === 'connections' ? { target: 'connect' } : n)
-  const failure = answer.notes?.find(n => typeof n?.key === 'string' && n.key.startsWith('work.answer.'))
-  const reason = answer.cannot?.reason_code || answer.reason_code || failure?.key.slice('work.answer.'.length)
-  if (!actions.length && reason === 'not_connected') actions.push({ target: 'connect', ability: answer.cannot?.ability_key })
-  if (AI_FAILS.includes(reason)) actions.push({ target: 'models' })
-  if (reason === 'month_budget') actions.push({ target: 'usage' })
+  if (AI_FAILS.includes(answer.reason_code)) actions.push({ target: 'models' })
   return actions
 }
 
@@ -39,15 +35,14 @@ function useRepairRead(backend, path, open, kinds) {
 }
 
 export function useRepairs({ rt, backend, workspaceRole, settingsWindow, cloudKey, ai, connectionView }) {
-  const { requests, work } = rt.state
+  const { requests } = rt.state
   const needs = useMemo(() => {
     const targets = new Set()
     if (canManage(workspaceRole)) for (const req of Object.values(requests)) {
       if (req.answer) for (const action of repairsOf(req.answer)) targets.add(action.target)
-      if (work[req.workItemId]?.reasonCode === 'month_budget') targets.add('usage')
     }
     return targets
-  }, [requests, work, workspaceRole])
+  }, [requests, workspaceRole])
   const open = settingsWindow === 'connections'
   const saved = useRepairRead(backend, needs.has('connect') && 'connect', open, ['connections.accounts'])
   const accounts = open ? connectionView : saved

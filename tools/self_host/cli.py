@@ -5,6 +5,7 @@ import getpass
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
@@ -21,12 +22,14 @@ WRITERS = ['web', 'backend', 'worker', 'gateway', 'auth', 'storage', 'rest']
 def compose(root, *args, given=None):
     """Compose reads the name, the port and every other setting itself: from the shell, else from the .env file beside
     compose.yaml, else the folder's name and the defaults. Nothing is filled in here, so a command run in the folder of
-    a second installation can never stop, back up or restore the first."""
-    files = ['-f', str(root / 'compose.yaml')]
+    a second installation can never stop, back up or restore the first. No file is named to it either: it then reads
+    compose.override.yaml too, as it does for a person in that folder. A COMPOSE_FILE of the shell belongs to another project and is left out;
+    one in the .env file of this folder counts."""
+    files = []
     if os.getenv('KALMEX_OFFLINE_ACCEPTANCE') == '1':
-        files += ['-f', str(root / 'deploy/self-host/acceptance.yaml')]
+        files = ['-f', str(root / 'compose.yaml'), '-f', str(root / 'deploy/self-host/acceptance.yaml')]
     result = subprocess.run(['docker', 'compose', '--project-directory', str(root), *files, *args],
-                            capture_output=True, encoding='utf-8', errors='replace',
+                            cwd=root, env={k: v for k, v in os.environ.items() if k != 'COMPOSE_FILE'}, capture_output=True, encoding='utf-8', errors='replace',
                             **({} if given is None else {'input': given}))
     lines = [line.strip() for line in (*result.stderr.splitlines(), *result.stdout.splitlines())]
     if 'maintenance' in args:
@@ -49,24 +52,29 @@ def compose(root, *args, given=None):
                 raise messages.HostRefusal(line)
         if args[0] == 'up' and args[-1] == 'db':
             raise messages.HostRefusal(messages.DB_START_FAILED)
+        # Compose says which container ended, never why: the one that prepares the database says it in its own log.
+        if args[0] == 'up' and any('"migrate"' in line and 'exit 1' in line for line in lines):
+            log = compose(root, 'logs', '--no-color', '--no-log-prefix', '--tail', '10', 'migrate')
+            if said := messages.last_said(log, messages.ROWS_KEPT, messages.WORK_KEPT, messages.DATABASE_NEWER):
+                raise messages.HostRefusal(said[0], **said[1])
         # Container errors may contain connection strings. Never replay raw output.
         raise messages.HostRefusal(messages.DOCKER_FAILED)
     return result.stdout
 
 
 def installation(run=compose):
-    """The name, port and address of the installation of this folder, as Compose resolved them."""
+    """The name, port and address of the installation of this folder and the image of its version, as Compose resolved them."""
     config = json.loads(run(ROOT, 'config', '--format', 'json'))
     services = config['services']
     return {'name': config['name'], 'port': int(services['web']['ports'][0]['published']),
-            'origin': services['backend']['environment']['ALLOWED_ORIGIN']}
+            'origin': services['backend']['environment']['ALLOWED_ORIGIN'], 'image': services['backend']['image']}
 
 
 def carry_settings(target, name, root):
     """The next release's folder goes on as the same installation: it gets this folder's .env and its name."""
     own = root / '.env'
     text = own.read_text(encoding='utf-8') if own.is_file() else ''
-    kept = [line for line in text.splitlines() if line.partition('=')[0].strip() != 'COMPOSE_PROJECT_NAME']
+    kept = [line for line in text.splitlines() if line.partition('=')[0].strip() not in ('COMPOSE_PROJECT_NAME', 'KALMEX_RELEASE')]
     if not any(line.partition('=')[0].strip() == 'KALMEX_BACKUP_DIR' for line in kept):
         kept.append(f"KALMEX_BACKUP_DIR='{(root / 'backups').as_posix()}'")
     # it can hold a mail password: only its owner may read it
@@ -96,8 +104,29 @@ def running_on(port, run=compose):
     return running
 
 
+def version_running(run=compose):
+    """The version that runs, by the name of its image: the folder of another version may have started it. None for an image that was
+    built again since, also of the same source: Docker shows its number then."""
+    listed = run(ROOT, 'ps', '--format', 'json', 'backend').strip()
+    image = (json.loads(listed) if listed.startswith('[') else [json.loads(line) for line in listed.splitlines()])[0]['Image']
+    return None if image.startswith('sha256:') else image.rpartition(':')[2]
+
+
+def check_backup(root, name, *, new, run=compose):
+    """Before anything stops: a mistyped name would else read like a damaged backup, and one that is taken like a fault of the disk."""
+    mounts = json.loads(run(root, 'config', '--format', 'json'))['services']['recover']['volumes']
+    place = Path(next(mount['source'] for mount in mounts if mount['target'] == '/backups'))
+    if new and (place / name).exists():
+        raise messages.HostRefusal(messages.BACKUP_THERE, name=name)
+    if not new and not (place / name).is_dir():
+        there = sorted(x.name for x in place.iterdir() if x.is_dir() and not re.search(r'-copy(\.|$)', x.name)) if place.is_dir() else []
+        raise messages.HostRefusal(messages.NO_BACKUP, name=name, names=', '.join(there) or 'none')
+
+
 def operate(action, *, name=None, source=None, previous=None, run=compose):
     root = Path(previous).resolve() if previous else ROOT
+    if action != 'upgrade' and name:
+        check_backup(root, name, new=action == 'backup', run=run)
     name = name or datetime.now(timezone.utc).strftime('backup-%Y%m%dT%H%M%S%fZ')
     target = Path(source).resolve() if source else ROOT
     if action == 'upgrade' and not all((folder / 'compose.yaml').is_file() for folder in (root, target)):
@@ -108,7 +137,7 @@ def operate(action, *, name=None, source=None, previous=None, run=compose):
             # The old CLI forced a default project name and had no folder marker.
             # Require Docker's own record of the source before touching any project.
             projects = json.loads(run(root, 'ls', '-a', '--format', 'json'))
-            if not any(row['Name'] == current and Path(row['ConfigFiles']) == root / 'compose.yaml'
+            if not any(row['Name'] == current and root / 'compose.yaml' in map(Path, row['ConfigFiles'].split(','))
                        for row in projects):
                 raise messages.HostRefusal(messages.FOLDER_FOREIGN)
             if root == target or (target / '.self-host').exists() or (target / '.env').exists():
@@ -120,6 +149,7 @@ def operate(action, *, name=None, source=None, previous=None, run=compose):
     # before anything stops: this folder must be the one the installation belongs to
     if not previous or (root / '.self-host' / 'installation-id').exists():
         run(root, 'run', '--build', '--rm', '--no-deps', 'init', 'python', 'deploy/self-host/bootstrap.py', 'folder')
+    running = run(root, 'ps', '--status', 'running', '--services').split() if action == 'backup' else []
     run(root, 'stop', *WRITERS)
     # Failure here prevents restore, build, pull and migrations, with writers still stopped.
     snapshot = name if action == 'backup' else 'before-' + action + '-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
@@ -130,7 +160,8 @@ def operate(action, *, name=None, source=None, previous=None, run=compose):
         run(target, 'build')
         run(target, 'pull', '--ignore-buildable')
     if action == 'backup':
-        run(root, 'start', *WRITERS)
+        if again := [service for service in WRITERS if service in running]:
+            run(root, 'start', *again)
     else:
         run(target, 'up', '-d', '--force-recreate', '--wait', '--wait-timeout', '300')
     return snapshot
@@ -177,6 +208,10 @@ def main(argv=None):
                 if not running:                     # a stranger holds the port
                     raise
                 if running >= {'db', *WRITERS}:
+                    version, own = version_running(), here['image'].rpartition(':')[2]
+                    if version not in (own, None):          # up to v0.1.1 an image did not say its version
+                        raise messages.HostRefusal(messages.OTHER_RUNNING, origin=here['origin'], own=own,
+                                                   running='v0.1.1 or older' if version == 'local' else version) from None
                     messages.emit_message('already_running', origin=here['origin'])
                     return 0
             compose(ROOT, 'up', '-d', '--build', '--wait', '--wait-timeout', '300', 'db')

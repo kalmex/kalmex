@@ -11,18 +11,12 @@ import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { createAuthServer } from './local-auth.mjs'
-import { ev, received, words as wordsFrame } from '../src/hud/chat2/eventFakes.mjs'
+import { ev, received } from '../src/hud/chat2/eventFakes.mjs'
 
 const KEYS = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', google: 'GOOGLE_API_KEY' }
 const FIXTURE = JSON.parse(readFileSync(new URL('../test-fixtures/model-views.json', import.meta.url), 'utf8'))
-const TESTED = { reached: false, measured: null, best: { model: 'qwen3.5:9b', name: 'Qwen 3.5 9B', low: 28, high: 30, of: 30, size_gb: 6.6, window: 32768, check_version: 4, date: '2026-12-15', hardware: 'RTX 3080 10 GB', ollama: '0.33.1' }, background: null, check_version: 4 }
 const MODEL = { id: 'qwen3:8b', name: 'qwen3:8b', license: 'Apache-2.0', license_checked: true, offered: true, usable: true, size: '5 GB' }
 const MODEL9 = { ...MODEL, id: 'qwen3.5:9b', name: 'qwen3.5:9b', size: '6.6 GB' }
-const read = (req) => new Promise((resolve) => {
-  let raw = ''
-  req.on('data', (c) => { raw += c })
-  req.on('end', () => { try { resolve(raw ? JSON.parse(raw) : {}) } catch { resolve(null) } })
-})
 
 export function createStandIn({ port = 5201, web = 'http://localhost:5180', authPort = 54410 } = {}) {
   const spaces = new Map()                                  // workspace id -> its AI state
@@ -75,12 +69,12 @@ export function createStandIn({ port = 5201, web = 'http://localhost:5180', auth
     return { saved: s.local.saved, model, name: model || MODEL.name, address: 'http://127.0.0.1:11434', default_address: 'http://127.0.0.1:11434',
       self_hosted: true, allowed: true, chat_on: s.local.mode === 'full', cloud_fallback: !!s.local.fallback, key_set: false,
       check: { state: piece ? piece.state : 'idle', n: piece ? piece.n || 0 : 0, total: 30, left_seconds: piece ? piece.left_seconds ?? null : null, id: piece ? piece.id : null, reason: piece ? piece.reason || null : null,
-        tested: { ...TESTED, reached: false, measured: model === 'qwen3.5:9b' ? TESTED.best : null },
+        tested: { reached: false },
         result: done ? { passed: true, summary: { labelled: 30, total: 30, passed: true }, cases: [] }
           : s.local.check === 'failed' && !s.local.reason ? { passed: false, summary: { plain: '6 of 6', actions: '10 of 24' }, cases: [] } : null } }
   }
 
-  const answerFor = (s, text, mine) => {
+  const answerFor = (s, text) => {
     const st = aiState(s, 'owner').state
     if (st === 'no_key') return { fail: 'no_model' }
     if (st === 'key_rejected') return { fail: 'key_refused' }

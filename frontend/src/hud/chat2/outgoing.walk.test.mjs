@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import { STARTS, walkPartition } from './outgoing.walk.mjs'
 
-export const partition = walkPartition(import.meta.url, (...args) => test(...args), ['message', 'retry', 'stop', 'decide'], 'new')
+export const partition = walkPartition(import.meta.url, (...args) => test(...args), ['message', 'retry', 'stop'], 'new')
 
 if (!new URL(import.meta.url).searchParams.has('coverage')) test('walk partitions cover each start of every kind exactly once', async () => {
   const directory = new URL('.', import.meta.url)

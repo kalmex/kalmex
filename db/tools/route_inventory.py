@@ -1,4 +1,4 @@
-"""The route inventory: every HTTP route and WebSocket of the backend, with how the auth
+"""The route inventory: every HTTP route of the backend, with how the auth
 gate treats it. Generated from the app itself, so a new route is in the inventory the moment it exists.
 
     python -m db.tools.route_inventory            # writes the inventory as JSON
@@ -28,7 +28,7 @@ def fill_path(path: str, name: str, value) -> str:
 
 
 def inventory(app) -> list[dict]:
-    from fastapi.routing import APIRoute, APIWebSocketRoute
+    from fastapi.routing import APIRoute
     from starlette.routing import Route
     from services.auth import route_rule
     out = []
@@ -43,13 +43,6 @@ def inventory(app) -> list[dict]:
                     'query_params': [{'name': p.name, 'required': p.field_info.is_required()} for p in r.dependant.query_params],
                     'body': bool(r.dependant.body_params),
                 })
-        elif isinstance(r, APIWebSocketRoute):
-            rule = route_rule('WS', r.path)
-            out.append({'method': 'WS', 'path': r.path, 'kind': rule['kind'], 'why': rule.get('why', ''),
-                        'module': r.endpoint.__module__, 'function': r.endpoint.__name__,
-                        'path_params': [p.name for p in r.dependant.path_params],
-                        'query_params': [{'name': p.name, 'required': p.field_info.is_required()} for p in r.dependant.query_params],
-                        'body': False})
         elif isinstance(r, Route):
             # FastAPI's own pages (/openapi.json, /docs, /docs/oauth2-redirect, /redoc): gated like any route
             for method in sorted((r.methods or {'GET'}) - {'HEAD', 'OPTIONS'}):

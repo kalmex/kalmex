@@ -25,8 +25,7 @@ import httpx
 import psycopg
 import pytest
 
-from db.tests.job_reports import write
-from db.tests.job_worker_fakes import BACKEND, ROOT, FakeProvider, WorkerProcess, worker_env
+from db.tests.job_worker_fakes import ROOT, FakeProvider, WorkerProcess, worker_env
 
 
 @pytest.fixture(scope='module')
@@ -64,7 +63,7 @@ def in_job(ws, job):
     stack = ExitStack()
     stack.enter_context(bound_job(ws, 'job:test'))
     stack.enter_context(workspace_context(ws))
-    stack.enter_context(job_run(job, 'test-worker'))
+    stack.enter_context(job_run(job))
     stack.enter_context(usage_tag(feature=job['kind'], build=f"job:{job['id']}"))
     return stack
 
@@ -161,7 +160,6 @@ def test_2_crash_between_reserve_and_settle(app_stack, fake):
               'expiry_minutes': 10, 'sweep_every_minutes': 2,
               'longest_open_minutes': 12, 'pass': True}
     report['pass'] = report['double_charges'] == 0 and report['open_after_the_sweep'] == 0 and len(final) == 20
-    write('test-2.3-2-crash-between-reserve-and-settle.json', report)
     assert len(final) == 20, final
     assert all(d == ('settled', 'already') for d in duplicates), duplicates
     assert all(d == ('settled', 'already') for d in late_after_expiry), late_after_expiry
@@ -213,7 +211,6 @@ def test_3_the_cap_pauses_optional_work_and_raising_it_resumes(app_stack, fake, 
     ledger_rows = rows(c, ws)
     optional_spend = sum((r['cost_usd'] or 0) for r in ledger_rows if r['optional'])
     total = sum((r['cost_usd'] or 0) for r in ledger_rows)
-    notices = c.execute("select count(*) from public.activity where user_id = %s and kind = 'spending_cap'", (ws,)).fetchone()[0]
     # raise the cap: the paused jobs start again
     resumed = set_cap(ws, 5.00)
     end = time.time() + 120
@@ -226,16 +223,14 @@ def test_3_the_cap_pauses_optional_work_and_raising_it_resumes(app_stack, fake, 
               'optional_at_the_cap': st, 'never_pause_at_the_cap': est, 'paused_reason': reasons[:1],
               'optional_spend_usd': str(optional_spend), 'total_spend_usd': str(total),
               'overshoot_of_optional_work_usd': str(max(Decimal(0), optional_spend - Decimal('1.00'))),
-              'owner_notices': notices, 'cap_raised_to_usd': 5.00, 'resumed_jobs': (resumed or {}).get('resumed_jobs'),
+              'cap_raised_to_usd': 5.00, 'resumed_jobs': (resumed or {}).get('resumed_jobs'),
               'optional_after_raising_the_cap': after}
     report['pass'] = (st.get('paused', 0) >= 1 and st.get('completed', 0) >= 1 and est.get('completed') == 2
-                      and optional_spend - Decimal('1.00') <= Decimal('0.10') and notices == 1
+                      and optional_spend - Decimal('1.00') <= Decimal('0.10')
                       and after.get('completed') == 12)
-    write('test-2.3-3-spending-cap.json', report)
     assert st.get('paused', 0) >= 1 and st.get('completed', 0) >= 1, report
     assert est.get('completed') == 2, report
     assert optional_spend - Decimal('1.00') <= Decimal('0.10'), report
-    assert notices == 1, report
     assert after.get('completed') == 12, report
 
 
@@ -277,7 +272,6 @@ def test_4_fifty_parallel_calls_near_the_cap(app_stack, fake):
               'open_reservations': sum(1 for r in final if r['status'] == 'reserved')}
     report['pass'] = ledger_total == receipts and ledger_total - Decimal('1.00') <= Decimal('0.10') \
         and report['open_reservations'] == 0 and len(done) == report['provider_answers']
-    write('test-2.3-4-parallel-near-the-cap.json', report)
     assert len(done) == report['provider_answers'], report      # a refused call never reached the provider
     assert ledger_total == receipts, report
     assert ledger_total - Decimal('1.00') <= Decimal('0.10'), report
@@ -343,7 +337,6 @@ def test_5_every_charge_is_tagged_and_every_attempt_recorded(app_stack, fake):
               'basis': r['basis'], 'cost_usd': str(r['cost_usd']), 'reason': r['reason']} for r in final]
     report = {'charges': kinds, 'untagged_in_the_whole_ledger': untagged,
               'an_untagged_row_is_refused_by_the_database': True}
-    write('test-2.3-5-every-charge-tagged.json', report)
     assert untagged == 0
     reasons = ' | '.join(r['reason'] for r in final)
     assert any(r['feature'].startswith('request:') and r['specialist'] for r in final), kinds
@@ -377,7 +370,6 @@ def test_7_a_paid_call_outside_any_business_is_recorded_as_system_spend(app_stac
     report = {'provider': provider, 'model': model, 'cost_usd': str(cost), 'basis': basis, 'units': units,
               'repeated_settle': again.get('outcome'), 'cost_after_the_repeat': str(cost_after),
               'business_ledger_rows_added': after - before}
-    write('test-2.3-7-system-spend.json', report)
     assert provider == 'anthropic' and basis == 'measured' and cost > 0, report
     assert again.get('outcome') == 'already' and cost_after == cost, report
     assert after == before, report

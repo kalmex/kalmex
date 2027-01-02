@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from services import ai
-from services.ai.sealed import open_for_test
+from services.ai.sealed import open_tree
 from services.ai.types import Request
 from _ai_fakes import MODELS, CuttingServer, local_client, long_stream, run
 
@@ -37,8 +37,8 @@ async def cut_run(provider, fraction, mode, idle_timeout=1.0):
             except ai.ProviderError as exc:
                 error = exc
         waited = loop.time() - server.cut_time if server.cut_time else None
-    from services.ai.sealed import open_for_test
-    return error, ''.join(open_for_test(s) for s in seen), waited
+    from services.ai.sealed import open_tree
+    return error, ''.join(open_tree(s) for s in seen), waited
 
 
 @pytest.mark.parametrize('provider', PROVIDERS)
@@ -48,7 +48,7 @@ def test_ten_dropped_connections_return_the_partial_text(provider):
         fraction = 0.25 + 0.05 * i                     # from a quarter to about three quarters of the answer
         error, seen, waited = run(cut_run(provider, fraction, 'close'))
         assert isinstance(error, ai.StreamInterruptedError), (i, error)
-        assert open_for_test(error.partial_text) == seen and seen and ''.join(PIECES).startswith(seen)
+        assert open_tree(error.partial_text) == seen and seen and ''.join(PIECES).startswith(seen)
         assert error.cause == 'network' and error.attempts == 1
         assert waited is not None and waited < 5
         results.append(len(seen))
@@ -59,7 +59,7 @@ def test_ten_dropped_connections_return_the_partial_text(provider):
 def test_a_silent_connection_is_given_up_after_the_idle_limit(provider):
     error, seen, waited = run(cut_run(provider, 0.5, 'stall', idle_timeout=1.0))
     assert isinstance(error, ai.StreamInterruptedError) and error.cause == 'timeout'
-    assert open_for_test(error.partial_text) == seen and seen
+    assert open_tree(error.partial_text) == seen and seen
     assert 0.9 < waited < 3
 
 
@@ -75,7 +75,7 @@ def test_an_uncut_stream_through_the_same_server_completes():
             async with local_client() as client:
                 return await ai.complete(request, http=client, base_url=server.url, key='k', stream=True)
     resp = run(scenario())
-    assert open_for_test(resp.text) == ''.join(PIECES) and resp.finish_reason == 'stop'
+    assert open_tree(resp.text) == ''.join(PIECES) and resp.finish_reason == 'stop'
 
 
 def test_silence_while_the_model_thinks_is_not_a_dead_stream():
@@ -103,4 +103,4 @@ def test_silence_while_the_model_thinks_is_not_a_dead_stream():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await ai.complete(request, http=client, key='k', stream=True)
     resp = run(scenario())
-    assert open_for_test(resp.text) == '42' and open_for_test(resp.message.native.data)[0] == {'type': 'thinking', 'thinking': '', 'signature': 'sig'}
+    assert open_tree(resp.text) == '42' and open_tree(resp.message.native.data)[0] == {'type': 'thinking', 'thinking': '', 'signature': 'sig'}

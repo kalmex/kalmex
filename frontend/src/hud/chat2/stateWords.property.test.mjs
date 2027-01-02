@@ -1,12 +1,13 @@
-// The main guard of the work's state words. Not a text search: the REAL chat screen (the column with its
+// The main guard of the state words of a background job. Not a text search: the REAL chat screen (the column with its
 // runtime, rendered by the test renderer) is fed generated records and driven through the screen's events, and after
-// every step each request's row must show exactly the state words that workState.js stateOf gives for ITS OWN record,
-// once each, and the screen nothing else of them. The records are generated from a fixed list of seeds (a failure names
-// its seed and steps), the events are the ones that ever made a state word up in the browser:
+// every step each request's row must show exactly the state words that its OWN jobs' records give by the one table
+// (workState.js, through requestState.js jobLife), once each, and the screen nothing else of them. The records are
+// generated from a fixed list of seeds (a failure names its seed and steps), the events are the ones that ever made a
+// state word up in the browser:
 //   stop     Stop pressed on an answer being written, its route answering in any way: held (the slow route), answered
 //            while the record still runs, dropped, refused
 //   tick     the clock moves (the screen's Date reads the test's clock, so a timer in a component moves with it)
-//   record   the stream records the stop request (Stopping), the stopped answer, or the result
+//   record   the stream records another state of a job (it waits, runs again, stopped, failed, is done)
 //   second   another request opens beside it (a row must never show another request's state)
 //   reload   a new screen reads the same stream from its start, with the same browser storage
 // browser  every browser input the chat screen reads: the stream's
@@ -23,8 +24,8 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { browserEnv, byTestId, chatScreen, feed, fold, memoryStorage } from './deliveryFakes.mjs'
 import { ev, received, routing, words } from './eventFakes.mjs'
-import { applyEvent, columnRows, initialState, reduce, withCharge } from './requestState.js'
-import { stateOf } from './workState.js'
+import { GROUPS } from '../work/jobStateFakes.mjs'
+import { applyEvent, columnRows, initialState, jobLife, reduce, withCharge } from './requestState.js'
 
 const OPEN = []
 afterEach(async () => { while (OPEN.length) { try { await OPEN.pop().unmount() } catch { /* gone */ } } })
@@ -32,14 +33,13 @@ afterEach(async () => { while (OPEN.length) { try { await OPEN.pop().unmount() }
 const en = { ...JSON.parse(readFileSync(new URL('../../shell/i18n/locales/en.json', import.meta.url), 'utf8')),
   ...JSON.parse(readFileSync(new URL('./locales/en.json', import.meta.url), 'utf8')) }
 const wordOf = (key) => String(en[key]).trim().replace(/[\s:.…]+$/, '')
-// the state words the chat's row can show, from the words files through the keys stateOf answers with (never written
-// here; the one table of every screen is workState.js; Done and Failed are no word of the chat's
-// work line: the answer and the failed card stand for them)
-const KEYS = ['hud.work.state.queued', 'hud.work.state.planning', 'hud.work.state.running', 'hud.work.state.waiting_approval',
-  'hud.work.state.waiting_info', 'hud.work.state.paused', 'hud.work.state.stopping', 'hud.work.state.stopped']
-const WORDS = KEYS.map(wordOf)
+// the state words the chat's row can show, from the words files through the keys the table answers with (never written
+// here; the one table of every screen is workState.js). The line of an answer's cards begins them with a small letter
+const wordOfJob = (state) => wordOf(jobLife({ state }).job.card)
+const JOB_STATES = ['running', 'waiting', 'done', 'stopped', 'failed']            // as the card carries them (services/mind/jobs.py _state)
+const WORDS = [...new Set(JOB_STATES.map(wordOfJob))]
 const escape = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const count = (text, word) => (text.match(new RegExp(`(?<![\\w-])${escape(word)}(?![\\w-])`, 'g')) || []).length
+const count = (text, word) => (text.match(new RegExp(`(?<![\\w-])${escape(word)}(?![\\w-])`, 'gi')) || []).length
 const textIn = (node) => (node === null || node === undefined ? '' : typeof node === 'string' ? node
   : Array.isArray(node) ? node.map(textIn).join(' ') : (node.children || []).map(textIn).join(' '))
 
@@ -56,13 +56,10 @@ function random(seed) {
   }
 }
 const pick = (r, list) => list[Math.floor(r() * list.length)]
-// the states of the one schema (the registry's stores.json, work.items `states`): every
-// open one (running weighted, the common case) and every finished one
-const SCHEMA = JSON.parse(readFileSync(new URL('../../../../backend/services/registry/stores.json', import.meta.url), 'utf8'))
-  .items['work.items'].states
-const UNFINISHED = [...SCHEMA.open, 'running', 'running']
-const FINISHED = [...SCHEMA.finished]
-const ANSWER_OF = { done: 'result', stopped: 'stopped', failed: 'failed' }
+test('the states a card carries are those of a job, its waiting one under the list\'s name', () => {
+  assert.deepEqual(JOB_STATES.map(s => (s === 'waiting' ? 'waiting_approval' : s)).sort(), [...GROUPS.open, ...GROUPS.finished].sort())
+  assert.equal(WORDS.length, JOB_STATES.length, 'each has its own word')
+})
 
 /** The world one scenario writes: its frames so far (the stream's), and the records' own words. */
 function world(r) {
@@ -72,46 +69,28 @@ function world(r) {
   const texts = []
   const next = () => (seq += 1)
   const own = (t) => { texts.push(t); return t }
+  // the card as the server says it (backend/services/mind/actions.py card_of): a job's yes was given, its own state beside it
+  const card = (rid, jid, state) => ev(next(), 'action.changed', rid, { action_id: jid, tool: 'start_job', title: 'Work in the background', seen: 's', outside: [],
+    always: false, state: 'done', result: null, undo: false, undone: false, by_itself: false,
+    fields: [{ key: 'title', label: 'Title', value: `Item ${jid} task`, choices: null }], job: { state, revision: 1 } })
   function request() {
     n += 1
     const rid = `q${n}`
-    const wid = `w${n}`
+    const jid = `j${n}`
     const out = [received(next(), rid, own(`Question ${n} about the harbour`))]
-    if (r() < 0.4) {                                     // an answer being written: the one thing with a Stop
+    if (r() < 0.4) {                                     // an answer being written: the one thing with a Stop of its own
       out.push(words(rid, 0, own(`Words ${n} about the harbour so far`)))
-      return { rid, wid: null, frames: out }
+      return { rid, jid: null, frames: out }
     }
-    if (r() < 0.2) {
-      out.push(ev(next(), 'request.outcome', rid, { outcome: 'answer', routing: routing() }))
-      out.push(ev(next(), 'answer.committed', rid, { kind: 'answer', text: own(`Plain reply ${n}.`), text_chars: 14, notes: [],
-        links: [], outputs: [], option: '', cost_usd: null }))
-      out.push(ev(next(), 'request.state', rid, { state: 'answered' }))
-      return { rid, wid: null, frames: out }
-    }
-    out.push(ev(next(), 'request.outcome', rid, { outcome: 'delegate', routing: routing() }))
-    out.push(ev(next(), 'ack.committed', rid, { text: own(`Kalmex will look at item ${n}.`) }))
-    out.push(ev(next(), 'work.created', rid, { work_item_id: wid, kind: pick(r, ['think', 'quick', 'long']),
-      title: own(`Item ${n} task`), executor: 'inline' }))
-    out.push(ev(next(), 'request.state', rid, { state: 'working' }))
-    const finished = r() < 0.3
-    const state = finished ? pick(r, FINISHED) : pick(r, UNFINISHED)
-    out.push(ev(next(), 'work.state', rid, { work_item_id: wid, state, stopping: r() < 0.3, executor: 'inline' }))
-    if (finished && r() < 0.8) out.push(...ending(rid, wid, state))
-    return { rid, wid, frames: out }
+    const job = r() < 0.8
+    if (job) { own(`Item ${jid} task`); out.push(card(rid, jid, pick(r, [...JOB_STATES, 'running', 'running']))) }
+    out.push(ev(next(), 'request.outcome', rid, { outcome: 'answer', routing: routing() }))
+    out.push(ev(next(), 'answer.committed', rid, { kind: 'answer', text: own(`Plain reply ${n}.`), text_chars: 14, notes: [],
+      links: [], outputs: [], option: '', cost_usd: null }))
+    out.push(ev(next(), 'request.state', rid, { state: 'answered' }))
+    return { rid, jid: job ? jid : null, frames: out }
   }
-  function ending(rid, wid, state) {
-    const kind = ANSWER_OF[state]
-    const text = own(`The ${kind} words of ${rid}.`)
-    return [ev(next(), 'answer.committed', rid, { kind, text, text_chars: text.length, notes: [], links: [], outputs: [],
-      option: '', cost_usd: 0.001, cost_basis: 'measured', written_by: 'work', work_item_id: wid, reply_to_seq: 1 }),
-    ev(next(), 'work.state', rid, { work_item_id: wid, state, stopping: state === 'stopped', executor: 'inline' }),
-    ev(next(), 'request.state', rid, { state: state === 'failed' ? 'failed' : state === 'stopped' ? 'stopped' : 'done' })]
-  }
-  return {
-    frames, texts, request, next,
-    stopping: (rid, wid) => [ev(next(), 'work.state', rid, { work_item_id: wid, state: 'running', stopping: true, executor: 'inline' })],
-    ending,
-  }
+  return { frames, texts, request, next, card }
 }
 
 // ------------------------------------------------------------------ the check: every row, its own record
@@ -127,13 +106,13 @@ function check(s, w, where) {
   for (const row of byTestId(s.ui, 'chat2-request')) {
     if (row.props['data-outbox'] === 'true') continue
     const rid = row.props['data-request-id']
-    const life = stateOf(state, rid)
     const want = Object.fromEntries(WORDS.map(x => [x, 0]))
-    if (life.stopped) want[wordOf(life.stopped)] += 1          // open work of an earlier version says no state: nothing runs it
+    // a running job, or one that waits, is the line of its steps, said once to who does not see it; an ended one is its card's line
+    for (const { job } of state.requests[rid].actions || []) want[wordOfJob(job.state)] += 1
     const seen = strip(textIn(row))
     const got = Object.fromEntries(WORDS.map(x => [x, count(seen, x)]))
     assert.deepEqual(got, want, `${where}: row ${rid} shows state words that are not its own record's ` +
-      `(record: work ${JSON.stringify(state.work[state.requests[rid]?.workItemId] || null)}, request state ` +
+      `(record: jobs ${JSON.stringify((state.requests[rid].actions || []).map(a => a.job))}, request state ` +
       `${state.requests[rid]?.state}, answer ${state.requests[rid]?.answer?.kind || 'none'})`)
     for (const x of WORDS) total[x] += want[x]
     REACHED.rowsChecked += 1
@@ -212,8 +191,7 @@ async function scenario(seed) {
     const where = `seed ${seed}, steps ${steps.join(' > ')} (stop route ${route}, width ${env.width}, ` +
       `${env.navigator.onLine ? 'online' : 'offline'}, ${env.hidden ? 'hidden' : 'shown'})`
     const state = fold(w.frames)
-    const running = items.filter(q => q.wid && state.work[q.wid] && !state.requests[q.rid]?.answer &&
-      ['queued', 'planning', 'running', 'waiting_approval', 'waiting_info'].includes(state.work[q.wid].state))
+    const jobs = items.filter(q => q.jid)
     if (event === 'stop') {
       const buttons = byTestId(s.ui, 'chat2-stop').filter(b => !b.props.disabled)
       if (buttons.length) {
@@ -224,10 +202,10 @@ async function scenario(seed) {
     } else if (event === 'tick') {
       await s.pass(pick(r, [500, 5000, 14000, 16000, 31000, 61000]))
       REACHED.ticks += 1
-    } else if (event === 'record' && running.length) {
-      const q = pick(r, running)
-      const kind = pick(r, ['stopping', 'stopped', 'done'])
-      await push(kind === 'stopping' ? w.stopping(q.rid, q.wid) : w.ending(q.rid, q.wid, kind))
+    } else if (event === 'record' && jobs.length) {
+      const q = pick(r, jobs)
+      const now = state.requests[q.rid].actions[0].job.state
+      await push([w.card(q.rid, q.jid, pick(r, JOB_STATES.filter(x => x !== now)))])
     } else if (event === 'second') {
       await add()
     } else if (event === 'reload') {
@@ -281,43 +259,43 @@ test('every row shows the state words of its own record, and only those, through
     assert.ok(REACHED.offline >= 10 && REACHED.checkedOffline >= 10 && REACHED.viewport >= 10 && REACHED.phone >= 10 &&
       REACHED.visibility >= 10 && REACHED.checkedHidden >= 10 && REACHED.drops >= 10 && REACHED.reconnecting >= 5 &&
       REACHED.pointer >= 10, JSON.stringify(REACHED))
-    assert.ok((REACHED.words[wordOf('hud.work.state.stopped')] || 0) >= 5, JSON.stringify(REACHED))
+    for (const state of JOB_STATES) assert.ok((REACHED.words[wordOfJob(state)] || 0) >= 5, `${state}: ${JSON.stringify(REACHED)}`)
   })
 
 // ------------------------------------------------------------------ the read-only stream state
 
 test('the stream state and its rows are read-only: every write outside the reducer throws, whatever its spelling', () => {
   let w
-  let q = { wid: null }
-  for (let seed = 1; !q.wid; seed += 1) { w = world(random(seed)); q = w.request() }
+  let q = { jid: null }
+  for (let seed = 1; !q.jid; seed += 1) { w = world(random(seed)); q = w.request() }
   let state = initialState()
   for (const f of q.frames) state = reduce(state, f).state
-  state = applyEvent(state, ev(w.next(), 'work.state', 'q1', { work_item_id: 'w1', state: 'running', executor: 'inline' }))
+  state = applyEvent(state, w.card('q1', 'j1', 'running'))
   state = withCharge(state, 'q1', { recorded: false })
   const rows = columnRows(state)
-  const work = state.work.w1
-  const items = state.work
+  const { job } = state.requests.q1.actions[0]
+  const actions = state.requests.q1.actions
   const writes = {
-    'a field': () => { work.stopping = true },
-    'a bracket field': () => { work['stopping'] = true },
-    'Reflect.set': () => { if (!Reflect.set(work, 'stopping', true)) throw new TypeError('refused') },
-    'Object.assign': () => Object.assign(work, { stopping: true }),
-    'delete': () => { delete work.state },
-    'an alias of the work items': () => { items.w1 = { ...items.w1, stopping: true } },
-    'Object.defineProperty': () => Object.defineProperty(state.requests.q1, 'state', { value: 'stopped' }),
+    'a field': () => { job.state = 'stopped' },
+    'a bracket field': () => { job['state'] = 'stopped' },
+    'Reflect.set': () => { if (!Reflect.set(job, 'state', 'stopped')) throw new TypeError('refused') },
+    'Object.assign': () => Object.assign(job, { state: 'stopped' }),
+    'delete': () => { delete job.state },
+    'an alias of the actions': () => { actions[0] = { ...actions[0], job: { state: 'stopped' } } },
+    'Object.defineProperty': () => Object.defineProperty(state.requests.q1, 'state', { value: 'failed' }),
     'an array of the state': () => { state.order.push('q9') },
-    'a row\'s state words': () => { rows[0].stateWord = { stopped: 'hud.work.state.stopped' } },
-    'inside a row\'s state words': () => { rows[0].stateWord.stopping = 'hud.work.state.stopping' },
-    'the request a row holds': () => { rows[0].request.state = 'stopped' },
+    'a field of a row': () => { rows[0].answerHere = false },
+    'inside the request a row holds': () => { rows[0].request.actions[0].job.state = 'stopped' },
+    'the request a row holds': () => { rows[0].request.state = 'failed' },
   }
   for (const [name, write] of Object.entries(writes)) assert.throws(write, TypeError, `a write by ${name} went through`)
-  assert.equal(state.work.w1.stopping, false)
-  assert.equal(rows[0].stateWord.stopping, null)
+  assert.equal(state.requests.q1.actions[0].job.state, 'running')
+  assert.throws(() => { jobLife(job).word = 'hud.work.state.stopped' }, TypeError)
+  assert.throws(() => { jobLife(job).job.card = 'hud.work.state.stopped' }, TypeError)
   // the reducer still makes a new state from the read-only one
-  const next = applyEvent(state, ev(w.next(), 'work.state', 'q1', { work_item_id: 'w1', state: 'running', stopping: true,
-    executor: 'inline' }))
-  assert.equal(next.work.w1.stopping, true)
-  assert.equal(state.work.w1.stopping, false)
+  const next = applyEvent(state, w.card('q1', 'j1', 'stopped'))
+  assert.equal(next.requests.q1.actions[0].job.state, 'stopped')
+  assert.equal(state.requests.q1.actions[0].job.state, 'running')
 })
 
 // ------------------------------------------------------------------ no browser input hides from the generator
@@ -345,6 +323,9 @@ const INPUTS = [
   ['ai state read again', 'reload', /^event:(?:storage|kalmex-ai-changed|focus)$/],
   // the person is taken to the key page (an assign of the location): the page is left, and the chat is read again on return
   ['navigation', 'reload', /^window\.location$/],
+  // the page's own files that are loaded later (lib/pageFile.js): where they come from and where a style file stands. They change no
+  // record and no state word of a work
+  ['files of the page', 'reload', /^(?:location\.origin|document\.head)$/],
   // which window stands over the chat (shell/places): the address and the browser's own history, read when the screen opens
   // and when the person goes back. It says what lies on top and changes no record and no state word of a work.
   ['places', 'reload', /^(?:location\.(?:state|key|pathname|search|hash)|globalThis\.history)$/],

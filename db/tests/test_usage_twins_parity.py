@@ -9,7 +9,7 @@ the sums and calls of its features, the private part, the open charges.
     figures    every function, called by REST with a person's token, for every period (the six named ones, valid custom
                ranges, invalid ones), three zones (one across a day boundary, one with daylight saving), every stored zone
                shape and every role (owner, admin, member, outsider; the account total with and without the workspace header)
-    routes     /usage/period, /usage/ledger and /usage/all, and the registry's costs.charges answers, give those figures
+    routes     /usage/period, /usage/ledger and /usage/all, and what the chat's cost tool reads, give those figures
 """
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def _charges(c, ws, zone, member_id) -> list[dict]:
     return made + [
         _put(c, ws, now - timedelta(minutes=5), '0.13'),
         _put(c, ws, now - timedelta(days=1), '0.17', feature='think'),
-        _put(c, ws, now.replace(day=1) - timedelta(days=2), '0.19'),
+        _put(c, ws, now.replace(day=1) - timedelta(days=9), '0.19'),         # last month, and never three days ago
         _put(c, ws, now - timedelta(minutes=3), None, feature='open-feature', status='reserved'),
         _put(c, ws, now - timedelta(minutes=4), '2.00', build=f'person:{member_id}')]
 
@@ -386,49 +386,25 @@ def test_the_usage_routes_give_the_same_figures(world):
     assert {200, 403, 422} <= statuses, statuses
 
 
-def test_the_registry_costs_answers_give_the_same_figures(world):
-    from services.registry import look
+def test_the_chats_cost_answer_gives_the_same_figures(world):
+    from postgrest.exceptions import APIError
+    from services.registry import reads
     from services.supabase_client import RequestAccess
-
-    def ask(client, ws, **slip):
-        return json.loads(look.run({'item': 'costs.charges', **slip}, look.Context(client=client, workspace_id=ws)).content,
-                          parse_float=Decimal)
     for role in ('owner', 'admin', 'member', 'outsider'):
         for ws in (world['zones'][ZONES[0]], world['shapes']['UTC+3']):
             client = RequestAccess(world['persons'][role].token, ws, '/test').client()
-            zone = ZoneInfo(world['lives_in'][ws])
             if role == 'outsider':
-                for slip in ({'op': 'total'}, {'op': 'group', 'by': 'feature'}, {'op': 'group', 'by': 'day'}, {'op': 'list'}):
-                    assert ask(client, ws, **slip, period='this_year')['recorded'] is False, slip
+                with pytest.raises(APIError) as refused:
+                    reads.costs_charges(client, ws, 'total', period='this_year')
+                assert refused.value.code == '42501'
                 continue
-            scope = 'readable' if role == 'member' else 'business'
             for period in ('today', 'this_month', 'this_year'):
                 rows = _in(world, ws, period, None, None)
-                got = ask(client, ws, op='total', period=period)
+                got = reads.costs_charges(client, ws, 'total', period=period)
                 settled = [x for x in rows if x['cost'] is not None]
                 if not settled:
                     assert got['recorded'] is False, (role, period, got)
                     continue
-                assert (got['recorded'], got['scope'], got['timezone'], got['value_usd'], got['count'], got.get('open', 0)) == \
-                    (True, scope, str(zone), _spent(rows), len(settled), len(rows) - len(settled)), (role, period, got)
-            month, year = (_in(world, ws, p, None, None) for p in ('this_month', 'this_year'))
-            if any(x['cost'] is None for x in month):        # charges that are all open: no figure, and how many they are
-                got = ask(client, ws, op='total', period='this_month', filter={'feature': 'open-feature'})
-                assert (got['recorded'], got['why'], got['open']) == (False, 'open', 1), got
-            assert ask(client, ws, op='total', period='this_year', filter={'model': 'nothing'})['recorded'] is False
-            # by feature the business's figures; by day, month and model, and the list, the charges this person can read
-            got = ask(client, ws, op='group', by='feature', period='this_year', top=10)
-            assert got['scope'] == scope and {g['key']: (g.get('value_usd'), g['count'], g.get('open', 0)) for g in got['groups']} == {
-                g['feature']: (g['cost_usd'], g['calls'], 0) if g['feature'] != 'open-feature' else (None, 0, g['calls'])
-                for g in _by_feature(year)}, (role, got)
-            mine = [x for x in year if role == 'member' or not x['private']]
-            for by, key in (('day', lambda x: x['at'].astimezone(zone).date().isoformat()),
-                            ('month', lambda x: x['at'].astimezone(zone).date().isoformat()[:7]), ('model', lambda x: '')):
-                want: dict[str, Decimal] = {}
-                for x in mine:
-                    want[key(x)] = want.get(key(x), Decimal(0)) + (x['cost'] or 0)
-                got = ask(client, ws, op='group', by=by, period='this_year', top=10)
-                assert got['scope'] == 'readable' and {g['key']: g.get('value_usd', Decimal(0)) for g in got['groups']} == want, (role, by, got)
-            got = ask(client, ws, op='list', period='this_year')
-            assert got['count'] == sum(x['cost'] is not None for x in mine) and got.get('open', 0) == sum(x['cost'] is None for x in mine)
-            assert sorted(datetime.fromisoformat(x['at']) for x in got['rows']) == sorted(x['at'] for x in mine), (role, got)
+                assert (got['recorded'], got['scope'], got['timezone'], Decimal(str(got['value_usd'])), got['count'], got.get('open', 0)) == \
+                    (True, 'readable' if role == 'member' else 'business', world['lives_in'][ws], _spent(rows), len(settled),
+                     len(rows) - len(settled)), (role, period, got)

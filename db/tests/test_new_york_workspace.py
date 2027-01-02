@@ -4,7 +4,7 @@ Against the real backend, PostgREST and a migration-built database (db/tests/app
 network closed, no model calls:
 
 1. An owner creates a business in New York (the web app sends the browser's zone) and sets US dollars.
-   The business holds data in every table (db/tests/seed.py) and a chat, its quiet hours and its
+   The business holds data in every table (db/tests/seed.py) and a chat and its
    spending cap made through the API. Every GET route of the backend without a path parameter is called as
    the owner (API responses), plus the settings, the model's "now" line and the formatted money and
    reminder texts. Pass: 0 Israel times (Asia/Jerusalem, "Israel", a fixed +02:00/+03:00 offset) and 0
@@ -62,7 +62,7 @@ def ny(app_stack, closed_network):
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         Plan.read(c).seed(c, ws, f'NY-{uuid.uuid4().hex[:8]}')
     r = s.call('PUT', '/workspace/settings', owner.token, ws, json={
-        'timezone': 'America/New_York', 'currency': 'USD', 'report_currency': 'USD', 'language': 'en', 'country': 'US',
+        'timezone': 'America/New_York', 'currency': 'USD', 'language': 'en', 'country': 'US',
         'week_start': 'sunday', 'business': {'about': 'A bakery', 'city': 'New York'}})
     assert r.status_code == 200, r.text
     # rows that keep every column at its DATABASE default (the seed above fills every column, which
@@ -70,10 +70,8 @@ def ny(app_stack, closed_network):
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         c.execute("insert into public.tasks(user_id, title) values (%s, 'Defaults only')", (ws,))
         c.execute("insert into public.kalmex_customers(user_id, name) values (%s, 'Defaults only')", (ws,))
-    # made through the API like the screens make them: a chat, the quiet hours and the spending cap
+    # made through the API like the screens make them: a chat and the spending cap
     assert s.call('POST', '/brain/v2/chats', owner.token, ws).status_code == 201
-    assert s.call('PUT', '/background/settings', owner.token, ws,
-                  json={'quiet_enabled': True, 'quiet_start': '21:00', 'quiet_end': '08:00'}).status_code == 200
     assert s.call('PUT', '/usage/cap', owner.token, ws, json={'monthly_cap_usd': 120.5}).status_code == 200
     from fastapi.testclient import TestClient
     return {'s': s, 'owner': owner, 'ws': ws, 'client': TestClient(s.main.app, raise_server_exceptions=False)}
@@ -102,12 +100,12 @@ def test_1_every_response_shows_new_york_and_dollars(ny):
             continue
         r = client.get(e['path'], headers=s.headers(owner.token, ws))
         if e['path'] == '/workspace/settings' and r.status_code == 200:
-            # the settings screen also lists every preset and currency a business may CHOOSE (the
+            # the settings screen also lists every time zone and currency a business may CHOOSE (the
             # defaults table): a choice list, not this business's time or money; checked apart
             body = r.json()
             sample('API response', f'GET {e["path"]} ({r.status_code}), the settings of the business',
                    json.dumps({k: v for k, v in body.items() if k != 'options'}))
-            SAMPLES.append({'kind': 'choice list', 'name': 'GET /workspace/settings: options (presets, currencies)',
+            SAMPLES.append({'kind': 'choice list', 'name': 'GET /workspace/settings: options (time zones, currencies)',
                             'hits': [], 'chars': len(json.dumps(body.get('options')))})
             continue
         text = r.text
@@ -126,9 +124,9 @@ def test_1_every_response_shows_new_york_and_dollars(ny):
         sample('model prompt', 'the "now" line of every prompt', stamp)
         assert datetime.now(ZoneInfo('America/New_York')).strftime('%A, %d %B %Y').replace(' 0', ' ') in stamp, stamp
         assert 'New York' not in stamp and 'UTC' not in stamp, 'the zone runs the clock and is never named'
-        reminder = lf.fmt_weekday_time(datetime(2026, 11, 2, 14, 0, tzinfo=timezone.utc))
+        reminder = lf.fmt_datetime(datetime(2026, 11, 2, 14, 0, tzinfo=timezone.utc))
         sample('reminder text', 'a reminder at 09:00 New York', reminder)
-        assert reminder.endswith('at 09:00'), reminder
+        assert '09:00' in reminder and '14:00' not in reminder, reminder
         money = lf.fmt_money(1234.5)
         sample('money text', 'an amount of the business', money)
         assert money == '$1,234.50', money
@@ -150,12 +148,3 @@ def test_2_the_daily_slot_is_nine_new_york_across_the_clock_change(ny):
         slot_after = lf.at_local('2026-11-02', '09:00')
     print(f'\n[new york] the daily 09:00 slot: {slot_before.isoformat()} before, {slot_after.isoformat()} after the change')
     assert slot_before.hour == 13 and slot_after.hour == 14
-
-
-def test_9_write_the_samples(ny):
-    import os
-    from pathlib import Path
-    if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
-        out = Path(__file__).resolve().parents[2] / 'docs' / 'evidence' / 'workspace-settings' / 'test1-api-samples.json'
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps({'samples': SAMPLES}, indent=1), encoding='utf-8')

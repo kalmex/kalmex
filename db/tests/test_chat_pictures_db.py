@@ -60,11 +60,11 @@ def test_add_listing_one_bind_and_the_stored_bytes_of_the_persons_own_chat(world
     row = chat_pictures.one(c, w['ws'], w['chat_owner'], got['id'])
     assert row and [r['id'] for r in chat_pictures.listing(c, w['ws'], w['chat_owner'])] == [got['id']]
     assert Image.open(io.BytesIO(chat_pictures.fetch(c, w['ws'], row))).size == (40, 30)
-    assert chat_pictures.pictures_of(c, w['ws'], w['chat_owner'], [request])[request][0]['id'] == got['id']
+    assert chat_pictures.listing(c, w['ws'], w['chat_owner'])[0]['request_ids'] == [request]
     # a retry takes the pictures of the message it repeats
     retry = str(uuid.uuid4())
     chat_pictures.bind(c, w['ws'], w['chat_owner'], retry, [], origin_ref=request)
-    assert chat_pictures.pictures_of(c, w['ws'], w['chat_owner'], [retry])[retry][0]['id'] == got['id']
+    assert chat_pictures.listing(c, w['ws'], w['chat_owner'])[0]['request_ids'] == [request, retry]
     # a sent picture is never taken out
     assert chat_pictures.discard(c, w['ws'], w['chat_owner'], got['id']) is False
 

@@ -41,7 +41,7 @@ def _flat(text: str) -> str:
 def asked_by_person(ctx, quote) -> bool:
     """Something read here may shape a picture and may not start one: with anything from outside in the chat, the words that ask
     for it must stand in a message the person typed."""
-    if not ctx.outside:
+    if not sources.foreign(ctx):
         return True
     said = _flat(quote)
     return bool(said) and any(said in _flat(message) for _, message in ctx.said_here)

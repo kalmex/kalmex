@@ -4,12 +4,11 @@ from collections import OrderedDict
 from ipaddress import ip_address, ip_network
 from math import ceil
 
-from services.geo import client_ip, proxy_trusted
-import os
+from services.geo import client_ip
 import threading
 from time import monotonic
 
-LIMITS = {'public': 60, 'account': 120, 'admin': 30, 'callback': 120, 'workspace': 600}
+LIMITS = {'public': 60, 'account': 120, 'admin': 30, 'workspace': 600}
 _lock = threading.Lock()
 _counts = OrderedDict()
 _edge_counts = OrderedDict()
@@ -19,14 +18,6 @@ _outages = {}
 
 def route_limit(kind):
     return LIMITS[kind]  # Unknown classifications are an error, never unlimited.
-
-
-def require_proxy_configuration():
-    if os.getenv('RAILWAY_ENVIRONMENT_NAME') and not proxy_trusted():
-        message = 'Railway requires KALMEX_TRUST_PROXY=1 after verifying the edge address header'
-        import logging
-        logging.getLogger(__name__).error('%s', message)
-        raise RuntimeError(message)
 
 
 def edge_identity(scope):
@@ -106,10 +97,8 @@ class AddressRate:
 # /48) under a total of 6000 a minute, so a flood of reads never uses up a password try. The password route counts
 # here itself, after its body says which of the two a request is; the auth gate's public bucket leaves the routes
 # in COUNTED_BY_ROUTE alone, so no sign-in request is counted twice.
-# The test site's access password (POST /gate/check) counts in the database instead (kalmex_gate_try): one count
-# for every backend process, kept over a restart.
 SIGN_IN = {'password': AddressRate(per_address=60, total=6000), 'status': AddressRate(per_address=60, total=6000)}
-COUNTED_BY_ROUTE = frozenset({'POST /auth/password', 'POST /gate/check'})
+COUNTED_BY_ROUTE = frozenset({'POST /auth/password'})
 
 
 def sign_in_wait(scope, kind: str) -> int:

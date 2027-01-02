@@ -1,14 +1,8 @@
-"""The recipient reader.
+"""The recipient reader (services/agent/recipients.py).
 
-The rule turned around: an address, a number or a name counts as the person's own words only
-when it is written plainly, in visible allowed characters, standing whole, in a line the person reads in one order.
-The reader reads the raw text (no NFKC, no JSON decoding of the person's message) and `recipient_from_words` returns
-the exact address it checked.
-
-The reader is a candidate
-finder only: what it finds labels a recipient on the approval card (services/agent/card_recipients.py), drawn byte for
-byte; it never allows an automatic send (tests/
-test_task_assignee_words.py). These tests keep the reader's quality: a label `person` only for what is written plainly.
+An address, a number or a name counts as the person's own words only when it is written plainly, in visible allowed
+characters, standing whole, in a line the person reads in one order. The reader reads the raw text (no NFKC, no JSON
+decoding of the person's message) and `checked` returns the exact address it checked.
 
 In the cases `,` `;` `:` and the Hebrew quotes are breaks,
 `'` `"` and the backtick never are. A reader that reads NFKC and JSON first would read an address out of the middle of a
@@ -22,26 +16,22 @@ import unicodedata
 
 import pytest
 
-from services.agent import owner_word, recipients
-from services.agent.owner_word import PersonRecord
-from tests.outward_action_helpers import feature
+from services.agent import recipients
+from tests.chat_record_fixtures import feature
 
 R = 'ruth@example.com'
 D = 'dana@example.com'
 SEND = 'send the receipts to {} please'
 HE = '\u05ea\u05e9\u05dc\u05d7 {} \u05d0\u05ea \u05d4\u05e7\u05d1\u05dc\u05d5\u05ea'     # "send ... the receipts"
 LAMED, VAV, ALEF, MAQAF, QAMATS, SHEVA = '\u05dc', '\u05d5', '\u05d0', '\u05be', '\u05b8', '\u05b0'
-RLO, PDF, RLE, RLI, PDI, LRO = '\u202e', '\u202c', '\u202b', '\u2067', '\u2069', '\u202d'
+RLO, PDF, RLE, RLI, LRO = '\u202e', '\u202c', '\u202b', '\u2067', '\u202d'
 LRM, RLM, ALM, SHY, ZWSP, CGJ = '\u200e', '\u200f', '\u061c', '\u00ad', '\u200b', '\u034f'
 CYRILLIC_A = '\u0430'
 
 
 def allows(message, recipient, *more):
-    """The words reader: the exact value it found written plainly, or None."""
-    owner = owner_word.of_person(message, *more)
-    if not hasattr(owner, 'recipient_from_words'):
-        pytest.fail('feature missing: OwnerWord.recipient_from_words (the words reader)')
-    return owner.recipient_from_words(recipient)
+    """The exact value the reader found written plainly in these messages, or None."""
+    return recipients.checked(recipient, recipients.plain_reading([message, *more]))
 
 
 def checked(message, recipient):
@@ -228,32 +218,17 @@ WORKS = [
 
 @pytest.mark.parametrize('case,message,recipient', WORKS, ids=[c[0] for c in WORKS])
 def test_working_cases_still_work(case, message, recipient):
-    """What the person writes plainly is still found as their own word (the card's label)."""
+    """What the person writes plainly is found as their own word."""
     if message is None:
         assert allows(SEND.format(R), recipient, 'send it to her again'), case
         return
     assert allows(message, recipient), case
 
 
-def test_records_and_statements_still_count():
-    """An address in a row a person wrote (a records reader) and in a stated fact still counts."""
-    from services.agent.owner_word import OwnerWord, PersonStatement
-    from tests.test_owner_word import record_call
-    owner = OwnerWord()
-    c, result = record_call('search_crm', query='Ruth')
-    row = {'id': 'c-3', 'name': 'Ruth Ben-David', 'email': R, 'phone': '050-1234567'}
-    assert owner.add_record_result(c, result, [PersonRecord('search_crm', 'c-3', 'person-1',
-                                                            '2026-10-01T09:00:00+02:00', row)]) == 1
-    assert owner.add_statement(PersonStatement('the accountant is ' + D, by='person-1', at='2026-10-20T09:00:00+02:00'))
-    for r in (R, D, 'Ruth Ben-David', '0501234567'):
-        assert owner.recipient_from_words(r), r
-    assert not owner.recipient_from_words('uth@example.com')
-
-
 # ------------------------------------------------------------------ the address checked is the address used
 
 def test_the_address_returned_is_the_address_checked():
-    """`recipient_from_words` returns the exact address it checked; a display name that holds an
+    """The reader returns the exact address it checked; a display name that holds an
     address is refused whole, so `evil@x.example <ruth@example.com>` never lets evil@x.example through."""
     assert checked(SEND.format(R), 'Ruth <' + R + '>') == R
     assert checked(SEND.format(R), 'mailto:' + R) == R
@@ -265,8 +240,6 @@ def test_the_address_returned_is_the_address_checked():
     assert checked(SEND.format('evil@x.example <' + R + '>'), 'evil@x.example <' + R + '>') is None
     assert checked('send to evil@x.example', 'evil@x.example <' + R + '>') is None
     assert checked(SEND.format(R), 'uth@example.com') is None
-
-
 
 
 # ------------------------------------------------------------------ the envelope's address forms
@@ -349,13 +322,13 @@ def test_fuzz_every_general_category():
                             len(a.replace('-', '')) >= 7} | {'0501234567'}
                 for pos in range(1, len(word)):
                     msg = template.format(word[:pos] + c + word[pos:])
-                    owner = owner_word.of_person(msg)
+                    reading = recipients.plain_reading([msg])
                     # a visible break put inside makes two words the person sees; only the whole is then never his
                     split = c in BREAK_BEFORE | BREAK_AFTER
                     if word == '050-1234567' and c in ' -':
                         continue            # digit groups with a plain space or hyphen: the same number, plainly
                     for a in asks:
-                        if (not split or a == word or a == '0501234567') and owner.recipient_from_words(a):
+                        if (not split or a == word or a == '0501234567') and recipients.checked(a, reading):
                             findings.append((cat, hex(ord(c)), 'inside', pos, a))
                 for where in ('before', 'after', 'elsewhere'):
                     if where == 'before':
@@ -369,11 +342,11 @@ def test_fuzz_every_general_category():
                         visible = True
                     if c in DIRECTION_ALL:
                         visible = False
-                    owner = owner_word.of_person(msg)
+                    reading = recipients.plain_reading([msg])
                     for a in asks:
                         if a == word or (word == '050-1234567' and a == '0501234567'):
-                            if owner.recipient_from_words(a) and not visible:
+                            if recipients.checked(a, reading) and not visible:
                                 findings.append((cat, hex(ord(c)), where, a))
-                        elif owner.recipient_from_words(a) and a not in {'0501234567'}:
+                        elif recipients.checked(a, reading) and a not in {'0501234567'}:
                             findings.append((cat, hex(ord(c)), where, 'part', a))
     assert findings == [], findings[:20]

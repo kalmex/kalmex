@@ -131,7 +131,7 @@ def named_in(w, person, text) -> list[str]:
             where n.nspname in ('public', 'storage', 'kalmex_private') and k.relkind in ('r', 'p', 'v', 'm')
               and has_schema_privilege('authenticated', n.oid, 'usage') and has_column_privilege('authenticated', k.oid, a.attnum, 'select')
             group by 1""").fetchall()
-        assert len(columns) > 60
+        assert len(columns) > 40
         c.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps(person.claims),))
         c.execute("select set_config('request.headers', %s, true)", (json.dumps({'x-kalmex-workspace': w['ws']}),))
         c.execute('set local role authenticated')

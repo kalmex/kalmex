@@ -1,5 +1,5 @@
 {
-  "about": "Provider answers for the AI adapter tests: one file per request kind (services/ai/conformance.py). Response bodies only; no headers, keys, owner or customer data.",
+  "about": "Provider answers for the AI adapter tests: one file per request kind (tests/ai_conformance.py). Response bodies only; no headers, keys, owner or customer data.",
   "anthropic": {"source": "recorded live through the adapter on 2026-10-22, model claude-haiku-5-5, API version 2026-10-21 (tools/measure/ai_provider_check.py --record-fixtures)"},
   "openai": {"source": "mocked from the documented Responses API shapes (developers.openai.com, read 2026-10-22); replace with live recordings once an OpenAI key exists"},
   "google": {"source": "mocked from the documented generateContent shapes (ai.google.dev, read 2026-10-22); replace with live recordings once a Gemini key exists"}

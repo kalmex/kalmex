@@ -10,14 +10,13 @@ import uuid
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from types import SimpleNamespace
 
 import httpx
 import psycopg
 import pytest
 
-from db.tests import chat_fakes
-from db.tests.chat_stream_fakes import business_with_a_key, flag_on
+from db.tests import chat_fakes, chat_state
+from db.tests.chat_stream_fakes import business_with_a_key
 
 
 class Mail:
@@ -39,7 +38,7 @@ class Mail:
             raise failure
         return {'status': 'sent', 'sent': True, 'mailbox': content['from'], 'id': 'box:abc'}
 
-    async def ended(self, ctx, tool, content, action_id):
+    async def ended(self, ctx, tool, content, action_id, since=None):
         return self.before.get(action_id), action_id not in self.runs
 
 
@@ -78,7 +77,6 @@ def make_world(app_stack, request):
     from services.ai import client
     from services.mind import mail as door
     owner, ws = business_with_a_key(app_stack, 'One loop')
-    flag_on(app_stack, 'chat_approvals', ws)
     mail, script = Mail(), Script()
     sent, door.execute = door.execute, mail.execute
     ended, door.ended = getattr(door, 'ended', None), mail.ended
@@ -120,7 +118,7 @@ def chat(w):
 
 
 def state(w, cid, headers=None):
-    return w['api'].get(f'/brain/v2/chats/{cid}/state', headers=headers or w['h']).json()
+    return chat_state.of(headers or w['h'], cid)
 
 
 def say(w, cid, message, *lines, rid=None, wait=True, **body):
@@ -205,8 +203,7 @@ def test_a_change_between_the_look_at_the_card_and_the_approval_carries_nothing_
 
 
 def test_a_developers_acting_tool_is_never_run_again_after_a_server_stop(world, monkeypatch):
-    from types import SimpleNamespace
-
+    from services.agent import custom_tools
     from services.mind import actions
     w, cid, ran = world, chat(world), []
 
@@ -214,7 +211,9 @@ def test_a_developers_acting_tool_is_never_run_again_after_a_server_stop(world, 
         ran.append(content)
         return {}
     monkeypatch.setattr(actions, '_connector', refund)
-    monkeypatch.setitem(actions.BY_NAME, 'custom_refund', SimpleNamespace(outward=True))
+    monkeypatch.setattr(custom_tools, 'TOOLS', (custom_tools.Tool(
+        name='refund', label='refund an order', description='Refund an order', input_schema={'type': 'object', 'properties': {}},
+        does=custom_tools.ACTS, run=refund),))
     rid = say(w, cid, 'Refund it')
     aid = stuck(w, cid, rid, 'custom_refund', {'id': 'R-7', 'amount': 90}, 200, 'Refund an order')
     with as_person(w) as client:
@@ -326,12 +325,12 @@ def test_what_a_jobs_card_took_from_a_mail_is_from_outside_in_its_chat_too(world
         assert sql(w, "select count(*) from public.kalmex_stated_facts where value like 'approve them%%'") == [(0,)]
 
 
-def test_a_card_of_the_loop_has_one_door_and_it_asks_for_the_mark(world):
+def test_a_yes_that_does_not_name_the_card_it_saw_does_nothing(world):
     w, cid = world, chat(world)
     rid = say(w, cid, 'Add a task')
     aid = ask(w, cid, rid, 'create_task', {'title': 'One door'})['action_id']
-    r = w['api'].post(f'/brain/v2/approvals/{aid}/decide', headers=w['h'], json={'approve': True})
-    assert r.status_code == 404, r.text
+    r = w['api'].post(f'/brain/v2/actions/{aid}/decide', headers=w['h'], json={'decision': 'approve'})
+    assert (r.status_code, r.json()['code']) == (409, 'card_changed'), r.text
     assert state(w, cid)['actions'][aid]['state'] == 'waiting' and sql(w, "select count(*) from public.tasks where title = 'One door'") == [(0,)]
 
 
@@ -452,17 +451,16 @@ def test_a_changed_task_is_taken_back_once_and_never_over_a_later_change(world):
 
 
 def test_a_calendar_block_is_taken_out_again_by_its_author_only_when_it_is_as_it_was(world, monkeypatch):
-    from services.agent import connectors
     from services.connectors import calendar
     made, answers, asked = {'event_id': 'box:abc', 'summary': 'Cutting', 'start': 'a', 'end': 'b'}, [False, True], []
 
-    async def act(self, tool, content, key, ctx):
-        return SimpleNamespace(outcome='done', answer=made)
+    async def add(ctx, content, key):
+        return made
 
     async def remove(ctx, receipt):
         asked.append(receipt)
         return answers.pop(0)
-    monkeypatch.setattr(type(connectors.for_workspace(world['ws'])), 'act', act)
+    monkeypatch.setattr(calendar, 'add_event', add)
     monkeypatch.setattr(calendar, 'remove_event', remove)
     w, cid = world, chat(world)
     rid = say(w, cid, 'Block it')
@@ -900,7 +898,7 @@ def test_a_members_ai_is_given_nothing_of_another_person(world):
 
 def test_the_mails_an_answer_showed_are_known_to_the_next_message_of_the_real_chat(world, monkeypatch):
     """The filter of an answer's notes left the shown mails out, so "what is the last one" went to the model, and a small one named the oldest.
-    Every test before had put the list there by hand (27 Dec 2026)."""
+    Every test before had put the list there by hand."""
     from services.connectors import gmail
     w = world
     box = 'info@example.com'

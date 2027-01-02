@@ -18,13 +18,11 @@ network outside this machine.
              4 frames a second
     case 9   cap: the ninth line of one person on one process gets 429 (another process still takes one)
 
-Cases 4 and 6 (silence, the wrong business, another person's cursor) are in test_live_channel_rights.py. Evidence is
-written when KALMEX_WRITE_EVIDENCE=1.
+Cases 4 and 6 (silence, the wrong business, another person's cursor) are in test_live_channel_rights.py.
 """
 from __future__ import annotations
 
 import json
-import os
 import random
 import time
 import uuid
@@ -34,11 +32,10 @@ import httpx
 import pytest
 
 from db.tests import chat_fakes
-from db.tests.live_lines import (Line, db, event, lines, mark, newest_note, p95, second_backend, settings_note)
+from db.tests.live_lines import (Line, db, event, lines, newest_note, p95, second_backend, settings_note)
 from db.tests.test_request_record import begin, team  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
-REPORT: dict = {}
 
 
 @pytest.fixture(scope='module')
@@ -51,6 +48,15 @@ def two(team, request):
     other = second_backend(s, {'KALMEX_WS_ACCESS_EVENTS_SECONDS': '0.5'})
     request.addfinalizer(other.stop)
     return {**team, 'here': here.url, 'other': other.url, 'other_proc': other}
+
+
+def role(s, ws, person, value):
+    """The person's role in the business from now on; None: no member any more."""
+    with db(s) as c:
+        if value is None:
+            c.execute('delete from public.workspace_members where workspace_id = %s and user_id = %s', (ws, person.user_id))
+        else:
+            c.execute('update public.workspace_members set role = %s where workspace_id = %s and user_id = %s', (value, ws, person.user_id))
 
 
 def v2_chat(s, person, ws) -> str:
@@ -95,7 +101,6 @@ def test_case1_a_worker_note_reaches_a_line_on_each_process_within_1_5_s(two):
             lat_done.append(got - done)
         out[name] = {'notes': len(writes), 'frames': len(frames), 'p95_from_write_start_s': round(p95(lat_start), 3),
                      'p95_from_write_return_s': round(p95(lat_done), 3), 'max_from_write_start_s': round(max(lat_start), 3)}
-    REPORT['case1'] = out
     print(f'\n[live L2 case 1] {json.dumps(out)}')
     for name, got in out.items():
         assert got['frames'] == 50, (name, got)            # one frame per note: nothing lost, nothing doubled
@@ -117,6 +122,7 @@ def test_case2_every_frame_of_a_real_line_is_in_the_contract(two, monkeypatch):
             line.ready()
             begin(c, a, ws, cid, 'A question for the frames')
             event(c, a, ws, cid)
+            event(c, a, ws, cid)
             assert line.wait_for(lambda x: len(x.notes()) >= 3, 10), line.frames
             seen += [f for _, f in line.frames]
     with lines(Line(t['here'], a, ws, after=10 ** 9)) as (line,):            # reset
@@ -131,17 +137,16 @@ def test_case2_every_frame_of_a_real_line_is_in_the_contract(two, monkeypatch):
     monkeypatch.undo()
     with lines(Line(t['here'], member, ws)) as (line,):                     # closed (a role change)
         line.ready()
-        assert s.rpc('kalmex_set_member_role', a, ws, p_workspace=ws, p_user=member.user_id, p_role='admin').is_success
+        role(s, ws, member, 'admin')
         assert line.wait_for(lambda x: 'closed' in x.types(), 5), line.frames
         seen += [f for _, f in line.frames]
-    assert s.rpc('kalmex_set_member_role', a, ws, p_workspace=ws, p_user=member.user_id, p_role='member').is_success
+    role(s, ws, member, 'member')
     types = [f['type'] for f in seen]
     assert set(types) == {'ready', 'note', 'reset', 'again', 'closed', 'keepalive'}, sorted(set(types))
     frames = [f for f in seen if f['type'] != 'keepalive']
     bad = {json.dumps(f): lf.problems(f) for f in frames if lf.problems(f)}
     assert not bad, bad
     assert all(tuple(f) == ('type', 'seq', 'kind', 'ref', 'chat') for f in frames if f['type'] == 'note')
-    REPORT['case2'] = {'frame_types': sorted(set(types)), 'frames_checked': len(frames)}
 
 
 # ------------------------------------------------------------------ case 3: catch-up
@@ -191,8 +196,6 @@ def test_case3_catch_up_replays_folded_and_resets_an_old_or_impossible_cursor(tw
         r = httpx.get(f"{t['here']}/brain/v2/live", params={'after': bad}, timeout=20,
                       headers={'Authorization': f'Bearer {x.token}', 'X-Kalmex-Workspace': ws})
         assert r.status_code == 422, (bad, r.status_code, r.text)
-    REPORT['case3'] = {'replayed': len(notes), 'folded_from': 6, 'old_cursor': 'reset', 'above_newest': 'reset',
-                       'negative': 422}
 
 
 # ------------------------------------------------------------------ case 5: the line ends with access
@@ -226,12 +229,12 @@ def test_case5_removal_role_change_and_signing_out_end_the_lines_on_both_process
             time.sleep(1.5)
             began = time.monotonic()
             if what == 'removed':
-                r = s.rpc('kalmex_remove_member', a, ws, p_workspace=ws, p_user=b.user_id)
+                role(s, ws, b, None)
             elif what == 'role changed':
-                r = s.rpc('kalmex_set_member_role', a, ws, p_workspace=ws, p_user=b.user_id, p_role='admin')
+                role(s, ws, b, 'admin')
             else:
                 r = s.auth('logout', token=b.token, params={'scope': 'global'})
-            assert r.status_code in (200, 204), r.text
+                assert r.status_code in (200, 204), r.text
             took[what] = [_ended_within(line, began) for line in pair]
             codes = [line.first('closed')['code'] for line in pair]
             assert codes == ([4401, 4401] if what.startswith('signed') else [4403, 4403]), (what, codes)
@@ -246,8 +249,8 @@ def test_case5_removal_role_change_and_signing_out_end_the_lines_on_both_process
     after = h.log_in(s, b.email)
     with lines(Line(t['here'], after, ws)) as (line,):
         assert line.ready()['type'] == 'ready'                   # a new sign-in opens a new line
-    REPORT['case5'] = {k: {'this process_s': v[0], 'second process_s': v[1]} for k, v in took.items()}
-    print(f'\n[live L2 case 5] {json.dumps(REPORT["case5"])}')
+    case5 = {k: {'this process_s': v[0], 'second process_s': v[1]} for k, v in took.items()}
+    print(f'\n[live L2 case 5] {json.dumps(case5)}')
 
 
 # ------------------------------------------------------------------ case 7: the watcher failing
@@ -277,7 +280,6 @@ def test_case7_with_the_watcher_failing_a_line_catches_up_at_its_window_and_heal
         assert health['watchers']['live_marks']['state'] == 'failing', health.get('watchers')
     with lines(Line(t['here'], a, ws, after=again['seq'])) as (line,):
         assert line.wait_for(lambda x: any(f['seq'] >= wrote for f in x.notes()), 5), line.frames
-    REPORT['case7'] = {'health': health['watchers']['live_marks'], 'caught_up_on_reconnect': True}
     monkeypatch.undo()
     deadline = time.monotonic() + 5
     while watch.status()['state'] == 'failing' and time.monotonic() < deadline:
@@ -327,16 +329,21 @@ def test_case8_300_idle_lines_cost_one_read_a_second_and_a_burst_folds(two):
             line.close()
     time.sleep(2)
     rss_after = proc.memory_info().rss
-    # a burst: 1,000 notes of one item in 10 s reach the owner's line as at most 4 frames a second
+    # a burst: 1,000 notes of one card and one background job in 10 s reach the owner's line as at most 4 frames a second
     cid = v2_chat(s, a, ws)
-    approval, work = str(uuid.uuid4()), str(uuid.uuid4())
+    approval, job = str(uuid.uuid4()), str(uuid.uuid4())
+    with db(s) as c:
+        rid, _ = begin(c, a, ws, cid, 'Compare two ovens')
+        c.execute('insert into public.kalmex_mind_jobs (id, user_id, conversation_id, author_id, request_id, title, goal) '
+                  "values (%s, %s, %s, %s, %s, 'Two ovens', 'Compare two ovens')", (job, ws, cid, a.user_id, rid))
     with lines(Line(t['other'], a, ws)) as (line,):
         line.ready()
         time.sleep(1.2)
         with db(s) as c:
             began = time.monotonic()
             for i in range(500):                                  # two notes for the owner each: 1,000
-                event(c, a, ws, cid, approval, work)
+                event(c, a, ws, cid, approval)
+                c.execute('update public.kalmex_mind_jobs set waiting = %s where id = %s', ('[]' if i % 2 else '["a card"]', job))
                 time.sleep(max(0.0, began + (i + 1) * 0.02 - time.monotonic()))
             wrote = time.monotonic() - began
             last = newest_note(c, ws, a)
@@ -345,14 +352,14 @@ def test_case8_300_idle_lines_cost_one_read_a_second_and_a_burst_folds(two):
     per_second: dict[int, int] = {}
     for at, _ in notes:
         per_second[int(at - notes[0][0])] = per_second.get(int(at - notes[0][0]), 0) + 1
-    REPORT['case8'] = {'idle_lines': 300, 'watcher_reads': reads, 'seconds': round(seconds, 2),
+    case8 = {'idle_lines': 300, 'watcher_reads': reads, 'seconds': round(seconds, 2),
                        'rss_mb_before_lines': round(rss_before / 2 ** 20, 1), 'rss_mb_300_lines': round(rss_open / 2 ** 20, 1),
                        'rss_mb_20_lines': round(rss_warm / 2 ** 20, 1), 'rss_mb_after_closed': round(rss_after / 2 ** 20, 1),
                        'rss_kb_per_idle_line_after_the_first_20': round((rss_open - rss_warm) / 280 / 1024, 1),
                        'burst_notes': 1000, 'burst_seconds': round(wrote, 2), 'burst_frames': len(notes),
                        'most_frames_in_one_second': max(per_second.values())}
-    print(f'\n[live L2 case 8] {json.dumps(REPORT["case8"])}')
-    assert {(f['kind'], f['ref']) for _, f in notes} == {('actions.waiting', approval), ('work.items', work)}
+    print(f'\n[live L2 case 8] {json.dumps(case8)}')
+    assert {(f['kind'], f['ref']) for _, f in notes} == {('actions.waiting', approval), ('work.items', job)}
     assert max(per_second.values()) <= 4, per_second
 
 
@@ -376,10 +383,3 @@ def test_case9_the_ninth_line_of_one_person_on_one_process_gets_429(two):
     time.sleep(0.5)
     with lines(Line(t['here'], a, ws)) as (again,):
         assert again.ready()['type'] == 'ready'                  # closed lines free their places
-    REPORT['case9'] = {'ninth_line': 429, 'on_another_process': 200}
-
-
-def test_zz_report():
-    if os.getenv('KALMEX_WRITE_EVIDENCE') == '1' and REPORT:
-        out = ROOT / 'docs' / 'evidence' / 'live' / 'channel.json'
-        out.write_text(json.dumps(REPORT, indent=2) + '\n', encoding='utf-8', newline='\n')

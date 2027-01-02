@@ -4,14 +4,13 @@
     python worker.py --no-dispatch --no-platform --plugin some.module   (tests)
 
 One loop claims jobs from the one queue (public.kalmex_jobs) fairly across businesses
-(claim_kalmex_job_fair: the business with the fewest running jobs first, at most PER_WORKSPACE at once,
-CONCURRENCY in all), and runs each one:
+(claim_kalmex_job_fair: the business with the fewest running jobs first, at most
+KALMEX_WORKER_PER_WORKSPACE at once, KALMEX_WORKER_CONCURRENCY in all), and runs each one:
 
   - in its business's own context (services.tenancy.workspace_context), with a database client bound to
     that business (services.supabase_client.bound_job): the job reads and changes nothing of another;
   - with its lease renewed every LEASE/3 seconds; a job whose worker is killed is taken back by any
-    worker once the lease is LEASE*STALE_FACTOR seconds old (requeue_stale_kalmex_jobs) and runs again;
-    outside actions it already took are found, never repeated (services/background/actions.py);
+    worker once its lease is long over (requeue_stale_kalmex_jobs) and runs again;
   - a failure is retried after a growing pause until the job's own max_attempts, then the job is
     'failed' with the reason; a worker told to stop (SIGTERM, SIGINT, a deploy) gives its running jobs
     back without counting the attempt.
@@ -31,6 +30,7 @@ import uuid
 from typing import Awaitable, Callable
 
 from services import durable_jobs
+from services.usage.tags import usage_tag
 from services.work_wakeup import jobs
 from services.background.backoff import Backoff
 
@@ -57,8 +57,7 @@ def register_builtin():
     """Every kind Kalmex runs: its schedules."""
     from services.background import schedules
     for s in schedules.SCHEDULES:
-        if s.enabled:
-            register(schedules.kind_of(s), schedules.run_scheduled)
+        register(schedules.kind_of(s), schedules.run_scheduled)
 
 
 class PermanentFailure(RuntimeError):
@@ -66,7 +65,7 @@ class PermanentFailure(RuntimeError):
 
 
 def failure_text(exc: BaseException) -> str:
-    from voice_worker.log_security import redact
+    from services.log_redaction import redact
     text = str(exc).strip()
     return redact(f'{type(exc).__name__}: {text}' if text else type(exc).__name__)[:500]
 
@@ -117,7 +116,7 @@ class Worker:
 
     # ---------------------------------------------------------------- database calls (worker's own key)
     async def tick(self, *, beat, maintain, dispatch, claim):
-        sha = (os.getenv('GIT_SHA') or os.getenv('RAILWAY_GIT_COMMIT_SHA') or '')[:12]
+        sha = os.getenv('GIT_SHA', '')[:12]
         return await asyncio.to_thread(self._rpc, 'kalmex_worker_tick', {
             'p_worker': self.worker_id, 'p_kinds': sorted(HANDLERS), 'p_workspace_limit': self.per_workspace,
             'p_claim': claim, 'p_stale_seconds': self.stale if maintain else None,
@@ -174,7 +173,7 @@ class Worker:
         cancelled, failure = None, None
         with bound_job(ws, f"job:{job['kind'].split(':')[0]}"):
             async with run_as_author(ws, author):
-                with job_run(job, self.worker_id), self._usage(job):
+                with job_run(job), usage_tag(feature=job['kind'], build=f"job:{job['id']}"):
                     # the business's own settings (its zone, language, currency) and keys, read
                     # with the job's client, so the job's code formats and connects for its own business only
                     await connections.warm(ws, keys=True)
@@ -214,18 +213,10 @@ class Worker:
             if failure is not None:
                 await self._failed(job, failure)
 
-    def _usage(self, job):
-        from contextlib import nullcontext
-        try:
-            from services.usage.tags import usage_tag
-        except ImportError:
-            return nullcontext()
-        return usage_tag(feature=job['kind'], build=f"job:{job['id']}")
-
     async def _pause(self, job: dict):
         """Optional work refused at the spending cap: the job waits paused (status 'waiting' with
         paused_at: the fair claim skips it this month; the attempt does not count) and starts again when an
-        owner or admin raises the cap or the month turns; the owner is told once a month."""
+        owner or admin raises the cap or the month turns. The Usage window, the System check and the chat say that the cap is reached."""
         from datetime import datetime, timezone
         from services.supabase_client import get_supabase
         from services.locale_format import format_money
@@ -242,27 +233,10 @@ class Worker:
             .eq('id', job['id']).in_('status', ['working', 'failed']).execute())
         self.stats['paused'] = self.stats.get('paused', 0) + 1
         logger.info('job %s %s paused at the spending cap', job['kind'], job['id'])
-        try:
-            from services.fired_ledger import first_time
-            month = datetime.now(timezone.utc).strftime('%Y-%m')
-            ws = str(job['user_id'])
-            if await first_time(ws, 'spending_cap', month):
-                text = ("Kalmex reached this business's monthly spending cap. Optional background work is paused "
-                        'until the cap is raised (Usage and spending) or the month turns.')
-                # the notice the owner sees among the things that need them
-                await asyncio.to_thread(lambda: get_supabase().table('activity').insert({
-                    'user_id': ws, 'kind': 'spending_cap', 'actor': 'kalmex', 'summary': text,
-                    'detail': {'cap': cap}, 'needs_action': True}).execute())
-        except Exception as exc:  # noqa: BLE001 - the pause holds even when the notice cannot go out
-            logger.warning('spending cap notice failed: %s', type(exc).__name__)
 
     async def _failed(self, job: dict, exc: Exception):
-        from services.background.actions import ActionUncertain, LeaseLost
-        if isinstance(exc, LeaseLost):
-            logger.warning('job %s moved to another worker; this attempt stops', job['id'])
-            return
         reason = failure_text(exc)
-        permanent = isinstance(exc, (PermanentFailure, ActionUncertain))
+        permanent = isinstance(exc, PermanentFailure)
         delay = self.retry_base * (2 ** max(0, int(job.get('attempt_count') or 1) - 1))
         from services.security_errors import UsageUnavailable
         retry = {'p_job': job['id'], 'p_worker': self.worker_id, 'p_reason': reason,

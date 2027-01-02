@@ -3,25 +3,21 @@
 Every time the backend shows, stamps or schedules a wall-clock time, and every money amount it shows,
 goes through here, in the ACTIVE WORKSPACE's time zone, currency and language
 (services/workspace_settings.py). Nothing else in the backend names a time zone or a currency
-(tools/guards/locale_scan.py checks it; the only exception is the defaults table,
-services/locale_defaults.py).
+(the only exception is the defaults table, services/locale_defaults.py).
 
     from services import locale_format as lf
 
     lf.now()                         # aware datetime, now, in the workspace's zone
-    lf.today()                       # the workspace's calendar day
     lf.to_local(dt)                  # any datetime (naive = UTC) in the workspace's zone
     lf.at_local(day, '09:00')        # 09:00 on that day in the workspace's zone, as an aware UTC
                                      #   datetime: correct on both sides of a clock change
     lf.stored_instant('2026-11-02T09:00')  # a wall-clock moment as the instant the database stores
     lf.fmt_datetime(dt)              # 'Mon 24 Oct 2026, 09:00' (Hebrew in a Hebrew workspace)
-    lf.fmt_date(d), lf.fmt_time(dt), lf.fmt_weekday_time(dt)
-    lf.zone_label()                  # 'New York time'
+    lf.fmt_date(d)
     lf.model_stamp()                 # the date line for a model prompt, local time, no zone or offset
-    lf.currency(), lf.report_currency()
+    lf.currency()
     lf.fmt_money(1234.5)             # '$1,234.50' in a US dollar workspace
     lf.fmt_money(350, 'EUR')         # an amount in its own currency, whatever the workspace's is
-    lf.sign(), lf.money_word(2)      # '$', 'dollars'
 
 All helpers take an explicit `settings=` (a workspace_settings.Settings) when the code works for a
 workspace other than the current one, or outside any workspace (then the defaults table applies).
@@ -38,10 +34,8 @@ from services import locale_defaults as defaults
 
 UTC = timezone.utc
 
-# month and weekday names and the 'New York time' phrase of each language: the defaults table
-_MONTHS = {code: info['months'] for code, info in defaults.LANGUAGES.items()}
-_WEEKDAYS = {code: info['weekdays'] for code, info in defaults.LANGUAGES.items()}
-_TIME_WORD = {code: info['time_word'] for code, info in defaults.LANGUAGES.items()}
+_MONTHS = {code: info['months'] for code, info in defaults.DATE_NAMES.items()}
+_WEEKDAYS = {code: info['weekdays'] for code, info in defaults.DATE_NAMES.items()}
 
 
 def _settings(settings=None):
@@ -64,23 +58,15 @@ def zone(settings=None) -> ZoneInfo:
     return _zone(_settings(settings).timezone)
 
 
-def zone_name(settings=None) -> str:
-    return _settings(settings).timezone
-
-
 def lang(settings=None, language: Optional[str] = None) -> str:
     code = (language or _settings(settings).language or 'en').lower().split('-')[0]
-    return code if code in defaults.LANGUAGES else 'en'
+    return code if code in defaults.DATE_NAMES else 'en'
 
 
 # ------------------------------------------------------------------ time
 
 def now(settings=None) -> datetime:
     return datetime.now(UTC).astimezone(zone(settings))
-
-
-def today(settings=None) -> date:
-    return now(settings).date()
 
 
 def parse(value) -> Optional[datetime]:
@@ -155,28 +141,8 @@ def stored_instant(value, settings=None) -> Optional[str]:
     return dt.astimezone(UTC).isoformat(timespec='seconds')
 
 
-def zone_city(settings=None) -> str:
-    name = zone_name(settings)
-    if name in ('UTC', 'Etc/UTC'):
-        return 'UTC'
-    return name.split('/')[-1].replace('_', ' ')
-
-
-def zone_label(settings=None, language: Optional[str] = None) -> str:
-    """'New York time' (the zone's city); 'UTC' for the neutral default."""
-    city = zone_city(settings)
-    if city == 'UTC':
-        return 'UTC'
-    return _TIME_WORD[lang(settings, language)].format(city=city)
-
-
 def _hm(dt: datetime) -> str:
     return f'{dt.hour:02d}:{dt.minute:02d}'
-
-
-def fmt_time(value, settings=None) -> str:
-    dt = to_local(value, settings)
-    return _hm(dt) if dt else ''
 
 
 def fmt_date(value, settings=None, language: Optional[str] = None, style: str = 'medium') -> str:
@@ -210,25 +176,13 @@ def fmt_date(value, settings=None, language: Optional[str] = None, style: str = 
     return f'{d.day} ב{month} {d.year}'
 
 
-def fmt_datetime(value, settings=None, language: Optional[str] = None, style: str = 'medium',
-                 with_zone: bool = False) -> str:
-    """'24 Oct 2026, 09:00' in the workspace's zone; with_zone is ignored for old callers."""
+def fmt_datetime(value, settings=None, language: Optional[str] = None, style: str = 'medium') -> str:
+    """'24 Oct 2026, 09:00' in the workspace's zone."""
     dt = to_local(value, settings)
     if not dt:
         return ''
     text = f'{fmt_date(dt, settings, language, style)}, {_hm(dt)}'
     return text
-
-
-def fmt_weekday_time(value, settings=None, language: Optional[str] = None) -> str:
-    """'Monday 24 October at 09:00' (reminders, confirmations)."""
-    dt = to_local(value, settings)
-    if not dt:
-        return ''
-    code = lang(settings, language)
-    if code == 'en':
-        return f'{_WEEKDAYS["en"][dt.weekday()]} {dt.day} {_MONTHS["en"][dt.month - 1]} at {_hm(dt)}'
-    return f'{_WEEKDAYS["he"][dt.weekday()]} {dt.day} ב{_MONTHS["he"][dt.month - 1]} בשעה {_hm(dt)}'
 
 
 def model_stamp(settings=None, at=None) -> str:
@@ -240,16 +194,6 @@ def model_stamp(settings=None, at=None) -> str:
     return f'{_WEEKDAYS["en"][dt.weekday()]}, {dt.day} {_MONTHS["en"][dt.month - 1]} {dt.year}, {_hm(dt)}'
 
 
-# ------------------------------------------------------------------ place
-
-def where(prefix: str = ' in ', settings=None) -> str:
-    """The operating city or its country, prefixed for a sentence."""
-    s = _settings(settings)
-    city, country = s.local_place
-    place = city or (defaults.COUNTRIES.get(country, country) if country else '')
-    return f'{prefix}{place}' if place else ''
-
-
 # ------------------------------------------------------------------ money
 
 def currency(settings=None) -> str:
@@ -257,29 +201,8 @@ def currency(settings=None) -> str:
     return (_settings(settings).currency or defaults.DEFAULTS['currency']).upper()
 
 
-def report_currency(settings=None) -> str:
-    """The currency totals and dashboards are shown in (the business's currency unless an owner chose
-    another one)."""
-    s = _settings(settings)
-    return (s.report_currency or s.currency or defaults.DEFAULTS['currency']).upper()
-
-
-def sign(code: Optional[str] = None, settings=None) -> str:
-    return defaults.currency(code or currency(settings))['sign']
-
-
 def decimals(code: Optional[str] = None, settings=None) -> int:
     return int(defaults.currency(code or currency(settings))['decimals'])
-
-
-def money_word(count: float = 2, code: Optional[str] = None, settings=None, language: Optional[str] = None) -> str:
-    """'dollars' / 'euro' ... for speech; the code itself when the language has no word for it."""
-    c = (code or currency(settings)).upper()
-    names = defaults.currency(c).get('names') or {}
-    pair = names.get(lang(settings, language)) or names.get('en')
-    if not pair:
-        return c
-    return pair[0] if abs(float(count or 0)) == 1 else pair[1]
 
 
 def round_money(value, places: int = 2) -> Decimal:
@@ -296,10 +219,9 @@ def fmt_number(value: float, places: int = 0) -> str:
     return f'{round_money(value, places):,.{places}f}'
 
 
-def fmt_money(amount, code: Optional[str] = None, settings=None, language: Optional[str] = None,
-              places: Optional[int] = None, compact: bool = False) -> str:
-    """One amount in a currency (the workspace's currency by default): '$1,234.50', in Hebrew
-    '1,234.50 $'. places=None shows the currency's decimals, dropping '.00' when compact."""
+def fmt_money(amount, code: Optional[str] = None, settings=None, places: Optional[int] = None, compact: bool = False) -> str:
+    """One amount in a currency (the workspace's currency by default): '$1,234.50'. places=None shows the currency's decimals,
+    dropping '.00' when compact."""
     if amount is None or amount == '':
         return ''
     try:
@@ -311,14 +233,7 @@ def fmt_money(amount, code: Optional[str] = None, settings=None, language: Optio
     p = info['decimals'] if places is None else places
     if compact and p and float(value).is_integer():
         p = 0
-    number = fmt_number(abs(value), p)
-    minus = '-' if value < 0 else ''
-    s = info['sign']
-    if lang(settings, language) == 'he':
-        return f'{minus}{number} {s}'
-    if len(s) > 1 and s.isalpha():
-        return f'{minus}{s} {number}'
-    return f'{minus}{s}{number}'
+    return _placed(fmt_number(abs(value), p), '-' if value < 0 else '', c)
 
 
 COST_CENT = Decimal('0.01')
@@ -330,7 +245,7 @@ def _decimal(amount) -> Decimal:
     return amount if isinstance(amount, Decimal) else Decimal(repr(float(amount)))
 
 
-def fmt_cost(amount, code: str = 'USD', settings=None, language: Optional[str] = None, under=None) -> str:
+def fmt_cost(amount, code: str = 'USD', settings=None, under=None) -> str:
     """THE cost of AI work as every screen shows it: the server twin of lib/format.js formatCost.
     Zero, and from one cent up, whole cents (`fmt_money`, two
     places); under a cent two significant digits ($0.0041 for 0.00412, $0.005 for 0.005), never a row of zeros for
@@ -345,15 +260,15 @@ def fmt_cost(amount, code: str = 'USD', settings=None, language: Optional[str] =
         return str(amount)
     a = abs(d)
     if a == 0 or a >= COST_CENT:
-        return fmt_money(d, code, settings, language, places=2)
+        return fmt_money(d, code, settings, places=2)
     if a < COST_FLOOR:
-        floor = fmt_money(COST_FLOOR, code, settings, language, places=4)
+        floor = fmt_money(COST_FLOOR, code, settings, places=4)
         return under(floor) if under is not None else f'< {floor}'
     q = a.quantize(Decimal(1).scaleb(a.adjusted() - 1), rounding=ROUND_HALF_UP)
-    return _placed(format(q.normalize(), 'f'), '-' if d < 0 else '', code, settings, language)
+    return _placed(format(q.normalize(), 'f'), '-' if d < 0 else '', code)
 
 
-def fmt_ceiling(amount, code: str = 'USD', settings=None, language: Optional[str] = None) -> str:
+def fmt_ceiling(amount, code: str = 'USD', settings=None) -> str:
     """An approval as every place shows it: the most work may spend, rounded UP to
     the currency's decimals on the shortest decimal form, never below the approval (0.823716 is $0.83): the server twin
     of the web app's `ceiling` format (shell/i18n/format.js, Intl's roundingMode 'ceil')."""
@@ -364,11 +279,10 @@ def fmt_ceiling(amount, code: str = 'USD', settings=None, language: Optional[str
     except (TypeError, ValueError, ArithmeticError):
         return str(amount)
     places = defaults.currency(code.upper())['decimals']
-    return fmt_money(d.quantize(Decimal(1).scaleb(-places), rounding=ROUND_CEILING), code, settings, language,
-                     places=places)
+    return fmt_money(d.quantize(Decimal(1).scaleb(-places), rounding=ROUND_CEILING), code, settings, places=places)
 
 
-def fmt_amount(amount, code: str = 'USD', settings=None, language: Optional[str] = None) -> str:
+def fmt_amount(amount, code: str = 'USD', settings=None) -> str:
     """An amount at the precision its size needs: zero, and from one unit of the
     currency's smallest coin up, `fmt_money` (the currency's places, '.00' dropped when whole); under that coin two
     significant digits with no floor ($0.0001, $0.002, $0.000035), so a value that is not zero is never written as
@@ -382,12 +296,12 @@ def fmt_amount(amount, code: str = 'USD', settings=None, language: Optional[str]
     a = abs(d)
     coin = Decimal(1).scaleb(-defaults.currency(code.upper())['decimals'])
     if a == 0 or a >= coin:
-        return fmt_money(d, code, settings, language, compact=True)
+        return fmt_money(d, code, settings, compact=True)
     q = a.quantize(Decimal(1).scaleb(a.adjusted() - 1), rounding=ROUND_HALF_UP)
-    return _placed(format(q.normalize(), 'f'), '-' if d < 0 else '', code, settings, language)
+    return _placed(format(q.normalize(), 'f'), '-' if d < 0 else '', code)
 
 
-def fmt_rate(amount, code: Optional[str] = None, settings=None, language: Optional[str] = None) -> str:
+def fmt_rate(amount, code: Optional[str] = None, settings=None) -> str:
     """A unit rate at currency precision or three significant digits, whichever keeps more detail."""
     if amount is None or amount == '':
         return ''
@@ -407,7 +321,7 @@ def fmt_rate(amount, code: Optional[str] = None, settings=None, language: Option
     whole, _, fraction = format(rounded, ',f').partition('.')
     fraction = fraction.rstrip('0').ljust(minimum, '0')
     number = f'{whole}.{fraction}' if fraction else whole
-    return _placed(number, '-' if d < 0 else '', c, settings, language)
+    return _placed(number, '-' if d < 0 else '', c)
 
 
 MONEY_FORMATS = {
@@ -419,68 +333,14 @@ MONEY_FORMATS = {
 }
 
 
-def format_money(kind: str, amount, code=None, settings=None, language=None, **options) -> str:
+def format_money(kind: str, amount, code=None, settings=None, **options) -> str:
     """Choose the presentation by what the amount represents."""
-    return MONEY_FORMATS[kind](amount, code or currency(settings), settings, language, **options)
+    return MONEY_FORMATS[kind](amount, code or currency(settings), settings, **options)
 
 
-def _placed(number: str, minus: str, code: str, settings=None, language: Optional[str] = None) -> str:
-    """A number written as money in `code`: the sign on the language's side (fmt_money's own rule)."""
+def _placed(number: str, minus: str, code: str) -> str:
+    """A number written as money in `code`: the sign before it, a sign of letters with a space."""
     s = defaults.currency(code.upper())['sign']
-    if lang(settings, language) == 'he':
-        return f'{minus}{number} {s}'
     if len(s) > 1 and s.isalpha():
         return f'{minus}{s} {number}'
     return f'{minus}{s}{number}'
-
-
-def fmt_month(value: date, settings=None, language: Optional[str] = None) -> str:
-    """'November 2026': one month of a breakdown by month, in the language's month names."""
-    return f'{_MONTHS[lang(settings, language)][value.month - 1]} {value.year}'
-
-
-def known_code(text: str) -> Optional[str]:
-    """The currency a sign, code or word names ('€', 'US$', 'euros', 'usd'), or None."""
-    t = str(text or '').strip()
-    if not t:
-        return None
-    if t in defaults.SIGN_OWNER:
-        return defaults.SIGN_OWNER[t]
-    up = t.upper()
-    for code, info in defaults.CURRENCIES.items():
-        if up == code or up in (a.upper() for a in info.get('aliases', ())):
-            return code
-    return None
-
-
-# ------------------------------------------------------------------ the workspace's zone as a tzinfo
-
-from datetime import tzinfo as _tzinfo  # noqa: E402
-
-
-class WorkspaceZone(_tzinfo):
-    """A tzinfo that is always the ACTIVE workspace's zone, decided at each use (not at import), for
-    modules that keep a zone constant (`LOCAL = lf.WORKSPACE_ZONE`; dt.astimezone(LOCAL)). Offsets,
-    names and clock changes are the real zone's (zoneinfo). Prefer lf.to_local() in new code."""
-
-    def _real(self):
-        return zone()
-
-    def utcoffset(self, dt):
-        return None if dt is None else self._real().utcoffset(dt.replace(tzinfo=None))
-
-    def dst(self, dt):
-        return None if dt is None else self._real().dst(dt.replace(tzinfo=None))
-
-    def tzname(self, dt):
-        return None if dt is None else self._real().tzname(dt.replace(tzinfo=None))
-
-    def fromutc(self, dt):
-        real = self._real()
-        return real.fromutc(dt.replace(tzinfo=real)).replace(tzinfo=self)
-
-    def __repr__(self):
-        return 'WorkspaceZone()'
-
-
-WORKSPACE_ZONE = WorkspaceZone()

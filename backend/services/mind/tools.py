@@ -14,8 +14,10 @@ import re
 import uuid
 from datetime import date
 
-from services.agent import connectors, custom_tools
+from services import db_retry
+from services.agent import connectors, custom_tools, kinds
 from services.ai.types import Tool
+from services.connectors import arrived
 from services.mind import accounts, actions, dashes, facts, inbox, mail, near, openable, pages, places, sources, task_fields, words
 from services.stated_facts.store import fact_text
 from services.words_shown import shown_in
@@ -37,18 +39,22 @@ def _list(item=S, text: str = '') -> dict:
 
 
 TOOLS: dict[str, tuple[Tool, object]] = {}
+# The switch of What Kalmex may do over each tool (services/agent/kinds.py), said where the tool is declared: no tool is without one.
+KIND: dict[str, str] = {}
+ASKS = 'asks'               # its card and the kind of its action decide (actions.MODE), or the person's own words
+FREE = 'free'               # no switch: a sum, Kalmex's own windows and record, what the person put into this chat
 
 
-def tool(name: str, description: str, props: dict | None = None, required: tuple = ()):
+def tool(name: str, description: str, props: dict | None = None, required: tuple = (), *, kind: str):
+    if kind not in (*kinds.KINDS, ASKS, FREE):
+        raise ValueError(f'{name}: {kind!r} is no kind of action')
+
     def keep(run):
+        KIND[name] = kind
         TOOLS[name] = (Tool(name, description, {'type': 'object', 'properties': props or {}, 'required': list(required),
                                                 'additionalProperties': False}), run)
         return run
     return keep
-
-
-async def _connector(ctx, name: str, args: dict) -> dict:
-    return await connectors.for_workspace(ctx.workspace_id).call(name, args, ctx)
 
 
 # ------------------------------------------------------------------ mail and calendar
@@ -56,7 +62,7 @@ async def _connector(ctx, name: str, args: dict) -> dict:
 def _mail(ctx, got: dict) -> dict:
     """A mail result: who wrote is noted as outside. An address in a mail is only told there: opening it asks (pages.run)."""
     for m in (*(got.get('messages') or ([got] if got.get('body') is not None else [])), *(got.get('also_in_the_inbox') or ())):
-        ctx.from_outside(mail.writer(m.get('sender')), json.dumps(m, ensure_ascii=False))
+        ctx.from_outside(arrived.named(mail.writer(m.get('sender')), m), json.dumps(m, ensure_ascii=False))
     if 'not connected' in str(got.get('error') or '').lower() or 'connect' in str(got.get('error') or '').lower():
         ctx.button('connections')
     return got
@@ -67,7 +73,7 @@ def _mail(ctx, got: dict) -> dict:
       {'query': _s('Gmail search. Start with one distinctive term. Multiple terms must all match. Empty for the newest in the inbox.'), 'unread_only': B,
        'mailbox': _s('only this address'), 'limit': I,
        'show': {'type': 'boolean', 'description': 'true: they want to see mails, also by a short follow-up like "list them" or "and now?". The mails '
-                'then stand under your answer as rows, each a link; never write such a list yourself'}})
+                'then stand under your answer as rows, each a link; never write such a list yourself'}}, kind='read')
 async def search_mail(args, ctx):
     wanted = bool(args.pop('show', False))
     got, exact = await asyncio.gather(mail.search_mail(args, ctx), inbox.numbers(ctx))
@@ -80,7 +86,7 @@ async def search_mail(args, ctx):
     return got
 
 
-@tool('read_mail', 'One mail in full: its whole text, receivers, attachments.', {'id': _s('the id search_mail gave')}, ('id',))
+@tool('read_mail', 'One mail in full: its whole text, receivers, attachments.', {'id': _s('the id search_mail gave')}, ('id',), kind='read')
 async def read_mail(args, ctx):
     got = await mail.read_mail(args, ctx)
     mail.listed(ctx, got)
@@ -99,7 +105,7 @@ _DRAFT = {'draft_id': _s('a mail of this chat, sent or not: to change it, or to 
       'Asked to write one, always make it here and not in your answer; never ask for an address: the person picks it on the draft. Where the name of a customer who was not named belongs, '
       'write [Client name], in the subject too: the person picks the customer there. A fact the letter needs and nobody gave you, such as an amount, a date or an '
       'invoice number, stands there the same way, named by what it is: [amount]. Never make one up. What the mail is to say is never left open: when they did not tell, '
-      'ask that first, in one short question. Sign it with the name of the business, unless they told you who signs. With draft_id: give only what the person asked to be different; the rest stays word for word.', _DRAFT)
+      'ask that first, in one short question. Sign it with the name of the business, unless they told you who signs. With draft_id: give only what the person asked to be different; the rest stays word for word.', _DRAFT, kind='draft')
 async def write_draft(args, ctx):
     args = await mail.whole(args, ctx)
     got = await (mail.change_draft if args.get('draft_id') else mail.write_draft)(args, ctx)
@@ -116,13 +122,13 @@ async def write_draft(args, ctx):
     return got if ctx.outside or got.get('mail_id') else sources.Own(got)
 
 
-@tool('save_draft', "Save a mail in Gmail's drafts, an answer inside its thread. Give the draft_id, or the whole mail.", _DRAFT)
+@tool('save_draft', "Save a mail in Gmail's drafts, an answer inside its thread. Give the draft_id, or the whole mail.", _DRAFT, kind=ASKS)
 async def save_draft(args, ctx):
     return await _door(mail.save_draft, args, ctx)
 
 
 @tool('send_draft', 'Send a mail. Give the draft_id, or the whole mail. The person can switch the sending mailbox on the card.',
-      _DRAFT)
+      _DRAFT, kind=ASKS)
 async def send_draft(args, ctx):
     return await _door(mail.send_draft, args, ctx)
 
@@ -147,9 +153,11 @@ async def _door(ask, args: dict, ctx) -> dict:
 
 
 @tool('get_calendar', 'Calendar entries between two days or times, earliest first.',
-      {'start': _s('YYYY-MM-DD or YYYY-MM-DD HH:MM'), 'end': S}, ('start', 'end'))
+      {'start': _s('YYYY-MM-DD or YYYY-MM-DD HH:MM'), 'end': S}, ('start', 'end'), kind='read')
 async def get_calendar(args, ctx):
-    got = await _connector(ctx, 'get_calendar', args)
+    from services.connectors import calendar
+    async with connectors.google_problem(ctx, 'calendar', 'Kalmex cannot read a calendar yet.'):
+        got = await calendar.events(ctx, args['start'], args['end'])
     for e in got['events']:
         ctx.from_outside(sources.entry(e.get('summary')), json.dumps(e, ensure_ascii=False))
     return got
@@ -160,7 +168,7 @@ LONG_AGO = 300              # days: a slip of the year is a year or more
 
 def _wrong_year(ctx, value) -> dict | None:
     """A day long gone whose year the person did not name is a slip of the AI: "tomorrow at 10" came as 2020-12-27 (Gemini 3.8
-    Flash, 26 Dec 2026). It is told what day it is and calls again; a year the person wrote stays as they wrote it."""
+    Flash). It is told what day it is and calls again; a year the person wrote stays as they wrote it."""
     try:
         day = date.fromisoformat(str(value or '')[:10])
     except ValueError:                                      # said by who reads the whole value
@@ -174,12 +182,12 @@ def _wrong_year(ctx, value) -> dict | None:
 @tool('add_calendar_block', "Block time in the person's own calendar.",
       {'title': S, 'start': _s('YYYY-MM-DD HH:MM'), 'end': _s('YYYY-MM-DD HH:MM'),
        'other_titles': _list(text='when the person gave no title: two or three others that fit'),
-       'calendar': _s('its address, only when the person named one')}, ('title', 'start', 'end'))
+       'calendar': _s('its address, only when the person named one')}, ('title', 'start', 'end'), kind=ASKS)
 async def add_calendar_block(args, ctx):
     from services.connectors import google_tools, store
     if wrong := _wrong_year(ctx, args['start']) or _wrong_year(ctx, args['end']):
         return wrong
-    async with connectors._google_problem(ctx, 'calendar', connectors.NOT_CONNECTED['add_calendar_block']):
+    async with connectors.google_problem(ctx, 'calendar', connectors.NO_CALENDAR):
         rows = await asyncio.to_thread(google_tools.connections, ctx, 'calendar')
     names = [store.called(r) for r in rows]
     named = [n for n in names if n.lower() == str(args.get('calendar') or '').strip().lower()]
@@ -213,7 +221,7 @@ def _tasks(ctx, revision=False) -> list[dict]:
             for r in rows if r['status'] != 'dismissed']
 
 
-@tool('get_tasks', 'All tasks with their due days.')
+@tool('get_tasks', 'All tasks with their due days.', kind='read')
 async def get_tasks(args, ctx):
     rows = await asyncio.to_thread(_tasks, ctx)
     if rows:
@@ -230,7 +238,7 @@ def _on_its_day(got: dict, due) -> dict:
 
 @tool('save_task', 'Add a task, or change the one with this id: its title, its due day, its note, done, or remove it.',
       {'id': _s('only to change a task'), 'title': S, 'due': _s('YYYY-MM-DD or YYYY-MM-DD HH:MM'), 'note': S,
-       'state': {'type': 'string', 'enum': ['done', 'removed']}})
+       'state': {'type': 'string', 'enum': ['done', 'removed']}}, kind=ASKS)
 async def save_task(args, ctx):
     if wrong := _wrong_year(ctx, args.get('due')):
         return wrong
@@ -258,16 +266,20 @@ async def save_task(args, ctx):
 
 @tool('find_customers', "The business's customers: by name, company, phone or mail, with their newest mails when one fits; empty for the newest "
       'and the count.',
-      {'query': S})
+      {'query': S}, kind='read')
 async def find_customers(args, ctx):
     from services import customers
     query = str(args.get('query') or '').strip()
-    got = await _connector(ctx, 'search_crm', {'query': query})
-    rows = got.get('matches') or []
+
+    async def find(said):
+        found = await asyncio.to_thread(customers.find, ctx.client, ctx.workspace_id, said)
+        return {**found, 'matches': [{**r, 'notes': str(r.get('notes') or '')[:600]} for r in found['matches']]}
+    got = await find(query)
+    rows = list(got['matches'])
     if query and not rows:
         known = await asyncio.to_thread(customers.names, ctx.client, ctx.workspace_id, 1000)
         for name in near.names(query, known):
-            rows += (await _connector(ctx, 'search_crm', {'query': name})).get('matches') or []
+            rows += (await find(name))['matches']
         if rows:
             got = {**got, 'found_nothing_for': query, 'near': (rows := list({r['id']: r for r in rows}.values()))}
     if query and len(rows) == 1:
@@ -281,7 +293,7 @@ async def find_customers(args, ctx):
 
 @tool('save_customer', 'Add a customer, or change the one with this id. On an invoice or a mail stand two sides: the name, company, phone, mail and '
       'address of this business or of the person you talk to never go on the card of the other side. A part you do not have is left out.',
-      {'id': S, 'name': S, 'company': S, 'phone': S, 'email': S, 'address': S, 'notes': S}, ('name',))
+      {'id': S, 'name': S, 'company': S, 'phone': S, 'email': S, 'address': S, 'notes': S}, ('name',), kind=ASKS)
 async def save_customer(args, ctx):
     from services import customers
     if not args.get('id'):
@@ -330,7 +342,7 @@ def _same(value) -> str:
 
 def _not_ours(ctx, args: dict) -> tuple[dict, list]:
     """(the parts, the ones left out): what the settings or a saved fact name as this business's own is no customer's. From an
-    invoice of theirs a model put the seller's company, phone, mail and address on the buyer's card (seen in use, 27 Dec 2026)."""
+    invoice of theirs a model put the seller's company, phone, mail and address on the buyer's card."""
     known = [str(v) for v in (getattr(ctx.business, k, None) for k in ('name', 'legal_name', 'phone', 'website')) if v]
     said = [' '.join(str(f.get(k) or '') for k in ('about', 'value', 'quote')) for f in ctx.facts if isinstance(f, dict)]
     own = [_same(v) for v in known]
@@ -357,7 +369,7 @@ ASIDE = 60        # how much beside a fact is still only how the person says it 
                 'business; me: the person; answer_length and answer_style: how they want your answers; '
                 'writing_style: how texts for other people are written'},
        'quote': _s("the person's exact statement in full, or their question for an offer"),
-       'replaces': _s('id of the fact superseded by a correction')}, ('about', 'value', 'kind', 'quote'))
+       'replaces': _s('id of the fact superseded by a correction')}, ('about', 'value', 'kind', 'quote'), kind=ASKS)
 async def remember(args, ctx):
     if args.get('kind') not in facts.KINDS:
         return {'error': 'Unknown fact kind.', 'try': list(facts.KINDS)}
@@ -375,13 +387,15 @@ async def remember(args, ctx):
     ordinary = bool(old and facts.kind_of(old[0]) in ('business', 'me'))
     review = change == 'offer' or (ordinary and old[0]['value'] != value and change != 'correction')
     ask = review or bool(getattr(ctx, 'job_id', None) or quote != args['quote'].strip())
+    own = sources.own_sentences(dict(ctx.said_here).get(turn, ''), quote) if args['quote'].strip() else ''
+    if not ask and sources.foreign(ctx):
+        ask = not sources.speaks_of(own, f'{about} {value}') or bool(sources.came_from(ctx, {'value': value}))
     if ctx.outside and not ask:
         # Somebody else's words are in the chat, so what is kept is the person's own sentence, whole: a word less can turn it round. A
         # card asks when that sentence is not what they want kept: a yes to what Kalmex proposed says nothing of it, of several wishes
         # it is a part, and "save the number of the mail" means what stands in the mail.
-        own = sources.own_sentences(dict(ctx.said_here).get(turn, ''), quote) if args['quote'].strip() else ''
         short = min(len(quote), len(value))
-        ask = not sources.speaks_of(own, f'{about} {value}') or len(own) - short > max(short, ASIDE) or bool(sources.came_from(ctx, {'value': value}))
+        ask = len(own) - short > max(short, ASIDE)
         # It takes the place of a fact only when it says something of that fact, and nothing was read for this very message. How to
         # answer this person may change at once: the next answer shows it.
         if old and not facts.kind_of(old[0]).startswith('answer'):
@@ -404,11 +418,11 @@ async def remember(args, ctx):
             'It waits until the owner or an admin confirms it.'}
 
 
-@tool('forget', 'Forget saved facts by their ids, or everything that is saved.', {'ids': _list(), 'everything': B})
+@tool('forget', 'Forget saved facts by their ids, or everything that is saved.', {'ids': _list(), 'everything': B}, kind=ASKS)
 async def forget(args, ctx):
     if getattr(ctx, 'thinks_with', '') == 'local':
         from services.ai import local_models
-        if local_models.only_asks(ctx.question):          # "do I have a customer called Levi?" brought a card to forget everything (28 Dec 2026)
+        if local_models.only_asks(ctx.question):          # "do I have a customer called Levi?" brought a card to forget everything
             return {'error': 'They asked a question. Nothing is to be forgotten.', 'try': 'Answer the question.'}
     named = list(ctx.facts) if args.get('everything') else facts.resolve(args.get('ids'), ctx.facts)
     if not named:
@@ -421,7 +435,7 @@ async def forget(args, ctx):
 
 @tool('calculate', 'Exact arithmetic with + - * / ** ( ), 15%, sum, min, max, avg, round(x, 2), split_share(total, parts, '
       'n) and dates: days_between(a, b), add_days(date, n), add_months(date, n), weekday(date).',
-      {'expression': S}, ('expression',))
+      {'expression': S}, ('expression',), kind=FREE)
 async def calculate(args, ctx):
     from services.agent import calculator
     try:
@@ -432,9 +446,10 @@ async def calculate(args, ctx):
 
 
 @tool('get_weather', "Today and the next three days for a place; empty for the business's own city.",
-      {'city': S, 'country': _s('two letters, when the person says which')})
+      {'city': S, 'country': _s('two letters, when the person says which')}, kind='read')
 async def get_weather(args, ctx):
-    got = await _connector(ctx, 'get_weather', args)
+    from services.agent.weather import workspace_forecast
+    got = await workspace_forecast(ctx.workspace_id, ctx=ctx, city=str(args.get('city') or '').strip(), country=args.get('country'))
     for source in got.get('sources') or ():
         ctx.link(source['url'], source['title'], free=openable.read(ctx, source['url']))
     return got
@@ -448,7 +463,7 @@ async def get_weather(args, ctx):
        'answers': {'type': 'boolean', 'description': 'true: the search looks as often as it needs and writes the whole answer to the person '
                    'itself, faster; choose it whenever the message asks only for something from the web. false: you get cited extracts to '
                    'work with (unread addresses there are leads for browse_page only), for a message that also needs their mails, '
-                   'calendar, tasks, files or another tool'}}, ('query', 'answers'))
+                   'calendar, tasks, files or another tool'}}, ('query', 'answers'), kind='read')
 async def web_search(args, ctx):
     from services import web_search
     from services.web_search import SearchUnavailable
@@ -460,7 +475,7 @@ async def web_search(args, ctx):
         ctx.button('models', ('openai', 'anthropic'))
         return sources.Own({'error': words('search.google'), 'try': 'Say exactly this: it is Google that forbids it, not something Kalmex or you can not do. Add nothing about pictures. Nothing was searched.'})
     try:
-        got = await _connector(ctx, 'web_search', {'query': args['query']})
+        got = await web_search.search(ctx, str(args['query']))
     except SearchUnavailable as exc:
         ctx.not_searched(exc.why)
         raise
@@ -479,7 +494,7 @@ async def web_search(args, ctx):
 @tool('browse_page', 'Read a specific public page, a profile by its public handle, or details missing from search extracts. No '
       'signed-in access: check that before asking for a handle; for private content a screenshot or pasted text works. '
       'If unavailable, the question can be searched separately.',
-      {'url': S, 'question': _s('self-contained question including the subject')}, ('url',))
+      {'url': S, 'question': _s('self-contained question including the subject')}, ('url',), kind='read')
 async def browse_page(args, ctx):
     got = await pages.run(args, ctx)
     if got.get('text'):
@@ -499,7 +514,7 @@ async def browse_page(args, ctx):
        'everything': {'type': 'boolean', 'description': 'true: they ask what you can open, or which pages, windows or sections there are. '
                       'The whole list then stands under your answer, each a link; name none of them yourself'},
        'url': S, 'confirmed': {'type': 'boolean', 'description': 'The person just confirmed this exact url on the previous answer button.'},
-       'mail_id': _s('the full id from search_mail or read_mail'), 'action_id': _s('the action_id its tool gave'), 'file_id': S})
+       'mail_id': _s('the full id from search_mail or read_mail'), 'action_id': _s('the action_id its tool gave'), 'file_id': S}, kind=FREE)
 async def open_page(args, ctx):
     from services.mind import opens
     if args.get('everything'):
@@ -531,13 +546,11 @@ async def open_page(args, ctx):
 def _table(row: dict, start: int) -> dict:
     """A table with every number column already added up over all its rows."""
     from services import chat_text
-    source = chat_text.document(row, columns := {})
-    _, names, rows = chat_text.parse(row['pages'][0]['text'])
-    totals = {}
-    for handle, name in source.csv_info['columns'].items():
+    columns, totals = chat_text.columns(row), {}
+    for handle, (_, _, names, rows, i) in columns.items():
         got = {op: chat_text.aggregate(f'{op}({handle})', columns) for op in ('sum', 'avg', 'min', 'max')}
         if 'result' in got['sum']:
-            totals[name] = {**{op: g['result'] for op, g in got.items()}, 'numbers': got['sum']['rows_used'],
+            totals[names[i]] = {**{op: g['result'] for op, g in got.items()}, 'numbers': got['sum']['rows_used'],
                             **({'not_numbers_in_rows': skipped} if (skipped := {
                                 k: v['rows'] for k, v in got['sum']['rows_skipped'].items()}) else {})}
     shown, size = [], 0
@@ -551,7 +564,7 @@ def _table(row: dict, start: int) -> dict:
 
 
 @tool('read_file', 'A file attached to this chat: text, table (with the totals of its number columns), PDF or picture.',
-      {'id': S, 'start': _s('where to go on in a long file: the more_from it gave')}, ('id',))
+      {'id': S, 'start': _s('where to go on in a long file: the more_from it gave')}, ('id',), kind=FREE)
 async def read_file(args, ctx):
     from services import chat_pictures, chat_text
     known = {f['name']: f['id'] for f in ctx.files}
@@ -584,12 +597,13 @@ def _piece(out: dict, start: int) -> dict:
 @tool('create_document', 'Save a finished document under your answer, where the person opens it and saves it as a PDF or a JPG picture. '
       'In chat write lists and summaries of material already here directly. A mail, offer or letter to somebody is a draft (write_draft). Start reports and studies of a market with job first. '
       'The background worker saves the finished report here.',
-      {'title': S, 'text': _s('the whole document, in Markdown')}, ('title', 'text'))
+      {'title': S, 'text': _s('the whole document, in Markdown')}, ('title', 'text'), kind='draft')
 async def create_document(args, ctx):
     did = str(uuid.uuid5(uuid.NAMESPACE_URL, f"kalmex:document:{ctx.request_id}:{args['title']}"))
-    got = await asyncio.to_thread(lambda: ctx.client.rpc('kalmex_mind_document', {
-        'p_user': ctx.workspace_id, 'p_request': ctx.request_id, 'p_id': did, 'p_title': args['title'],
-        'p_body': args['text']}).execute().data)
+    with db_retry.repeatable():             # its id says which document it is: saved once
+        got = await asyncio.to_thread(lambda: ctx.client.rpc('kalmex_mind_document', {
+            'p_user': ctx.workspace_id, 'p_request': ctx.request_id, 'p_id': did, 'p_title': args['title'],
+            'p_body': args['text']}).execute().data)
     return {'saved': True, 'file_id': got['result_id'], 'title': args['title'], 'note': 'The person sees it under your answer and in History.'}
 
 
@@ -601,7 +615,7 @@ async def create_document(args, ctx):
        'shape': {'type': 'string', 'enum': ['square', 'wide', 'tall'], 'description': 'left out with start_from: it keeps its shape'},
        'transparent': {'type': 'boolean', 'description': 'true only when the person asks for no background'},
        'start_from': _list(text='ids of pictures of this chat it changes or uses: attached here, or made here before'),
-       'quote': _s("the person's exact words that ask for it, also from an earlier message")}, ('description', 'title', 'quote'))
+       'quote': _s("the person's exact words that ask for it, also from an earlier message")}, ('description', 'title', 'quote'), kind='draft')
 async def create_picture(args, ctx):
     from services.mind import pictures
     return await pictures.create(args, ctx)
@@ -611,7 +625,7 @@ async def create_picture(args, ctx):
 
 @tool('stop_answer', 'Interrupt one answer still being written in this chat at the person\'s request. '
       'Keeps the words already shown. For a background job use job instead.',
-      {'id': _s('id from the answers still being written')}, ('id',))
+      {'id': _s('id from the answers still being written')}, ('id',), kind=FREE)
 async def stop_answer(args, ctx):
     from services.mind import talk
     rid = ctx.running.get(str(args['id']))
@@ -622,7 +636,7 @@ async def stop_answer(args, ctx):
 
 
 @tool('today', 'What waits for the person now: tasks due, cards waiting for a yes, jobs. Also the start for "what is new?".',
-      {'whats_new': {'type': 'boolean', 'description': 'true: they ask what is new or what happened'}})
+      {'whats_new': {'type': 'boolean', 'description': 'true: they ask what is new or what happened'}}, kind='read')
 async def today(args, ctx):
     from services.mind import jobs
     day = ctx.now.date().isoformat()
@@ -636,7 +650,7 @@ async def today(args, ctx):
 
 
 async def _elsewhere(ctx, news: bool = False) -> dict:
-    """What this list does not hold, said as it is: without it a model calls an inbox nobody connected empty (seen in use, 27 Dec)."""
+    """What this list does not hold, said as it is: without it a model calls an inbox nobody connected empty."""
     from services.brain import abilities
     try:
         state = {r['key']: r['status'] for r in await abilities.build(ctx.workspace_id, ctx.person_id)}
@@ -671,7 +685,7 @@ def _news(ctx, asked: str = 'day') -> dict:
     try:
         if asked != 'itself' and ((preferences.layout(ctx.person_id, 'news_told') or {}).get('day') or 0) >= day:
             return {}
-        preferences.save_layout(ctx.person_id, 'news_told', {'day': day})
+        preferences.save(ctx.person_id, {'news_told': {'day': day}})
     except Exception as exc:  # noqa: BLE001 - not known whether it was told: the business comes first
         logger.warning('today: whether the news were told was not read (%s)', type(exc).__name__)
         return told if asked == 'itself' else {}
@@ -699,7 +713,7 @@ def _waiting(ctx) -> list[dict]:
 
 
 @tool('action_log', 'What Kalmex did, saved and forgot, with the end of each: the same list as the Action log window.',
-      {'period': {'type': 'string', 'enum': ['today', 'yesterday', 'last_7_days', 'this_month', 'last_month']}})
+      {'period': {'type': 'string', 'enum': ['today', 'yesterday', 'last_7_days', 'this_month', 'last_month']}}, kind=FREE)
 async def action_log(args, ctx):
     from services import locale_format as lf
     from services.registry import reads
@@ -733,7 +747,7 @@ async def action_log(args, ctx):
                     "the person's own mails, files, customers or tasks. It needs no steps"},
        'goal': _s('needed to start: the whole goal, clear without this chat'),
        'known': _s('to start: what this chat already said and found that matters for it'),
-       'steps': _list(text='needed to start other work: what it does, step by step, each a short sentence')}, ('action',))
+       'steps': _list(text='needed to start other work: what it does, step by step, each a short sentence')}, ('action',), kind=ASKS)
 async def job(args, ctx):
     from services.mind import jobs
     if ctx.job_id:
@@ -749,7 +763,7 @@ async def job(args, ctx):
 
 @tool('kalmex_help', 'What Kalmex can do here for this person, what is new in Kalmex, what is connected or can be, and its windows. Read it whenever '
       'they ask what you can do, what is new, which features there are, or how or where something in Kalmex is done.',
-      {'overview': {'type': 'boolean', 'description': 'true: they ask what you can do in general'}}, ('overview',))
+      {'overview': {'type': 'boolean', 'description': 'true: they ask what you can do in general'}}, ('overview',), kind=FREE)
 async def kalmex_help(args, ctx):
     from services.brain import abilities
     from services.mind import can
@@ -766,7 +780,7 @@ async def kalmex_help(args, ctx):
                           'fit this person better takes their place.'}
 
 
-@tool('cost', "What the AI has cost, by the usage ledger: this chat, today, this month, and the month's limit. A button to the Usage window stands under your answer.")
+@tool('cost', "What the AI has cost, by the usage ledger: this chat, today, this month, and the month's limit. A button to the Usage window stands under your answer.", kind=FREE)
 async def cost(args, ctx):
     from services.registry import reads
 
@@ -787,7 +801,7 @@ async def cost(args, ctx):
 
 
 @tool('close_card', 'Close a card that waits for a yes, when the person does not want it after all.',
-      {'action_id': S}, ('action_id',))
+      {'action_id': S}, ('action_id',), kind=FREE)
 async def close_card(args, ctx):
     return await actions.put_away(ctx, args['action_id'])
 
@@ -801,7 +815,7 @@ CARDS = {'save_customer': ('save_customer', ('name',)), 'create_task': ('save_ta
       {'action_id': _s('the waiting card; left out when only one waits'),
        'set': _list({'type': 'object', 'properties': {'part': _s('its name on the card, as company, phone, title, due'), 'value': S},
                      'required': ['part', 'value'], 'additionalProperties': False}),
-       'remove': _list(text='names of the parts that do not belong on it')})
+       'remove': _list(text='names of the parts that do not belong on it')}, kind=ASKS)
 async def change_card(args, ctx):
     cards = actions.in_order(list(ctx.actions.values()))
     waiting = [r for r in cards if actions.state_of(r) == 'waiting']
@@ -840,7 +854,7 @@ async def change_card(args, ctx):
 @tool('ask_choices', 'Show the person short questions with likely answers to tap, under your answer. Every option is a real answer '
       'this person could give or a thing they could choose now, never a sample or a test. With no such answers, ask in words.',
       {'questions': _list({'type': 'object', 'properties': {'question': S, 'options': _list()},
-                           'required': ['question', 'options'], 'additionalProperties': False})}, ('questions',))
+                           'required': ['question', 'options'], 'additionalProperties': False})}, ('questions',), kind=FREE)
 async def ask_choices(args, ctx):
     fields = [{'key': f'q{n}', 'kind': 'choice', 'label': q['question'][:200], 'free': True,
                'options': [str(o)[:200] for o in q.get('options') or () if str(o).strip()]}
@@ -904,12 +918,25 @@ async def run(name: str, args: dict, ctx) -> dict:
     return got
 
 
+def _kinds(name: str, args: dict, own) -> set:
+    """The switches this call stands under. A mail that answers another one reads that one, and a mail given with its words is written first."""
+    if own is not None:
+        return {'read'} if own.does == custom_tools.READS else set()         # one that acts: actions.ask
+    needs = {KIND.get(name)}
+    if name in ('write_draft', 'save_draft', 'send_draft'):
+        needs |= {'read'} if args.get('mail_id') else set()
+        needs |= {'draft'} if args.get('subject') or args.get('text') else set()
+    return needs
+
+
 async def _run(name: str, args: dict, ctx) -> dict:
     """The call itself, its failure told in plain words with what to try."""
     own = next((t for t in custom_tools.TOOLS if t.wire_name == name), None)
     declared = own.input_schema if own else TOOLS[name][0].parameters if name in TOOLS else {}
     args = {k: v for k, v in args.items() if k in declared.get('properties', ())}      # what a tool does not declare never reaches it
     args = dashes.texts(name, args)
+    if any(kinds.off(ctx, kind) for kind in _kinds(name, args, own)):
+        return actions.off()
     try:
         async with asyncio.timeout(LONGER.get(name, SECONDS)):
             if own is not None:

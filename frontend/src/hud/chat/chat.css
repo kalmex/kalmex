@@ -1,5 +1,3 @@
-[data-hud="approval-summary"] { white-space: pre-wrap; overflow-wrap: anywhere; }
-[data-testid="chat2-approval"], [data-testid="chat2-approval-outcome"] { min-inline-size: 0; overflow-wrap: anywhere; }
 [data-testid="chat2-open-items"] .k-link { color: var(--k-hud-text); }
 @media (max-width: 719px) {
   [data-testid="chat2-open-items"] a { display: inline-block; min-block-size: var(--k-touch); max-inline-size: 100%; margin-block: 4px; }
@@ -21,11 +19,9 @@
 }
 [data-phone="true"] [data-hud="composer"] textarea { order: -1; flex: 1 0 100% !important; min-height: 30px; }
 
-/* Hebrew labels: the kit's own rule (kit.css, :lang(he) .k-label) */
-
 /* the chats list: a title takes up to two lines and then ends in "..."; the row with the focus, or the one a
-   finger rested on, shows its whole title (no hover-only title). The title is its own isolate (dir="auto"), so an
-   English title in Hebrew ends in "..." on its own end side. */
+   finger rested on, shows its whole title (no hover-only title). The title is its own isolate (dir="auto"), so a
+   title in Hebrew ends in "..." on its own end side. */
 [data-hud="chats-window"] .k-menu__name { white-space: normal; }
 [data-hud="chats-window"] .k-menu__name > [data-title] {
   overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;

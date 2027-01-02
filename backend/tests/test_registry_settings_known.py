@@ -1,5 +1,5 @@
-"""Screen and model parity with fake stores and request principals."""
-import asyncio
+"""What a person may see of the business's accounts, keys, answer rules and sign-in, in its window and in what the chat is told: with fake
+stores and request principals."""
 from dataclasses import replace
 from datetime import date
 import json
@@ -10,11 +10,12 @@ from fastapi.testclient import TestClient
 import pytest
 
 from routers import account_security, connections, facts, workspace_settings
-from services import auth, business_context, connections as key_settings, vault
+from services import auth, business_context, connections as key_settings, private_account_access, vault
 from services.brain import abilities
 from services.connectors import store as account_store
-from services.registry import look, reads
+from services.registry import reads
 from services.stated_facts import store as fact_store
+from services.tenancy import workspace_context
 from tests.test_connections_aware import google
 
 WS = 'business-a'
@@ -25,12 +26,6 @@ TOKEN = 'fake-provider-token-for-test'
 KEY = 'planted-api-' + 'key-for-test-8472'
 RECOVERY = 'planted-recovery-code-for-test'
 TODAY = date(2026, 12, 12)
-ITEMS = {
-    'connections.accounts': 'list',
-    'connections.keys': 'list',
-    'settings.answer_rules': 'list',
-    'settings.security': 'one',
-}
 
 
 class Store:
@@ -89,7 +84,6 @@ def world(monkeypatch):
         return fact_store.Facts(data.read('facts', viewer.workspace_id))
 
     monkeypatch.setattr('services.supabase_client.get_supabase', lambda: db)
-    monkeypatch.setattr('services.metrics_catalog.get_supabase', lambda: db)
     monkeypatch.setattr(connections, '_modes', lambda ws: None)
     monkeypatch.setattr(account_store, 'rows', select_rows)
     monkeypatch.setattr(account_store, 'row',
@@ -103,21 +97,19 @@ def world(monkeypatch):
     monkeypatch.setattr(facts, '_db', lambda: db)
     monkeypatch.setattr(facts, '_my_threads', lambda who: set())
     monkeypatch.setattr(business_context, 'read', lambda *a: SimpleNamespace(today=lambda: TODAY))
-    monkeypatch.setattr('services.stated_facts.mode', lambda ws: 'automatic')
-
-    def get(item, *, who=None, workspace=None, reader='conversation'):
-        who = who or gate.who
-        token = auth._principal.set(who)
-        try:
-            got = look.run({'item': item, 'op': ITEMS[item]}, look.Context(
-                client=db, workspace_id=workspace or who.workspace_id, reader=reader))
-            assert not got.is_error, got.content
-            return json.loads(got.content), got.content
-        finally:
-            auth._principal.reset(token)
 
     with TestClient(app) as api:
-        yield data, gate, api, get
+        yield data, gate, api
+
+
+def told(who, workspace=WS):
+    """The accounts as the chat is told them for this person (services/brain/abilities.py)."""
+    token = auth._principal.set(who)
+    try:
+        with workspace_context(workspace, role=who.role, person_id=who.person_id):
+            return abilities.connected_accounts(abilities._connections(workspace), owner=private_account_access.serves(who.role))
+    finally:
+        auth._principal.reset(token)
 
 
 def account(by=OWNER.person_id, cid='conn-a', label='Old label'):
@@ -131,15 +123,14 @@ def rule(person, quote, *, shared=False):
             'source_quote': quote, 'label': 'Answer style', 'value': quote}
 
 
-def test_accounts_rename_window_and_lookup_share_the_read(world, monkeypatch):
-    data, _, api, get = world
+def test_accounts_rename_window_and_chat_share_the_read(world, monkeypatch):
+    data, _, api = world
     calls = []
     reader = reads.connections_accounts
 
-    def shared(client, ws, op, **kwargs):
-        calls.append(op)
-        return reader(client, ws, op, **kwargs)
-
+    def shared(client, ws, **kwargs):
+        calls.append(ws)
+        return reader(client, ws, **kwargs)
     monkeypatch.setattr(reads, 'connections_accounts', shared)
     data.accounts.append(account())
     response = api.patch('/connections/conn-a', json={'label': 'New label'})
@@ -147,57 +138,46 @@ def test_accounts_rename_window_and_lookup_share_the_read(world, monkeypatch):
     window = api.get('/connections')
     assert window.status_code == 200, window.text
     row, = window.json()['connections']
-    got, content = get('connections.accounts')
-    assert got['rows'] == [{
-        'provider': row['provider'], 'label': row['account_name'] or row['label'],
-        'services': row['services'], 'status': row['status'], 'connected_at': row['created_at'],
-        'service_states': {name: state['status'] for name, state in row['service_states'].items()},
-    }]
-    assert got['rows'][0]['label'] == 'New label'
-    assert calls == ['screen', 'list']
-    assert all(value not in content for value in (TOKEN, 'private-provider-id', *row['scopes']))
+    assert row['label'] == 'New label' and told(OWNER) == {'mail': ['New label']}
+    assert calls == [WS, WS]
+    assert 'access_token' not in window.text and 'private-provider-id' not in window.text
 
 
-def test_keys_save_window_and_lookup_only_show_the_hint(world):
-    data, _, api, get = world
+def test_a_saved_key_is_shown_by_its_last_characters_only(world):
+    data, gate, api = world
     name = 'ANTHROPIC_API_KEY'
     saved = api.put('/workspace/connections', json={'values': {name: KEY}})
     assert saved.status_code == 200, saved.text
     window = api.get('/workspace/connections')
     assert window.status_code == 200, window.text
     item = next(i for i in window.json()['connections'] if i['name'] == name)
-    assert item['set']
-    rows, content = get('connections.keys')
-    assert rows['rows'] == [{'name': 'Anthropic', 'window': True, 'last_characters': item['value_hint'].removeprefix('...'),
-                             'saved_at': item['updated_at'], 'can_change': window.json()['can_change'],
-                             'change_roles': ['owner', 'admin']}]
-    assert KEY not in content and data.keys[0]['ciphertext'] == KEY
-    member, _ = get('connections.keys', who=MEMBER)
-    assert member['rows'][0]['can_change'] is False
+    assert item['set'] and item['value_hint'] == vault.hint(KEY) and window.json()['can_change'] is True
+    assert KEY not in saved.text + window.text and data.keys[0]['ciphertext'] == KEY
+    gate.who = MEMBER
+    member = api.get('/workspace/connections')
+    assert KEY not in member.text and member.json().get('can_change') is not True
 
 
-def test_answer_rules_forget_window_and_lookup_are_personal(world):
-    data, gate, api, get = world
+def test_answer_rules_are_personal_and_a_forgotten_one_is_gone(world):
+    data, gate, api = world
     data.facts.extend([rule(OWNER.person_id, 'At most two sentences.'),
                        rule(MEMBER.person_id, 'Write exactly four words.', shared=True)])
     screen = api.get('/facts?view=mine')
     assert screen.status_code == 200, screen.text
-    got, content = get('settings.answer_rules')
-    assert got['rows'] == screen.json()['answer_rules']
-    assert got['rows'][0]['your_words'] == 'At most two sentences.'
-    assert 'Write exactly four words.' not in content
-    member, member_content = get('settings.answer_rules', who=MEMBER)
-    assert member['rows'][0]['your_words'] == 'Write exactly four words.'
-    assert 'At most two sentences.' not in member_content
+    assert [r['your_words'] for r in screen.json()['answer_rules']] == ['At most two sentences.']
+    gate.who = MEMBER
+    member = api.get('/facts?view=mine')
+    assert [r['your_words'] for r in member.json()['answer_rules']] == ['Write exactly four words.']
+    assert 'At most two sentences.' not in member.text
+    gate.who = OWNER
     assert api.post(f'/facts/{OWNER.person_id}/erase').status_code == 200
     assert api.get('/facts?view=mine').json()['answer_rules'] == []
-    assert get('settings.answer_rules')[0]['why'] == 'none'
     gate.who = MEMBER
-    assert api.get('/facts?view=mine').json()['answer_rules'] == member['rows']
+    assert api.get('/facts?view=mine').json()['answer_rules'] == member.json()['answer_rules']
 
 
 def test_security_window_after_two_step_and_recovery_code_change(world, monkeypatch):
-    _, gate, api, get = world
+    _, gate, api = world
     assert api.get('/account/security').json()['two_step_on'] is False
     gate.who = replace(OWNER, factors=('totp',), aal='aal2', two_step_required=True, recovery_codes_left=1)
 
@@ -210,71 +190,43 @@ def test_security_window_after_two_step_and_recovery_code_change(world, monkeypa
     monkeypatch.setattr(account_security, '_rpc', save)
     changed = api.post('/account/two-step/recovery-codes')
     assert changed.status_code == 201 and changed.json()['codes'] == [RECOVERY]
-    window = api.get('/account/security').json()
-    got, content = get('settings.security')
-    assert got['row'] == {k: window[k] for k in ('two_step_on', 'required_here')} == {
-        'two_step_on': True, 'required_here': True}
-    assert RECOVERY not in content and 'recovery_codes' not in content and 'totp' not in content
+    window = api.get('/account/security')
+    assert window.json()['two_step_on'] is True and window.json()['required_here'] is True
+    assert RECOVERY not in window.text
 
 
-@pytest.mark.parametrize(('item', 'store'), [
-    ('connections.accounts', 'accounts'), ('connections.keys', 'keys'), ('settings.answer_rules', 'facts'),
-])
-def test_empty_is_none_and_failed_store_is_unavailable(world, item, store):
-    data, _, _, get = world
-    empty, _ = get(item)
-    assert empty['recorded'] is False and empty['why'] == 'none' and 'rows' not in empty
-    data.unavailable.add(store)
-    failed, _ = get(item)
-    assert failed['recorded'] is False and failed['why'] == 'unavailable' and 'rows' not in failed
+def test_a_store_that_can_not_be_read_is_never_shown_as_empty(world):
+    """Nothing saved and not readable are two answers."""
+    data, _, api = world
+    assert api.get('/connections').json()['connections'] == [] and api.get('/facts?view=mine').json()['answer_rules'] == []
+    data.unavailable.update(('accounts', 'facts', 'keys'))
+    for path in ('/connections', '/facts?view=mine', '/workspace/connections'):
+        with pytest.raises(RuntimeError):
+            api.get(path)
 
 
-def test_security_read_failure_is_unavailable(world, monkeypatch):
-    _, _, _, get = world
-
-    def unavailable(who):
-        raise RuntimeError('fake sign-in state unavailable')
-
-    monkeypatch.setattr(auth, 'two_step_required_for', unavailable)
-    got, _ = get('settings.security')
-    assert got['recorded'] is False and got['why'] == 'unavailable' and 'row' not in got
-
-
-def test_private_connections_are_absent_from_window_check_abilities_and_lookup(world, monkeypatch):
-    data, gate, api, get = world
+def test_private_connections_are_absent_from_window_check_and_chat(world, monkeypatch):
+    data, gate, api = world
     data.accounts.append(account())
     gate.who = MEMBER
     response = api.get('/connections')
     assert response.status_code == 200 and response.json()['connections'] == []
     assert 'conn-a' not in response.text and 'Old label' not in response.text
     assert api.post('/connections/conn-a/check').status_code == 404
-    got, raw = get('connections.accounts')
-    assert got['why'] == 'owner_only' and 'count' not in got and 'Old label' not in raw
-    from services import metrics_catalog
-    from services.tenancy import workspace_context
-
     monkeypatch.setattr('services.tenancy.author_role_now', lambda workspace, person: MEMBER.role)
-    token = auth._principal.set(OWNER)
+    token = auth._principal.set(OWNER)              # work of a member that runs while the owner is signed in reads as the member
     try:
         with workspace_context(WS, role=MEMBER.role, person_id=MEMBER.person_id):
-            assert abilities.connected_accounts(asyncio.run(abilities.LiveSources().connections(WS))) == {}
+            assert abilities.connected_accounts(abilities._connections(WS)) == {}
         with workspace_context(WS, role=OWNER.role, person_id=OWNER.person_id):
-            assert abilities.connected_accounts(asyncio.run(abilities.LiveSources().connections(WS))) == {
-                'mail': ['Old label']}
+            assert abilities.connected_accounts(abilities._connections(WS)) == {'mail': ['Old label']}
     finally:
         auth._principal.reset(token)
-    with workspace_context(WS, role=MEMBER.role, person_id=MEMBER.person_id):
-        result = metrics_catalog.read('connections.connected', WS)
-    assert result['state'] == 'not_available' and 'value' not in result
-    with workspace_context(WS, role=OWNER.role, person_id=OWNER.person_id):
-        assert metrics_catalog.read('connections.connected', WS)['value'] == 1
 
 
-@pytest.mark.parametrize('item', ITEMS)
-def test_other_business_and_background_reads_disclose_nothing(world, item):
-    data, _, _, get = world
+def test_an_owner_of_another_business_is_told_nothing_of_this_one(world, monkeypatch):
+    data, _, _ = world
     data.accounts.append(account())
-    data.facts.append(rule(OWNER.person_id, 'Only use one line.'))
-    unauthorized, _ = get(item, who=OTHER, workspace=WS)
-    background, _ = get(item, reader='work')
-    assert unauthorized['why'] == background['why'] == 'none'
+    monkeypatch.setattr('services.tenancy.author_role_now', lambda workspace, person: 'owner' if (workspace, person) == (WS, OWNER.person_id) else None)
+    assert 'Old label' not in json.dumps(told(OTHER))
+    assert told(OTHER, 'business-b') == {}

@@ -41,7 +41,7 @@ def ask_today(monkeypatch, day, state, *, question='what is new?', told=0, args=
         return []
     kept = {'day': told}
     monkeypatch.setattr(preferences, 'layout', lambda person, name: dict(kept))
-    monkeypatch.setattr(preferences, 'save_layout', lambda person, name, values: kept.update(values))
+    monkeypatch.setattr(preferences, 'save', lambda person, layouts: kept.update(layouts['news_told']))
     monkeypatch.setattr(abilities, 'build', build)
     monkeypatch.setattr(jobs, 'of_person', none)
     monkeypatch.setattr(tools, '_tasks', lambda ctx: [])

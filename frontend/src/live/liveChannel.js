@@ -432,7 +432,6 @@ export function createLiveReader({ backend, person, business, after = null, env:
 
   return {
     person, business,
-    awaitingCursor: () => !cursorStore.has(key),
     subscribe(kinds, reread, invalidate, chat = null) {
       if (stopped) return () => {}
       const entry = { kinds: new Set(kinds || []), chat, scheduler: scheduler(() => reread(), env, gatherMs, spacingMs, invalidate) }

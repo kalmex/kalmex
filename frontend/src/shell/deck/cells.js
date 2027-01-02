@@ -1,10 +1,10 @@
 // What one number of the command deck says: its figure, its one line and the words of its press. No drawing here.
-import { formatTime, lang } from '../../lib/format.js'
+import { formatTime, LANGUAGE } from '../../lib/format.js'
 import { cost } from '../workspace/usageCost.js'
 
 const ICONS = { mails: 'mail', calendar: 'calendar', tasks: 'tasks', waiting: 'check', ai_cost: 'usage' }
 const ASKS = ['mail', 'calendar', 'task', 'customer', 'fact', 'job', 'link', 'question', 'cost_limit', 'not_confirmed']
-const capital = words => words.charAt(0).toLocaleUpperCase(lang()) + words.slice(1)
+const capital = words => words.charAt(0).toLocaleUpperCase(LANGUAGE) + words.slice(1)
 const clock = time => String(time || '').slice(0, 5)
 
 /** "A mail and a calendar entry" where the kinds are all there is; the kinds alone where more of them wait. */
@@ -12,7 +12,7 @@ function kindsLine(t, kinds, count) {
   const known = kinds.map(kind => (ASKS.includes(kind) ? kind : 'other'))
   const names = [...new Set(known)]
   if (known.length !== count || names.length !== count) return capital(names.map(kind => t(`deck.ask.${kind}`)).join(', '))
-  return capital(new Intl.ListFormat(lang(), { type: 'conjunction' }).format(names.map(kind => t(`deck.ask.one.${kind}`))))
+  return capital(new Intl.ListFormat(LANGUAGE, { type: 'conjunction' }).format(names.map(kind => t(`deck.ask.one.${kind}`))))
 }
 
 /** -> { key, icon, label, wait, figure, calm, lead, name, line, press, arrow, go, tone }

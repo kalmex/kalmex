@@ -1,25 +1,18 @@
-"""A person's own preferences: interface language, sounds and saved layouts.
-
-They belong to the PERSON, not to a business: the same in every business the person belongs to, and
-only that person reads or changes them (person_preferences row rules: the signed-in person's own row
-only). Workspace settings (services/workspace_settings.py) are the business's; these are not.
+"""What Kalmex keeps for one person, the same in every business: figures by a short name.
 
     from services import preferences
-    preferences.read(person_id)                  # {'language': 'he' | None, 'sounds': {...}, 'layout': {...}}
-    preferences.update(person_id, {'language': 'he', 'sounds': {'off': True}})
-    preferences.save_layout(person_id, 'chat_panel', {...})
+    preferences.layout(person_id, 'news_told')                       # {'day': 20261228} or None
+    preferences.save(person_id, {'news_told': {'day': 20261228}})    # the other names stay
+
+One row of person_preferences for each person; only that person reads or changes it (its row rules).
 """
 from __future__ import annotations
 
 import math
 import re
 from datetime import datetime, timezone
-from typing import Optional
-
-from services import locale_defaults
 
 TABLE = 'person_preferences'
-SOUND_KEYS = {'off': bool, 'volume': float}
 _KEY = re.compile(r'^[A-Za-z][A-Za-z0-9_.]{0,39}$')
 MAX_LAYOUTS = 20
 MAX_LAYOUT_KEYS = 200
@@ -35,37 +28,12 @@ def _db():
 
 
 def read(person_id: str) -> dict:
-    rows = (_db().table(TABLE).select('language,sounds,layout,updated_at').eq('person_id', str(person_id))
-            .limit(1).execute().data or [])
-    row = rows[0] if rows else {}
-    sounds = {k: v for k, v in (row.get('sounds') or {}).items() if k in SOUND_KEYS}
-    return {'language': row.get('language'), 'sounds': sounds,
-            'layout': row.get('layout') or {}, 'updated_at': row.get('updated_at')}
-
-
-def _clean_sounds(value) -> dict:
-    if not isinstance(value, dict):
-        raise PreferenceError('sounds: an object')
-    out = {}
-    for key, v in value.items():
-        kind = SOUND_KEYS.get(key)
-        if kind is None:
-            raise PreferenceError(f'sounds.{key}: not a sound setting')
-        if kind is bool:
-            out[key] = bool(v)
-        else:
-            try:
-                f = float(v)
-            except (TypeError, ValueError):
-                raise PreferenceError(f'sounds.{key}: a number') from None
-            if not math.isfinite(f) or not 0 <= f <= 1:
-                raise PreferenceError(f'sounds.{key}: between 0 and 1')
-            out[key] = round(f, 3)
-    return out
+    rows = _db().table(TABLE).select('layout').eq('person_id', str(person_id)).limit(1).execute().data or []
+    return dict((rows[0].get('layout') if rows else None) or {})
 
 
 def clean_layout(values) -> dict:
-    """{short key: finite number} (what a dial, a deck or a set of sliders is), capped."""
+    """{short key: finite number}, capped."""
     if not isinstance(values, dict):
         raise PreferenceError('a layout is an object')
     out = {}
@@ -80,49 +48,17 @@ def clean_layout(values) -> dict:
     return out
 
 
-def _write(person_id: str, row: dict) -> dict:
-    row = {**row, 'person_id': str(person_id), 'updated_at': datetime.now(timezone.utc).isoformat()}
-    _db().table(TABLE).upsert(row, on_conflict='person_id', returning='minimal').execute()
-    return read(person_id)
+def layout(person_id: str, name: str) -> dict | None:
+    return read(person_id).get(name)
 
 
-def update(person_id: str, changes: dict) -> dict:
-    if not isinstance(changes, dict):
-        raise PreferenceError('preferences must be an object')
-    row: dict = {}
-    if 'language' in changes:
-        language = changes['language']
-        if language not in (None, '') and str(language).lower() not in locale_defaults.LANGUAGES:
-            raise PreferenceError(f'language: one of {", ".join(locale_defaults.LANGUAGES)}, or empty for the business\'s')
-        row['language'] = str(language).lower() if language else None
-    current = None
-    if 'sounds' in changes:
-        current = current or read(person_id)
-        row['sounds'] = {**current['sounds'], **_clean_sounds(changes['sounds'])}
-    if 'layout' in changes:
-        current = current or read(person_id)
-        layout = changes['layout']
-        if not isinstance(layout, dict):
-            raise PreferenceError('layout: an object of named layouts')
-        merged = dict(current['layout'])
-        for name, values in layout.items():
-            if not isinstance(name, str) or not _KEY.match(name):
-                raise PreferenceError(f'layout.{name}: a short name')
-            if values is None:
-                merged.pop(name, None)
-            else:
-                merged[name] = clean_layout(values)
-        if len(merged) > MAX_LAYOUTS:
-            raise PreferenceError(f'at most {MAX_LAYOUTS} saved layouts')
-        row['layout'] = merged
-    if not row:
-        return read(person_id)
-    return _write(person_id, row)
-
-
-def layout(person_id: str, name: str) -> Optional[dict]:
-    return (read(person_id)['layout'] or {}).get(name)
-
-
-def save_layout(person_id: str, name: str, values: dict) -> dict:
-    return update(person_id, {'layout': {name: values}})['layout'].get(name, {})
+def save(person_id: str, layouts: dict) -> dict:
+    for name in layouts:
+        if not isinstance(name, str) or not _KEY.match(name):
+            raise PreferenceError(f'{name!r}: a short name')
+    kept = {**read(person_id), **{name: clean_layout(values) for name, values in layouts.items()}}
+    if len(kept) > MAX_LAYOUTS:
+        raise PreferenceError(f'at most {MAX_LAYOUTS} names')
+    _db().table(TABLE).upsert({'person_id': str(person_id), 'layout': kept, 'updated_at': datetime.now(timezone.utc).isoformat()},
+                              on_conflict='person_id', returning='minimal').execute()
+    return kept

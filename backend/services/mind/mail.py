@@ -8,8 +8,8 @@ from urllib.parse import quote
 
 import httpx
 
-from services.agent import outside, recipients
-from services.agent.connectors import ToolFailed, received_local
+from services.agent import connectors, kinds, recipients
+from services.agent.connectors import ToolFailed
 from services.connectors import gmail, store, use
 from services.connectors import google_tools as google
 from services.connectors import mail_records as records
@@ -53,6 +53,9 @@ class NoMailbox(ToolFailed):
         super().__init__(words('mail.no_mailbox'))
 
 
+UNDONE = {'write_draft': 'nothing was written', 'change_draft': 'nothing was changed', 'save_draft': 'nothing was saved', 'send_draft': 'nothing was sent'}
+
+
 def _tool(fn):
     @wraps(fn)
     async def run(args: dict, ctx) -> dict:
@@ -65,6 +68,9 @@ def _tool(fn):
             help_text = 'Connect a mailbox in Connections.' if isinstance(exc, NotConnected) else 'Check the draft and the connected mailboxes.'
             return sources.Own({'error': str(exc), 'try': help_text})
         except Exception as exc:  # noqa: BLE001 - never return provider or database details to the model
+            if isinstance(exc, ConnectorError) and (said := connectors.said(exc, 'mail', UNDONE.get(fn.__name__, ''))):
+                ctx.button('connections')
+                return sources.Own({'error': said, 'try': 'Tell the person which account it is and what helps.'})
             logger.warning('the mail tool %s broke (%s)', fn.__name__, type(exc).__name__)
             return sources.Own({'error': 'This did not work, and it is not known why. The mailbox itself may be fine.',
                                 'try': 'Look at what was asked for (an address, a file, a date) and try once more.'})
@@ -74,11 +80,15 @@ def _tool(fn):
 def _view(ctx, message):
     if not message:
         raise ToolFailed('This message is unavailable.')
-    outside.join(ctx, True, [{'source': 'mail', 'from': message['from']}])
     seen_address(ctx, message['from'])
     return {'id': message['id'], 'mailbox': message['mailbox'], 'sender': message['from'],
-            'subject': message['subject'], 'time': received_local(message, getattr(ctx, 'timezone', None)),
-            'unread': 'UNREAD' in message['label_ids']}
+            'subject': message['subject'], 'time': gmail.received_local(message, getattr(ctx, 'timezone', None)),
+            'unread': 'UNREAD' in message['label_ids'], **_unsure(message)}
+
+
+def _unsure(message) -> dict:
+    """Said when the mailbox's company did not confirm that a mail comes from the address it names (services/connectors/arrived.py)."""
+    return {} if message.get('confirmed') else {'sender_confirmed': False}
 
 
 @_tool
@@ -98,8 +108,8 @@ async def search_mail(args, ctx):
     if len(rows) > 1:
         rows[0]['newest'] = True
     have = {item['id'] for item in found}
-    also = [{'id': m['id'], 'mailbox': m['mailbox'], 'time': received_local(m, getattr(ctx, 'timezone', None)),
-             'sender': m['from'], 'subject': m['subject']}
+    also = [{'id': m['id'], 'mailbox': m['mailbox'], 'time': gmail.received_local(m, getattr(ctx, 'timezone', None)),
+             'sender': m['from'], 'subject': m['subject'], **_unsure(m)}
             for m in newest if m['id'] not in have]
     return {**how, 'messages': rows, 'failed': found.failed, **({'also_in_the_inbox': also} if also else {})}
 
@@ -184,7 +194,8 @@ async def read_mail(args, ctx):
 
 
 def _connected(rows) -> list[str]:
-    return [store.called(r) for r in rows if use.state(r, google.DRAFTS) == 'connected' and recipients.email_of(store.called(r))]
+    """One that did not answer a moment ago is one of them: whether a mail goes, its company says when it is asked."""
+    return [store.called(r) for r in rows if not use.lost(r, google.DRAFTS) and recipients.email_of(store.called(r))]
 
 
 async def mailboxes(ctx) -> list[str]:
@@ -210,10 +221,13 @@ async def _choices(ctx, body, drafting=False):
         rows = []
     receivers = {a.lower() for a in body['to']}
     available = _connected(rows)
+    if not available and drafting:
+        body.pop('from', None)
+        return []
+    lost = {store.called(r).lower(): why for r in rows if (why := use.lost(r, google.DRAFTS))}
+    if why := lost.get(str(body.get('from') or '').lower()) or not available and next(iter(lost.values()), None):
+        raise why                                       # it needs a new sign-in, and says so
     if not available:
-        if drafting:
-            body.pop('from', None)
-            return []
         raise NoMailbox()
     named = [a for a in available if a.lower() == str(body.get('from') or '').lower()]
     if body.get('from') and not named:
@@ -234,7 +248,7 @@ def _addressed(to) -> list:
 async def _direct(ctx, to) -> tuple[list, list]:
     """The receivers of a new mail, and those of them the person has to look at: not typed or saved by them, no customer, no sender met in
     this chat, never written to. A mail somebody sent can bring such an address, so it stands marked on the card where the person sends;
-    no draft is refused for it (seen in use, 27 Dec 2026: they typed the name without "@gmail.com" and got no draft)."""
+    no draft is refused for it (they typed the name without "@gmail.com" and got no draft)."""
     from services import customers
     values = to if isinstance(to, list) else [to]
     addresses = gmail._addresses([address for value in values
@@ -250,7 +264,7 @@ async def _direct(ctx, to) -> tuple[list, list]:
 # where a name still has to be chosen, as write_draft asks for it (the screen's list: frontend/src/hud/chat2/clientText.js)
 _OPEN_NAME = re.compile(r"\[\s*(?:the\s+)?(?:client|customer|recipient)(?:['\u2019]?s)?(?:\s+(?:full\s+|first\s+)?name)?\s*\]|\[\s*\u05e9\u05dd\s+\u05d4?\u05dc\u05e7\u05d5\u05d7\u05d4?\s*\]", re.I)
 # What a model leaves open in a mail although it is known: who writes ("[Your Name/Company]", one after the other too), and a greeting made for
-# one customer whom nobody named ("Dear valued client"). 7 letters of a small model, 28 Dec 2026: 3 ended in the first, 2 began with the second.
+# one customer whom nobody named ("Dear valued client"). 7 letters of a small model: 3 ended in the first, 2 began with the second.
 _WORD = r"(?:your|my|our|the|sender(?:['\u2019]?s)?|full|first|last|name|company(?:['\u2019]?s)?|business(?:['\u2019]?s)?|organi[sz]ation|team|here|and|or)"
 _OURS = (rf"\[[ \t]*(?=[^\]\n]{{0,60}}\b(?:your|my|our|sender)\b)(?=[^\]\n]{{0,60}}\b(?:name|company|business|organi[sz]ation|team)\b){_WORD}(?:[ \t/&,|-]{{1,4}}{_WORD}){{0,9}}[ \t]*\](?!\()"
          r"|\[[ \t]*(?:\u05e9\u05de\u05da|\u05d4\u05e9\u05dd[ \t]+\u05e9\u05dc\u05da|\u05e9\u05dd[ \t]+(?:\u05d4\u05e2\u05e1\u05e7|\u05d4\u05d7\u05d1\u05e8\u05d4)(?:[ \t]+\u05e9\u05dc\u05da)?)[ \t]*\]")
@@ -280,12 +294,12 @@ async def _meant(ctx, to) -> tuple[list, list]:
     the words nobody is known by)."""
     said = [str(value).strip() for value in (to if isinstance(to, list) else [to]) if str(value or '').strip()]
     names = [value for value in said if '@' not in value]
-    if not names:
-        return said, []
+    if not names or kinds.off(ctx, 'read'):                 # nobody is looked up: the person picks on the draft
+        return [value for value in said if '@' in value], names
     from services import customers
-    page, boxes, mine, *found = await gather(to_thread(customers.list_page, ctx.client, ctx.workspace_id), mailboxes(ctx), people(ctx), *(people(ctx, name) for name in names[:3]))
-    known = [(c['name'], c['email']) for c in page['customers'] if c.get('email')] + [('', box) for box in boxes] + [(p['name'], p['email']) for some in (mine, *found) for p in some]
-    got = {name: _best(name, known) for name in names}
+    theirs, boxes, mine, *found = await gather(to_thread(customers.addresses, ctx.client, ctx.workspace_id), mailboxes(ctx), people(ctx), *(people(ctx, name) for name in names[:3]))
+    known = theirs + [('', box) for box in boxes] + [(p['name'], p['email']) for some in (mine, *found) for p in some]
+    got = await to_thread(lambda: {name: _best(name, known) for name in names})             # some thousand names take a moment
     return [address for value in said if (address := got.get(value, value))], [name for name in names if not got[name]]
 
 
@@ -311,7 +325,7 @@ def _their_words(ctx, quote) -> bool:
 async def whole(args: dict, ctx) -> dict:
     """A mail as a model gives it, made to what it stands for, the same for every model. Who it goes to can be a name. A change of a mail that is there
     keeps every part that was not asked for: files come beside those it has, and its text changes together with something else only when the model
-    names the person's words that ask for it (seen in use, 28 Dec 2026: a picture was asked for, and the letter came back with other words). One
+    names the person's words that ask for it (a picture was asked for, and the letter came back with other words). One
     that was sent already is written once more, as it was. `ctx.told`: what the model has to know of it."""
     args, quote, less, another = dict(args), args.get('text_asked'), args.get('remove_files'), args.get('another') is True
     for key in ('text_asked', 'remove_files', 'another'):
@@ -344,7 +358,7 @@ async def whole(args: dict, ctx) -> dict:
     if old['sent'] or old['sending'] or another:
         args.pop('draft_id')
         args = {**{k: body[k] for k in ('subject', 'text', 'to', 'from') if body.get(k)}, 'files': ids(body.get('files')), **args}
-        ctx.told['new'] = f"This is a new mail with the same words and files; the first one {'was sent already' if old['sent'] or old['sending'] else 'stays as it is'}."
+        ctx.told['new'] = f"This is a new mail with the same words and files; the first one {'was sent already' if old['sent'] else 'was tried already' if old['sending'] else 'stays as it is'}."
         return args
     return completed({**args, 'draft_id': str(old['id'])}, ctx)
 
@@ -391,6 +405,8 @@ async def people(ctx, said: str = '') -> list[dict]:
 
 async def _written_to(ctx, address: str) -> bool:
     """Whether a mail went to this address before, or it is a mailbox of their own. Who only wrote to them does not count: anybody can."""
+    if kinds.off(ctx, 'read'):                              # not known: it stays marked for the person
+        return False
     try:
         if address.lower() in {store.called(r).lower() for r in await to_thread(google.connections, ctx, google.DRAFTS)}:
             return True
@@ -401,7 +417,6 @@ async def _written_to(ctx, address: str) -> bool:
 
 async def _reply(ctx, mail_id):
     reply = await gmail.reply_context(ctx, mail_id)
-    outside.join(ctx, True, [{'source': 'mail', 'from': reply['from']}])
     return reply
 
 
@@ -546,6 +561,8 @@ async def _card(ctx, tool, args):
         body = draft['body']
         if not body.get('to'):
             raise ToolFailed('This draft goes to nobody yet. The person picks the customer on the draft, or says who it is for.')
+        if not draft['sent'] and actions.unsure(ctx, draft['sending'] or draft['saving']):
+            draft = await to_thread(records.write, ctx, body)           # nobody knows what became of it: a copy of it asks, and one that was sent is looked for (actions._tried)
         if draft['sent'] or draft['sending'] or draft['saving'] or (tool == 'save_draft' and draft['saved']):
             raise ToolFailed('This action already started. Check Gmail before preparing another draft.')
         if (draft['saved'] or {}).get('became') == 'sent':
@@ -591,7 +608,7 @@ async def execute(ctx, tool, content, action_id):
     try:
         return await _execute(ctx, tool, content, action_id)
     except ConnectorError as exc:                # the mailbox could not be used: Gmail was not asked, or it refused
-        raise ToolFailed(f"Nothing was {'saved' if tool == 'save_draft' else 'sent'}: {exc}.") from exc
+        raise ToolFailed(connectors.said(exc, 'drafts', UNDONE[tool]) or f'{exc}, so {UNDONE[tool]}.') from exc
 
 
 async def became(ctx, content, action_id, since: int) -> str | None:
@@ -608,9 +625,13 @@ async def became(ctx, content, action_id, since: int) -> str | None:
     return None
 
 
-async def ended(ctx, tool, content, action_id) -> tuple[dict | None, bool]:
-    """What became of an approved mail whose server stopped: (its result, whether it is known that nothing happened). The
-    draft is held under the action's id before Gmail is asked, so a draft that was not held was never handed over."""
+KNOWN = 60, 2 * 24 * 3600      # seconds after a try in which Sent says for sure that a mail did not go: Gmail shows by then what it took, and the look goes back two days (gmail.SENT_LOOK)
+
+
+async def ended(ctx, tool, content, action_id, since=None) -> tuple[dict | None, bool]:
+    """What became of an approved mail whose server stopped, or whose end nobody confirmed: (its result, whether it is known that nothing
+    happened). The draft is held under the action's id before Gmail is asked, so a draft that was not held was never handed over. `since`:
+    the seconds since it was tried, when the person wants it once more; what surely did not go then lets go of its draft."""
     field = {'save_draft': 'saving', 'send_draft': 'sending'}[tool]
     draft = await to_thread(records.get, ctx, content['draft_id'])
     same = draft['revision'] == content['revision']
@@ -619,10 +640,14 @@ async def ended(ctx, tool, content, action_id) -> tuple[dict | None, bool]:
         return result, False
     if draft[field] != str(action_id):
         return None, same or field == 'sending'            # a draft that was changed after it was saved forgets that it was
-    found = await gmail.find_sent(ctx, str(action_id)) if field == 'sending' else None
-    if found:
+    try:
+        found, sure = await gmail.find_sent(ctx, str(action_id), content['from']) if field == 'sending' else None, field == 'sending'
+    except gmail.NoAnswer:
+        found, sure = None, False
+    nothing = not found and sure and since is not None and KNOWN[0] <= since <= KNOWN[1]
+    if found or nothing:
         await to_thread(records.finish, ctx, draft, field, str(action_id), found)
-    return found, False
+    return found, nothing
 
 
 async def _execute(ctx, tool, content, action_id):
@@ -630,7 +655,7 @@ async def _execute(ctx, tool, content, action_id):
     key = str(action_id)
     draft = await to_thread(records.get, ctx, content['draft_id'])
     body = draft['body']
-    if not action_id or content != _content(draft, content['from']) or content['from'] not in await _choices(ctx, body):
+    if not action_id or content != _content(draft, content['from']) or content['from'] not in await _choices(ctx, {**body, 'from': content['from']}):
         raise ToolFailed('The approved draft changed. Ask for approval again.')
     reply = await _reply(ctx, body['mail_id']) if body.get('mail_id') else None
     if reply and (reply['thread_id'] != body['thread_id'] or store.called(reply['row']) != body['mailbox']
@@ -645,7 +670,7 @@ async def _execute(ctx, tool, content, action_id):
         result = current['sent' if field == 'sending' else 'saved']
         if current['revision'] == draft['revision'] and result and result['mailbox'] == content['from']:
             return result
-        if current['sending'] == key and (result := await gmail.find_sent(ctx, key)):
+        if current['sending'] == key and (result := await gmail.find_sent(ctx, key, content['from'])):
             await to_thread(records.finish, ctx, draft, field, key, result)      # it went out, then the server stopped
             return result
         raise gmail.NoAnswer('Check Gmail. This draft changed or another approval is in progress.')

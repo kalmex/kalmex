@@ -38,7 +38,7 @@ export function boxOutline(w, h) {
   return [[0, 0], [w, 0], [w, h], [0, h]];
 }
 
-/** How deep the cut is for a part of this size (the reference rule). */
+/** How deep the cut is for a part of this size. */
 export function cutDepth(cut, w, h) {
   return Math.max(0, Math.min(cut, h / 2.4, w / 3));
 }
@@ -112,7 +112,7 @@ export function seedOf(id) {
   return seed;
 }
 
-/** Deterministic 0..1 value for this seed and slot (the reference formula). */
+/** Deterministic 0..1 value for this seed and slot. */
 export function seeded(seed, k) {
   return ((Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1;
 }
@@ -132,20 +132,4 @@ export function travel(lights, dt, hover, speeds) {
     a: lights.a + dt * (hover ? speeds.aHover : speeds.a),
     b: lights.b + dt * (hover ? speeds.bHover : speeds.b)
   };
-}
-
-/**
- * One step of the click spin: the two lights run toward each other, faster and faster, until they meet.
- * spin: { v, trav, t0 }. cfg: { accel, max, travel, timeout }. Returns { a, b, spin, done }.
- */
-export function spinStep(lights, spin, dt, now, cfg) {
-  const v = Math.min(cfg.max, spin.v + dt * cfg.accel);
-  const step = v * dt;
-  const ahead = wrap01(lights.b - lights.a);
-  const trav = (spin.trav || 0) + step;
-  if ((2 * step >= ahead && trav > cfg.travel) || now - spin.t0 > cfg.timeout) {
-    const a = lights.a + ahead / 2;
-    return { a, b: a, spin: null, done: true };
-  }
-  return { a: lights.a + step, b: lights.b - step, spin: { ...spin, v, trav }, done: false };
 }

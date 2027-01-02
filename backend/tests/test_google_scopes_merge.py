@@ -1,11 +1,10 @@
 """One account, several services. Connecting a second service keeps the first; one missing
 permission blocks only its own service.
 
-Why it failed: Calendar then Gmail on one Google account left one connection row with services
-[calendar, drafts, mail] and the scopes of the second grant only; the check then marked the whole account
-needs_reconnect / scope_missing, so mail was refused although its permission was there.
+Calendar, then Gmail on the same Google account: one connection row with both services, and the scopes of both grants. With the
+second grant's scopes only, mail would be refused although its permission is there.
 
-The general rule (backend/services/connectors/base.py): what the account has granted is what the provider's token
+The rule (backend/services/connectors/base.py): what the account has granted is what the provider's token
 response confirms (the consent asks Google to include earlier grants), and each service's state follows its own scopes.
 
 Without a database: the store below keeps the rows the way the database functions write them (kalmex_connection_complete:
@@ -167,8 +166,6 @@ def world(monkeypatch):
     monkeypatch.setattr(store, 'set_status', s.set_status)
     monkeypatch.setattr(store, 'store_access', s.store_access)
     monkeypatch.setattr(store, 'lease', lambda *a: True)
-    from services.connectors import chat
-    monkeypatch.setattr(chat, 'language', lambda ws=None: 'en')
     monkeypatch.setattr(vault, '_rows', lambda ws, names: [
         {'access': s.cache[cid][1]} for cid in s.rows if store.secret_name(cid, 'access') in names
     ])
@@ -323,36 +320,20 @@ def test_a_refused_account_still_blocks_every_service(world):
 
 
 def test_the_test_accounts_row_comes_right_without_a_manual_edit(world):
-    """The row of 7 Dec 08:00 on staging: services [calendar, drafts, mail], scopes of the Gmail grant only, the whole
+    """A row as an earlier version left it: services [calendar, drafts, mail], scopes of the Gmail grant only, the whole
     connection marked needs_reconnect / scope_missing. After the fix: mail and drafts read at once, calendar needs
     reconnecting; the next check (or Check now, or the first use) writes connected; Reconnect asks for calendar only."""
     cid = connect(world, ['mail', 'drafts'])['connection']['id']
-    # the staging row as read on 7 Dec (read-only query of kalmex_connections), token values left out
+    # the row of kalmex_connections, token values left out
     world.store.rows[cid].update(services=['calendar', 'drafts', 'mail'], status='needs_reconnect',
                                  status_reason='scope_missing', status_detail='a permission Kalmex needs was taken away',
                                  scopes=[COMPOSE, READ, 'openid', 'https://www.googleapis.com/auth/userinfo.email'])
     assert states(world, cid) == {'calendar': 'needs_reconnect', 'drafts': 'connected', 'mail': 'connected'}
     assert read(world, cid, 'mail') == 'read'
     assert read(world, cid, 'calendar') == 'needs_reconnect:scope_missing'
-    from services.agent import connection_state
     from services.connectors import flow as flow_module
-    facts = connection_state.facts(WS)
-    assert [(f['services'], f['state']) for f in facts] == [(['calendar'], 'needs_reconnect')]
     assert check(world, cid)['status'] == 'connected' and world.store.rows[cid]['status'] == 'connected'
     assert sorted(flow_module.start(WS, 'google', reconnect=cid)['services']) == ['calendar']
-
-
-def test_the_chat_before_a_turn_reads_mail_of_an_account_whose_calendar_needs_reconnecting(world, monkeypatch):
-    from services.connectors import chat
-    monkeypatch.setattr(chat, 'language', lambda ws=None: 'en')
-    monkeypatch.setattr(chat, '_checked', lambda ws, row: row)
-    cid = connect(world, ['mail', 'drafts'])['connection']['id']
-    world.store.rows[cid].update(services=['calendar', 'drafts', 'mail'], status='needs_reconnect',
-                                 status_reason='scope_missing')
-    assert chat.answer('Any new mail today?', WS) is None             # the turn reads the mail as usual
-    said, notices = chat.answer("What's on my calendar tomorrow?", WS)
-    assert notices[0]['kind'] == 'needs_reconnect' and notices[0]['service'] == 'calendar'
-    assert 'your calendar' in said and 'your mail' not in said
 
 
 def test_a_permission_declined_at_the_consent_is_that_services_only(world):

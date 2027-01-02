@@ -5,16 +5,15 @@
 // translation file); nothing here reaches a network.
 //
 //   case 1  the corner's count is the waiting list's count, read again on a note of work (never a number the screen
-//           writes); the list shows open and finished work, its step and its cost from the read
+//           writes); the list shows open and finished work and its cost from the read
 //   case 6  no screen writes a count of its own (`count: 0` gone)
 //   one read  the Work window and Background work share one jobs read, waiting counters share one waiting read;
-//           every row's state is workState.js stateOfItem of its own item, the word the chat's work line shows for the
-//           same record; the open states are the registry's `open` group
+//           every row's state is workState.js stateOfItem of its own item, the one table the job's card in the chat reads
+//           too; the open states are the registry's `open` group
 import { NEW_PARTS, newParts } from '../chat2/kitFakes.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
@@ -23,23 +22,22 @@ import React from 'react'
 import { act, create } from 'react-test-renderer'
 import { createWorkClient } from './workClient.js'
 import { createWorkRecord, shownOf } from './workRecord.js'
-import { stateOf, stateOfItem } from '../chat2/workState.js'
+import { stateOfItem } from '../chat2/workState.js'
+import { GROUPS } from './jobStateFakes.mjs'
+import { jobLife } from '../chat2/requestState.js'
 
 const require = createRequire(import.meta.url)
 const root = fileURLToPath(new URL('../../..', import.meta.url))
 const en = JSON.parse(readFileSync(new URL('../../shell/i18n/locales/en.json', import.meta.url), 'utf8'))
 Object.assign(en, JSON.parse(readFileSync(new URL('../chat2/locales/en.json', import.meta.url), 'utf8')))
-const stores = JSON.parse(readFileSync(new URL('../../../../backend/services/registry/stores.json', import.meta.url), 'utf8'))
 const KIT = ['DocumentLink', 'Data', 'Choice', 'Field', 'Button', 'Chip', 'Cluster', 'Hint', 'Note', 'SectionHead', 'Menu', 'MenuFold', 'Stack', 'Table', 'TableRow', 'IconButton', 'List', 'Text']
-const STATES = ['queued', 'planning', 'running', 'waiting_approval', 'waiting_info', 'paused', 'done', 'stopped', 'failed']
+const STATES = ['running', 'waiting_approval', 'done', 'stopped', 'failed']
 
 const bundle = await build({
   stdin: { resolveDir: root, loader: 'js', contents: "export { WorkItems } from './src/hud/work/WorkItems.jsx'; export { WorkLauncher } from './src/hud/work/WorkLauncher.jsx'; export { LiveProvider } from './src/live/useLive.js'; export { WorkRecordProvider } from './src/hud/work/workRecord.js'; export { useOtherWaiting } from './src/hud/work/waiting.js'" },
   bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic', external: ['react', 'react/jsx-runtime'],
   plugins: [{ name: 'fakes', setup(b) {
     b.onResolve({ filter: /^react-i18next$|^@kalmex\/ui\/react$|lib\/kit\.js$/ }, a => ({ path: a.path.split('/').pop(), namespace: 'fake' }))
-    b.onResolve({ filter: /OpenRows\.jsx$|WorkspaceProvider\.jsx$/ }, a => a.path.endsWith('OpenRows.jsx') ? { path: 'OpenRows.jsx', namespace: 'part' } : { path: 'host', namespace: 'part' })
-    b.onLoad({ filter: /.*/, namespace: 'part' }, a => ({ loader: 'js', contents: 'export const ResultView = () => null; export const useWorkspace = () => ({})' }))
     b.onLoad({ filter: /.*/, namespace: 'fake' }, a => ({ loader: 'js', contents: a.path === 'react-i18next'
       ? `const en = ${JSON.stringify(en)};
          export function useTranslation() { return { t: (k, o = {}) => {
@@ -72,13 +70,13 @@ function reader() {
     note(kind) { for (const s of [...subs]) if (s.kinds.includes(kind)) { s.invalidate?.(); s.reread() } } }
 }
 
-const RUNNING = { work_item_id: 'w1', chat: 'c1', readable: true, number: 3, title: 'Solar tenders', state: 'running',
-  stopping: false, kind: 'long', steps_total: 4, steps_done: 1, step_now: 2, cost_usd: 0.25, open: 1, created: '2026-11-25T08:00:00Z' }
-const BLIND = { readable: false, state: 'running', kind: 'think', created: '2026-11-25T07:00:00Z' }
-const WAITING = { work_item_id: 'w2', chat: 'c1', readable: true, number: 4, title: 'Market study', state: 'waiting_approval',
-  stopping: false, kind: 'long', waiting: 'action', job: 'card2', created: '2026-11-25T09:00:00Z' }
-const DONE = { work_item_id: 'w0', chat: 'c1', readable: true, number: 1, title: 'Flour quote', state: 'done', kind: 'quick',
-  stopping: false, steps_total: 2, steps_done: 2, cost_usd: 0.004, basis: 'estimated', created: '2026-11-24T09:00:00Z' }
+// rows as the server sends them (backend/services/mind/jobs.py on_screen)
+const RUNNING = { work_item_id: 'w1', job: 'card1', chat: 'c1', request: 'q1', readable: true, title: 'Solar tenders', state: 'running',
+  stopping: false, kind: 'long', can_stop: true, cost_usd: 0.25, basis: 'measured', open: 0, created: '2026-11-25T08:00:00Z' }
+const WAITING = { ...RUNNING, work_item_id: 'w2', job: 'card2', title: 'Market study', state: 'waiting_approval', waiting: 'action', cost_usd: 0.5,
+  created: '2026-11-25T09:00:00Z' }
+const DONE = { ...RUNNING, work_item_id: 'w0', job: 'card0', title: 'Flour quote', state: 'done', can_stop: false, cost_usd: 0.004, answer: 'North Mill is the cheapest.',
+  created: '2026-11-24T09:00:00Z' }
 
 function fakeClient(pages) {
   const calls = []
@@ -93,28 +91,18 @@ function mount(exports, client, live, ...parts) {
     React.createElement(WorkRecordProvider, { client }, ...parts)))
 }
 
-test('case 1: the list shows open and finished work from the read, with step and cost; blind work only its state', async () => {
+test('case 1: the list shows open and finished work from the read, with its cost and the first words of its end', async () => {
   const x = load()
-  const client = fakeClient([{ items: [WAITING, RUNNING,
-    { ...BLIND, mail_results: ['Private address'] }, { ...DONE, mail_results: ['Not confirmed. Look in Sent.'] }], running: 3, cut: false, scope: 'business' }])
+  const client = fakeClient([{ items: [WAITING, RUNNING, DONE], running: 2, cut: false, scope: 'person' }])
   const live = reader()
   let ui
   await act(async () => { ui = mount(x, client, live, React.createElement(x.WorkItems)) })
   await flush()
   const text = words(ui.toJSON())
-  assert.match(text, /3 running/)
-  assert.match(text, /Market study/)
-  assert.match(text, /Not confirmed. Look in Sent./)
-  assert.doesNotMatch(text, /Private address/)
-  assert.match(text, /Solar tenders/)
-  assert.match(text, /Step 2 of 4/)
-  assert.match(text, /Cost so far \$0\.25 \(some charges are not settled yet\)/)
-  assert.match(text, /Work in a chat you cannot open/)
-  assert.match(text, /Finished.*Flour quote.*Cost \$0\.004.*Estimated/s)
-  const blind = ui.root.findAll(n => n.props['data-state'] === 'running' && n.props['data-work'] === '')
-  assert.equal(blind.length, 1)
-  assert.doesNotMatch(words(blind[0]), /Cost|Step/)
-  assert.match(words(blind[0]), /Working/)
+  assert.match(text, /2 running/)
+  assert.match(text, /Market study.*Cost so far \$0\.50/s)
+  assert.match(text, /Solar tenders.*Cost so far \$0\.25/s)
+  assert.match(text, /Finished.*Flour quote.*North Mill is the cheapest\..*Cost \$0\.004/s)
   // the prices, what waits (WaitingProvider), the work, and who may see it: one listener each
   assert.equal(JSON.stringify(live.subs.map(s => s.kinds)), JSON.stringify([['costs.charges'],
     ['actions.done', 'actions.waiting', 'team.members'], ['work.items'], ['team.members']]))
@@ -156,7 +144,7 @@ test('the corner and other chats share a waiting read separate from running work
       }
       this.n += 1
       const body = this.n === 1 ? { items: [RUNNING], running: 4, cut: true }
-        : { items: [{ ...RUNNING, stopping: true }], running: 3, cut: true }
+        : { items: [{ ...RUNNING, state: 'waiting_approval' }], running: 3, cut: true }
       return { ok: true, status: 200, json: async () => body } } }
   const x = load()
   const live = reader()
@@ -177,7 +165,7 @@ test('the corner and other chats share a waiting read separate from running work
   await act(async () => { live.note('work.items') })
   await flush()
   assert.deepEqual(backend.calls.slice(2), ['/background/jobs'])
-  assert.deepEqual(chips(), ['Stopping', 'Stopping'], 'the record\'s stop flag, in both windows at once')
+  assert.deepEqual(chips(), ['Waiting for approval', 'Waiting for approval'], 'the record\'s new state, in both windows at once')
   assert.equal(corner(), '2')
   await act(async () => { live.note('actions.waiting') })
   await flush()
@@ -190,32 +178,24 @@ test('the corner and other chats share a waiting read separate from running work
   assert.equal(backend.calls.length, 4)
 })
 
-test('one read: every recorded state is drawn with the word the chat\'s work line shows for the same record', async () => {
+test('one read: every recorded state is drawn with the word of the one table, which the job\'s card in the chat reads too', async () => {
   const x = load()
   for (const state of STATES) {
-    for (const stopping of [false, true]) {
-      const item = { ...RUNNING, work_item_id: `w-${state}`, state, stopping }
-      const client = fakeClient([{ items: [item], running: 1 }])
-      let ui
-      await act(async () => { ui = mount(x, client, null, React.createElement(x.WorkItems)) })
-      await flush()
-      const chip = words(ui.root.find(n => n.props['data-testid'] === 'work-state' && n.props['data-kit'] === 'Chip')).trim()
-      // the chat's row for the same record (its request has no answer yet, so the line shows while the work is open)
-      const chat = stateOf({ requests: { q: { id: 'q', workItemId: item.work_item_id, state: 'working' } },
-        work: { [item.work_item_id]: { state, stopping } } }, 'q')
-      const said = chat.stopping || chat.line || chat.stopped
-      const own = stateOfItem(item)
-      assert.equal(chip, en[own.word], `${state} stopping=${stopping}: the window draws the table's word`)
-      if (said) assert.equal(en[said], chip, `${state} stopping=${stopping}: the chat's line says what the window says`)
-      else assert.ok(['done', 'failed'].includes(state), `${state}: only Done and Failed have no word on the chat's line`)
-      await act(async () => { ui.unmount() })
-    }
+    const item = { ...RUNNING, work_item_id: `w-${state}`, state }
+    const client = fakeClient([{ items: [item], running: 1 }])
+    let ui
+    await act(async () => { ui = mount(x, client, null, React.createElement(x.WorkItems)) })
+    await flush()
+    const chip = words(ui.root.find(n => n.props['data-testid'] === 'work-state' && n.props['data-kit'] === 'Chip')).trim()
+    assert.equal(chip, en[stateOfItem(item).word], `${state}: the window draws the table's word`)
+    assert.equal(jobLife({ state: state === 'waiting_approval' ? 'waiting' : state }), stateOfItem(item), `${state}: the card reads the same line of the table`)
+    await act(async () => { ui.unmount() })
   }
 })
 
-test('one read: the open states are the registry\'s `open` group', () => {
-  const open = stores.items['work.items'].states.open
-  const finished = stores.items['work.items'].states.finished
+test('one read: the open states are those the server counts as open', () => {
+  const open = GROUPS.open
+  const finished = GROUPS.finished
   assert.deepEqual(STATES.filter(s => stateOfItem({ state: s }).open), open)
   assert.deepEqual(STATES.filter(s => !stateOfItem({ state: s }).open), finished)
   assert.deepEqual([...open, ...finished].sort(), [...STATES].sort())
@@ -223,7 +203,6 @@ test('one read: the open states are the registry\'s `open` group', () => {
   const unknown = stateOfItem({ state: 'exploding' })
   assert.equal(unknown.word, null)
   assert.equal(unknown.open, false)
-  assert.equal(stateOfItem({ state: 'done', stopping: true }).stopping, false, 'a finished work is never Stopping')
 })
 
 test('one read: the rows of the one read are read-only: a screen cannot change a row or its state words', () => {
@@ -346,23 +325,24 @@ test('an unread list is never empty, both tabs recover when the person presses T
   }
 })
 
-test('a partial answer uses fresh rows and a refusal clears the snapshot', async t => {
+test('a list that could not be read keeps its rows without cost or Stop, and a refusal clears it', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   for (const status of [401, 403]) {
     const x = load()
     const live = reader()
-    const client = fakeClient([{ items: [RUNNING], running: 1 },
-      { items: [{ ...WAITING, cost_usd: 99 }], running: 1, unavailable: ['costs'] }])
+    const client = fakeClient([{ items: [RUNNING], running: 1 }, { unavailable: ['items'] }])
     let ui
     await act(async () => { ui = mount(x, client, live, React.createElement(x.WorkItems)) })
+    assert.equal(ui.root.findAll(n => n.type === 'button' && n.props['data-testid'] === 'work-stop').length, 1)
     await act(async () => { live.note('work.items') })
     const text = words(ui.toJSON())
     assert.match(text, /Not updated/)
-    assert.match(text, /Market study/)
-    assert.doesNotMatch(text, /Solar tenders|Approve|\$/)
+    assert.match(text, /Solar tenders/)
+    assert.doesNotMatch(text, /\$/)
+    assert.equal(ui.root.findAll(n => n.type === 'button' && n.props['data-testid'] === 'work-stop').length, 0)
     client.items = async () => { throw Object.assign(new Error(), { status }) }
     await act(async () => { live.note('work.items') })
-    assert.doesNotMatch(words(ui.toJSON()), /Market study|Not updated/)
+    assert.doesNotMatch(words(ui.toJSON()), /Solar tenders|Not updated/)
     await act(async () => { ui.unmount() })
   }
 })

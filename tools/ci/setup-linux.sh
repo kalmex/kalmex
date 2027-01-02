@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tools the checks need on a Linux CI runner (Ubuntu 24.04), each pinned and checked against its
-# published SHA-256. Used by .github/workflows/ci.yml and nightly.yml; works on any Ubuntu machine.
+# published SHA-256. Used by .github/workflows/tests.yml; works on any Ubuntu machine.
 #
 #   tools/ci/setup-linux.sh gitleaks postgres postgrest
 #

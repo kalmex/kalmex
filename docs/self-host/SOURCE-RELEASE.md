@@ -18,9 +18,11 @@ The [documentation index](../README.md) links to these and the installation guid
 
 ## Make the archives
 
-The release checkout's [Git attributes](../../.gitattributes) decide which files the archives include.
+Both archives hold every file of the release commit; `git archive` writes the tag and the commit into [VERSION](../../VERSION).
 
-From the release checkout, substitute the approved release tag and use its release commit. Run these commands in PowerShell or a POSIX shell with Git installed.
+Before the release commit, write its tag into the image names of [compose.yaml](../../compose.yaml) (`${KALMEX_RELEASE:-<tag>}`, the same in every one). Two versions with one image name would run each other's program on a computer that holds both. A test compares the names with the tag of the commit.
+
+From a checkout of the release, substitute its tag and its commit. Run these commands in PowerShell or a POSIX shell with Git installed.
 
 ```text
 git archive --format=tar.gz --prefix=kalmex-<tag>/ --output=kalmex-<tag>.tar.gz <commit>

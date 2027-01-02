@@ -14,7 +14,7 @@ A line is woken by its own (business, person) key only: a mark of another person
 nothing of it, so a line's rhythm says nothing about anyone else's work.
 
 The lines are registered with the access watch of services/auth.py as well (auth.watch_line): removing a member, a role
-change and a sign-in that ended close them like a WebSocket, on every process.
+change and a sign-in that ended close them, on every process.
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ class TooManyLines(Exception):
 
 class Line:
     """One open live line (one tab): who it is for, its own event loop, and its wake. The access watch of
-    services/auth.py closes it like a socket (it has the same `who`, `opened`, `loop`, `revoked` and `revoke`)."""
+    services/auth.py closes it (it has the same `who`, `opened`, `loop`, `revoked` and `revoke`)."""
 
     def __init__(self, who):
         self.who = who
@@ -73,7 +73,7 @@ class Line:
             self.wakes += 1
             self.woken.set()
 
-    # ---- the access watch's side (services/auth.py revoke_all, close_sockets, close_session_sockets)
+    # ---- the access watch's side (services/auth.py revoke_all, close_lines, close_session_lines)
     async def revoke(self, code: int, reason: str = '') -> None:
         if self.revoked.is_set():
             return

@@ -9,7 +9,8 @@ from datetime import date
 import pytest
 
 from services import ai
-from services.ai import catalog, conformance
+from services.ai import catalog
+from tests import ai_conformance as conformance
 from _ai_fakes import MODELS, Capture, answer, call, fixture, live_check_module, prior_tool_call, run
 
 PROVIDERS = tuple(MODELS)
@@ -70,25 +71,6 @@ def test_live_cache_reads_make_a_repeated_prefix_much_cheaper():
     cached = catalog.cost('claude-haiku-5-5', u)
     uncached = catalog.cost('claude-haiku-5-5', ai.Usage(input_tokens=u.input_tokens, output_tokens=u.output_tokens))
     assert cached < uncached * 0.25
-
-
-def test_catalog_agrees_with_the_older_price_tables():
-    from services.main_brain_settings import MODELS as LEGACY
-    data = catalog.data()['models']
-    for model, (provider, _levels, incoming, outgoing) in LEGACY.items():
-        assert data[model]['provider'] == provider, model
-        assert (data[model]['prices']['input'], data[model]['prices']['output']) == (incoming, outgoing), model
-
-
-def test_launch_proposal_names_current_catalog_models_one_fast_one_top_per_provider():
-    proposal = catalog.launch_proposal()
-    for provider in ('anthropic', 'openai', 'google'):
-        fast, top = proposal[provider]['fast'], proposal[provider]['top']
-        for model in (fast, top):
-            info = catalog.model_info(model)
-            assert info.known and info.provider == provider and info.entry['status'] == 'current'
-        assert catalog.prices(fast)['input'] < catalog.prices(top)['input']
-    assert 'confirmation' in proposal['status']
 
 
 def test_every_catalog_entry_is_complete():

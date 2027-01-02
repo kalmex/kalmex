@@ -7,7 +7,7 @@
 //   client.connections()              -> { connections: [{ name, label, group, secret, set, status, value_hint, value }], can_change, vault }
 //   client.saveConnections(values)    -> the connections after storing them (a key goes encrypted into the vault)
 //   client.removeConnection(name)
-//   client.preferences()              -> { language, sounds, layout }   (the person's own, in every business)
+//   client.preferences()              -> { layout }   (the person's own, in every business)
 //   client.savePreferences(changes)
 //
 //   loadLocale(client)                the business's settings into lib/format.js (every business time and

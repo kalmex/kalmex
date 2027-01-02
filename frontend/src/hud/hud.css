@@ -1,6 +1,5 @@
 /*
-  The HUD's own styles, copied from the current main screen (index.css, the chat and corner-control
-  rules). Colors are kit settings (--k-hud-*, packages/kalmex-ui/src/tokens.css): this file names them
+  The HUD's own styles. Colors are kit settings (--k-hud-*, packages/kalmex-ui/src/tokens.css): this file names them
   and never writes a color. Loaded only with the HUD.
 */
 @import '@fontsource/space-grotesk/300.css';
@@ -19,7 +18,7 @@
 @import '@fontsource/heebo/500.css';
 @import '@fontsource/heebo/600.css';
 
-/* The HUD's page: the type and text color the original page had, and the base its parts were drawn on. */
+/* The HUD's page: its type and text color, and the base its parts are drawn on. */
 .hud-root {
   --font-ui: 'Space Grotesk', 'Inter', sans-serif;
   --font-body: 'Inter', 'Heebo', sans-serif;
@@ -32,7 +31,7 @@
   -webkit-font-smoothing: antialiased;
 }
 /* The HUD's base reaches the HUD's own elements only: the kit's parts placed inside it (the chat's result
-   cards, wrapped in .hud-kit) keep exactly the kit's look, as on any kit page.*/
+   cards, wrapped in .hud-kit) keep exactly the kit's look, as on any kit page. */
 .hud-root :not(:where(.hud-kit, .hud-kit *)), .hud-root :not(:where(.hud-kit, .hud-kit *))::before,
 .hud-root :not(:where(.hud-kit, .hud-kit *))::after { box-sizing: border-box; border-width: 0; border-style: solid; border-color: currentColor; }
 .hud-root button:not(:where(.hud-kit *)), .hud-root input:not(:where(.hud-kit *)), .hud-root textarea:not(:where(.hud-kit *)) {
@@ -46,10 +45,6 @@
 .hud-root :not(:where(.hud-kit *)):focus-visible { outline: 2px solid var(--k-hud-cyan-light); outline-offset: 3px; }
 .hud-root :not(:where(.hud-kit *))::placeholder { color: var(--k-hud-placeholder); opacity: 1; }
 
-/* the chat's result cards: items under each other keep the kit's row gap (--k-gap-row, the
-   Frames never touch); the margins of two cards that follow each other fold into one*/
-.hud-card-slot { margin-block: var(--k-gap-row); }
-
 /* in the place of the person's picture: Kalmex began this exchange (a background job ended) */
 .hud-job-mark { display: grid; place-items: center; width: 100%; height: 100%; color: var(--k-gold); }
 .hud-job-mark svg { width: 22px; height: 22px; }
@@ -57,8 +52,7 @@
 /* text only screen readers hear */
 .hud-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
-/* Typing indicator, dots, waves, ring and orbit animations (unchanged) */
-@keyframes bounce-dot { 0%, 80%, 100% { transform: translateY(0); opacity: 0.4; } 40% { transform: translateY(-6px); opacity: 1; } }
+/* the state dots, the ring's waves, its light and its orbits */
 @keyframes dotBlink { 0%,100%{opacity:0.2} 50%{opacity:1} }
 .orb-dot-blink { animation: dotBlink 1.2s ease-in-out infinite; }
 .blink-0 { animation-delay: 0s; }
@@ -95,35 +89,24 @@
 .orb-center     { animation: orbCenterBlink 2s ease-in-out infinite; }
 @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
 @keyframes fadeInOut { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
-@keyframes kalmexStagePulse { 0%,100%{opacity:0.4;transform:scale(0.85)} 50%{opacity:1;transform:scale(1.15)} }
 
 /* the status bar's colors fade when the state changes */
 .orb-status-bar * { transition: fill .8s ease, stroke .8s ease; }
 
-/* chat panel, lamp panel and wake toolbar entrances */
+/* chat panel and lamp panel entrances */
 @keyframes chatPanelIn { from { opacity: 0; transform: translateX(-50%) translateY(24px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
 @keyframes panelEntrance { from { opacity: 0; transform: scale(0.88) translateY(12px); } to { opacity: 1; transform: scale(1) translateY(0); } }
-@keyframes tbSplitLeft {
-  0%   { transform: translateX(-50%) translateY(13px); opacity: 0; }
-  34%  { transform: translateX(-50%) translateY(0);    opacity: 1; }
-  100% { transform: translateX(calc(-100% - 168px)) translateY(0); opacity: 1; }
-}
 
-/* hover states the original drew with mouse-enter handlers */
 .hud-root .hud-tile { background: var(--hud-tile-bg); border: 1px solid var(--hud-tile-border); }
 .hud-root .hud-tile:hover { border-color: var(--hud-tile-hover-border); background: var(--hud-tile-hover-bg); }
-.hud-root .hud-menu-item { background: none; }
-.hud-root .hud-menu-item:hover { background: color-mix(in srgb, var(--k-hud-cyan) 10.2%, transparent); }
 .hud-root .hud-dim-button { opacity: var(--hud-dim, 0.5); }
 .hud-root .hud-dim-button:hover:not(:disabled) { opacity: 1; }
-/* the phone chat's Chats window: over the chat, below the top bar, in the side gutters */
-.hud-root .hud-phone-windows { position: fixed; top: var(--hud-phone-top); inset-inline: 0; z-index: 40; padding: 12px 14px; }
 
 /* the kit's parts inside the HUD keep the kit's own type (the HUD's base font does not reach them) */
 .hud-root .k-btn, .hud-root .k-ibtn, .hud-root .k-menu, .hud-root .k-panel { font-family: var(--k-font-sans); letter-spacing: normal; text-transform: none; }
 .hud-root .k-btn > .k-in svg { width: 14px; height: 14px; }
 
-/* The chat's own type (the original's "conversation-original-chat") */
+/* The chat's own type */
 .hud-chat { font: 16px/1.5 var(--font-body); color: var(--k-hud-text); }
 
 /* The lamp takes the space the actual corner controls leave in the header. In chat,
@@ -163,15 +146,13 @@
 }
 
 /* Where the kit's windows sit on the HUD: one column at the upper end corner (the area the main screen
-   leaves free: clear of the lamp, the orb, the status bar, the wake toolbar, the corner controls and the
-   captions, which show at the lower start corner and, with the person's words, at the side a third of the
-   way down). Windows stack in it, so they never cover each other. In chat mode the docked orb sits there
+   leaves free: clear of the lamp, the orb, the status bar and the corner controls). Windows stack in it, so they never cover each other. In chat mode the docked orb sits there
    and an open work center covers it. The column is not inside
    .hud-root: none of the HUD's own base font or resets above reach the kit's parts. */
 .hud-windows {
   position: fixed; z-index: 50; inset-inline-end: 24px; top: 56px;
   width: min(380px, calc(50vw - 300px)); min-width: 300px;
-  /* never down into the bottom row (the corner controls and the wake toolbar): when the windows would
+  /* never down into the bottom row (the corner controls): when the windows would
      reach it, they get shorter and their bodies scroll inside, the way the kit's windows scroll */
   max-height: calc(100vh - 160px); max-height: calc(100dvh - 160px);
   display: flex; flex-direction: column; gap: 26px;
@@ -208,10 +189,11 @@
   width: auto; min-width: 0;
   max-height: calc(100dvh - var(--hud-panel-top) - var(--hud-panel-bottom));
 }
+.hud-ai-line { max-width: 360px; }
 /* The lamp (above the windows) keeps to the room before that panel while it is open: its greeting (one line
-   of up to 360 px) wraps instead of reaching over the panel's title bar, its Back arrow and its first
-   heading, on a screen where the panel starts within the greeting's width (1366x768: at 254 px). */
-:root:has(.hud-windows[data-layout="center"]) [data-hud="lamp"] .k-greeting {
+   of up to 360 px) and the line about the AI wrap instead of reaching over the panel's title bar, its Back
+   arrow and its first heading, on a screen where the panel starts within their width (1366x768: at 254 px). */
+:root:has(.hud-windows[data-layout="center"]) [data-hud="lamp"] :is(.k-greeting, .hud-ai-line) {
   max-width: calc(var(--hud-panel-start) - 14px - 16px);
 }
 :root:has(.hud-windows[data-layout="center"]) { --hud-pill-top: 18px; }
@@ -224,11 +206,8 @@
 }
 .hud-phone-bar .hud-work-count { inset-block-start: 0; }
 
-/* The open business's name (a kit button) inside the Overview panel: the HUD's own button reset must not
-   reach it, so the kit's type and color are said again here. */
-
-/* In chat mode the composer owns the bottom of the screen: the kit's captions rise above it (--k-toast-lift). A notice
-   has a place of its own (.hud-notice-place, .hud-phone-notice): above the composer it lay on the newest answer and its
+/* In chat mode the composer owns the bottom of the screen: a notice rises above it (--k-toast-lift), or has a place of
+   its own (.hud-notice-place, .hud-phone-notice), because above the composer it would lie on the newest answer and its
    Stop button. */
 :root:has(.hud-root[data-mode="chat"]) { --k-toast-lift: 76px; }
 /* on the main screen a notice stands above the state and the model's name under the orb, never over them */
@@ -260,13 +239,6 @@
   :root:has(.hud-root[data-mode="chat"]:not(.hud-phone)) { --web-update-start: var(--hud-lamp-clear); }
 }
 @media (max-width: 359px) { :root:has(.web-update) .hud-root.hud-phone { padding-block-start: 90px; } }
-
-/* The wake toolbar's right pill (language), mirrored from its left pill's entrance */
-@keyframes tbSplitRight {
-  0%   { transform: translateX(-50%) translateY(13px); opacity: 0; }
-  34%  { transform: translateX(-50%) translateY(0);    opacity: 1; }
-  100% { transform: translateX(168px) translateY(0);   opacity: 1; }
-}
 
 /* The phone: a slim top bar inside the safe area; the chat fills the rest. */
 :root { --hud-phone-top: calc(56px + env(safe-area-inset-top, 0px)); }
@@ -304,18 +276,10 @@
   .hud-root *, .hud-root *::before, .hud-root *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }
 
-/* The chat mode beside the composer's model button: a quiet line, never a control (no hover, no pointer). */
-.hud-root .hud-mode-control { display: inline-flex; align-items: center; gap: var(--k-gap-inline, 8px); min-width: 0; flex: 0 1 auto; }
-.hud-root .hud-mode-text { font-size: 11px; line-height: 1.3; color: var(--k-hud-placeholder, currentColor); white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis; max-width: 16ch; min-width: 0; font-family: var(--font-ui, inherit); letter-spacing: 0.02em; }
-/* under 900px the line stays for screen readers only (its name is on the span): the composer's tools keep their
-   room for the model's name and Send */
-@media (max-width: 899px) { .hud-root .hud-mode-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
-
 /* The chat's panel on a computer (ChatScreen.jsx). Its room is what the HUD's fixed parts
    leave it: the lamp's tile column on the start side (--hud-lamp-clear), the docked orb ring with its word above on
    the end side, and the bottom corner controls below on the end side. On a wide screen it stands between the lamp's
-   column and the orb: 40% from the end (as the original), and never under the ring's word, whose line may be as wide
+   column and the orb: 40% from the end, and never under the ring's word, whose line may be as wide
    as the ring and 160px at the ring's unit (kit orb-phase.css .k-orb-word). It is never narrower than its composer
    needs (--hud-chat-min: the kit's minimum text box, the attach button, the composer's inline padding and the kit's
    gap), so the text box keeps the kit's minimum. Under 960px that room beside the orb is narrower than the composer's
@@ -326,8 +290,8 @@
   --hud-orb-dock-x: 30vw;
   --hud-orb-dock-y: -25vh;
   --hud-orb-dock-scale: 0.78;
-  /* the ring: the shipped design's orbDiameter (hud/orb/frontDesign.js), in px, and its unit (OrbPhaseRing.jsx
-     ringUnit: the radius over 121) */
+  /* the ring's width in the drawing (hud/orb/KalmexOrb.jsx), in px, and its unit (OrbPhaseRing.jsx ringUnit: the
+     radius over 121) */
   --hud-orb-ring: 310;
   --hud-orb-unit: calc(var(--hud-orb-ring) / 242);
   /* on the screen, from the ring's middle: down to the end of its word (half the ring, the word 22px at the ring's

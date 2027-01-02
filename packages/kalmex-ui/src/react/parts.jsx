@@ -1,13 +1,14 @@
-// The kit's parts as React components. They render exactly the markup of src/js/parts.js and take
-// no className or style: screens choose a part and a variant, never a look.
+// The kit's parts as React components. They take no className or style: screens choose a part and a variant, never a look.
 import React, { createContext, forwardRef, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ICON_BODY, iconClass, idPart, fire, watchSpark, CHIP_STATES, providerMark } from "../js/index.js";
+import { ICON_BODY, iconClass, fire, providerMark } from "../js/index.js";
 import { useKalmexT } from "./KalmexProvider.jsx";
 import { isKeyboardActivation, openedBy } from "./overlay-activation.js";
 import { useEscapeFirst } from "./overlay-escape.js";
 
-import { glassClass } from "../js/glass.js";
+/** Safe id part from any string. */
+const idPart = (s) => String(s).toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+const CHIP_STATES = ["info", "needs", "done", "failed", "paused"];
 
 const PASS = new Set(["id", "hidden", "disabled", "name", "value", "form", "title", "autoFocus", "tabIndex", "role", "onFocus", "onBlur", "onPaste", "onKeyDown", "onPointerDown",
   // form behavior: what a field is for (password managers, phone keyboards), and what it accepts
@@ -23,6 +24,9 @@ const typesText = (el) => !!el?.matches?.('input:not([type="button"], [type="sub
 
 const foldEscapeTarget ='.k-menu__body, .k-menu__fold[aria-expanded="true"]';
 
+// what opens over an overlay: it is never covered by the one under it
+const OVER = "[data-k-layer], [data-k-overlay], [data-k-pop]";
+
 // Modal overlays own focus until dismissed. Inert keeps covered controls out of keyboard and accessibility navigation.
 export function useOverlayFocus(ref, enabled = true, { anchor, initialFocus, close } = {}) {
   // the control focused when the overlay first rendered: a field inside it with autoFocus takes the focus
@@ -34,13 +38,14 @@ export function useOverlayFocus(ref, enabled = true, { anchor, initialFocus, clo
     if (!el || !enabled) return undefined;
     const now = document.activeElement;
     const previous = anchor || (now && now !== document.body && !el.contains(now) ? now : opener.current);
-    const siblings = [];
+    const covered = new Map();      // what lies under it -> whether that was inert before
+    const cover = (n) => { if (!covered.has(n)) { covered.set(n, n.inert); n.inert = true; } };
+    const above = [];               // what it stands in, up to the body
     for (let branch = el; branch?.parentElement; branch = branch.parentElement) {
-      siblings.push(...[...branch.parentElement.children].filter((n) => n !== branch));
+      for (const n of branch.parentElement.children) if (n !== branch) cover(n);
       if (branch.parentElement === document.body) break;
+      above.push(branch.parentElement);
     }
-    const prior = siblings.map((n) => n.inert);
-    siblings.forEach((n) => { n.inert = true; });
     const first = () => el.querySelector('[data-focus-first]') || tabStops(el)[0];
     // Anchored overlays enable this effect only after placement, so the panel can take the focus now.
     // The covered page is inert, so every opening moves the focus inside; the page body never holds it.
@@ -55,6 +60,19 @@ export function useOverlayFocus(ref, enabled = true, { anchor, initialFocus, clo
       const target = preferred || (typing ? first() : null) || el;
       (typing || !typesText(target) ? target : el).focus({ preventScroll: true });
     }
+    // The page under it goes on: what it draws later is covered too. And a window that takes the place of another one in the same layer
+    // takes the focus that left with it.
+    let held = el.contains(document.activeElement) ? document.activeElement : null;      // a field took it before this was here
+    const hold = (e) => { held = e.target; };
+    const watch = new MutationObserver((changes) => {
+      for (const { target, addedNodes } of changes) {
+        if (above.includes(target)) for (const n of addedNodes) if (n.nodeType === 1 && n.isConnected && !n.contains(el) && !n.matches(OVER) && !n.querySelector(OVER)) cover(n);
+      }
+      if (!anchor && held && !held.isConnected && document.activeElement === document.body && !el.closest("[inert]")) first()?.focus({ preventScroll: true });
+    });
+    watch.observe(el, { childList: true, subtree: true });
+    above.forEach((n) => watch.observe(n, { childList: true }));
+    el.addEventListener("focusin", hold);
     const tab = (e) => {
       if (e.key !== "Tab" || e.defaultPrevented || el.inert) return;
       const list = tabStops(el);
@@ -70,8 +88,10 @@ export function useOverlayFocus(ref, enabled = true, { anchor, initialFocus, clo
     el.addEventListener("keydown", tab);
     return () => {
       if (frame !== null) cancelAnimationFrame(frame);
+      watch.disconnect();
+      el.removeEventListener("focusin", hold);
       el.removeEventListener("keydown", tab);
-      siblings.forEach((n, i) => { n.inert = prior[i]; });
+      covered.forEach((was, n) => { n.inert = was; });
       if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
   }, [enabled, ref, anchor, initialFocus, close]);
@@ -107,21 +127,15 @@ export function Icon({ name }) {
   );
 }
 
-/** A provider's mark next to its name (AI keys, Connections, AI models): a 20px tile, decorative only
- *  (aria-hidden: screen readers read the name beside it). provider: a key of PROVIDER_MARKS. */
+/** A provider's mark next to its name (Connections): a 20px tile, decorative only (aria-hidden: screen readers read the
+ *  name beside it). provider: a service's key (marks.js). */
 export function ProviderMark({ provider }) {
-  const m = providerMark(provider);
+  const mark = providerMark(provider);
   return (
     <span className="k-mark" aria-hidden="true" data-provider={String(provider || "").toLowerCase()}>
-      {m.svg ? <svg className="k-mark__logo" viewBox="0 0 24 24" fill="currentColor" focusable="false" dangerouslySetInnerHTML={{ __html: m.svg }} />
-        : m.icon && ICON_BODY[m.icon] ? <Icon name={m.icon} /> : (m.letter || String(provider || "?").replace(/[^a-z0-9]/gi, "").slice(0, 1).toUpperCase() || "?")}
+      {mark.svg ? <svg className="k-mark__logo" viewBox="0 0 24 24" fill="currentColor" focusable="false" dangerouslySetInnerHTML={{ __html: mark.svg }} /> : mark.letter}
     </span>
   );
-}
-
-/** A name with its provider's mark before it, on one line (a table cell, a section title). */
-export function ProviderName({ provider, children }) {
-  return <span className="k-markname"><ProviderMark provider={provider} /><span className="k-markname__text">{children}</span></span>;
 }
 
 // The same Button handles every action inside an exchange, including
@@ -131,11 +145,11 @@ export const ExchangeArea = createContext(null);
 /**
  * A button. variant: "main" (the one gold action on a screen) | "secondary" | "ghost" | "link" (small words with no frame,
  * for what only shows more of what is there, like Details).
- * A click shows a brief press and runs the action at once; the button never hides (vanish is accepted and ignored).
+ * A click shows a brief press and runs the action at once; the button never hides.
  * pressed: true/false makes it a toggle. compact: the height of the kit's icon buttons (a corner control).
  * flat: one hairline instead of the edge light, for a quiet control or a part that repeats many times on a screen.
  */
-export const Button = forwardRef(function Button({ variant = "secondary", icon, pressed, vanish, compact, flat, type = "button", onClick, children, ...rest }, ref) {
+export const Button = forwardRef(function Button({ variant = "secondary", icon, pressed, compact, flat, type = "button", onClick, children, ...rest }, ref) {
   const own = useRef(null);
   const answer = useContext(ExchangeArea) === "body";
   // Only framed buttons need the kit's SVG layers and resize observers.
@@ -145,14 +159,8 @@ export const Button = forwardRef(function Button({ variant = "secondary", icon, 
   if (compact) cls.push("k-btn--compact");
   if (!answer && variant === "main") cls.push("k-btn--main");
   if (!answer && (variant === "ghost" || variant === "picture")) cls.push("k-btn--ghost");
-  // every press shows the kit's brief pressed look; the button stays visible (no vanish any more)
-  const doesVanish = true;
   const setRef = (n) => { own.current = n; if (typeof ref === "function") ref(n); else if (ref) ref.current = n; };
-  const handle = (e) => {
-    if (!onClick) return;
-    if (doesVanish && own.current) fire(own.current, () => onClick(e));
-    else onClick(e);
-  };
+  const handle = (e) => { if (!onClick) return; if (own.current) fire(own.current, () => onClick(e)); else onClick(e); };
   if (variant === "link") {
     return <button ref={setRef} type={type} className="k-link k-link--press" onClick={onClick} {...passProps(rest)} data-k-inner="control">{children}</button>;
   }
@@ -166,24 +174,9 @@ export const Button = forwardRef(function Button({ variant = "secondary", icon, 
   );
 });
 
-/** A compact choice from a short list (a role, a kind). label is required; options: [{ value, label }]. */
-export const Select = forwardRef(function Select({ label, value, options = [], onChange, ...rest }, ref) {
-  if (!label) throw new Error("Kalmex Select needs a label");
-  return (
-    <label className="k k-field k-select" data-k-inner="control">
-      <span className="k-in" data-k-inner="control">
-        <select ref={ref} aria-label={label} value={value} onChange={onChange} {...passProps(rest)} data-k-inner="control">
-          {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-        <span className="k-select__turn" aria-hidden="true"><Icon name="down" /></span>
-      </span>
-    </label>
-  );
-});
-
 /** A small round icon button. label is required: it is what screen readers say. A click shows a brief press
- *  and runs the action at once; it never hides (vanish is accepted and ignored). flat: as in Button. */
-export const IconButton = forwardRef(function IconButton({ label, icon, onClick, vanish, flat, ...rest }, ref) {
+ *  and runs the action at once; it never hides. flat: as in Button. */
+export const IconButton = forwardRef(function IconButton({ label, icon, onClick, flat, ...rest }, ref) {
   const plain = useContext(ExchangeArea) === "tools";
   if (!label) throw new Error("Kalmex IconButton needs a label");
   const own = useRef(null);
@@ -242,20 +235,20 @@ export function Picture({ src, alt, width, height, open, waiting, onOpen, ...res
  * A text field in a glass frame. label is required (screen readers).
  * type="password" (a password, a key, any secret) always has one eye inside the field that shows or hides what is
  * typed; revealLabel names it for screen readers. multiline (rows): a text area for longer words (notes).
+ * What is typed stands at its own side: Hebrew at the right, English at the left.
  */
-// What is typed stands at its own side: Hebrew at the right, English at the left
-export const Field = forwardRef(function Field({ label, type = "text", placeholder, value, defaultValue, onChange, revealLabel, glass, multiline, rows = 3, ...rest }, ref) {
+export const Field = forwardRef(function Field({ label, type = "text", placeholder, value, onChange, revealLabel, multiline, rows = 3, ...rest }, ref) {
   if (!label) throw new Error("Kalmex Field needs a label");
   const t = useKalmexT();
   const [shown, setShown] = useState(false);
   const secret = type === "password" && !multiline;
   const kind = secret && shown ? "text" : type;
   return (
-    <label className={"k k-field" + glassClass(glass)} data-k-inner="control">
+    <label className="k k-field" data-k-inner="control">
       <span className="k-in" data-k-inner="control">
         {multiline
-          ? <textarea ref={ref} dir="auto" rows={rows} aria-label={label} placeholder={placeholder} value={value} defaultValue={defaultValue} onChange={onChange} {...passProps(rest)} data-k-inner="control" />
-          : <input ref={ref} type={kind} dir={!secret && ["text", "search"].includes(type) ? "auto" : undefined} aria-label={label} placeholder={placeholder} value={value} defaultValue={defaultValue} onChange={onChange} {...passProps(rest)} data-k-inner="control" />}
+          ? <textarea ref={ref} dir="auto" rows={rows} aria-label={label} placeholder={placeholder} value={value} onChange={onChange} {...passProps(rest)} data-k-inner="control" />
+          : <input ref={ref} type={kind} dir={!secret && ["text", "search"].includes(type) ? "auto" : undefined} aria-label={label} placeholder={placeholder} value={value} onChange={onChange} {...passProps(rest)} data-k-inner="control" />}
         {secret ? (
           <button type="button" className="k-field__reveal" data-k-inner="control" aria-label={revealLabel || t("field.reveal")} aria-pressed={String(shown)}
             onClick={(e) => { e.preventDefault(); setShown((v) => !v); }}>
@@ -268,19 +261,14 @@ export const Field = forwardRef(function Field({ label, type = "text", placehold
 });
 
 /* ---------- type ---------- */
-export function Label({ tone, as: Tag = "span", children, ...rest }) {
+export function Label({ tone, children, ...rest }) {
   const cls = "k-label" + (tone === "gold" ? " k-label--gold" : tone === "ok" ? " k-label--ok" : tone === "bad" ? " k-label--bad" : "");
-  return <Tag className={cls} {...passProps(rest)}>{children}</Tag>;
+  return <span className={cls} {...passProps(rest)}>{children}</span>;
 }
 export function Title({ as: Tag = "h2", visuallyHidden = false, children, ...rest }) { return <Tag className={visuallyHidden ? "k-sr-only" : "k-title"} {...passProps(rest)}>{children}</Tag>; }
-export function Display({ as: Tag = "p", children }) { return <Tag className="k-display">{children}</Tag>; }
-/** A big number with an optional small unit ("48,200 cash"). */
-export function Num({ value, unit }) { return <div className="k-num">{value}{unit ? <small>{unit}</small> : null}</div>; }
-export function Row({ children }) { return <div className="k-row">{children}</div>; }
-/** Secondary info in a row (a time, an amount). start: sits at the start instead of the end. */
-export function Meta({ start, children }) { return <span className={"k-meta" + (start ? " k-meta--start" : "")}>{children}</span>; }
+/** Secondary info (a time, an amount). */
+export function Meta({ children }) { return <span className="k-meta">{children}</span>; }
 export function Up({ children }) { return <span className="k-up">{children}</span>; }
-export function Push({ children }) { return <span className="k-push">{children}</span>; }
 export function Hint({ children, ...rest }) { return <span className="k-hint" {...passProps(rest)}>{children}</span>; }
 export function Note({ children }) { return <p className="k-note">{children}</p>; }
 export function Text({ children }) { return <p className="k-text">{children}</p>; }
@@ -288,8 +276,8 @@ export function Lead({ children }) { return <p className="k-lead">{children}</p>
 
 /* ---------- layout ---------- */
 const HeadingLevel = createContext(2);
-export function Page({ screen, hidden, children, ...rest }) {
-  return <main className={"k-page" + (screen ? " k-page--screen" : "")} hidden={hidden} {...passProps(rest)}><HeadingLevel.Provider value={1}>{children}</HeadingLevel.Provider></main>;
+export function Page({ screen, children, ...rest }) {
+  return <main className={"k-page" + (screen ? " k-page--screen" : "")} {...passProps(rest)}><HeadingLevel.Provider value={1}>{children}</HeadingLevel.Provider></main>;
 }
 /** A page section with its small label and title. */
 export function Section({ label, title, titleId, children }) {
@@ -308,11 +296,10 @@ export function Section({ label, title, titleId, children }) {
 /** Items stacked one under the other, --k-gap-row apart, so two frames never touch; as="ul" for a list
  *  (no bullets: each item is its own part, a panel or a row). */
 export function Stack({ as: Tag = "div", children, ...rest }) { return <Tag className="k-stack" {...passProps(rest)}>{children}</Tag>; }
-export function Cluster({ children, glass, ...rest }) { return <div className={"k-cluster" + glassClass(glass)} {...passProps(rest)}>{children}</div>; }
+export function Cluster({ children, ...rest }) { return <div className="k-cluster" {...passProps(rest)}>{children}</div>; }
 /** A row of actions (Save, for one) that stays at the bottom of a scrolling window while its body scrolls. */
 export function Actions({ children, ...rest }) { return <div className="k-actions" {...passProps(rest)}>{children}</div>; }
 export function Bar({ children }) { return <div className="k-bar">{children}</div>; }
-export function Grid({ cols = 2, children }) { return <div className={cols === 4 ? "k-grid-4" : "k-grid-2"}>{children}</div>; }
 /** A list with a diamond before each line. Everything inside one line (a bold label, then its text) is one run of
  *  text in .k-list__line beside the diamond: it wraps like a sentence, so a label never becomes a column of its
  *  own that the line squeezes and breaks inside a word. */
@@ -324,15 +311,12 @@ export function List({ no, ordered, start, children }) {
       : item)}</Tag>;
 }
 export function Dock({ children }) { return <div className="k-dock">{children}</div>; }
-export function Foot({ children }) { return <footer className="k-foot">{children}</footer>; }
 
 /* ---------- glass ---------- */
 /** A panel: a glass window without a title bar. */
-export function Panel({ tone, glass, children, ...rest }) {
-  return <div className={"k k-panel" + (tone === "gold" ? " k-tone-gold" : "") + glassClass(glass)} {...passProps(rest)}><div className="k-in">{children}</div></div>;
+export function Panel({ children, ...rest }) {
+  return <div className="k k-panel" {...passProps(rest)}><div className="k-in">{children}</div></div>;
 }
-
-export const DeckContext = createContext(null);
 
 /** A window's title that is the name of the one thing in it: a press renames it in place. Enter or leaving the box keeps
  *  the new name, Escape and an empty box keep the old one. rename: { label, onRename, maxLength }. */
@@ -363,16 +347,14 @@ function Name({ title, titleData, titleId, rename }) {
 }
 
 /**
- * A glass window with a title bar (dot, title, More, Open) and a body that scrolls inside.
- * Inside a <Deck> it can be dragged and resized, and Open or a click on it opens its center.
+ * A glass window with a title bar (dot, title, More, Back, Close) and a body that scrolls inside.
+ * short: a shorter title for a phone, where the full one would wrap (screen readers keep the full one).
+ * titleData: the title is someone's data ("person" | "model" | "business", a business's own name), drawn through Data.
+ * overlay: the window is the frame of an overlay (a Dialog draws it): its own frame (the window, its bar) says so by
+ * `data-k-overlay`, so the chat's browser test checks only what is drawn in its body.
  */
-/** short: a shorter title for a phone, where the full one would wrap (screen readers keep the full one). */
-// titleData: the title is someone's data ("person" | "model" | "business", a business's own name), drawn through Data
-// overlay: the window is the frame of an overlay (a Dialog draws it): its own frame (the window, its bar) says so by
-// `data-k-overlay`, so the chat's browser test checks only what is drawn in its body
-export function Window({ id, title, titleData, rename, short, center, tone, more, corners = true, movable, onOpen, onBack, onClose, overlay, tools, children, ...rest }) {
+export function Window({ id, title, titleData, rename, short, more, onBack, onClose, overlay, tools, children, ...rest }) {
   const t = useKalmexT();
-  const deck = useContext(DeckContext);
   const self = useRef(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -389,26 +371,9 @@ export function Window({ id, title, titleData, rename, short, center, tone, more
   const [showMore, setShowMore] = useState(false);
   const key = idPart(id);
   const titleId = `k-win-${key}-title`, moreId = `k-win-${key}-more`;
-  const isMovable = movable ?? !!deck;
-  const open = () => {
-    const go = onOpen || (deck && deck.onOpen ? () => deck.onOpen(id, self.current) : null);
-    if (go && self.current) fire(self.current, go);
-  };
-  const onBodyClick = (e) => {
-    if (e.target.closest("a, button, input, select, textarea, label, [data-k-no-open]")) return;
-    open();
-  };
-  const onBodyKey = (e) => {
-    if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); }
-  };
-  const cls = ["k", "k-win"];
-  if (tone === "gold") cls.push("k-tone-gold");
-  if (!corners) cls.push("k-win--plain");
-  const head = [<Dot key="d" />, rename ? <Name key="l" {...{ title, titleData, titleId, rename }} /> : <Data key="l" of={titleData} part="k-label" id={titleId} role={isMovable ? undefined : "heading"} aria-level={isMovable ? undefined : 2}>{short ? <><span className="k-win__long">{title}</span><span className="k-win__short" aria-hidden="true">{short}</span></> : title}</Data>];
-  // only a window that opens a center is clickable (its body shows a pointer); every other body is plain
-  const opens = !!(onOpen || center || (deck && deck.onOpen));
+  const head = [<Dot key="d" />, rename ? <Name key="l" {...{ title, titleData, titleId, rename }} /> : <Data key="l" of={titleData} part="k-label" id={titleId} role="heading" aria-level={2}>{short ? <><span className="k-win__long">{title}</span><span className="k-win__short" aria-hidden="true">{short}</span></> : title}</Data>];
   return (
-    <section ref={self} className={cls.join(" ")} data-k-id={id} data-k-opens={opens ? "true" : undefined} aria-labelledby={titleId} {...passProps(rest)}
+    <section ref={self} className="k k-win" data-k-id={id} aria-labelledby={titleId} {...passProps(rest)}
       data-k-overlay={overlay || undefined}>
       <div className="k-in" data-k-overlay={overlay || undefined}>
         <div className="k-win__bar" data-k-overlay={overlay || undefined}>
@@ -417,19 +382,12 @@ export function Window({ id, title, titleData, rename, short, center, tone, more
               <span className="k-in" data-k-inner="control"><Icon name="back" /></span>
             </button>
           ) : null}
-          {isMovable
-            ? <button type="button" className="k-win__handle" aria-pressed="false" data-k-inner="control">{head}</button>
-            : <div className="k-win__handle" data-k-overlay={overlay || undefined}>{head}</div>}
+          <div className="k-win__handle" data-k-overlay={overlay || undefined}>{head}</div>
           {tools ? <div className="k-win__tools">{tools}</div> : null}
           {more ? (
             <button type="button" className="k k-ibtn" data-k-inner="control" data-k-more="" aria-expanded={String(showMore)} aria-controls={moreId}
               aria-label={t("window.more", { title })} onClick={() => setShowMore((v) => !v)}>
               <span className="k-in" data-k-inner="control"><Icon name="more" /></span>
-            </button>
-          ) : null}
-          {center ? (
-            <button type="button" className="k k-ibtn" data-k-inner="control" data-k-open="" aria-label={t("window.open", { center })} onClick={open}>
-              <span className="k-in" data-k-inner="control"><Icon name="open" /></span>
             </button>
           ) : null}
           {onClose ? (
@@ -438,12 +396,11 @@ export function Window({ id, title, titleData, rename, short, center, tone, more
             </button>
           ) : null}
         </div>
-        <div className="k-win__body" tabIndex={0} onClick={onBodyClick} onKeyDown={onBodyKey}>
+        <div className="k-win__body" tabIndex={0}>
           {children}
           {more ? <p className="k-win__more" id={moreId} hidden={!showMore}>{more}</p> : null}
         </div>
       </div>
-      {isMovable ? <div className="k-win__grip" aria-hidden="true" /> : null}
     </section>
   );
 }
@@ -470,13 +427,11 @@ export function Menu({ label, children, keyboard = true, onKeyDown, ...rest }) {
 /**
  * One menu row. icon: a kit icon name or a mark (ProviderMark); note: a short word at the end (a role, a state);
  * go: that word is what pressing the row does (Connect), so it is drawn as an action; pressed: the
- * row that is open now; tone "bad" for a destructive row. Without onClick the row only shows.
+ * row that is open now. Without onClick the row only shows.
  */
-export const MenuItem = forwardRef(function MenuItem({ icon, note, go = false, pressed, tone, onClick, bare = false, children, ...rest }, ref) {
+export const MenuItem = forwardRef(function MenuItem({ icon, note, go = false, pressed, onClick, bare = false, children, ...rest }, ref) {
   const own = useRef(null);
   const setRef = (n) => { own.current = n; if (typeof ref === "function") ref(n); else if (ref) ref.current = n; };
-  const cls = ["k-menu__item"];
-  if (tone === "bad") cls.push("k-menu__item--bad");
   const body = (
     <span className="k-in" data-k-inner="control">
       <span className="k-menu__icon" aria-hidden="true">{typeof icon === "string" ? <Icon name={icon} /> : icon || null}</span>
@@ -487,22 +442,22 @@ export const MenuItem = forwardRef(function MenuItem({ icon, note, go = false, p
   // a row that opens something is an interactive kit part: ears on hover, the light sweep on press
   const handle = (e) => { if (own.current) fire(own.current, () => onClick(e)); else onClick(e); };
   const row = onClick
-    ? <button ref={setRef} type="button" className={"k " + cls.join(" ")} aria-current={pressed ? "true" : undefined} onClick={handle} {...passProps(rest)} data-k-inner="control">{body}</button>
-    : <div className={cls.join(" ")} aria-current={pressed ? "true" : undefined} {...passProps(rest)}>{body}</div>;
+    ? <button ref={setRef} type="button" className="k k-menu__item" aria-current={pressed ? "true" : undefined} onClick={handle} {...passProps(rest)} data-k-inner="control">{body}</button>
+    : <div className="k-menu__item" aria-current={pressed ? "true" : undefined} {...passProps(rest)}>{body}</div>;
   // bare: the row alone, for a menu that puts something beside it in the same list item
   return bare ? row : <li>{row}</li>;
 });
 
 /**
  * A menu row that opens to show more underneath (a form, a group of settings). open/onToggle make it
- * controlled; without them it keeps its own state (defaultOpen). note: a state shown at the end.
+ * controlled; without them it keeps its own state. note: a state shown at the end.
  * data-wrap-name: the title is a name of any length: two lines while closed, whole once open.
  * icon: a kit icon name or a mark (ProviderMark); label: the title in words, when the title is not a plain string;
  * action: one button beside the row, outside the part that opens it.
  */
-export function MenuFold({ id, icon, title, label = title, action = null, note, tone, open, defaultOpen = false, onToggle, children, ...rest }) {
+export function MenuFold({ id, icon, title, label = title, action = null, note, open, onToggle, children, ...rest }) {
   const t = useKalmexT();
-  const [own, setOwn] = useState(defaultOpen);
+  const [own, setOwn] = useState(false);
   const isOpen = open ?? own;
   const bodyId = `k-fold-${idPart(id || label)}`;
   const trigger = useRef(null);
@@ -525,11 +480,9 @@ export function MenuFold({ id, icon, title, label = title, action = null, note, 
     setExpanded(false);
     trigger.current?.focus({ preventScroll: true });
   };
-  const cls = ["k-menu__item", "k-menu__fold"];
-  if (tone === "bad") cls.push("k-menu__item--bad");
   return (
     <li className={action ? "k-menu__group k-menu__pair" : "k-menu__group"} data-open={isOpen ? "true" : "false"} {...passProps(rest)}>
-      <button ref={trigger} type="button" className={"k " + cls.join(" ")} data-k-inner="control" aria-expanded={String(isOpen)} aria-controls={bodyId}
+      <button ref={trigger} type="button" className="k k-menu__item k-menu__fold" data-k-inner="control" aria-expanded={String(isOpen)} aria-controls={bodyId}
         aria-label={isOpen ? t("menu.close", { title: label }) : t("menu.open", { title: label })} onClick={toggle} onKeyDown={escape}>
         <span className="k-in" data-k-inner="control">
           <span className="k-menu__icon" aria-hidden="true">{typeof icon === "string" ? <Icon name={icon} /> : icon || null}</span>
@@ -596,7 +549,6 @@ export function SideScroll({ label, snap, children, ...rest }) {
   return <div ref={self} className={snap ? "k-sidescroll k-sidescroll--snap" : "k-sidescroll"} {...named} {...passProps(rest)}>{children}</div>;
 }
 
-/** One table row: its cells in column order. dim: shown but not usable now; onClick: the whole row opens something. */
 // A row's own click: one that started on the row, not in a control inside it (a button, a link, a field) and not in a
 // dialog a part of the row opened (a portal: outside the row on the page, inside it for React's events).
 const CONTROL = 'button,a[href],input,select,textarea,[role="dialog"],[role="menu"]';
@@ -608,22 +560,21 @@ function rowOwn(e) {
   return !control || control === row || !row.contains(control);
 }
 
-export const TableRow = forwardRef(function TableRow({ dim, onClick, children, ...rest }, ref) {
-  const cls = ["k-table__row"];
-  if (dim) cls.push("k-table__row--dim");
+/** One table row: its cells in column order. onClick: the whole row opens something. */
+export const TableRow = forwardRef(function TableRow({ onClick, children, ...rest }, ref) {
   const cells = React.Children.map(children, (c, i) => <span key={i} role="cell" className={c && c.props && c.props["data-wrap"] ? "k-table__wrap" : undefined}>{c}</span>);
-  if (!onClick) return <div ref={ref} className={cls.join(" ")} role="row" {...passProps(rest)}>{cells}</div>;
+  if (!onClick) return <div ref={ref} className="k-table__row" role="row" {...passProps(rest)}>{cells}</div>;
   return (
-    <div ref={ref} className={cls.join(" ")} role="row" tabIndex={0} onClick={(e) => { if (rowOwn(e)) onClick(e); }}
+    <div ref={ref} className="k-table__row" role="row" tabIndex={0} onClick={(e) => { if (rowOwn(e)) onClick(e); }}
       onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && rowOwn(e)) { e.preventDefault(); onClick(e); } }} {...passProps(rest)}>{cells}</div>
   );
 });
 
 /** A section head: the title, its state once (a Chip), a short note, and one action at the end. */
-export function SectionHead({ title, state = null, note, action = null, as: Tag = "h3", ...rest }) {
+export function SectionHead({ title, state = null, note, action = null, ...rest }) {
   return (
     <div className="k-sechead" {...passProps(rest)}>
-      <Tag className="k-sechead__title">{title}</Tag>
+      <h3 className="k-sechead__title">{title}</h3>
       {state}
       {action ? <span className="k-sechead__end">{action}</span> : null}
       {note ? <span className="k-sechead__note">{note}</span> : null}
@@ -632,7 +583,7 @@ export function SectionHead({ title, state = null, note, action = null, as: Tag 
 }
 
 /**
- * A form row: a fixed label column, then one control column holding the control (a Field, a Choice, a Select
+ * A form row: a fixed label column, then one control column holding the control (a Field, a Choice
  * or plain Text) and, after it, an optional action; note: a short line under the control (noteId: its id, so the
  * control can name it in aria-describedby). split: two fields side by side inside the control column, the
  * first twice as wide (split="end": the second), under each other on a phone (a city and its postal code). The label is plain text: it names the control for screen readers
@@ -741,7 +692,7 @@ export function placePopover(anchor, pop, { grow = "end", side = "block", margin
  * data-k-pop-anchor (the popover's data-k-pop id) while it is open, for the design checks. anchor: the element it belongs to;
  * onClose: Escape, a click outside or the anchor; grow: "end" (default) or "start"; label: for screen readers.
  */
-export function Popover({ anchor, onClose, grow = "end", side = "block", label, role = "dialog", minWidth, onWheel, onTouchStart, onTouchMove, initialFocus, children, ...rest }) {
+export function Popover({ anchor, onClose, grow = "end", side = "block", label, role = "dialog", minWidth, initialFocus, children, ...rest }) {
   const self = useRef(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -812,8 +763,7 @@ export function Popover({ anchor, onClose, grow = "end", side = "block", label, 
     : { visibility: "hidden", top: 0, left: 0, ...(minWidth ? { minWidth } : {}) };
   return createPortal(
     <div ref={self} className="k k-panel k-pop" data-k-overlay="popover" role={role === "note" ? "region" : role} data-k-note={role === "note" ? "" : undefined} aria-modal={role === "dialog" ? "true" : undefined} aria-label={label} tabIndex={role === "dialog" ? -1 : undefined} style={style} data-k-pop={id.current}
-      data-side={pos ? pos.side : undefined} onWheel={onWheel}
-      onTouchStart={onTouchStart} onTouchMove={onTouchMove} {...passProps(rest)}>
+      data-side={pos ? pos.side : undefined} {...passProps(rest)}>
       <div className="k-in" data-k-overlay="popover">{children}</div>
     </div>, document.body);
 }
@@ -824,18 +774,12 @@ export function Popover({ anchor, onClose, grow = "end", side = "block", label, 
  * value: the chosen option's value; onChange(value, option). searchLabel: the search field's label (shown when
  * the list is longer than `searchAfter`); empty: the words shown with no value. The list opens right under its
  * field (or above it when there is more room there), never over it; it shows about eight rows and scrolls inside
- * (the search at its top narrows it). more is no longer used: every match is in the list.
+ * (the search at its top narrows it).
  * Every list opens with the chosen row in focus (or the first): the arrow keys, Home and End move through it,
  * Enter picks, Escape closes; the chosen row has the kit's current look, stronger than the hover.
- * roll: a list that goes round (times of day): about six rows (roll={n} for another number) around the chosen
- * value, the end joined to the start (23:30, 00:00, 00:30), rolled one row at a time by the wheel, a finger or
- * the arrow keys at its edge, a page at a time by the Earlier and Later rows; never a scrollbar, no search field.
  */
-// An option written in its own language (a language's native name) carries lang, and dir, so a screen
-// reader reads it with that language's rules, not the page's.
-// an option in another language keeps its language; an option that is someone's data (data: "person" | "model" |
-// "business", a country or a place the business chose) is drawn through Data
-const tagged = (o) => (o && o.lang ? <span lang={o.lang} dir={o.dir || undefined}><Data of={o.data}>{o.label}</Data></span> : <Data of={o && o.data}>{o && o.label}</Data>);
+// An option that is someone's data (data: "person" | "model" | "business", a country or a place the business chose) is
+// drawn through Data.
 // Search when the opening can type (keyboard, mouse, pen), else the current row (a touch opening).
 function choiceInitialFocus(panel, { typing } = {}) {
   const row = panel.querySelector('[data-row][aria-current="true"]') || panel.querySelector("[data-row]");
@@ -843,101 +787,51 @@ function choiceInitialFocus(panel, { typing } = {}) {
   return (typing && panel.querySelector('input[type="search"]')) || row;
 }
 
-export const Choice = forwardRef(function Choice({ label, value, options = [], onChange, disabled, icon, empty = "", searchLabel, searchAfter = 8, noMatch = "", more, roll = false, "aria-disabled": ariaDisabled, "aria-describedby": describedBy, ...rest }, ref) {
+export const Choice = forwardRef(function Choice({ label, value, options = [], onChange, disabled, icon, empty = "", searchLabel, searchAfter = 8, noMatch = "", "aria-disabled": ariaDisabled, "aria-describedby": describedBy, ...rest }, ref) {
   if (!label) throw new Error("Kalmex Choice needs a label");
-  const t = useKalmexT();
   const locked = ariaDisabled === true || ariaDisabled === "true";
   const own = useRef(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [from, setFrom] = useState(0);
-  const [focusRow, setFocusRow] = useState(null);
-  const touch = useRef(null);
   const setRef = (n) => { own.current = n; if (typeof ref === "function") ref(n); else if (ref) ref.current = n; };
   const chosen = options.find((o) => o.value === value);
-  const searching = !roll && options.length > searchAfter;
+  const searching = options.length > searchAfter;
   const q = query.trim().toLowerCase();
   const matches = q ? options.filter((o) => `${o.label} ${o.note || ""} ${o.words || ""}`.toLowerCase().includes(q)) : options;
   const pick = (o) => { setOpen(false); setQuery(""); if (onChange && o.value !== value) onChange(o.value, o); };
   const listId = `k-choice-${idPart(label)}`;
-  // Rolling lists keep their compact circular window; ordinary lists render every match.
-  const n = matches.length;
-  // a rolling list: about six rows (and its Earlier and Later rows), the end joined to the start
-  const rows = roll ? Math.max(3, Math.min(typeof roll === "number" ? roll : 6, n)) : 8;
-  const ring = (i) => ((i % (n || 1)) + (n || 1)) % (n || 1);
-  const shown = roll ? Array.from({ length: Math.min(rows, n) }, (_, k) => matches[ring(from + k)]) : matches;
-  const opening = () => {
-    const i = options.findIndex((o) => o.value === value);
-    setFrom(roll ? ring((i < 0 ? 0 : i) - Math.floor(rows / 2)) : 0);
-    setFocusRow(i < 0 ? null : String(value));
-  };
-  const rollBy = (d) => setFrom((f) => ring(f + d));
-  // A rolling list can replace the focused row during navigation. Opening focus belongs to Popover.
-  useLayoutEffect(() => {
-    if (!open || !roll) return;
-    const list = document.getElementById(listId);
-    if (!list?.closest("[data-k-pop][data-side]")) return;
-    const rowsHere = [...list.querySelectorAll("[data-row]")];
-    const target = rowsHere.find((row) => row.dataset.row === focusRow) || rowsHere[0];
-    if (target && document.activeElement !== target) {
-      target.focus({ preventScroll: true });
-      target.scrollIntoView({ block: "nearest" });
-    }
-  }, [open, roll, from, focusRow, listId]);
   const keys = (e) => {
     const list = document.getElementById(listId);
     if (!list) return;
     const items = [...list.querySelectorAll("[data-row]")];
     const i = items.indexOf(document.activeElement);
+    let next;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const d = e.key === "ArrowDown" ? 1 : -1;
-      if (roll && i >= 0 && ((d > 0 && i === items.length - 1) || (d < 0 && i === 0))) {
-        rollBy(d);                                             // the list rolls on; the focus stays at its edge
-        setFocusRow(String(matches[ring(from + i + d)].value));
-        return;
-      }
-      const next = items[i < 0 ? 0 : (i + d + items.length) % items.length];
-      if (next) { setFocusRow(next.dataset.row); next.focus({ preventScroll: true }); next.scrollIntoView({ block: "nearest" }); }
+      next = items[i < 0 ? 0 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length];
     } else if ((e.key === "Home" || e.key === "End") && i >= 0) {
-      e.preventDefault();
-      const next = e.key === "Home" ? items[0] : items[items.length - 1];
-      if (next) { setFocusRow(next.dataset.row); next.focus({ preventScroll: true }); next.scrollIntoView({ block: "nearest" }); }
-    } else if (!roll && (e.key === "PageDown" || e.key === "PageUp")) {
-      e.preventDefault();
-      const scroller = list.closest(".k-pop__list");
+      next = e.key === "Home" ? items[0] : items.at(-1);
+    } else if (e.key === "PageDown" || e.key === "PageUp") {
       const step = items.length > 1 ? Math.abs(items[1].offsetTop - items[0].offsetTop) : items[0]?.offsetHeight;
-      const page = Math.max(1, Math.floor(scroller.clientHeight / (step || 42)));
+      const page = Math.max(1, Math.floor(list.closest(".k-pop__list").clientHeight / (step || 42)));
       const start = i < 0 ? Math.max(0, items.findIndex((item) => item.dataset.row === String(value))) : i;
-      const next = items[Math.max(0, Math.min(items.length - 1, start + (e.key === "PageDown" ? page : -page)))];
-      if (next) { setFocusRow(next.dataset.row); next.focus({ preventScroll: true }); next.scrollIntoView({ block: "nearest" }); }
-    }
-  };
-  const rolling = {
-    onKeyDown: keys,
-    ...(roll ? {
-      onWheel: (e) => rollBy(e.deltaY > 0 ? 1 : -1),
-      onTouchStart: (e) => { touch.current = e.touches[0].clientY; },
-      onTouchMove: (e) => {
-        if (touch.current == null) return;
-        const d = touch.current - e.touches[0].clientY;
-        if (Math.abs(d) >= 30) { rollBy(Math.round(d / 30)); touch.current = e.touches[0].clientY; }
-      },
-    } : {}),
+      next = items[Math.max(0, Math.min(items.length - 1, start + (e.key === "PageDown" ? page : -page)))];
+    } else return;
+    e.preventDefault();
+    if (next) { next.focus({ preventScroll: true }); next.scrollIntoView({ block: "nearest" }); }
   };
   return (
     <div className="k-choice" data-open={open ? "true" : "false"} data-value={value == null ? "" : String(value)} {...passProps(rest)}>
       <button ref={setRef} type="button" className="k k-choice__btn" data-k-inner="control" aria-label={label} aria-haspopup={locked ? undefined : "dialog"}
         aria-expanded={locked ? undefined : String(open)} aria-controls={open ? listId : undefined} aria-disabled={locked ? "true" : undefined}
-        aria-describedby={describedBy} disabled={disabled} onClick={() => { if (locked) return; if (!open) opening(); setOpen((v) => !v); setQuery(""); }}>
+        aria-describedby={describedBy} disabled={disabled} onClick={() => { if (locked) return; setOpen((v) => !v); setQuery(""); }}>
         <span className="k-in" data-k-inner="control">
           {icon ? <span className="k-choice__icon" aria-hidden="true"><Icon name={icon} /></span> : null}
-          <span className="k-choice__value">{chosen ? tagged(chosen.short ? { ...chosen, label: chosen.short } : chosen) : empty}</span>
+          <span className="k-choice__value">{chosen ? <Data of={chosen.data}>{chosen.short || chosen.label}</Data> : empty}</span>
           <span className="k-choice__turn" aria-hidden="true"><Icon name="down" /></span>
         </span>
       </button>
       {open && !locked ? (
-        <Popover anchor={own.current} onClose={() => { setOpen(false); setQuery(""); }} label={label} minWidth={Math.max(220, own.current ? own.current.offsetWidth : 0)} initialFocus={choiceInitialFocus} {...rolling}>
+        <Popover anchor={own.current} onClose={() => { setOpen(false); setQuery(""); }} label={label} minWidth={Math.max(220, own.current ? own.current.offsetWidth : 0)} initialFocus={choiceInitialFocus} onKeyDown={keys}>
           {searching ? (
             // the search is part of the list's panel (a line at its top), never a second copy of the field
             <label className="k-pop__search" data-k-inner="control">
@@ -946,20 +840,18 @@ export const Choice = forwardRef(function Choice({ label, value, options = [], o
             </label>
           ) : null}
           {matches.length ? (
-            <div className="k-pop__list" data-roll={roll ? "true" : undefined}>
+            <div className="k-pop__list">
             <Menu label={label} id={listId} keyboard={false}>
-              {roll ? <MenuItem icon="up" onClick={() => rollBy(-(rows - 1))} data-roll="earlier">{t("choice.earlier")}</MenuItem> : null}
-              {shown.map((o) => (o.extra ? (
+              {matches.map((o) => (o.extra ? (
                 <li key={String(o.value)} className="k-menu__pair">
-                  <MenuItem bare icon={o.icon} note={o.note} pressed={o.value === value} onClick={() => pick(o)} data-row={String(o.value)}>{tagged(o)}</MenuItem>
-                  <IconButton icon={o.extra.icon} label={o.extra.label} vanish={false} onClick={() => { setOpen(false); setQuery(""); o.extra.onClick(o); }} data-row-extra={String(o.value)} />
+                  <MenuItem bare icon={o.icon} note={o.note} pressed={o.value === value} onClick={() => pick(o)} data-row={String(o.value)}><Data of={o.data}>{o.label}</Data></MenuItem>
+                  <IconButton icon={o.extra.icon} label={o.extra.label} onClick={() => { setOpen(false); setQuery(""); o.extra.onClick(o); }} data-row-extra={String(o.value)} />
                 </li>
               ) : o.off ? (                                  // listed, cannot be chosen: its note says why
-                <MenuItem key={String(o.value)} icon={o.icon} note={o.note} data-off={String(o.value)}>{tagged(o)}</MenuItem>
+                <MenuItem key={String(o.value)} icon={o.icon} note={o.note} data-off={String(o.value)}><Data of={o.data}>{o.label}</Data></MenuItem>
               ) : (
-                <MenuItem key={String(o.value)} icon={o.icon} note={o.note} pressed={o.value === value} onClick={() => pick(o)} data-row={String(o.value)}>{tagged(o)}</MenuItem>
+                <MenuItem key={String(o.value)} icon={o.icon} note={o.note} pressed={o.value === value} onClick={() => pick(o)} data-row={String(o.value)}><Data of={o.data}>{o.label}</Data></MenuItem>
               )))}
-              {roll ? <MenuItem icon="down" onClick={() => rollBy(rows - 1)} data-roll="later">{t("choice.later")}</MenuItem> : null}
             </Menu>
             </div>
           ) : <Hint>{noMatch}</Hint>}
@@ -971,10 +863,10 @@ export const Choice = forwardRef(function Choice({ label, value, options = [], o
 
 /**
  * A dialog: a compact question or a wide reading window (reading). title, onClose (Escape, X, the dim ground);
- * onBack: a Back arrow when the dialog was opened from another view; tone "gold" for a main action; the
+ * onBack: a Back arrow when the dialog was opened from another view; the
  * first field inside gets the focus. titleData, rename: as on a Window, for a dialog about one thing whose name is its title.
  */
-export function Dialog({ id, title, titleData, rename, tone, reading, onBack, onClose, children, ...rest }) {
+export function Dialog({ id, title, titleData, rename, reading, onBack, onClose, children, ...rest }) {
   const self = useRef(null);
   useOverlayFocus(self);
   const close = useRef(onClose);
@@ -994,7 +886,7 @@ export function Dialog({ id, title, titleData, rename, tone, reading, onBack, on
   return createPortal(
     <div ref={self} className="k-dialog" data-k-overlay="dialog" role="presentation" data-k-dialog={id} data-k-reading={reading || undefined} onPointerDown={(e) => { if (e.target === e.currentTarget && close.current) close.current(); }} {...passProps(rest)}>
       <div data-k-notice-place="" />
-      <Window id={id} title={title} titleData={titleData} rename={rename} tone={tone} movable={false} onBack={onBack} onClose={onClose} overlay="dialog" role="dialog" aria-modal="true">{children}</Window>
+      <Window id={id} title={title} titleData={titleData} rename={rename} onBack={onBack} onClose={onClose} overlay="dialog" role="dialog" aria-modal="true">{children}</Window>
     </div>, document.body);
 }
 
@@ -1006,12 +898,4 @@ export function KeyValue({ label, children, ...rest }) {
       <span className="k-kv__value">{children}</span>
     </div>
   );
-}
-
-/** The small trend line. values: numbers; label: what it shows, for screen readers. */
-export function Spark({ values, label }) {
-  const ref = useRef(null);
-  const key = (values || []).join(",");
-  useEffect(() => (ref.current ? watchSpark(ref.current, values) : undefined), [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <canvas ref={ref} className="k-spark" role="img" aria-label={label} />;
 }

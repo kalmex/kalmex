@@ -18,18 +18,6 @@ sys.path.append(str(Path(__file__).resolve().parents[2]))
 socketpair_with_a_time_limit()
 
 
-def pytest_configure(config):
-    config.addinivalue_line('markers', 'needs_source(*paths): skipped in a copy of the source without these files')
-
-
-def pytest_runtest_setup(item):
-    root = Path(__file__).resolve().parents[2]
-    for mark in item.iter_markers('needs_source'):
-        absent = [path for path in mark.args if not (root / path).exists()]
-        if absent:
-            pytest.skip(f'not part of this copy of the source: {", ".join(absent)}')
-
-
 class ScriptCheck(pytest.Item):
     def runtest(self):
         from services import feature_flags
@@ -66,10 +54,12 @@ def flags_read_and_none_on(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def businesses_run_unless_paused_here(monkeypatch):
-    """No database here: a business is not paused unless a test pauses it (autonomy.set_memory_pause). The product
-    reads the switch and fails closed (the work engine reads it before every step)."""
+    """No database here: a business is not paused unless a test says so. The product reads the switch and fails closed."""
     from services.agent import autonomy
-    monkeypatch.setattr(autonomy, '_memory_default', False)
+
+    async def not_paused(workspace_id, client=None, row=None):
+        return False
+    monkeypatch.setattr(autonomy, '_pause_state', not_paused)
     yield
 
 

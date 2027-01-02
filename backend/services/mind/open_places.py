@@ -38,7 +38,7 @@ def left(subject, text) -> list[str]:
     return list(found.values())
 
 
-# "[message]", "[your message here]": no fact that is missing in a mail, but the mail itself ("send an email to Dana", 28 Dec 2026)
+# "[message]", "[your message here]": no fact that is missing in a mail, but the mail itself ("send an email to Dana")
 _WHOLE = re.compile(r'(?:(?:insert|write|add|enter|type|your|the|main|short|brief|e-?mail|mail|personal|actual) )*(?:message|contents?|text|body)(?: (?:here|text|body|content|goes here|of the (?:e-?mail|mail|message)))*'
                     r'|(?:\u05ea\u05d5\u05db\u05df )?\u05d4?(?:\u05d4\u05d5\u05d3\u05e2\u05d4|\u05d8\u05e7\u05e1\u05d8|\u05ea\u05d5\u05db\u05df)')
 

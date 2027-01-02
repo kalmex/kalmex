@@ -4,8 +4,8 @@ database read; no model is called, nothing leaves the machine.
 
   kinds       the pause kinds (a server error, a time out, the network, a cut stream, a rate limit) and the stop
               kinds (the key refused, the key not allowed, the account out of credit, a retired model)
-  order       the handover is the next level of the resolve order, of the paused model's class, within the person's
-              allowance, another provider's recommendation before the paused provider's
+  order       the handover is the next level of the resolve order, of the paused model's class, a
+              model the person may run, another provider's recommendation before the paused provider's
   mark        a paused model is skipped for 60 s in this process, then tried again; a skip that would leave nothing
               tries it anyway
   reply       a 529 hands over and the routing names both; a 401 never hands over and says the key was
@@ -26,7 +26,6 @@ from services.ai import catalog, errors, pauses, selection
 from tests.memory_record import MemoryRecord
 
 SONNET, HAIKU, OPUS, FABLE = 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-fable-5-1'
-SAY = 'Hello there. This is a short answer of two sentences.'
 
 
 class Clock:
@@ -49,11 +48,10 @@ def clock(monkeypatch):
 def inputs(**values) -> selection.Inputs:
     """One read as the database gives it: an owner (unless role says otherwise) with an Anthropic key."""
     role = values.pop('role', 'owner')
-    allowance = values.pop('allowance', None)
     keys = values.pop('keys', ('ANTHROPIC_API_KEY',))
     return selection.Inputs.of({'role': role, 'chat_author': True, 'chat': values.get('chat'),
                                 'person': values.get('person'), 'business': values.get('business'),
-                                'allowance': allowance, 'keys': list(keys), 'listed': [], 'lists': [],
+                                'keys': list(keys), 'listed': [], 'lists': [],
                                 'answer_models': [SONNET, HAIKU, OPUS]})
 
 
@@ -108,14 +106,12 @@ def test_a_handover_never_goes_to_a_model_the_member_may_not_use():
     h = selection.handover(c, [SONNET])
     assert h.model is None
     assert ('person', HAIKU, 'not_allowed') in h.dropped
-    c = chosen(role='member', person=HAIKU, business=SONNET, allowance={'mode': 'any', 'models': []})
-    assert c.model == HAIKU
 
 
 def test_a_reply_never_hands_over_to_a_heavy_model():
     """The handover keeps the paused model's class (computed from figures, 3.3): a light reply model's
     pause never moves the reply onto a heavy model, even one the person chose for themselves."""
-    assert catalog.class_of(SONNET) == 'light' and catalog.class_of(OPUS) == 'heavy'
+    assert catalog.default().class_of(SONNET) == 'light' and catalog.default().class_of(OPUS) == 'heavy'
     h = selection.handover(chosen(chat=SONNET, person=OPUS), [SONNET])
     assert h.model is None and ('person', OPUS, 'other_class') in h.dropped
     assert selection.handover(chosen(chat=SONNET, person=OPUS, business=HAIKU), [SONNET]).model == HAIKU
@@ -271,7 +267,7 @@ NOTICES = [
      'chat_id': None, 'moved_at': '2026-11-28T09:00:00+00:00'},
     {'id': 'n3', 'level': 'business', 'kind': 'jobs', 'model': 'claude-opus-4-6', 'provider': 'anthropic',
      'chat_id': None, 'moved_at': '2026-11-28T09:00:00+00:00'},
-    {'id': 'n4', 'level': 'chat', 'kind': 'video', 'model': 'claude-opus-4-6', 'provider': 'anthropic',
+    {'id': 'n4', 'level': 'chat', 'kind': 'images', 'model': 'claude-opus-4-6', 'provider': 'anthropic',
      'chat_id': 'chat-1', 'moved_at': '2026-11-28T09:00:00+00:00'},
 ]
 
@@ -350,7 +346,7 @@ def test_closing_a_notice_is_the_persons_own_write(monkeypatch):
 
 def test_the_route_is_ruled():
     from services import auth
-    assert auth.ROUTE_RULES['POST /models/moves/{mid}/seen'] == {'kind': 'workspace'}
+    assert auth.route_rule('POST', '/models/moves/{mid}/seen') == {'kind': 'workspace'}
     assert ('/models/moves/', 'mid', 'kalmex_model_moves') in auth.OBJECT_RULES
 
 
@@ -358,40 +354,21 @@ def test_the_route_is_ruled():
 
 def test_no_backup_model_is_left():
     """The handover replaces the fixed backup model; nothing reads it any more."""
-    import json
     from pathlib import Path
     backend = Path(__file__).resolve().parents[1]
-    conf = json.loads((backend / 'services' / 'brain' / 'data' / 'models.json').read_text(encoding='utf-8'))
-    assert 'backup' not in conf['conversation']
     for path in ('services/mind/talk.py', 'services/mind/loop.py'):
         assert "'backup'" not in (backend / path).read_text(encoding='utf-8'), path
 
 
-# ------------------------------------------------------------------ a handover keeps the member's allowance
+# ------------------------------------------------------------------ a handover and a member
 
-
-@pytest.mark.parametrize('rule', [None, {'mode': 'only_default', 'models': []},
-                                  {'mode': 'default_or_cheaper', 'models': []},
-                                  {'mode': 'list', 'models': [HAIKU]}, {'mode': 'any', 'models': []}])
-def test_m1_a_handover_from_the_business_default_keeps_the_members_allowance(rule):
-    """A member whose business default (Claude Haiku 5.5) pauses is never moved to a model the business does
-    not allow them (Kalmex's pick, Claude Sonnet 5.5, dearer): with every mode but "any" there is no handover (the
-    plain line follows); with "any", Sonnet takes over."""
-    c = chosen(role='member', business=HAIKU, allowance=rule)
+def test_a_handover_gives_a_member_no_other_model():
+    """A member whose business default pauses is never moved to a model the business does not give them: there is no
+    handover, and the plain line follows."""
+    c = chosen(role='member', business=HAIKU)
     assert (c.model, c.layer) == (HAIKU, 'business')
     h = selection.handover(c, [HAIKU])
-    if rule and rule['mode'] == 'any':
-        assert h.model == SONNET
-    else:
-        assert h.model is None and ('kalmex', SONNET, 'not_allowed') in h.dropped, h
-
-
-def test_m1_a_members_own_allowed_pick_hands_over_only_within_the_list():
-    """A member's own pick allowed by the list (Haiku) pauses: Kalmex's pick (Sonnet) is not on the list, so no
-    handover."""
-    c = chosen(role='member', person=HAIKU, business=HAIKU, allowance={'mode': 'list', 'models': [HAIKU]})
-    assert c.model == HAIKU
-    assert selection.handover(c, [HAIKU]).model is None
+    assert h.model is None and ('kalmex', SONNET, 'not_allowed') in h.dropped, h
 
 
 # ------------------------------------------------------------------ the account at its limit
@@ -421,19 +398,14 @@ def next_message(choice: selection.Choice) -> selection.Choice:
 
 
 @pytest.mark.parametrize('role', ['owner', 'member'])
-@pytest.mark.parametrize('rule', [None, {'mode': 'only_default', 'models': []},
-                                  {'mode': 'default_or_cheaper', 'models': []},
-                                  {'mode': 'list', 'models': [SONNET]}, {'mode': 'list', 'models': [SONNET, SOL]},
-                                  {'mode': 'any', 'models': []}])
 @pytest.mark.parametrize('business', [None, SONNET, HAIKU])
-def test_an_account_at_its_limit_is_answered_like_the_next_message(role, rule, business):
+def test_an_account_at_its_limit_is_answered_like_the_next_message(role, business):
     """The message that meets the refusal gets the model the next message gets, never more and never less."""
-    c = two_companies(role=role, business=business, allowance=rule)
+    c = two_companies(role=role, business=business)
     assert c.provider == 'anthropic'
     h, later = selection.handover(c, refused(c)), next_message(c)
     assert (h.model, h.layer) == (later.model, later.layer)
-    if rule is None or rule['mode'] == 'only_default':
-        assert h.model == SOL, 'the first message of a member is answered too'
+    assert h.model == SOL, 'the first message of a member is answered too'
 
 
 def test_the_refused_account_is_named_as_the_reason():
@@ -519,8 +491,6 @@ def test_a_member_gets_no_more_than_the_business_gives():
     listed = [LUNA, FIRST_SOL]
     choice = new_chat(role='member', listed=listed)
     assert selection.handover(choice, refused(choice)).model == next_message(choice).model == FIRST_SOL
-    choice = new_chat(role='member', business=SONNET, allowance={'mode': 'list', 'models': [SONNET]}, listed=listed)
-    assert selection.handover(choice, refused(choice)).model is None
 
 
 def test_the_last_words_are_read_only_where_two_companies_can_answer(monkeypatch):

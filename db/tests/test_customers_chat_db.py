@@ -1,11 +1,10 @@
+"""The customers through the chat: the card, the job that asks for one, and what a job reads."""
 from __future__ import annotations
-
 
 import pytest
 
-
 from db.tests.chat_record_helpers import db
-from db.tests.test_mind_db import decide, world as world
+from db.tests.test_mind_db import ask, chat, decide, say, state, world as world
 from db.tests.test_mind_doors_db import job, of, until
 
 pytestmark = pytest.mark.isolation
@@ -26,10 +25,12 @@ def rows(w) -> list[dict]:
 
 
 def test_the_card_shows_every_word_that_is_saved(world):
-    from services.agent.tools import BY_NAME
+    w, cid = world, chat(world)
     notes = 'Prefers e-mail. ' * 40 + 'Never call on Friday.'
-    said = BY_NAME['save_customer'].summary({'id': 'x', 'name': 'Tom Baker', 'phone': '050', 'notes': notes})
-    assert said.startswith('Tom Baker') and said.endswith('Never call on Friday.')
+    aid = ask(w, cid, say(w, cid, 'Hello'), 'save_customer', {'name': 'Tom Baker', 'phone': '050-1234567', 'notes': notes})['action_id']
+    shown = [f['value'] for f in state(w, cid)['actions'][aid]['fields']]
+    assert 'Tom Baker' in shown and notes in shown
+    assert decide(w, aid, 'reject').json()['state'] == 'rejected'
 
 
 def test_customer_job_approval_is_once_only_and_a_new_name_is_seen_before_the_yes(world):

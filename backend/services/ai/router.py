@@ -55,7 +55,7 @@ LOCAL_PREFIX = 'local:'     # a model on the owner's own computer (services/ai/l
 # ------------------------------------------------------------------ errors
 
 class RouterError(Exception):
-    """A request the router cannot run. `code` and `to_dict()` are what the API returns."""
+    """A request the router cannot run: `code` names why, `message` says it."""
     code = 'router_error'
     status = 409
 
@@ -63,9 +63,6 @@ class RouterError(Exception):
         super().__init__(message)
         self.message = message
         self.details = details
-
-    def to_dict(self) -> dict:
-        return {'code': self.code, 'detail': self.message, **self.details}
 
 
 class BadEffort(RouterError):
@@ -274,10 +271,6 @@ class Route:
     model: str
     effort: str | None
     chosen_by: str          # request (a person's pick) | job_type (the business default) | default (Kalmex's)
-
-    def to_dict(self) -> dict:
-        return {'job_type': self.job_type, 'provider': self.provider, 'model': self.model,
-                'name': display_name(self.model), 'effort': self.effort, 'chosen_by': self.chosen_by}
 
 
 def check_effort(model: str, effort: str | None) -> str | None:

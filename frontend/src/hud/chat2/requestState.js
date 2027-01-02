@@ -1,8 +1,7 @@
-// Chat state comes from the stream. The receiver accepts legacy writer fields only where the contract
-// permits them. Durable sequence numbers are cursors, and shared chats can skip numbers.
+// Chat state comes from the stream; chats of earlier versions are read too. Durable sequence numbers are cursors, and shared chats can skip numbers.
 import { refusalKey } from '../../shell/backend/refusal.js'
-import { WORDS, lookOf, tapOf } from './outgoing.js'
-import { stateOf, stateOfItem } from './workState.js'
+import { WORDS } from './outgoing.js'
+import { stateOfItem } from './workState.js'
 
 // In dev and test builds the stream state this module produces, and the rows
 // of its row model, are READ-ONLY all the way down. Every write from outside the reducer throws, whatever its
@@ -32,47 +31,32 @@ function readOnly(value) {
   return view
 }
 
-const ended = ['answered', 'done', 'stopped', 'failed']
+const ended = ['answered', 'failed']
 // Every value the receiver accepts for a field of the contract's closed lists, in ONE
-// place, keyed by its path in the frame schema (`enum` and `receiver_enum` together). The app cannot
+// place, keyed by its path in the frame schema. The app cannot
 // read that file (the self-hosted web image is built from frontend and the kit only), so exchange.test.mjs holds this
 // object equal to the file: a kind the screen accepts and the contract does not name, or the other way round, fails
 // there. The answer kinds the exchange window must draw are read from the file (answer_parts), never from here.
 export const ENUMS = Object.freeze({
-  'text.conversation.part': ['ack', 'answer'],
-  'text.work.part': ['answer'],
-  'drop.part': ['ack', 'answer'],
-  'request.received.origin': ['person', 'form', 'retry', 'schedule'],
-  'request.outcome.outcome': ['answer', 'ask', 'cannot', 'control', 'delegate'],
-  'request.outcome.basis': ['social', 'chat', 'board', 'abilities', 'knowledge'],
-  // too_long: a reply longer than the chat holds, handed to background work; old_runtime: the
-  // reason the live legacy writer stores (frames.schema.json receiver_enum): accepted, never explained by a dot
-  'request.outcome.routing.reason': ['conversation_fixed', 'stepped_up_rule', 'stepped_up_unsure', 'fallback', 'form', 'too_long', 'old_runtime'],
+  'text.conversation.part': ['answer'],
+  'drop.part': ['answer'],
+  'request.received.origin': ['person', 'retry', 'schedule'],
+  'request.outcome.outcome': ['answer', 'ask', 'cannot'],
+  'request.outcome.basis': ['chat'],
+  'request.outcome.routing.reason': ['conversation_fixed', 'fallback'],
   'request.outcome.routing.chosen': ['chosen_by_person', 'chosen_by_business'],
   'action.opened.state': ['waiting'],
   'action.changed.state': ['waiting', 'done', 'rejected', 'failed', 'unsure'],
-  'answer.committed.kind': ['answer', 'ask', 'cannot', 'control', 'result', 'stopped', 'failed'],
-  'answer.committed.written_by': ['conversation', 'work'],
-  'answer.committed.form.purpose': ['confirm', 'pick_target', 'work_limit'],
-  'answer.committed.form.action': ['stop', 'steer'],
+  'answer.committed.kind': ['answer', 'ask', 'cannot'],
+  'answer.committed.written_by': ['conversation'],
   'answer.committed.form.fields[].kind': ['text', 'person', 'date', 'time', 'amount', 'choice'],
   'answer.committed.outputs[].kind': ['document', 'spreadsheet', 'image', 'video', 'draft'],
   'answer.committed.cost_basis': ['measured', 'estimated'],
-  'request.state.state': ['received', 'answered', 'working', 'done', 'stopped', 'failed'],
-  'work.created.kind': ['think', 'quick', 'long'],
-  'work.created.executor': ['inline', 'worker'],
-  'work.state.state': ['queued', 'planning', 'running', 'waiting_approval', 'waiting_info', 'paused', 'done', 'stopped', 'failed'],
-  'work.state.spent_basis': ['measured', 'estimated'],
+  'request.state.state': ['received', 'answered', 'failed'],
   'output.added.kind': ['document', 'spreadsheet', 'image', 'video', 'draft'],
-  'plan.proposed.kind': ['plan', 'continue'],
-  'plan.decided.kind': ['plan', 'continue'],
   'request.charged.why': ['open'],
   'request.charged.basis': ['measured', 'estimated'],
 })
-const purposes = ENUMS['answer.committed.form.purpose']
-// the routing reasons a dot explains (the sender's list: the legacy writer's receiver-only reason is never explained)
-const receivedOnly = ['old_runtime']
-const reasons = ENUMS['request.outcome.routing.reason'].filter(r => !receivedOnly.includes(r))
 export const MAX_TEXT = 200000
 
 // Receiver shapes mirror frames.schema.json.
@@ -124,13 +108,8 @@ const currentForm = shape({ title: isString, fields: arrayOf(shape({
 })) })
 const formField = shape({ key: string(1, 64), kind: of('answer.committed.form.fields[].kind') },
   { label: string(0, 200), required: isBoolean, options: arrayOf(string(1, 200)) })
-// What each choice's item is, one per option (null: no item, Not now), drawn as plain text
-// beside its button, never inside it
-const itemNote = nullable(shape({ outside: isBoolean }, { title: nullable(string(0, 200)), number: nullable(integer(1)),
-  asked: nullable(string(0, 64)) }))
 const form = shape({ form_id: string(1, 64), fields: arrayOf(formField) },
-  { title: string(0, 200), for_tool: nullable(isString), work_item_id: nullable(isString),
-    purpose: nullable(of('answer.committed.form.purpose')), action: nullable(of('answer.committed.form.action')), item_notes: arrayOf(itemNote) })
+  { title: string(0, 200) })
 
 // an output of an answer: its kind from the contract's closed list (the database's own check)
 const output = value => isObject(value) && (!Object.hasOwn(value, 'kind') || of('answer.committed.outputs[].kind')(value.kind))
@@ -144,8 +123,6 @@ const serverFrames = {
   step: shape({ type: exact('step'), request_id: string(1, 64), step: shape({ n: integer(1), kind: string(1, 20), state: string(1, 20) }) }, {}, true),
   'text.conversation': shape({ type: exact('text'), request_id: string(1, 64), part: of('text.conversation.part'), at: integer(0),
     text: string(1, MAX_TEXT) }, { by: exact('conversation'), attempt: integer(1, 3), generation: integer(1) }, true),
-  'text.work': shape({ type: exact('text'), request_id: string(1, 64), part: of('text.work.part'), by: exact('work'),
-    at: integer(0), text: string(1, MAX_TEXT) }, {}, true),
   drop: shape({ type: exact('drop'), request_id: string(1, 64), part: of('drop.part'), attempt: integer(1, 3),
     generation: integer(1), drop: exact(true) }, {}, true),
 }
@@ -161,37 +138,20 @@ const durableData = {
   'request.outcome': shape({ outcome: of('request.outcome.outcome'),
     basis: nullable(of('request.outcome.basis')),
     routing: routing }),
-  'ack.committed': shape({ text: string(1, 4000), reply_to_seq: integer(1) }),
   'action.opened': cardEvent('action.opened.state'),
   'action.changed': cardEvent('action.changed.state'),
   'answer.committed': shape({ kind: of('answer.committed.kind'),
-    text: nullable(isString), written_by: of('answer.committed.written_by'), work_item_id: nullable(isString),
+    text: nullable(isString), written_by: of('answer.committed.written_by'),
     form: nullable(value => form(value) || currentForm(value)),
-    control: nullable(isObject), cannot: nullable(isObject), notes: nullable(Array.isArray),
+    cannot: nullable(isObject), notes: nullable(Array.isArray),
     links: nullable(Array.isArray), outputs: nullable(arrayOf(output)), reply_to_seq: integer(1) }, { text_chars: integer(0), option: nullable(isString), cost_usd: nullable(number(0)),
     cost_basis: nullable(of('answer.committed.cost_basis')) }),
   'request.state': shape({ state: of('request.state.state'),
     failure: nullable(shape({}, { plain_key: string(1, 64) })) }),
-  'work.created': shape({ work_item_id: nonempty, kind: of('work.created.kind'), title: string(1, 80),
-    executor: of('work.created.executor'), budget_usd: nullable(number(0)) }),
-  'work.planned': shape({ work_item_id: nonempty, steps: Array.isArray }),
-  'work.step': shape({ work_item_id: nonempty, step: isObject }),
-  'work.state': shape({ work_item_id: nonempty,
-    state: of('work.state.state'),
-    stopping: isBoolean, reason_code: nullable(isString), spent_usd: nullable(number(0)),
-    budget_usd: nullable(number(0)), executor: nullable(isString) }, { waiting_on: any, spent_basis: nullable(of('work.state.spent_basis')) }),
-  'approval.opened': shape({ approval_id: nonempty }),
-  'approval.decided': shape({ approval_id: nonempty }),
   'receipt.recorded': shape({ receipt_id: nonempty }),
   'output.added': shape({ output_id: nonempty }, { kind: of('output.added.kind') }),
   'form.answered': shape({ form_request_id: nonempty, by_request_id: nonempty }),
-  notice: shape({ code: string(1, 64) }),
-  'plan.proposed': shape({ plan_id: nonempty, work_item_id: nonempty, version: integer(1), state: nonempty }, { kind: of('plan.proposed.kind') }),
-  'plan.decided': shape({ plan_id: nonempty, work_item_id: nonempty, version: integer(1), state: nonempty }, { kind: of('plan.decided.kind') }),
-  // The slip record of a lookup, and the price mark of a reply (both written by its writer)
-  'lookup.done': shape({ item: string(1, 64), op: string(0, 16), asked: isObject, recorded: isBoolean, figures: isObject },
-    { why: string(0, 32), refused: string(0, 64) }),
-  // the registry's costs.charges answer as it is: the figures of the settled charges
+  // The price mark of a reply, written by its writer: the registry's costs.charges answer as it is: the figures of the settled charges
   // (the reply's own cost only when settled), or recorded false while every charge is open: never a 0
   'request.charged': value => chargedOpen(value) || chargedRecorded(value),
   'memory.hidden': shape({ code: exact('forgotten') }, {}, true),
@@ -201,7 +161,7 @@ export const FRAME_KINDS = Object.freeze([...Object.keys(serverFrames), ...Objec
 
 function isServerFrame(frame) {
   if (!isObject(frame)) return false
-  const kind = frame.type === 'text' ? (frame.by === 'work' ? 'text.work' : 'text.conversation') : frame.type
+  const kind = frame.type === 'text' ? 'text.conversation' : frame.type
   return Object.hasOwn(serverFrames, kind) && serverFrames[kind](frame)
 }
 
@@ -216,7 +176,7 @@ export function isForgetEvent(frame) {
 }
 
 export function initialState() {
-  return readOnly({ cursor: 0, ignored: 0, drops: {}, closed: {}, plans: {}, requests: {}, order: [], work: {}, approvals: {}, receipts: {}, outputs: {}, notices: [], live: {}, doing: {}, drawing: {}, opening: {}, steps: {} })
+  return readOnly({ cursor: 0, ignored: 0, drops: {}, requests: {}, order: [], receipts: {}, outputs: {}, live: {}, doing: {}, drawing: {}, opening: {}, steps: {} })
 }
 
 const isDurable = (e) => Number.isInteger(e?.seq)
@@ -252,14 +212,8 @@ function nextOf(state, event) {
       break
     case 'request.outcome':
       s.requests = withRequest(state, rid, { outcome: d.outcome, basis: d.basis, routing: d.routing || {} })
-      if (d.outcome !== 'answer' && state.live[rid]?.part === 'answer' && state.live[rid]?.by === 'conversation') clearLive()
+      if (d.outcome !== 'answer') clearLive()
       break
-    case 'ack.committed': {
-      if (req.ack || req.answer || req.state === 'working' || ended.includes(req.state)) break
-      s.requests = withRequest(state, rid, { ack: d.text })
-      if (state.live[rid]?.by !== 'work') clearLive()
-      break
-    }
     case 'action.opened':
     case 'action.changed': {
       if (!rid) break
@@ -275,8 +229,7 @@ function nextOf(state, event) {
     }
     case 'answer.committed': {
       if (req.answer || ended.includes(req.state)) break
-      s.requests = withRequest(state, rid, { answer: { kind: d.kind, text: d.text, writtenBy: d.written_by,
-        workItemId: d.work_item_id, form: d.form, control: d.control, cannot: d.cannot, notes: d.notes || [],
+      s.requests = withRequest(state, rid, { answer: { kind: d.kind, text: d.text, form: d.form, notes: d.notes || [],
         links: d.links || [], outputs: d.outputs || [], option: d.option,
         replyToSeq: d.reply_to_seq }, answerSeq: event.seq })
       clearLive()
@@ -285,42 +238,8 @@ function nextOf(state, event) {
     case 'request.state':
       if (d.state === 'received' || ended.includes(req.state)) break
       s.requests = withRequest(state, rid, { state: d.state, failure: d.failure })
-      if (ended.includes(d.state) || state.live[rid]?.by === 'conversation') clearLive()
+      clearLive()
       break
-    case 'work.created':
-    case 'work.state':
-    case 'work.planned':
-    case 'work.step': {
-      const wid = d.work_item_id
-      const prev = Object.hasOwn(state.work, wid) ? state.work[wid] : null
-      const w = { id: wid, requestId: rid, steps: {}, ...prev }
-      if (rid !== null) s.requests = withRequest(state, rid, { workItemId: wid })
-      if (event.type === 'work.created') {
-        Object.assign(w, { kind: d.kind, title: d.title, executor: d.executor, budgetUsd: d.budget_usd, state: w.state || 'queued' })
-      } else if (event.type === 'work.state') {
-        Object.assign(w, { state: d.state, stopping: !!d.stopping, reasonCode: d.reason_code,
-          budgetUsd: d.budget_usd, executor: d.executor, waitingOn: d.waiting_on })
-      } else if (event.type === 'work.planned') {
-        w.steps = Object.fromEntries(d.steps.filter(isObject).map(x => [String(x.n), { ...x }]))
-      } else {
-        const step = d.step || {}
-        w.steps = { ...w.steps, [String(step.n)]: { ...step } }
-      }
-      s.work = { ...state.work, [wid]: w }
-      break
-    }
-    case 'approval.opened':
-    case 'approval.decided': {
-      const prior = state.approvals[d.approval_id]
-      // Opening and publishing are separate writes. A late opening cannot
-      // restore a closed offer or any words removed by a forget.
-      if (prior?.decided && event.type === 'approval.opened') break
-      const previous = d.closed_reason ? undefined : prior
-      const title = typeof d.title === 'string' ? d.title : previous?.title
-      s.approvals = { ...state.approvals, [d.approval_id]: { ...previous, ...d, title, requestId: rid,
-        eventSeq: event.seq, decided: event.type === 'approval.decided' } }
-      break
-    }
     case 'receipt.recorded':
       s.receipts = { ...state.receipts, [d.receipt_id]: { ...d, requestId: rid, eventSeq: event.seq } }
       break
@@ -330,45 +249,10 @@ function nextOf(state, event) {
     case 'form.answered':
       s.requests = withRequest(state, d.form_request_id, { formAnsweredBy: d.by_request_id })
       break
-    case 'plan.proposed':
-    case 'plan.decided': {
-      const previous = Object.hasOwn(state.plans, d.work_item_id) ? state.plans[d.work_item_id] : null
-      if (previous && previous.version > d.version) break
-      // What the plan card shows (work_plan_data): its title, steps and the most the work may
-      // spend once approved, as the database worked it out (plan.ceiling_usd, the approval it sets); never computed
-      // here
-      const plan = isObject(d.plan) ? d.plan : {}
-      const steps = Array.isArray(plan.steps) ? plan.steps.filter(x => isObject(x) && isString(x.title))
-        .map(x => ({ n: x.n, title: x.title })) : []
-      const usd = v => (Number.isFinite(v) && v >= 0 ? v : null)
-      const progress = d.kind === 'continue' && isObject(plan.approval_progress) ? plan.approval_progress : null
-      // the needs still open (open true, no value): the questions the card asks while the work waits for an answer
-      const needs = Array.isArray(plan.needs) ? plan.needs.filter(x => isObject(x) && x.open === true && !x.value
-        && isString(x.key) && x.key).map(x => ({ key: x.key, label: isString(x.label) && x.label ? x.label : x.key,
-          ...(typeof x.free === 'boolean' ? { free: x.free } : {}),
-          ...(isString(x.kind) && x.kind !== 'free' ? { kind: x.kind } : {}),
-          ...(Array.isArray(x.options) ? { options: x.options.filter(v => isString(v) && v) } : {}) })) : []
-      s.plans = { ...state.plans, [d.work_item_id]: { requestId: rid, version: d.version, planId: d.plan_id,
-        state: d.state, title: isString(plan.title) ? plan.title : null, steps, needs,
-        needNotes: Array.isArray(plan.needs) ? plan.needs.filter(n => n?.value && !n.open && isString(n.note)).map(n => n.note) : [],
-        ceilingUsd: usd(plan.ceiling_usd), likelyUsd: usd(plan.likely_usd),
-        ...(progress ? { progress: { booked: usd(progress.booked_total), limit: usd(progress.authorization_limit),
-          why: plan.why === 'tool_outside_plan' ? 'tool' : 'limit' } } : {}),
-        pending: event.type === 'plan.proposed' && d.state === 'proposed' } }
-      break
-    }
-    case 'notice':
-      s.notices = [...state.notices, d].slice(-20)
-      break
     case 'request.charged':
       // the newest stands: a charge settled late writes a second one
       if (rid === null) break
       s.requests = withRequest(state, rid, { charge: chargeFrom(d, { seq: event.seq }) })
-      break
-    case 'lookup.done':
-      if (rid === null) break
-      s.requests = withRequest(state, rid, { lookups: [...(req.lookups || []), { item: d.item, op: d.op,
-        asked: d.asked, recorded: d.recorded, refused: d.refused || null }] })
       break
     default:
       return { ...state, cursor: event.seq }
@@ -379,17 +263,13 @@ function nextOf(state, event) {
 const liveKey = (frame) => [frame.generation ?? 0, frame.attempt ?? 0]
 const compareKey = (a, b) => a[0] - b[0] || a[1] - b[1]
 
-function canStream(req, by) {
-  if (req?.answer || ended.includes(req?.state)) return false
-  const working = req?.ack || req?.state === 'working'
-  return by === 'work' ? !!req?.receivedSeq && !!working : !working && !req?.outcome
-}
+const canStream = (req) => !req?.answer && !req?.outcome && !ended.includes(req?.state)
 
 function applyDrop(state, frame) {
   const rid = frame.request_id
   const live = state.live[rid]
   const key = liveKey(frame)
-  if (!canStream(state.requests[rid], 'conversation') ||
+  if (!canStream(state.requests[rid]) ||
       (live?.key && compareKey(key, live.key) < 0) ||
       (Object.hasOwn(state.drops, rid) && compareKey(key, state.drops[rid]) <= 0)) return state
   const next = { ...state, drops: { ...state.drops, [rid]: key } }
@@ -409,39 +289,22 @@ export function applyText(state, frame) {
 function textOf(state, frame) {
   const rid = frame.request_id
   const req = state.requests[rid]
-  const by = frame.by ?? 'conversation'
   const live = state.live[rid]
   const key = liveKey(frame)
   const order = live?.key ? compareKey(key, live.key) : 0
-  if (!canStream(req, by) || (by === 'work' && state.closed?.[rid]) || (by === 'conversation' && (order < 0 ||
-      (Object.hasOwn(state.drops, rid) && compareKey(key, state.drops[rid]) <= 0)))) return { state, gap: false }
-  const have = order === 0 && live?.part === frame.part && live.by === by ? live.text : ''
+  if (!canStream(req) || order < 0 || (Object.hasOwn(state.drops, rid) && compareKey(key, state.drops[rid]) <= 0)) return { state, gap: false }
+  const have = order === 0 && live ? live.text : ''
   const length = Array.from(have).length
   if (frame.at > length) return { state, gap: true }
   const text = have + Array.from(frame.text).slice(length - frame.at).join('')
   if (text === have) return { state, gap: false }
-  return { state: { ...state, live: { ...state.live, [rid]: { part: frame.part, by, text, key } } }, gap: false }
+  return { state: { ...state, live: { ...state.live, [rid]: { text, key } } }, gap: false }
 }
 
 /** A text frame in the contract but for its length: more than MAX_TEXT characters. */
 function isOverlong(frame) {
   return isObject(frame) && frame.type === 'text' && isString(frame.text) && frame.text.length > MAX_TEXT &&
     isServerFrame({ ...frame, text: 'x' }) && chars(frame.text) > MAX_TEXT
-}
-
-/** An over-long text frame is counted and closes those words: they go, and that writer's later words of the same
- *  key (the conversation's) or of the request (the work's) are ignored without a gap until the committed answer, which
- *  has no length limit. Without this, every reconnect would replay the whole text at 0 and be refused again: a loop. */
-function closeWords(state, frame) {
-  if (frame.by !== 'work') return applyDrop(state, frame)
-  const rid = frame.request_id
-  if (!canStream(state.requests[rid], 'work')) return state
-  const next = { ...state, closed: { ...state.closed, [rid]: true } }
-  if (state.live[rid]?.by === 'work') {
-    next.live = { ...state.live }
-    delete next.live[rid]
-  }
-  return next
 }
 
 export function reduce(state, frame) {
@@ -453,7 +316,10 @@ function reduceOf(state, frame) {
   if (isDurable(frame)) return { state: applyEvent(state, frame), gap: false }
   if (!isServerFrame(frame)) {
     const counted = { ...state, ignored: state.ignored + 1 }
-    return { state: isOverlong(frame) ? closeWords(counted, frame) : counted, gap: false }
+    // An over-long text frame is counted and closes those words: they go, and the later words of the same key are ignored
+    // without a gap until the committed answer, which has no length limit. Without this, every reconnect would replay the
+    // whole text at 0 and be refused again: a loop.
+    return { state: isOverlong(frame) ? applyDrop(counted, frame) : counted, gap: false }
   }
   if (frame.type === 'text') return applyText(state, frame)
   // the tools that run now for a request that has no words yet: said by the server, never stored
@@ -470,94 +336,47 @@ export function isMine(request, me) {
   return !!me && request?.authorId === me
 }
 
-/** A model question belongs to its author. Side answers name the form that is still open.
- *  A new task ends the previous round. Approval and work controls have their own record. */
+/** A model question belongs to its author. Their next message ends the round. */
 export function questionOf(state, rid, { me } = {}) {
   const request = state?.requests?.[rid]
-  const { kind, writtenBy, form } = request?.answer ?? {}
-  if (!['ask', 'answer'].includes(kind) || writtenBy !== 'conversation' || !form || purposes.includes(form.purpose) ||
-      !Array.isArray(form.fields)) return null
+  const { kind, form } = request?.answer ?? {}
+  if (!['ask', 'answer'].includes(kind) || !Array.isArray(form?.fields)) return null
   const fields = form.fields.filter(f => typeof f?.label === 'string' && f.label.trim())
     .map(f => ({ key: String(f.key || ''), label: f.label, free: f.free, kind: String(f.kind || 'text'),
       options: Array.isArray(f.options) ? f.options.filter(o => typeof o === 'string' && o) : [] }))
   // A side answer records the original form id. Pause controls during an outstanding send.
   const latest = Object.values(state.requests).reduce((last, r) =>
     r && isMine(r, me) && r.seq > last.seq ? r : last, request)
-  const open = latest === request || latest.answer?.notes?.some(n => n?.open_ask === rid)
   const answered = !formOpen(state, rid)
-  return { fields, title: form.title, answered, canPick: isMine(request, me) && !!open && !answered, round: latest.seq }
+  return { fields, title: form.title, answered, canPick: isMine(request, me) && latest === request && !answered, round: latest.seq }
 }
 
-/** Only the last server pointer on my latest answer can be acted on, including after stream replay. */
-export function confirmationOf(state, rid, me) {
-  const request = state?.requests?.[rid]
-  if (!isMine(request, me) || !request.answer?.notes?.some(n => n?.open_confirmations)) return null
-  const latest = Object.values(state.requests).reduce((last, r) =>
-    isMine(r, me) && r.answer && r.seq > last.seq ? r : last, request)
-  // Once received, the next request replaces the outbox entry. Wait for its
-  // answer to say whether the pointer is still open before offering it again.
-  if (Object.values(state.requests).some(r => isMine(r, me) && r.seq > latest.seq &&
-    !r.answer && !ended.includes(r.state) && !r.workItemId)) return null
-  const refs = latest.answer.notes?.find(n => n?.open_confirmations)?.open_confirmations
-  const ref = Array.isArray(refs) && refs.at(-1)
-  return ref?.id === rid && ref.kind ? { question: rid, kind: ref.kind } : null
-}
-
-/** The dot's reason; the legacy writer's `old_runtime` is accepted but never explained (no dot). */
+/** The dot's reason. */
 export function whyOf(request) {
   const reason = request?.routing?.reason
-  return (request?.ack || request?.answer) && reasons.includes(reason) ? reason : null
+  return request?.answer && ENUMS['request.outcome.routing.reason'].includes(reason) ? reason : null
 }
 
-/** The ONE rule of "this form is open" (the database's kalmex_private.front_form_open): no
- *  request answers it, or the request that answered it failed before any outcome (the tap is born whole on the server,
- *  so such a tap did nothing). Every place that asks reads this: the choices, the ask's view, the tap's look and its
- *  `superseded` fact, the ask's line. */
+/** The request failed: the one place that reads it for the screens outside the row model. */
+export const isFailed = (req) => req?.state === 'failed'
+
+/** The request ended with what it was asked for: the orb's "finished" (the row model reads a recorded state; no screen does).*/
+export const requestCompleted = (request) => request?.state === 'answered'
+
+/** The ONE rule of "this form is open": no request answers it, or the request that answered it failed before any outcome
+ *  (it did nothing). */
 export function formOpen(state, formId) {
   const by = state?.requests?.[formId]?.formAnsweredBy
-  return !by || tapDidNothing(state.requests[by])
-}
-
-/** The one test behind formOpen: a tap request that failed before any outcome did nothing. */
-export const isFailed = (req) => req?.state === 'failed'   // the one place that reads a request's failed state for the screens outside the row model
-export const tapDidNothing = (req) => req?.state === 'failed' && !req.outcome
-
-/** A tap of this form failed on the server before any outcome and the form is open again (the line under the
- *  choices): read from the stream only (the form answered by it, or its own request named failed).*/
-export function tapFailedOf(state, formId) {
-  if (!formOpen(state, formId)) return false
-  return Object.values(state?.requests || {}).some(r => r.origin === 'form' && r.originRef === formId && tapDidNothing(r))
+  const answering = state?.requests?.[by]
+  return !by || (isFailed(answering) && !answering.outcome)
 }
 
 /** The text key of a failed request's own line when it has its own (a request the ledger could not count,
- *  failure code usage_unavailable, says the plain line of 503 usage_unavailable; a tap that failed before any outcome
- *  says the tap line), else null: the column then says the failure's plain key
+ *  failure code usage_unavailable, says the plain line of 503 usage_unavailable), else null: the column then says the failure's plain key
  *  (`hud.chat2.failure.<plain_key>`). */
 export function failureKeyOf(req) {
   if (req?.failure?.code === 'usage_unavailable') return WORDS.usageUnavailable
-  if (req?.failure?.code === 'model_not_allowed') return refusalKey(req.failure.code)
-  return req?.origin === 'form' && tapDidNothing(req) ? WORDS.tapFailed : null
-}
-
-/** When an item was ASKED (the fact its number is ordered by), in the business's own formats:
- *  the time when it was asked today on the business's clock, else the day and the time. The text key and its values. */
-export function askedWords(formats, asked, now = new Date()) {
-  if (formats.dayKey(asked) === formats.dayKey(now)) return { key: 'hud.chat2.item.asked', values: { time: formats.time(asked) } }
-  return { key: 'hud.chat2.item.askedDay', values: { day: formats.dayMonth(asked), time: formats.time(asked) } }
-}
-
-/** The parts of the text beside an item's button, in order: catalog words ({key, values}) and the title slot
- *  ({title, quoted}). The title is never given to the translation function (it can never be expanded as a template);
- *  the screen draws the whole slot, its quotes included, in one isolate (titleClosers). */
-export function itemNoteParts(note, formats, now = new Date()) {
-  const parts = []
-  const sep = () => { if (parts.length) parts.push({ key: 'hud.chat2.item.separator' }) }
-  if (note.title) parts.push({ title: note.title, quoted: true })
-  if (note.outside) { sep(); parts.push({ key: 'hud.chat2.item.outside' }) }
-  if (note.asked) {
-    try { const said = askedWords(formats, note.asked, now); sep(); parts.push(said) } catch { /* no time shown */ }
-  }
-  return parts
+  return req?.failure?.code === 'model_not_allowed' ? refusalKey(req.failure.code) : null
 }
 
 const OPENS_ISOLATE = new Set([0x2066, 0x2067, 0x2068])
@@ -577,85 +396,37 @@ export function titleClosers(title) {
   return '\u2069'.repeat(open)
 }
 
-export function choicesOf(state, rid, { me, tapped } = {}) {
-  const request = state.requests[rid]
-  const { kind, writtenBy, form } = request?.answer ?? {}
-  if (kind !== 'ask' || writtenBy !== 'conversation' || !purposes.includes(form?.purpose) ||
-      form.fields.length !== 1 || form.fields[0].kind !== 'choice') return null
-  const { form_id: formId, purpose, action = null } = form
-  const labels = form.fields[0].options
-  if (!labels?.length || labels.length > 10) return null
-  const notes = Array.isArray(form.item_notes) ? form.item_notes : []
-  return { formId, purpose, action, options: labels.map((label, index) => ({ index, label, note: notes[index] || null })),
-    tappable: isMine(request, me) && formOpen(state, formId) && !tapped?.has(formId) }
-}
-
-/** One answer of the registry's costs.charges `one` (services/registry/look.py charge: `request.charged`, or the same
+/** One answer of the registry's costs.charges `one` (services/registry/reads.py charge: `request.charged`, or the same
  *  read through GET /brain/v2/requests/{rid}/charge) as the request's charge: the SETTLED LEDGER TOTAL of the whole
- *  request (`total_usd`: the conversation's charges and the work's, services/usage/ledger.py request_cost), the models
- *  of every part, and how many charges are still open. An answer that is not one of the contract's two shapes is
- *  nothing recorded (no mark, never $0). */
+ *  request (`total_usd`, services/usage/ledger.py request_cost), its models, and how many charges are still open. An
+ *  answer that is not one of the contract's two shapes is nothing recorded (no mark, never $0). */
 function chargeFrom(d, extra) {
   if (chargedOpen(d)) return { recorded: false, usd: null, about: false, open: d.open, models: [], ...extra }
-  if (chargedRecorded(d)) {
-    const work = d.parts.find(part => part?.part === 'work')
-    return { recorded: true, ...(work?.open === 0 && Number.isFinite(work.cost_usd) ? { workUsd: work.cost_usd } : {}),
-      usd: d.total_usd, about: d.basis === 'estimated', open: d.open,
-      models: d.models.map(m => m.model), ...extra }
-  }
+  if (chargedRecorded(d)) return { recorded: true, usd: d.total_usd, about: d.basis === 'estimated', open: d.open, models: d.models.map(m => m.model), ...extra }
   return { none: true, models: [], ...extra }
 }
 
-/** The request's charge as the one read answered it when fetched (the runtime reads it once a work answered): it
-stands over every mark the stream wrote before the work's answer.*/
+/** The request's charge as the one read answered it when fetched: it stands over the mark the stream wrote.*/
 export function withCharge(state, rid, body) {
   if (!Object.hasOwn(state.requests, rid)) return state
   return readOnly({ ...state, requests: withRequest(state, rid, { charge: chargeFrom(body, { fetched: true }) }) })
 }
 
-/** The charge covers the whole request: a request without work, or one whose work answered and whose mark was read
- *  after that answer (a fetched read, or a stream mark later than the answer). */
-const coversAll = (request, c) => !request.workItemId || (!!request.answer && (!!c.fetched || c.seq > request.answerSeq))
-
-/** Replayed estimates can predate a provider receipt. A work charge also
- *  needs a fresh read if the mark only covers its acknowledgement. */
+/** A mark the stream wrote before every charge was settled, or with an estimate, is read once more: the receipt may be
+ *  there by now. */
 export function needsCharge(request) {
-  if (!request?.answer) return false
-  const c = request.charge
-  return (!!request.workItemId && !(c && coversAll(request, c))) || (!c?.fetched && !!(c?.about || c?.open))
-}
-
-// A work approval covers the work part only. The reply dot includes the conversation too.
-export function settledWorkCost(request) {
   const c = request?.charge
-  return request?.workItemId && request.answer && c?.recorded && coversAll(request, c) &&
-    !c.open && !c.about && c.workUsd > 0 ? c.workUsd : null
+  return !!request?.answer && !c?.fetched && !!(c?.about || c?.open)
 }
 
 /** THE cost shown about a request (the reply dot's price mark and its popover): the
- *  settled ledger total of the whole request, the conversation's charges and its work's, with the models of every
- *  part in call order without repeats. `open` (not settled yet) while any charge is open, while the request's work has
- *  not answered, or until a mark read after its answer arrives: never a partial figure (the conversation's part alone,
- *  or the work's answer alone). Null when nothing is recorded: never a cost of zero. */
+ *  settled ledger total of the whole request, with its models in call order without repeats. `open` (not settled yet)
+ *  while any charge is open: never a partial figure. Null when nothing is recorded: never a cost of zero. */
 export function costOf(request) {
   const c = request?.charge
-  if (!c || !(request?.ack || request?.answer)) return null
-  const models = [...new Set(c.models)]
-  if (!coversAll(request, c)) return { usd: null, about: false, open: true, models }
-  if (c.none) return null
+  if (!c || c.none || !request.answer) return null
   const open = c.recorded === false || c.open > 0 || c.usd === null
-  return { usd: open ? null : c.usd, about: c.about, open, models }
-}
-
-// A leased delegate records the job model that will run and the business default it skipped.
-export function workDefaultFallbackOf(req) {
-  const work = req?.routing?.work
-  if (req?.outcome !== 'delegate' || !req.ack || !['kalmex', 'allowance'].includes(work?.layer) ||
-      typeof work.model !== 'string' || !Array.isArray(work.dropped)) return null
-  const skipped = work.dropped.find(d => d?.layer === 'business' && d.reason === 'no_key' &&
-    typeof d.model === 'string' && d.model !== work.model)
-  if (skipped) return { chosen: skipped.model, model: work.model }
-  return work.layer === 'allowance' ? { model: work.model } : null
+  return { usd: open ? null : c.usd, about: c.about, open, models: [...new Set(c.models)] }
 }
 
 /** The reasons a skipped pick has its own plain words for (`models.dropped.<reason>`); any other is `other`. */
@@ -670,7 +441,7 @@ export const DROPPED_REASONS = ['not_allowed', 'no_key', 'not_answering', 'retir
  *  (`models.dropped.<reason>`, else `other`); empty when nothing was skipped or the reply has not come yet. */
 export function droppedOf(request) {
   const routing = request?.routing
-  if (!(request?.ack || request?.answer) || !Array.isArray(routing?.dropped)) return []
+  if (!request?.answer || !Array.isArray(routing?.dropped)) return []
   const answered = typeof routing.conversation === 'string' ? routing.conversation.split('@')[0] : null
   if (!answered) return []
   // a model skipped because it paused is said once, by the handover line (handoverOf), never twice
@@ -692,7 +463,7 @@ export function droppedOf(request) {
  *  Null when the reply was not handed over or has not come yet. */
 export function handoverOf(request) {
   const routing = request?.routing
-  if (!(request?.ack || request?.answer) || routing?.reason !== 'fallback') return null
+  if (!request?.answer || routing?.reason !== 'fallback') return null
   const from = typeof routing.fallback_from === 'string' ? routing.fallback_from.split('@')[0] : null
   const answered = typeof routing.conversation === 'string' ? routing.conversation.split('@')[0] : null
   return from && answered && from !== answered ? { from, answered } : null
@@ -706,7 +477,7 @@ function modelNoteOf(request) {
 }
 
 const newestAnswer = (state, authorId, before = Infinity) => Object.values(state?.requests || {})
-  .filter(r => r.authorId === authorId && r.seq < before && (r.ack || r.answer) && r.routing?.conversation)
+  .filter(r => r.authorId === authorId && r.seq < before && r.answer && r.routing?.conversation)
   .reduce((last, r) => (!last || r.seq > last.seq ? r : last), null)
 
 /** The same, said only where it is new: nothing when this person's answer before said it already. */
@@ -723,102 +494,48 @@ export function lastModelNote(state, me) {
   return lines.length || handed ? last.id : ''
 }
 
-/** Whether this request waits for the reply above it before it is answered: its own
- *  lookup slip says so (`lookup.done`, item chat.reply, written when the wait began) and it has no answer yet. */
-export function waitsForReplyOf(request) {
-  return !request?.answer && (request?.lookups || []).some(x => x.item === 'chat.reply' && x.op === 'wait')
-}
-
-/** The lookups a reply made that read something (refused slips read nothing), in order. */
-export function lookupsOf(request) {
-  return (request?.lookups || []).filter(x => !x.refused && x.op !== 'reading')
-}
-
 /** How the Checking line of request `rid` ends, read from the records by the row model (no screen module
- *  reads a recorded state): 'stopped' (its work was
- *  asked to stop, or it or its work ended stopped or failed), 'words' (something of it is on the screen), 'ended' (an
- *  answer or an ended request without words), else null. */
+ *  reads a recorded state): 'failed', 'words' (something of it is on the screen), 'ended' (an answer without words), else null. */
 export function checkingEndOf(state, rid) {
   const req = state.requests[rid]
   if (!req) return null
-  const work = state.work[req.workItemId]
-  const answer = req.answer
-  const quit = ['failed', 'stopped']
-  const workTitle = workIsActive(req, work) ? work.title : null
-  // a message that waits for the reply above says so with its own line, so Checking ends and the Stop shows
-  const words = [answer?.text, req.ack, state.live[rid]?.text, workTitle].some(value => value?.trim()) ||
-    openApprovals(state, rid).length > 0 || waitsForReplyOf(req) || !!state.drawing?.[rid]
-  if (work?.stopping || quit.includes(req.state) || quit.includes(answer?.kind) || (quit.includes(work?.state) && !answer)) {
-    return 'stopped'
-  }
+  if (isFailed(req)) return 'failed'
+  const words = [req.answer?.text, state.live[rid]?.text].some(value => value?.trim()) || !!state.drawing?.[rid]
   if (words) return 'words'
-  return answer || ['answered', 'done', 'stopped', 'failed'].includes(req.state) ? 'ended' : null
+  return requestCompleted(req) || req.answer ? 'ended' : null
 }
-
-/** The request ended with what it was asked for (answered, or its work done): the orb's "finished" (the row model
-reads a recorded state; no screen does).*/
-export const requestCompleted = (request) => ['answered', 'done'].includes(request?.state)
-
-/** The request ended without what it was asked for (failed, or stopped by the person). */
-export const requestQuit = (request) => ['failed', 'stopped'].includes(request?.state)
-
-/** What a recorded work item is doing, by the one table of a work's state (workState.js), for
- *  the modules that act on it without drawing it: Stop's look (outgoing.js). */
-export const workStoppable = (work) => !!work && stateOfItem(work).stoppable
-export const workDone = (work) => !!work && stateOfItem(work).done
 
 /** An action whose yes started a background job. */
 export const startedJob = (action) => action?.tool === 'start_job' && action.state === 'done'
 
-/** A background job as its card or its steps carry it ({ state }), by the same one table: a job is a work item, and the
+/** A background job as its card or its steps carry it ({ state }), by the one table of a job's state (workState.js): the
  *  card's `waiting` is what the list of work calls waiting for approval (backend services/mind/jobs.py on_screen). */
 export function jobLife(job) {
   const work = job && { state: job.state === 'waiting' ? 'waiting_approval' : job.state }
   return stateOfItem(work)
 }
 
-/** The request's work is open (workState.js, the one table of a work's state on every screen) and its request has no
- *  answer yet. */
-export function workIsActive(request, work) {
-  return !!work && stateOfItem(work).open && !request.answer && !ended.includes(request.state)
-}
-
-/** A person's received answer can be stopped while waiting or streaming, before any outcome or work. */
+/** A person's received answer can be stopped while waiting or streaming, before any outcome. */
 export function canStopAnswer(state, rid, { me } = {}) {
   const request = state.requests[rid]
-  if (!isMine(request, me) || request.answer || request.ack || request.outcome || request.workItemId ||
-      (request.state || 'received') !== 'received') return false
-  return request.origin === 'person' || request.origin === 'retry' || !!state.live?.[rid] || waitsForReplyOf(request)
+  if (!isMine(request, me) || request.answer || request.outcome || (request.state || 'received') !== 'received') return false
+  return request.origin === 'person' || request.origin === 'retry' || !!state.live?.[rid]
 }
 
-/** The request's view, the only place a view is decided. `items` (the outbox's live items) and `ended`
- *  (its ended ones) give a tap's ask view by `lookOf`; `item` and `tapped` (a Set of form ids) are the
- *  lower form the table walks use. */
-export function viewOf(state, rid, { me, item, tapped, items, ended: endedItems } = {}) {
+/** The request's view, the only place a view is decided. `items`: the outbox's live items. */
+export function viewOf(state, rid, { items } = {}) {
   const request = state.requests[rid]
-  const own = item ?? (items || []).find(i => i.id === rid)
+  const own = (items || []).find(i => i.id === rid)
   if (!request?.receivedSeq) return own?.status === 'failed' ? 'failed' : 'sending'
-  if (request.answer) {
-    // form.answered ends only an open choice ask (confirm, tapped); in every other view it keeps
-    const choice = choicesOf(state, rid, { me, tapped })
-    let sent = !!tapped?.has(choice?.formId)
-    if (choice && (items || endedItems)) {
-      const ask = lookOf(tapOf(choice.formId, items, endedItems), state)?.askView
-      if (ask === 'answered') return 'answered'
-      sent = ask === 'tapped'
-    }
-    if (choice && isMine(request, me) && formOpen(state, choice.formId)) return sent ? 'tapped' : 'confirm'
-    return 'answered'
-  }
-  if (request.state === 'failed') return 'failed'
-  if (ended.includes(request.state)) return 'answered'
-  if (request.ack || request.state === 'working') return 'working'
+  if (request.answer) return 'answered'
+  if (isFailed(request)) return 'failed'
+  if (requestCompleted(request)) return 'answered'
   if (request.outcome) return 'decided'
   return state.live[rid] ? 'words' : 'waiting'
 }
 
-/** The chat column's rows, in order: each request at its seq with its message, its ack
- *  and the words being written, and its answer under it, always. An
+/** The chat column's rows, in order: each request at its seq with its message,
+ *  the words being written, and its answer under it, always. An
  *  answer that came after newer requests also gets a notice at the bottom that jumps to it (`late`), until the person
  *  sends something after it. An answer is drawn once, under its own question; never between a newer question and its
  *  answer. */
@@ -828,20 +545,12 @@ export function columnRows(state) {
   const late = []
   requests.forEach((req, i) => {
     const answeredLate = !!req.answer && requests.slice(i + 1).some(r => (r.receivedSeq || 0) < (req.answerSeq || 0))
-    // The row's state words, derived here from its OWN request's record by the one
-    // producer (workState.js stateOf); a component draws this field and nothing else for a work's state
-    rows.push({ key: req.id, request: req, live: state.live[req.id] || null, answerHere: !!req.answer,
-      stateWord: stateOf(state, req.id) })
+    rows.push({ key: req.id, request: req, live: state.live[req.id] || null, answerHere: !!req.answer })
     const seenSince = requests.some(r => (r.receivedSeq || 0) > (req.answerSeq || 0))
     if (answeredLate && !seenSince) late.push({ key: `${req.id}:late`, request: req, late: true, at: req.answerSeq })
   })
   late.sort((a, b) => a.at - b.at)
   return readOnly(rows.concat(late))
-}
-
-/** The actions of a request (receipts of it), for the small "n actions" mark. */
-export function actionsOf(state, requestId) {
-  return Object.values(state.receipts).filter(r => r.requestId === requestId)
 }
 
 // Older receipt events carry the stored status beside the provider's actual outcome.
@@ -852,8 +561,6 @@ export function actionCodeOf(said) {
   if (status === 'unknown' || outcome === 'unknown') {
     return ['action_timeout', 'not_confirmed', 'uncertain'].includes(reason) ? reason : 'unknown'
   }
-  // an offer that closed with its work (stopped or forgotten) ran out of no time
-  if (status === 'expired' && reason === 'work_closed') return reason
   if (['rejected', 'expired', 'stopped'].includes(status)) return status
   if (outcome === 'waiting' && ['running', 'done', 'failed'].includes(status)) return 'waiting_provider'
   if (status === 'done' && outcome === 'failed') return reason || 'failed'
@@ -862,10 +569,10 @@ export function actionCodeOf(said) {
   return reason || status || outcome
 }
 
-/** When a receipt and a decision describe the same approval, show its latest recorded outcome. */
-export function actionRowsOf(state, requestId) {
+/** The receipts of a request that no card of it shows: one for each action, its latest recorded outcome. */
+export function receiptsOf(state, requestId) {
   const latest = new Map()
-  for (const receipt of actionsOf(state, requestId)) {
+  for (const receipt of Object.values(state.receipts).filter(r => r.requestId === requestId)) {
     const id = receipt.allowed_by?.approval_id
     const key = id ? 'approval:' + id : 'receipt:' + receipt.receipt_id
     const previous = latest.get(key)
@@ -874,30 +581,7 @@ export function actionRowsOf(state, requestId) {
       latest.set(key, receipt)
     }
   }
-  const actions = [...latest.values()]
-  const decisions = Object.values(state.approvals).filter(a => a.requestId === requestId && a.decided)
   // an action's own card shows its end: its line in the Action log is not said a second time
   const cards = new Set((state.requests[requestId]?.actions || []).map(a => a.action_id))
-  const receipts = actions.filter(r => !cards.has(r.allowed_by?.approval_id) && !decisions.some(a =>
-    r.allowed_by?.approval_id === a.approval_id &&
-    !['action_timeout', 'not_confirmed', 'uncertain', 'unknown'].includes(actionCodeOf(r.told || r)) &&
-    (a.eventSeq > r.eventSeq ||
-      (['rejected', 'expired'].includes(a.state) && actionCodeOf(r.told || r) === 'failed'))))
-  const settled = decisions.filter(a => !receipts.some(r => r.allowed_by?.approval_id === a.approval_id))
-  return { receipts, settled }
-}
-
-
-/** The ceiling the request's work runs under (by the one start rule): its newest version once approved, by its
- *  author or by the business's ask amount, as the database worked it out (plan.ceiling_usd); null without one. Every
- *  kind of work has it, so the work line shows "up to" for every kind; never computed here. */
-export function ceilingOf(state, requestId) {
-  const wid = state.requests[requestId]?.workItemId
-  const plan = wid && Object.hasOwn(state.plans, wid) ? state.plans[wid] : null
-  return plan && plan.state === 'approved' && plan.ceilingUsd !== null ? plan.ceilingUsd : null
-}
-
-/** Approvals still open of a request (one line each, with Approve and Reject).*/
-export function openApprovals(state, requestId) {
-  return Object.values(state.approvals).filter(a => a.requestId === requestId && (!a.state || a.state === 'pending') && !a.decided)
+  return [...latest.values()].filter(r => !cards.has(r.allowed_by?.approval_id))
 }

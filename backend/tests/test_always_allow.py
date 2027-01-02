@@ -1,24 +1,22 @@
 """Always allow, without a database.
 
   the rule is one field of a kind and nothing else decides it; its words are in the translation file
-  the route refuses what cannot be always allowed before it decides anything
+  the card offers it only for what stays inside the business and came from the person's own words
+  a press by somebody who may not give it, or for a card that does not offer it, is refused before anything is decided
   the one setting's function is the only way a mode is set; a failure says it was not saved
-  a receipt names the standing permission and who gave it
 """
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace as N
 
 import pytest
-from pydantic import ValidationError
 
 from services.agent import autonomy, kinds
-from services.agent.tools import CATALOG
+from services.mind import actions
 
 ROOT = Path(__file__).resolve().parents[2]
-WORDS = json.loads((ROOT / 'frontend/src/hud/chat2/locales/en.json').read_text(encoding='utf-8'))
+WORDS = json.loads((ROOT / 'frontend/src/shell/i18n/locales/en.json').read_text(encoding='utf-8'))
 
 
 def test_only_a_kind_that_stays_inside_the_business_may_be_always_allowed():
@@ -26,9 +24,9 @@ def test_only_a_kind_that_stays_inside_the_business_may_be_always_allowed():
     assert standing == {'record'}, 'a kind joins this list only by its own decision, field by field'
     for key in standing:
         assert kinds.KINDS[key].outward and kinds.AUTO in kinds.KINDS[key].modes
-        assert f'hud.chat2.always.{key}' in WORDS, 'the card names it in the translation file, or does not offer it'
-    # exactly what the words promise: tasks, calendar blocks and saved customers, nothing that sends, posts, pays or deletes
-    assert {t.name for t in CATALOG if t.kind in standing} == {'add_calendar_block', 'create_task', 'save_customer'}
+    # exactly what the words promise: tasks, calendar blocks and saved facts, nothing that sends, posts, pays or deletes
+    assert set(actions.STANDING) == {'create_task', 'update_task', 'add_calendar_block', 'remember'}
+    assert {actions.MODE.get(tool, 'record') for tool in actions.STANDING} == standing
     assert not kinds.KINDS['delete'].standing and 'delete' not in standing
 
 
@@ -38,50 +36,38 @@ def test_a_kind_declared_without_the_field_is_never_offered():
     assert later.standing is False
 
 
-def test_the_decision_takes_always_only_with_an_approval():
-    from routers.brain_v2 import Decision
-    assert Decision(approve=True, always=True).always is True
-    assert Decision(approve=True).always is False
-    with pytest.raises(ValidationError):
-        Decision(approve=False, always=True)
+def card(tool, **payload):
+    return {'id': 'a-1', 'status': 'pending', 'expires_at': '2099-01-01T00:00:00+00:00', 'decided_at': None, 'title': 'x',
+            'payload': {'tool': tool, 'content': {'title': 'Order soap'}, 'zone': 'UTC', **payload}}
 
 
-class Rows:
-    def __init__(self, rows):
-        self.rows = rows
-        self.filters = {}
-
-    def table(self, _name):
-        return self
-
-    def select(self, *_):
-        return self
-
-    def eq(self, key, value):
-        self.filters[key] = value
-        return self
-
-    def limit(self, *_):
-        return self
-
-    def execute(self):
-        return N(data=self.rows)
-
-
-@pytest.mark.parametrize('tool,payload_extra,expected', [
-    ('create_task', {}, 'record'),
-    ('add_calendar_block', {}, 'record'),
-    ('create_task', {'outside': [{'source': 'e-mail', 'from': 'x@example.com'}]}, None),   # prepared after outside text
-    ('delete_email', {}, None),
-    ('forget', {}, None),
-    ('draft_message', {}, None),
-    ('not_a_tool', {}, None),
+@pytest.mark.parametrize('tool, payload, offered', [
+    ('create_task', {}, True), ('add_calendar_block', {}, True), ('remember', {}, True),
+    ('create_task', {'outside': ['Dana <dana@example.com>']}, False),       # a part of it came from a mail
+    ('create_task', {'read_outside': True}, False),                          # something was read for this message
+    ('create_task', {'job_id': 'j-1'}, False),                               # asked by a job, not in the chat
+    ('save_customer', {}, False), ('forget', {}, False), ('send_draft', {}, False), ('save_draft', {}, False), ('open_link', {}, False),
 ])
-def test_the_card_may_offer_it_only_for_a_standing_kind_not_after_outside_text(tool, payload_extra, expected):
-    from routers.brain_v2 import standing_kind
-    row = {'kind': 'work.act', 'payload': {'tool': tool, **payload_extra}}
-    assert standing_kind(Rows([row]), 'ws', 'aid') == expected
-    assert standing_kind(Rows([]), 'ws', 'aid') is None
+def test_the_card_offers_it_only_for_what_stays_inside_and_not_after_outside_text(tool, payload, offered):
+    assert actions.view(card(tool, **payload))['always'] is offered
+
+
+@pytest.mark.parametrize('role, tool, refused', [('member', 'create_task', 403), (None, 'create_task', 403), ('owner', 'send_draft', 422), ('owner', 'forget', 422)])
+def test_always_is_refused_before_anything_is_decided(monkeypatch, role, tool, refused):
+    """Only an owner or an admin may say it, and only for a card that offers it. The card stays as it was."""
+    import asyncio
+    from services import auth, chat_approvals
+    row, decided = card(tool), []
+    monkeypatch.setattr(actions, 'one', lambda client, ws, action_id: row)
+    monkeypatch.setattr(auth, 'principal', lambda: role and auth.Principal('p-1', 'fake-session', 'ws', role))
+
+    async def decide(*a, **k):
+        decided.append(k)
+    monkeypatch.setattr(chat_approvals, 'decide', decide)
+    monkeypatch.setattr(autonomy, 'set_always', lambda *a: decided.append(a))
+    with pytest.raises(actions.Refused) as caught:
+        asyncio.run(actions.decide(object(), 'ws', 'a-1', True, seen=actions.view(row)['seen'], always=True))
+    assert caught.value.status == refused and decided == []
 
 
 def test_always_allow_writes_the_one_setting_once_and_says_when_it_was_not_saved(monkeypatch):
@@ -103,8 +89,9 @@ def test_always_allow_writes_the_one_setting_once_and_says_when_it_was_not_saved
 
 
 def test_every_text_of_the_card_is_in_the_translation_file():
-    for key in ('hud.chat2.alwaysAllow', 'hud.chat2.alwaysSaved', 'hud.chat2.alwaysNotSaved', 'hud.chat2.doneByRule',
-                'hud.chat2.always.record'):
-        assert key in WORDS and WORDS[key].strip()
-    assert 'What Kalmex may do' in WORDS['hud.chat2.alwaysSaved'], 'the confirmation says where to take it back'
+    for key in ('always', 'alwaysCovers', 'alwaysOn', 'alwaysFailed'):
+        assert WORDS[f'hud.chat2.many.{key}'].strip()
+    covers = WORDS['hud.chat2.many.alwaysCovers']
+    assert 'What Kalmex may do' in covers, 'the card says where to take it back'
+    assert all(what in covers for what in ('tasks', 'calendar entries', 'facts', 'your own words')), 'what it covers is what STANDING holds'
     assert not any(ch in json.dumps(WORDS) for ch in '\u2013\u2014'), 'no em or en dash'

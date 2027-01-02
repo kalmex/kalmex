@@ -1,4 +1,4 @@
-"""What became of a draft Kalmex saved, once the person deleted or sent it in Gmail itself (seen in use, 27 Dec 2026)."""
+"""What became of a draft Kalmex saved, once the person deleted or sent it in Gmail itself."""
 import asyncio
 from types import SimpleNamespace
 
@@ -42,7 +42,7 @@ def box(monkeypatch):
     monkeypatch.setattr(gmail.tools, 'parse', lambda ref, ctx: ({'id': 'c1', 'services': ['mail']}, ref.split(':')[1]))
 
     async def found(ctx, key, rows):
-        return state.marked
+        return state.marked, True
     monkeypatch.setattr(gmail, '_found_in_sent', found)
     return state
 

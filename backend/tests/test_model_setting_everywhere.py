@@ -1,22 +1,15 @@
-"""Jobs, search and pictures read the one setting; the old router stops choosing.
+"""One setting decides the model of every kind of work, and the router sends what it is given.
 
-  one path      router.py holds no job types, no resolve, no read of ai_model_choices and no smart branch; the brain's
-                work table holds no model of planning, doing or search; no request-path file names them
+  one path      router.py holds no job types, no resolve and no smart branch; no file of the request path names them
   the router    router.run sends the model its caller resolved and never chooses one: no model, an unknown kind, a
                 model with no price or no key, or a picture on a model that reads none is refused before anything
                 is sent
-  money         the planner's and the engine's calls and the estimate are priced on the item's own job model, the
-                approved rate of an unseen-input side call on its own search model
-  doors         every path that starts work resolves through the one reader (a delegate, a stepped-up request, a
-                tap that delegates, a retry, a member's work); a bypass plant in each turns a test red
-  stored        the item's stored value is read back only as a model of the catalogue that can do the kind, at the
-                kind's effort; the old job type routes are gone (404)
+  routes        the older routes of a job type are gone (404)
 
 The flip tests of the registry keys models.jobs, models.search and models.pictures are in
 tests/test_model_setting_flip.py. No model is called, nothing leaves the machine."""
 from __future__ import annotations
 
-from tests import request_model_fixture
 import asyncio
 import re
 from pathlib import Path
@@ -25,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from services.ai import catalog
-from tests.test_model_setting_flip import HAIKU, OPUS, SONNET
+from tests.test_model_setting_flip import HAIKU, SONNET
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -73,12 +66,6 @@ def test_the_old_job_type_routes_are_gone():
         assert gone not in paths, gone
     from services.auth import ROLE_RULES
     assert not [k for k in ROLE_RULES if '/ai/job-types' in k]
-
-
-def test_the_work_table_only_fixes_the_search_model():
-    from services.brain import estimate
-    table = estimate.table()
-    assert set(table['work']) == {'card_check'} and table['search']['model'] == 'claude-haiku-5-5'
 
 
 # ------------------------------------------------------------------ the router sends, never chooses
@@ -146,14 +133,3 @@ def test_router_run_sends_the_given_model_and_logs_who_chose_it(monkeypatch):
 
 
 # ------------------------------------------------------------------ the item's stored value, read back
-
-def test_a_stored_model_is_read_back_only_as_a_catalogue_model_of_the_kind():
-    def back(row, kind='jobs'):
-        return request_model_fixture.WorkModels.of({'models': {kind: row}}).choice(kind)
-    assert back({'model': OPUS, 'effort': 'max', 'layer': 'person'}).effort == 'high'      # the kind's, never stored
-    assert back({'model': 'claude-nobody-1'}).model is None
-    assert back({'model': 'gemini-4-hydrogen'}, 'search').model is None   # cannot do search (switch off)
-    assert back({'model': 'claude-nobody-1'}, 'pictures').model is None
-    assert back({}).model is None and back({'model': 7}).model is None
-    assert request_model_fixture.WorkModels.of({'models': 'claude-opus-5-5'}).choice('jobs').model is None
-    assert request_model_fixture.WorkModels.of({}).choice('search').model is None

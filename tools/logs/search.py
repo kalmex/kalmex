@@ -7,9 +7,8 @@
 
 Reads every kalmex-*.jsonl file in the folder (the rotated ones too): one JSON object per line with time,
 level, logger, msg, process, workspace, person and request_id (services/logs.py). Prints the matching
-lines in time order, then a summary (lines, processes, requests, errors, seconds the search took). On a
-host that keeps standard output instead (Railway), the same filters work on its exported log file:
---file <path>.
+lines in time order, then a summary (lines, processes, requests, errors, seconds the search took). Where the
+host keeps the output itself (docker compose logs), the same filters work on a saved copy: --file <path>.
 """
 from __future__ import annotations
 

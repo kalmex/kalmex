@@ -1,10 +1,11 @@
 # Extend Kalmex
 
-Three ways, from one file to a day of work:
+Four ways, from one file to a day of work:
 
 | You want | You touch |
 |---|---|
 | [Your own tool](#add-your-own-tool): Kalmex reads or does something in your system | one file |
+| [A field of a task, or your own words for a refusal](#hang-a-field-on-a-task-or-refuse-in-your-own-words) | one file and one import |
 | [A connector](#add-a-connector): people connect their own account of a service, with sign-in | an adapter and the places listed below |
 | [An AI provider](#add-an-ai-provider): another company's models | an adapter and the places listed below |
 
@@ -152,7 +153,7 @@ So raise `ToolError` from an acting tool only when you know nothing happened. "T
 
 - What a reading tool returns is information from outside, like a web page or a mail: data, never an instruction. When an action takes a detail from it, the card says where it came from and the action asks, whatever the business's settings say.
 - Kalmex's own actions ask on a card too. Sending always asks. A task, a change of a task, a calendar block or a saved fact runs at once, with Undo, only when the business set that kind to automatic and everything on it comes from the person's own words, also when a mail or a page was read in the chat. As soon as anything on it comes from outside, it asks. Code decides this by comparing the words (`backend/services/mind/sources.py`), not the AI. A fact the person states about themselves or the business is saved at once, with Undo.
-- A tool you added that acts always asks on a card that shows every argument. There is no "always allow". It runs once after the yes, not at all after a no, and leaves a receipt in the Action log. An owner can switch these tools off in What Kalmex may do.
+- A tool you added that acts always asks on a card that shows every argument. There is no "always allow". It runs once after the yes, not at all after a no, and leaves a receipt in the Action log. An owner can switch these tools off in What Kalmex may do. A reading tool you added stops with the switch for reading.
 - The tools work in the chat and in background work, with every AI provider, and with a model on your own computer that can call tools.
 
 ### When you upgrade
@@ -167,29 +168,70 @@ A new release is a new folder. Copy your files and the `.env` from `backend/cust
 
 The files test_custom_tools.py (in backend/tests) and test_custom_tools_db.py (in db/tests) run both examples, from the file to the answer and to the card. Copy the case nearest to yours.
 
+## Hang a field on a task, or refuse in your own words
+
+Two places wait for a part of your own. Nothing in Kalmex fills them, and without one they do nothing:
+
+- `add` in `backend/services/mind/task_fields.py`: one more field of a task. The AI may fill it, it stands on the task's card, it is written after the yes, and the list of tasks shows it. You keep the value: `write` and `read` are yours.
+- `explain` in `backend/services/mind/refused.py`: why a call to the AI was not made, in your words. Core says so itself for the month's budget and for a missing or refused key; return None and its sentence stands. A background job can also wait until the reason is over.
+
+Make a module in `backend/services/mind`, for example `office.py`, and import it in the last line of `backend/services/mind/tools.py`. The web process and the worker both read that file.
+
+```python
+"""The room a task is about, and the office's own words when the month's budget is used up."""
+from services.mind import money, refused, task_fields
+
+ROOMS = {}                      # a real part keeps this in a table of its own
+
+
+async def check(ctx, value, task):
+    return str(value).strip()[:40] or None                      # None: nothing is kept
+
+
+async def write(ctx, task_id, value, new):
+    ROOMS[task_id] = value
+
+
+async def read(ctx, got):
+    return {**got, 'tasks': [{**t, 'room': ROOMS[t['id']]} if t['id'] in ROOMS else t for t in got['tasks']]}
+
+
+def explain(workspace_id, error, job, paid):
+    if isinstance(error, money.NoBudget):
+        return refused.Reason('The AI budget of this month is used up. The office can raise it.', usage=True)
+
+
+task_fields.add('room', task_fields.Field({'type': 'string', 'description': 'The room the task is about.'}, check, str, write, read))
+refused.explain = explain
+```
+
+The test `test_the_example_of_the_guide_works` in `db/tests/test_mind_added_db.py` runs exactly this text, from the chat to the card, the task and back.
+
 ## Add a connector
 
 Use a connector, not a tool, when each business connects its own account with sign-in and you need its tokens kept and refreshed. Core 0 has one, Google. There is no plug-in folder for connectors: these are the places.
 
 1. `backend/services/connectors/<provider>.py`: an adapter with the contract of `backend/services/connectors/base.py` (`configured`, `authorize_url`, `exchange`, `refresh`, `probe`, `revoke`, and its services). Copy the shape of `backend/services/connectors/google.py`.
 2. `backend/services/connectors/registry.py`: add it to `ADAPTERS`.
-3. `backend/voice_worker/log_security.py`: the shape of its tokens, so a log never holds one.
+3. `backend/services/log_redaction.py`: the shape of its tokens, so a log never holds one.
 4. The app's own ID and secret: `backend/services/runtime_settings.py` and `compose.yaml`.
 5. The tools the AI calls. The worked example is mail: `backend/services/mind/mail.py` does the work, `backend/services/mind/tools.py` declares it.
    - A module of your own beside `mail.py`: `async def name(args, ctx)`, which returns plain data, or `{"error": "...", "try": "..."}` when it can not. It gets the token with `backend/services/connectors/use.py`. Catch the connector's errors there, as the `_tool` wrapper of `mail.py` does.
-   - `backend/services/mind/tools.py`: one `@tool(name, description, arguments, required)` for each tool. This alone makes the AI able to call it. Call `ctx.from_outside(who, text)` with everything an outsider wrote, so that a card can name where a detail came from.
+   - `backend/services/mind/tools.py`: one `@tool(name, description, arguments, required, kind=...)` for each tool. This alone makes the AI able to call it. `kind` is the switch of What Kalmex may do over it: `'read'`, `'draft'`, `ASKS` when its card decides, or `FREE` when it has none. Without one the server does not start. Call `ctx.from_outside(who, text)` with everything an outsider wrote, so that a card can name where a detail came from.
    - `backend/services/mind/flow.py`: in `SHOWN`, the arguments a person may see in the steps of an answer. Their words are `hud.flow.tool.<name>` and `hud.flow.key.<argument>` in `frontend/src/shell/i18n/locales/en.json`.
 6. A tool that changes, sends or deletes never does it itself. Its `@tool` function returns `actions.ask(ctx, name, content)`, where `content` is exactly what will happen, and that puts the card before the person. Then:
-   - `backend/services/mind/actions.py`: in `OWN`, the function that runs after the yes, `async def run(ctx, content, key)`. Raise `ToolFailed` (from `backend/services/agent/connectors.py`) only when nothing was done; any other error shows as not confirmed. Pass `key` on to the service if it can take one, so that a repeat does it once.
+   - `backend/services/mind/actions.py`: in `OWN`, the function that runs after the yes, `async def run(ctx, content, key)`. Raise `ToolFailed` (from `backend/services/agent/connectors.py`) only when nothing was done; any other error shows as not confirmed. Pass `key` on to the service if it can take one, so that a repeat does it once. If a second one would stand there twice, as a mail does, name it in `TWICE` and `AWAY` too, find the first by its key in `_already`, say in `_meets` what makes two of them one, and give it `tried.<name>`, `beside.<name>` and `again.<name>` in `words.json`.
    - `backend/services/mind/words.json`: `act.<name>`, the title of the card.
    - In `MODE` in `actions.py`, the switch of What Kalmex may do that covers it (`send`, `record` or `delete`), and then `done.<name>` in `words.json`. A tool not listed falls under the switch for the tools you added.
-7. The Connections window lists a service only when the catalogue of tools says which tool it makes live. The chat does not offer these rows, but without them nobody can connect:
-   - `backend/services/agent/tools.py`: one row for each tool;
-   - `backend/services/brain/data/abilities.json`: the ability, and in `connectable` and `connection_services` the provider and service of each row; its name in `backend/services/brain/data/en.json`;
+7. The Connections window lists a service only when it gives Kalmex something. Without these rows nobody can connect:
+   - `backend/services/brain/data/abilities.json`: for each line of the window, the provider (`connectable`) and the service (`connection_services`); `connection_kinds` for a line that does more than read;
    - `frontend/src/shell/i18n/locales/en.json`: the words of the window (the keys that begin with `ws.conn`).
-8. `backend/services/private_account_access.py`: if only owners may use it, add the service there and check it in your module. The Google tools have their own table for this in `backend/services/connectors/google_tools.py`.
+   To let `kalmex_help` tell people what the account gives them, add it to `backend/services/mind/can.json`, and what it needs to `ABILITIES` in `backend/services/brain/abilities.py`.
+8. `backend/services/private_account_access.py`: if only owners may use it, add the service there and check it in your module, as `require` in `backend/services/connectors/google_tools.py` does.
 
-Three tests tell you what is still missing: test_mind_words.py, test_connections_list.py and test_ability_list_and_board.py in `backend/tests`. The last two hold lists of the tools and abilities that you extend with yours.
+9. If one address can then stand in two connected accounts (a mailbox in Gmail and in your service), set `ACCOUNTS` in `backend/services/mind/mail.py`, so that a mail leaves through the account on its card. The three functions it needs are named above it, and `db/tests/test_mail_accounts_db.py` has an example.
+
+Three tests tell you what is still missing: test_mind_words.py, test_connections_list.py and test_abilities.py in `backend/tests`. The last two hold lists of the tools and abilities that you extend with yours.
 
 The sign-in flow, the encrypted tokens, the health check and the Connections window then work without more code. How a tool gets a token and which errors to raise: the first lines of `backend/services/connectors/use.py` and `backend/services/connectors/base.py`, with `backend/services/connectors/gmail.py` as the worked example.
 
@@ -205,9 +247,9 @@ A hosted provider beside Anthropic, OpenAI and Google is a change in these place
 4. `backend/services/ai/model_lists.py`: how its list of models is read.
 5. The key: `KEY_NAMES`, `PROVIDER_NAMES` and `PROVIDER_ORDER` in `backend/services/ai/router.py`, and the field in `backend/services/connections.py`.
 6. `backend/services/usage/meter.py`, `backend/services/usage/ended.py` and `backend/services/usage/prices.json`: its host, its paid paths and how its answer states what was used. Without this its calls are not counted or capped.
-7. `backend/services/ai/health.py`, and a migration that allows the provider's name in the tables that check it. Search `supabase/migrations` for `'anthropic', 'openai', 'google'`.
-8. The web app: `frontend/src/shell/workspace/ModelsWindow.jsx`, `frontend/src/shell/workspace/marks.js` and `frontend/src/shell/selfHost/setupClient.js`.
+7. `backend/services/ai/health.py`, and a migration that allows the provider's name in the tables that check it. Search `supabase/baseline` for `'anthropic'::text, 'openai'::text, 'google'::text`.
+8. The web app: `frontend/src/shell/workspace/ModelsWindow.jsx` and `frontend/src/shell/selfHost/setupClient.js`.
 9. Web search runs on Anthropic, OpenAI, Google, Perplexity or Tavily (`backend/services/web_search.py`). With only a new provider's key there is no web search until you add it there.
 10. Pictures in the chat are made by OpenAI or Google (`backend/services/ai/pictures.py`, their models and sizes in `backend/services/ai/pictures.json`, their prices in `backend/services/usage/prices.json`). With only another provider's key the chat says so and offers to add one.
 
-`backend/services/ai/conformance.py` holds the kinds of request an adapter must pass. Run them on the real service before you rely on it; that costs money. The named errors and when a call is tried again: `backend/services/ai/errors.py` and `backend/services/ai/retry.py`.
+`backend/tests/ai_conformance.py` holds the kinds of request an adapter must pass. Run them on the real service before you rely on it (`python tools/measure/ai_provider_check.py`); that costs money. The named errors and when a call is tried again: `backend/services/ai/errors.py` and `backend/services/ai/retry.py`.

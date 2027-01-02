@@ -109,7 +109,7 @@ class Cluster:
             # timezone=UTC: the server's own setting, so a test database never takes the machine's zone (or the
             # zone data shipped in the PostgreSQL folder) and timestamps read back the same everywhere
             # jit=off: the database Kalmex ships has no JIT library. Ubuntu's PostgreSQL has one, and spent 0.9 s on compiling
-            # a read that takes 0.02 s (/usage/ledger under the row rules, 28 Dec 2026)
+            # a read that takes 0.02 s (/usage/ledger under the row rules)
             opts = (f'-p {self.port} -c listen_addresses=127.0.0.1 -c fsync=off -c full_page_writes=off '
                     '-c max_connections=60 -c timezone=UTC -c log_timezone=UTC -c jit=off')
             # The server inherits our handles: never capture pg_ctl start output (it would block on the

@@ -10,20 +10,18 @@ import pytest
 from postgrest import SyncPostgrestClient
 from postgrest.exceptions import APIError
 
-from db.tests.test_two_releases_together_db import t5  # noqa: F401
-from db.tests.test_chat_lock_order_db import Scene, _trashed, remember_from, roomy  # noqa: F401
+from db.tests.message_writer import t5  # noqa: F401
+from db.tests.test_chat_lock_order_db import Scene, _trashed, remember_from
 from db.tests.test_request_record import as_person, begin, call, db, new_chat, team  # noqa: F401
 
 READER = 'kalmex_fact_read_v3'
 
 
 @pytest.fixture
-def source(roomy):  # noqa: F811
-    t = roomy
+def source(t5):  # noqa: F811
+    t = t5
     ws = t['ws']
     with db(t['s']) as c:
-        if not c.execute("select to_regprocedure('kalmex_private.chat_trash_access_ready()') is not null").fetchone()[0]:
-            pytest.skip('the trash acts only with the next release applied')
         scene = Scene(c, t, 'received')
         word = uuid.uuid4().hex[:8].translate(str.maketrans('0123456789', 'ghijklmnop'))
         rid = begin(c, t['owner'], ws, scene.cid, message=f'Note w{word}')[0]
@@ -96,15 +94,13 @@ def test_a_trashed_chats_facts_hide_and_come_back_on_restore(source, fact_reques
     assert [path for path, _, _ in fact_requests] == [f'rpc/{READER}'] * 36
 
 
-def test_a_job_reads_facts_only_through_the_reader(source, fact_requests, monkeypatch):
+def test_a_job_reads_facts_only_through_the_reader(source, fact_requests):
     from db.tests.facts_read import facts_text
     from services import supabase_client
-    from services.stated_facts import provider
 
     scene, _, word = source
     t = scene.t
     ws, person = t['ws'], t['member'].user_id
-    monkeypatch.setattr(provider, 'mode', lambda _: 'automatic')
 
     def work_context(client):
         return facts_text(client, ws, person)

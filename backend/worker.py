@@ -1,6 +1,6 @@
 """The Kalmex job worker: its own process, beside the web server.
 
-    python worker.py                        # what the deploy runs (Procfile "worker", the "worker" service of .railway/railway.ts)
+    python worker.py                        # what the deploy runs (the service `worker` of compose.yaml)
     python worker.py --once                 # one dispatcher tick and one pass over the queue, then exit
     python worker.py --plugin db.tests.job_worker_kinds --no-dispatch --no-platform   (tests)
 
@@ -10,7 +10,7 @@ SIGTERM or Ctrl+C stops it gracefully: running jobs are given back for the next 
 """
 from __future__ import annotations
 
-from voice_worker.log_security import install as install_log_security
+from services.log_redaction import install as install_log_security
 install_log_security()
 
 import argparse
@@ -42,8 +42,6 @@ async def main(argv=None) -> int:
     check_settings()             # A bad default month cap stops the worker before any job
     from services.logs import configure
     configure(process='worker')
-    from services.logs import keep_eu_copy
-    keep_eu_copy()             # The EU copy of the logs, when KALMEX_LOG_STORE is on
     from services.usage.meter import install as install_usage_meter
     install_usage_meter()        # every paid call of every job is in the usage ledger
     log = logging.getLogger('kalmex.worker')

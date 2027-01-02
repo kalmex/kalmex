@@ -1,15 +1,15 @@
-"""Shared action policy, reply checks, model selection and weather."""
+"""What Kalmex may do by itself, and weather without a place."""
 from __future__ import annotations
 import asyncio
 import pytest
 from services.agent import kinds
-from services.agent.tools import CATALOG
+from services.mind.actions import MODE
 
 
-def test_settings_modes_name_only_kinds_a_tool_has():
+def test_the_settings_name_only_kinds_there_are_and_every_action_is_of_one():
     assert kinds.default_modes() == {'read': 'auto', 'draft': 'auto', 'record': 'ask', 'delete': 'ask', 'send': 'ask'}
-    assert {t.kind for t in CATALOG} == set(kinds.KINDS), 'every listed kind has a tool, every tool a listed kind'
-    modes = kinds.effective_modes({'record': 'auto', 'delete': 'off', 'read': 'nonsense'})
+    assert set(MODE.values()) == {k.key for k in kinds.KINDS.values() if k.outward}, 'every acting kind has an action, every action a listed kind'
+    modes = kinds.effective_modes({'record': 'auto', 'delete': 'off', 'read': 'nonsense', 'draft': 'ask'})
     assert modes == {'read': 'auto', 'draft': 'auto', 'record': 'auto', 'delete': 'off', 'send': 'ask'}
     for gone in ('post', 'pay', 'money', 'schedule'):
         with pytest.raises(ValueError):
@@ -19,6 +19,11 @@ def test_settings_modes_name_only_kinds_a_tool_has():
     kinds.check_change('send', 'ask')
     with pytest.raises(ValueError):
         kinds.check_change('send', 'auto')
+    # nobody is asked before each look and each draft: these two are on or off
+    for kind in ('read', 'draft'):
+        assert kinds.KINDS[kind].modes == ('off', 'auto')
+        with pytest.raises(ValueError):
+            kinds.check_change(kind, 'ask')
 
 
 def test_a_stored_mode_of_a_removed_kind_is_read_and_ignored():
@@ -29,26 +34,6 @@ def test_a_stored_mode_of_a_removed_kind_is_read_and_ignored():
     modes = kinds.effective_modes(stored)
     assert modes == {'read': 'auto', 'draft': 'auto', 'record': 'ask', 'delete': 'auto', 'send': 'ask'}
     assert kinds.effective_modes({'send': 'auto'}) == kinds.default_modes()
-
-
-def test_recipients_match_whole_addresses_only():
-    from services.agent import recipients as r
-    k = r.known(['{"data": [{"name": "Ruth Ben-David", "email": "ruth.bendavid@example.com", "phone": "054-555-0101"}]}',
-                 'Tell Ido about the door'])
-    assert r.matches('ruth.bendavid@example.com', k)
-    assert r.matches('  Ruth.BenDavid@Example.com ', k)                       # case and spaces
-    assert r.matches('Ruth Ben-David <ruth.bendavid@example.com>', k)          # a display name
-    assert r.matches('+972 54-555-0101', k)                                   # the same number, written another way
-    assert r.matches('Ido', k)                                                # a name the owner wrote
-    assert not r.matches('ruth.bendavid@example.co', k)                       # a look-alike domain (.co for .com)
-    assert not r.matches('bendavid@example.com', k)                           # a shorter mailbox on the same domain
-    assert not r.matches('david@example.com', k)
-    assert not r.matches('ruth.bendavid@example.com.evil.example', k)         # the trusted address as a prefix
-    assert not r.matches('ruth.bendavid@exampl.com', k)
-    assert not r.matches('ruth.bendavіd@example.com', k)                 # a homoglyph (Cyrillic i)
-    assert not r.matches('ruth.bendavid@еxample.com', k, ascii_only=True)  # a homoglyph in the domain
-    assert not r.matches('054-555-010', k)                                    # a shorter number
-    assert not r.matches('Id', k)                                             # part of a word is not a name
 
 
 def test_weather_requires_the_saved_business_location():

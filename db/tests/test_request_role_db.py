@@ -1,9 +1,8 @@
 """The request role on the database, with the test
 site's grants (the `team` of test_begin_trip_db.py).
 
-  K1  every call shape of the previous release (the legacy writer under its request lease, the begin
-      and answer, the 3-argument writer functions) answers exactly as before; a trip
-      while the request lease of a legacy writer serves is `alive` and takes nothing
+  K1  every call that names no lease (the begin, live words, an answer, a question, a fail) answers exactly as before, on
+      a message no writer holds
   K2  a person's token (the owner's or a member's) cannot call the trip at all; the server role's trip refuses a cap or
       a model outside the routing data, a person who is not the chat's author or not a member, and a call id that
       names another business's ledger row; the month cap is the business's or the database's own
@@ -13,7 +12,6 @@ site's grants (the `team` of test_begin_trip_db.py).
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 import threading
@@ -23,9 +21,8 @@ import uuid
 import psycopg
 import pytest
 
-from db.tests import earlier_work
-from db.tests.test_begin_trip_db import _as, as_server, lapse, refused, team, trip  # noqa: F401
-from db.tests.test_request_record import as_person, call, db, new_chat
+from db.tests.test_begin_trip_db import _as, refused, team, trip  # noqa: F401
+from db.tests.test_request_record import as_person, as_server, call, db, new_chat
 
 
 def _begin(c, t, cid, message, origin=None, ref=None, rid=None):
@@ -34,93 +31,48 @@ def _begin(c, t, cid, message, origin=None, ref=None, rid=None):
         return rid, call(c, 'kalmex_request_begin', t['ws'], cid, rid, message, origin, ref)
 
 
-def _b4_lease(c, ws, rid):
-    return earlier_work.hold(c, ws, 'request', rid, 'writer', 'legacy-process')
+# ------------------------------------------------------------------ K1: the calls without a lease
 
-
-# ------------------------------------------------------------------ K1: the live release's calls
-
-def test_k1_the_live_releases_call_shapes_answer_as_before(team):
-    """Every old call shape gets the answer the previous release gave: the old function bodies are untouched."""
+def test_k1_the_calls_without_a_lease_answer_as_before(team):
     t = team
     ws, owner = t['ws'], t['owner']
     with db(t['s']) as c:
         cid = new_chat(t['s'], owner, ws)
-        rid, got = _begin(c, t, cid, 'Hello under a lease')
+        rid, got = _begin(c, t, cid, 'Hello without a lease')
         assert (got['state'], got['writer']) == ('received', 'yours')
-        _b4_lease(c, ws, rid)
         assert _as(c, t, 'kalmex_request_live', ws, rid, 'answer', 'Hel', 'conversation')['saved'] is True
-        assert _as(c, t, 'kalmex_request_outcome', ws, rid, {
-            'outcome': 'answer', 'routing': {'conversation': None, 'served_by': 'm', 'reason': 'old_runtime'},
-            'turn_metrics': {}, 'answer': {'text': 'Hello there', 'option': 'm', 'links': []}})['state'] == 'answered'
-        rid2, _ = _begin(c, t, cid, 'Fail under a lease')
-        _b4_lease(c, ws, rid2)
+        assert _as(c, t, 'kalmex_request_answer', ws, rid, {
+            'kind': 'answer', 'routing': {'conversation': None, 'served_by': 'm'},
+            'turn_metrics': {}, 'text': 'Hello there', 'option': 'm', 'links': []})['state'] == 'answered'
+        rid2, _ = _begin(c, t, cid, 'Fail without a lease')
         assert _as(c, t, 'kalmex_request_fail', ws, rid2, {'code': 'failed', 'plain_key': 'failed', 'text': 'x',
                                                            'turn_metrics': {}})['state'] == 'failed'
-        rid3, _ = _begin(c, t, cid, 'Answer under a lease')
-        _b4_lease(c, ws, rid3)
-        assert _as(c, t, 'kalmex_request_answer', ws, rid3, {'kind': 'answer', 'text': 'Direct answer'})['state'] \
-            == 'answered'
-        rid4, _ = _begin(c, t, cid, 'Hello without a lease')
-        assert _as(c, t, 'kalmex_request_outcome', ws, rid4, {'outcome': 'answer', 'answer': {'text': 'Hi'}})['state'] \
-            == 'answered'
-        cid2 = new_chat(t['s'], owner, ws)
-        states = []
-        for i in range(4):                        # the legacy writer's fourth delegate in one chat: it has no limit
-            r, _ = _begin(c, t, cid2, f'Research {i}')
-            states.append(_as(c, t, 'kalmex_request_outcome', ws, r, {
-                'outcome': 'delegate', 'ack': 'On it.', 'routing': {'reason': 'old_runtime'}, 'turn_metrics': {},
-                'work': {'id': str(uuid.uuid4()), 'kind': 'long', 'executor': 'inline', 'title': f'Research {i}',
-                         'brief': 'b', 'plan': {'legacy_context': {}}}})['state'])
-        assert states == ['working'] * 4
         rid5, _ = _begin(c, t, cid, 'Plain question')
-        _as(c, t, 'kalmex_request_outcome', ws, rid5, {'outcome': 'answer', 'answer': {'text': 'Plain answer'}})
-        assert _begin(c, t, cid, 'tap', 'form', rid5)[1]['state'] == 'received'       # any request of the chat
+        _as(c, t, 'kalmex_request_answer', ws, rid5, {'kind': 'answer', 'text': 'Plain answer'})
+        assert _begin(c, t, cid, 'Fail without a lease', 'retry', rid2)[1]['state'] == 'received'
         rid6, _ = _begin(c, t, cid, 'Ask me')
-        _as(c, t, 'kalmex_request_outcome', ws, rid6, {'outcome': 'ask', 'answer': {
-            'text': 'Who?', 'form': {'form_id': rid6, 'title': 'Who', 'fields': []}}})
-        assert _begin(c, t, cid, 'tap one', 'form', rid6)[1]['state'] == 'received'
-        assert _begin(c, t, cid, 'tap two', 'form', rid6)[1]['state'] == 'received'     # a second tap too
+        _as(c, t, 'kalmex_request_answer', ws, rid6, {'kind': 'ask', 'text': 'Who?', 'form': {
+            'form_id': rid6, 'title': 'Who', 'fields': []}})
+        assert _begin(c, t, cid, 'Ask me', 'retry', rid6)[1]['state'] == 'received'       # any request of the chat
 
 
-@pytest.mark.needs_source('supabase/migrations/20261114120000_request_record.sql')
-def test_k1_the_older_functions_keep_their_bodies(team):
-    """The five old signatures have exactly one body each, the one of 20261114120000_request_record.sql (no later
-    migration replaced it), and no old body reads the role's lease table."""
+def test_k1_the_functions_without_a_lease_have_one_body_each(team):
+    """The four signatures without a lease have exactly one body each, the one of the newest file that writes it, and none
+    of them reads the role's lease table."""
     with db(team['s']) as c:
         rows = c.execute("""select p.proname, pg_get_function_identity_arguments(p.oid), p.prosrc
                             from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                             where n.nspname = 'kalmex_private' and p.proname in ('kalmex_request_begin',
-                              'kalmex_request_answer', 'kalmex_request_outcome', 'kalmex_request_fail',
-                              'kalmex_request_live')""").fetchall()
+                              'kalmex_request_answer', 'kalmex_request_fail', 'kalmex_request_live')""").fetchall()
     from pathlib import Path
-    b3 = (Path(__file__).resolve().parents[2] / 'supabase' / 'migrations' / '20261114120000_request_record.sql') \
-        .read_text(encoding='utf-8')
-    # kalmex_request_begin's body is now the one of 20261118121200 (its request and the
-    # origin request locked before the chat's lock); the other four are unchanged
-    r4 = (Path(__file__).resolve().parents[2] / 'supabase' / 'migrations' / '20261118121200_chat_lock_order_live.sql')         .read_text(encoding='utf-8')
-    stamp = (Path(__file__).resolve().parents[2] / 'supabase' / 'migrations' / '20261123130000_answer_stamp.sql')         .read_text(encoding='utf-8')
+    migrations = Path(__file__).resolve().parents[2] / 'supabase' / 'migrations'
+    writers = (migrations / '20270109100000_the_old_planning_leaves.sql').read_text(encoding='utf-8')
     code = lambda text: ' '.join(re.sub(r'--[^\n]*', '', text).split())  # noqa: E731  (compared without the comments)
     old = {(n, a): src for n, a, src in rows if 'p_lease' not in a}
-    assert len(old) == 5, sorted(old)
+    assert len(old) == 4, sorted(old)
     for (name, _), src in old.items():
-        assert 'front_leases' not in src and 'chat_limits' not in src, name
-        # 20261123130000: kalmex_request_answer's body is now that file's (it refuses
-        # a work answer from its caller); the others as before
-        home = r4 if name == 'kalmex_request_begin' else stamp if name == 'kalmex_request_answer' else b3
-        assert code(src)[:400] in code(home), name
-
-
-def test_k1_a_trip_while_a_legacy_writer_holds_b4s_lease_is_alive(team):
-    t = team
-    with db(t['s']) as c:
-        cid = new_chat(t['s'], t['owner'], t['ws'])
-        rid, _ = _begin(c, t, cid, 'Hello')
-        _b4_lease(c, t['ws'], rid)
-        got, body = trip(c, t, cid, rid, message='Hello')
-        assert (got['writer'], got['lease'], got['reserved']) == ('alive', None, None)
-        assert c.execute('select count(*) from public.kalmex_usage_ledger where id = %s',
-                         (body['call_id'],)).fetchone()[0] == 0
+        assert 'front_leases' not in src, name
+        assert code(src) in code(writers), name
 
 
 # ------------------------------------------------------------------ K2: the server role only, and the server's data
@@ -230,16 +182,13 @@ def test_k2_the_month_cap_is_the_business_row_else_the_servers_default(team):
         assert 'default_cap_usd' not in [r[0] for r in c.execute(
             "select column_name from information_schema.columns where table_schema = 'kalmex_private' "
             "and table_name = 'front_settings'").fetchall()]
-    from pathlib import Path
-    models = json.loads((Path(__file__).resolve().parents[2] / 'backend' / 'services' / 'brain' / 'data' / 'models.json')
-                        .read_text(encoding='utf-8'))['conversation']
     assert float(settings[0]) == 5.0
-    # The file holds no conversation model any more; Kalmex's recommendation (what a business
-    # that chose nothing answers on) must be a model the trip accepts (there is no backup model)
+    # Kalmex's recommendation (what a business that chose nothing answers on) must be a model the trip accepts
     import sys
+    from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
     from services.ai import catalog
-    assert catalog.recommended('conversation')[0] in settings[1] and 'backup' not in models
+    assert catalog.recommended('conversation')[0] in settings[1]
 
 
 # ------------------------------------------------------------------ S3: release, sweep, replay
@@ -254,7 +203,7 @@ def test_s3_a_released_trip_is_not_failed_by_the_sweep_before_the_replay(team):
         got, _ = trip(c, t, cid, rid, holder='gave-up')
         assert got['writer'] == 'yours'
         _as(c, t, 'kalmex_front_release', t['ws'], cid, rid, 'gave-up')
-        c.execute('select public.kalmex_work_sweep()')
+        c.execute('select public.kalmex_work_sweep_v2(true, true)')
         assert c.execute('select state from public.kalmex_requests where id = %s', (rid,)).fetchone()[0] == 'received'
         again, _ = trip(c, t, cid, rid, holder='the-replay')
         assert (again['writer'], again['generation']) == ('yours', 2)
@@ -282,7 +231,7 @@ class PgRecord:
         from services.brain.record import refusal
         try:
             with as_person(self.conn, self.t['owner'], self.t['ws']):
-                return call(self.conn, 'kalmex_request_outcome', self.t['ws'], rid, body, lease)
+                return call(self.conn, 'kalmex_request_outcome_v4', self.t['ws'], rid, body, lease)
         except psycopg.Error as exc:
             raise refusal(_Refused(exc)) from None
 

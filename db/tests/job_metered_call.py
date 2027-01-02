@@ -16,7 +16,7 @@ async def main(ws, job_id, fake, sleep):
     from services.tenancy import workspace_context
     from services.usage.tags import usage_tag
     job = {'id': job_id, 'kind': 'test:metered', 'user_id': ws}
-    with bound_job(ws, 'job:test'), workspace_context(ws), job_run(job, 'killed-worker'), \
+    with bound_job(ws, 'job:test'), workspace_context(ws), job_run(job), \
             usage_tag(feature='test:metered', build=f'job:{job_id}'):
         async with httpx.AsyncClient(timeout=120) as c:
             await c.post(fake + '/v1/messages', json={'model': 'claude-haiku-5-5', 'max_tokens': 300,

@@ -1,6 +1,6 @@
 /**
  * OrbStatusBar - the orb's state cluster (core ball + its ring + STANDBY + 3 dots) in the
- * lower part of the main screen (copied from the current main screen). Colors are kit settings, words
+ * lower part of the main screen. Its colors are kit settings.
  */
 import { c } from '../tokens.js'
 
@@ -38,7 +38,7 @@ export default function OrbStatusBar({ state = 'idle', label, mode = null }) {
         {/* label */}
         <text x={cx} y={cy + 44} textAnchor="middle" fontSize="13" fontFamily="'Share Tech Mono', monospace" letterSpacing="0.4em" opacity="0.75" style={{ fill: A, textTransform: 'uppercase' }} data-hud="state-label">{label}</text>
 
-        {/* the quiet line: the model a new chat's replies run on (GET /models)*/}
+        {/* the quiet line: the model a new chat's replies run on (GET /models) */}
         {mode && (
           <g role="img" aria-label={mode.label} data-hud="orb-mode">
             <text x={cx} y={cy + 62} textAnchor="middle" fontSize="11" fontFamily="'Share Tech Mono', monospace" letterSpacing="0.1em"

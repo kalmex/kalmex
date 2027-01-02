@@ -1,7 +1,6 @@
 // The history screen, rendered for real against a fake history API: the chat list, a
 // chat with an older page, a reply that did not finish (no Retry here, no half answer shown as an
-// answer), a saved result reopened (no work runs again), sharing by the author only, and Hebrew
-// right to left.
+// answer), a saved result reopened (no work runs again), and sharing by the author only.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
@@ -86,7 +85,7 @@ test('a chat opens with its newest page, loads the older one, and a reply that d
   const { HistoryScreen } = load()
   const api = fakeApi()
   let ui
-  await act(async () => { ui = create(React.createElement(HistoryScreen, { api, lang: 'en' })) })
+  await act(async () => { ui = create(React.createElement(HistoryScreen, { api })) })
   await flush()
   assert.match(all(ui), /Weekly numbers/)
   await act(async () => rows(ui)[0].props.onClick())
@@ -110,7 +109,7 @@ test('a shared chat is read only for everyone but its author', async () => {
   const { HistoryScreen } = load()
   const api = fakeApi({ canWrite: false })
   let ui
-  await act(async () => { ui = create(React.createElement(HistoryScreen, { api, lang: 'en' })) })
+  await act(async () => { ui = create(React.createElement(HistoryScreen, { api })) })
   await flush()
   await act(async () => rows(ui)[0].props.onClick())
   await flush()
@@ -124,7 +123,7 @@ test('the author shares a chat, and a saved result reopens with what was asked, 
   const { HistoryScreen } = load()
   const api = fakeApi()
   let ui
-  await act(async () => { ui = create(React.createElement(HistoryScreen, { api, lang: 'en' })) })
+  await act(async () => { ui = create(React.createElement(HistoryScreen, { api })) })
   await flush()
   await act(async () => rows(ui)[0].props.onClick())
   await flush()
@@ -144,25 +143,10 @@ test('the author shares a chat, and a saved result reopens with what was asked, 
   await act(async () => ui.unmount())
 })
 
-test('in Hebrew the screen is right to left and speaks Hebrew', async () => {
-  const { HistoryScreen } = load()
-  let ui
-  await act(async () => { ui = create(React.createElement(HistoryScreen, { api: fakeApi(), lang: 'he' })) })
-  await flush()
-  const rootDiv = ui.root.findAll(n => n.type === 'div' && n.props.dir)[0]
-  assert.equal(rootDiv.props.dir, 'rtl')
-  assert.equal(rootDiv.props.lang, 'he')
-  assert.match(all(ui), /היסטוריה/)
-  assert.match(all(ui), /השיחות שלי/)
-  // the language is the shell's (My preferences, the login switch): no switch of its own here
-  assert.equal(buttons(ui, 'English').length, 0)
-  await act(async () => ui.unmount())
-})
-
 test('actual Results screen rows are native anchors with stable result addresses', async () => {
   const { HistoryScreen } = load('?tab=results')
   let ui
-  await act(async () => { ui = create(React.createElement(HistoryScreen, { api: fakeApi(), lang: 'en' })) })
+  await act(async () => { ui = create(React.createElement(HistoryScreen, { api: fakeApi() })) })
   await flush()
   const resultRows = ui.root.findAll(n => typeof n.type === 'string' && n.props['data-result'])
   assert.equal(resultRows.length, 1)
@@ -185,7 +169,7 @@ test('twenty result rows use one list request and no detail requests', async () 
   })), next_offset: null } }
   let ui
   try {
-    await act(async () => { ui = create(React.createElement(HistoryScreen, { api, lang: 'en' })) })
+    await act(async () => { ui = create(React.createElement(HistoryScreen, { api })) })
     await flush()
     assert.equal(requests, 1)
     assert.equal(api.calls.filter(([kind]) => kind === 'result' || kind === 'thread').length, 0)
@@ -208,7 +192,7 @@ for (const [basis, line] of [['none', 'no cost recorded'], ['open', 'not settled
     api.openResult = async id => ({ state: 'open', value: { ...(await opened(id)).value, cost_usd: null, cost_basis: basis } })
     let ui
     try {
-      await act(async () => { ui = create(React.createElement(HistoryScreen, { api, lang: 'en' })) })
+      await act(async () => { ui = create(React.createElement(HistoryScreen, { api })) })
       await flush()
       await act(async () => rows(ui)[0].props.onClick())
       await flush()
@@ -229,7 +213,7 @@ test("a saved result made by a request shows that request's ledger total as the 
   api.openResult = async id => ({ state: 'open', value: { ...(await opened(id)).value, request_id: 'q1', cost_usd: 0.00264, cost_basis: 'measured' } })
   let ui
   try {
-    await act(async () => { ui = create(React.createElement(HistoryScreen, { api, lang: 'en' })) })
+    await act(async () => { ui = create(React.createElement(HistoryScreen, { api })) })
     await flush()
     await act(async () => rows(ui)[0].props.onClick())
     await flush()
@@ -251,7 +235,7 @@ for (const [state, restorable] of [['trashed', true], ['not_found', false]]) {
     api.outcome = async id => (now.state === 'open' ? open(id) : (api.calls.push(['thread', id]), now))
     api.restore = async id => { api.calls.push(['restore', id]); now = { state: 'open' }; return true }
     let ui
-    await act(async () => { ui = create(React.createElement(HistoryScreen, { api, lang: 'en' })) })
+    await act(async () => { ui = create(React.createElement(HistoryScreen, { api })) })
     await flush()
     await act(async () => rows(ui)[0].props.onClick())
     await flush()
@@ -279,7 +263,7 @@ test('a saved Result that cannot be given shows the one unavailable line with Op
   api.openResult = async id => { api.calls.push(['result', id]); return { state: 'unavailable' } }
   let trash = 0
   let ui
-  await act(async () => { ui = create(React.createElement(HistoryScreen, { api, lang: 'en', onOpenTrash: () => { trash += 1 } })) })
+  await act(async () => { ui = create(React.createElement(HistoryScreen, { api, onOpenTrash: () => { trash += 1 } })) })
   await flush()
   const resultLinks = ui.root.findAll(n => typeof n.type === 'string' && typeof n.props.href === 'string' && n.props.href.includes('result=') && n.props.onClick)
   assert.ok(resultLinks.length, 'a link to a saved Result')
@@ -300,7 +284,7 @@ test('a saved Result that cannot be given shows the one unavailable line with Op
 // Every way a list request can fail draws the line the shared selection chose, with its Try again.
 const RAW = 'raw-server-words@example.test'
 const transports = {
-  coded: () => Object.assign(new Error(RAW), { status: 503, code: 'history_unavailable', detail: RAW }),
+  coded: () => Object.assign(new Error(RAW), { status: 503, code: 'service_unavailable', detail: RAW }),
   uncoded: () => Object.assign(new Error(RAW), { status: 500, detail: RAW }),
   network: () => Object.assign(new Error(RAW), { status: 0 }),
   empty: () => Object.assign(new Error(''), { status: 500 }),
@@ -316,9 +300,9 @@ for (const [tab, call, fallback] of [['mine', 'listThreads', 'refusal.fallback.h
       api[call] = async (...a) => { calls++; if (calls === 1) throw fail(); return ok(...a) }
       let ui
       try {
-        await act(async () => { ui = create(React.createElement(HistoryScreen, { api, lang: 'en' })) })
+        await act(async () => { ui = create(React.createElement(HistoryScreen, { api })) })
         await flush()
-        const expected = en[mode === 'coded' ? 'refusal.code.history_unavailable' : fallback]
+        const expected = en[mode === 'coded' ? 'refusal.code.service_unavailable' : fallback]
         const alert = ui.root.findAll(n => n.type === 'div' && n.props.role === 'alert')
         assert.equal(alert.length, 1)
         assert.equal(words(alert[0]).includes(expected), true, words(alert[0]))
@@ -339,7 +323,7 @@ test('a chat or a result that cannot be opened draws the shared line with Try ag
     api[call] = async () => { throw Object.assign(new Error(RAW), { status: 503 }) }
     let ui
     try {
-      await act(async () => { ui = create(React.createElement(HistoryScreen, { api, lang: 'en' })) })
+      await act(async () => { ui = create(React.createElement(HistoryScreen, { api })) })
       await flush()
       assert.match(all(ui), new RegExp(en[key].replace(/[.?]/g, '\\$&')))
       assert.doesNotMatch(all(ui), /raw-server-words/)

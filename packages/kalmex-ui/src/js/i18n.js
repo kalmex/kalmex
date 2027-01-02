@@ -1,5 +1,5 @@
-// Language-ready: every word the kit itself shows or speaks goes through these messages, so a
-// language pack replaces them in one place. Right-to-left languages flip the whole layout.
+// Every word the kit itself shows goes through these messages, so the app supplies them from its own words file.
+// A right-to-left language flips the whole layout.
 
 export const RTL_LANGS = ["ar", "arc", "ckb", "dv", "fa", "he", "iw", "ku", "ps", "sd", "ug", "ur", "yi"];
 
@@ -9,29 +9,14 @@ export function dirFor(lang) {
   return RTL_LANGS.includes(base) ? "rtl" : "ltr";
 }
 
-/** The kit's own words in English. A language pack supplies the same keys. */
+/** The kit's own words. */
 export const EN = {
   "window.more": "More about {title}",
   "window.close": "Close",
   "window.back": "Back",
   "menu.open": "Open {title}",
   "menu.close": "Close {title}",
-  "window.open": "Open {center}",
-  "window.move": "{title}, move or resize",
-  "deck.help": "To arrange a window, focus its title and press Enter. Arrow keys move it one cell, Shift and arrow keys resize it, Enter drops it, Escape puts it back.",
-  "deck.grabbed": "{title} picked up. Column {col}, row {row}, {w} columns wide, {h} rows tall.",
-  "deck.moved": "{title}: column {col}, row {row}.",
-  "deck.resized": "{title}: {w} columns wide, {h} rows tall.",
-  "deck.dropped": "{title} dropped. Layout saved.",
-  "deck.cancelled": "{title} is back where it was.",
-  "deck.saved": "Layout saved",
-  "deck.reset": "Back to the default layout",
-  "deck.resetButton": "Reset layout",
-  "captions.region": "What Kalmex says",
-  "captions.speaker": "Kalmex",
   "toast.region": "Notices",
-  "choice.earlier": "Earlier",
-  "choice.later": "Later",
   "field.reveal": "Show password",
   "link.newTab": "(opens in a new tab)",
   "code.checking": "Checking..."
@@ -48,13 +33,4 @@ export function createMessages(pack = {}, fallback = EN) {
   const t = (key, vars) => format(table[key] ?? key, vars);
   t.table = table;
   return t;
-}
-
-/** Numbers in the person's language (thousands separators, decimals). */
-export function formatNumber(n, lang = "en", opts = {}) {
-  try {
-    return new Intl.NumberFormat(lang, opts).format(n);
-  } catch {
-    return String(n);
-  }
 }

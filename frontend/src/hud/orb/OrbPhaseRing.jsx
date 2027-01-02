@@ -6,8 +6,8 @@ export { newPhase }
 export const ringUnit = radius => radius / 121
 
 // The ring of reading, writing, needs you and done. It is always mounted, so a change of state
-// eases (orb-phase.css); in standby it is hidden and today's ring shows instead.
-export function OrbPhaseRing({ phase, ticks, lit, radius }) {
+// eases (orb-phase.css); in standby it is hidden and the plain ring of KalmexOrb shows instead.
+export function OrbPhaseRing({ phase, radius }) {
   const id = useId().replace(/:/g, '')
   const u = ringUnit(radius)
   return <g className="k-orb-phase" data-phase={phase} data-new={newPhase(phase) || undefined}>
@@ -25,10 +25,5 @@ export function OrbPhaseRing({ phase, ticks, lit, radius }) {
     <g transform="translate(450 260)"><g className={phase === 'reading' ? 'k-orb-reading' : undefined}>
       <circle data-phase-arc r={radius} pathLength="1" transform="rotate(-90)" className="k-orb-arc" filter={`url(#${id}f)`} />
     </g></g>
-    {Array.from({ length: ticks }, (_, i) => {
-      const angle = -Math.PI / 2 + (i - (ticks - 1) / 2) * .22
-      return <circle key={i} cx={450 + Math.cos(angle) * radius} cy={260 + Math.sin(angle) * radius}
-        className="k-orb-tick" data-lit={i < lit} filter={i < lit ? `url(#${id}f)` : undefined} />
-    })}
   </g>
 }

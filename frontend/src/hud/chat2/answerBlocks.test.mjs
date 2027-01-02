@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { replyBlocks, withoutTypedFigures } from './answerBlocks.js'
+import { replyBlocks } from './answerBlocks.js'
 
 test('a reply is split into answer, table and list cards', () => {
   const blocks = replyBlocks('Here are the numbers.\n\n| Month | Sales |\n|---|---|\n| May | 10 |\n| June | 12 |\n\nTop items:\n- one\n- two\n- three\n\nThat is all.')
@@ -15,12 +15,4 @@ test('adjacent plain and numbered lists keep their own markers and starting numb
   assert.deepEqual(blocks.map(b => [b.ordered, b.start, b.items]), [
     [true, 4, ['First', 'Second', 'Third']], [false, undefined, ['Red', 'Blue', 'Green']],
   ])
-})
-
-test('an amount typed inside figure braces never shows its braces', () => {
-  for (const typed of ['{{8377.15}}', '{{123}}', '{{ 1,200 }}', '{{-12}}', '{{\u20aa40}}', '{{$5.10}}']) {
-    const out = withoutTypedFigures(`The total is ${typed} ILS.`, '[missing]')
-    assert.equal(out, 'The total is [missing] ILS.', typed)
-  }
-  for (const text of ['Write {{ name }} here.', 'Set ${{ secrets.X }}.', 'Use {{title}}.']) assert.equal(withoutTypedFigures(text, 'x'), text)
 })

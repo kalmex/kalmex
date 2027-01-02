@@ -311,7 +311,6 @@ export function LocalModelBody({ L, openMore = false }) {
       ) : null}
       {failed ? <Refusal value={failed.refused} data-local-test="failed" data-code={failed.code} /> : null}
       {L.wantsKey && found?.state !== 'key' ? <KeyAsk L={L} /> : null}
-      {/* taking the model away stood behind "More", and the owner had to ask where (27 Dec) */}
       <WindowFoot plain remove={chosen ? { label: t('ws.ai.local.remove'), text: t('ws.settings.key.remove'), ask: t('ws.ai.local.removeAsk'), yes: t('ws.settings.key.remove'),
         no: t('ws.settings.key.keep'), onConfirm: L.remove, disabled: !!busy } : undefined}>
         <QuietButton aria-expanded={more} onClick={() => setMore((v) => !v)} data-local-more="">{t('ws.ai.more')}</QuietButton>

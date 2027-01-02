@@ -2,8 +2,6 @@
 
     from services.ai import model_lists
     await model_lists.refresh()                      # the active business, every provider it holds a key for
-    await model_lists.daily()                        # every business (the background job, below)
-    python scripts/refresh_model_lists.py            # by hand (see that file)
 
 Once a day, for every business that holds a key for an AI provider, the provider's own model list API is
 read (Anthropic GET /v1/models, OpenAI GET /v1/models, Google GET /v1beta/models; free calls, never billed)
@@ -28,7 +26,7 @@ default), shown once in the model screens. Kalmex's own pick moves by the resolv
 recommendation is skipped), and the screens say so while the catalogue still names it. A running work never changes
 model: its model is the item's own.
 
-The job: JOB_KIND below, a schedule of the job worker (services/background). The model picker also reads a list
+The daily read is a schedule of the job worker (services/background/schedules.py, ai_model_lists). The model picker also reads a list
 older than a day itself when it opens (GET /ai/models), and an owner or admin can read it again at once
 (POST /ai/models/refresh).
 """
@@ -46,7 +44,6 @@ from services.ai.router import KEY_NAMES, PROVIDER_NAMES, PROVIDER_ORDER, Availa
 
 logger = logging.getLogger('kalmex.ai.model_lists')
 
-JOB_KIND = 'ai_model_lists'          # the background job kind: daily, per business with a key
 STORE_FUNCTION = 'kalmex_ai_models_store'
 # the mover off retired models, with the reach of its caller:
 # the server (the daily job) moves every level; an owner or admin the business default only; anyone else is refused
@@ -92,7 +89,7 @@ def _when(value) -> str | None:
 
 def short_name(model: str, listed: set) -> str:
     """A model listed only by its dated name ("claude-opus-4-5-20251101") is the model the catalogue knows by the short
-    one, which the provider's API takes too (16 Dec: such a model was shown and could not be chosen)."""
+    one, which the provider's API takes too (such a model was shown and could not be chosen)."""
     from services.ai import catalog
     short = re.sub(r'-20\d{6}$', '', model)
     return short if short != model and short not in listed and catalog.default().entry(short) else model
@@ -235,8 +232,7 @@ def move_retired_sync(ws: str) -> int:
 
 
 async def refresh(workspace_id: str | None = None, *, providers=None, http=None,
-                  fetcher: Callable[[str, str], Awaitable[list[dict]]] | None = None,
-                  notify: bool | None = None) -> dict:
+                  fetcher: Callable[[str, str], Awaitable[list[dict]]] | None = None) -> dict:
     """Read and store the model list of every provider the business holds a key for, then move every level of the
     model setting off what they mark retired. -> {providers: {p: {ok, models, new, retired, back, error}}, moved}."""
     from services.connections import connection
@@ -291,18 +287,3 @@ def stale_providers(avail: Availability, *, now: datetime | None = None) -> list
         if now - when > MAX_AGE:
             out.append(provider)
     return out
-
-
-async def daily(*, http=None, fetcher=None) -> dict:
-    """The background job: every business that holds a key for an AI provider, in its own context."""
-    from services.supabase_client import service_scope
-    from services.tenancy import for_each_workspace
-
-    async def one(ws: str):
-        avail = await asyncio.to_thread(availability_sync, ws)
-        if not any(avail.keys.values()):
-            return {'skipped': 'no AI key'}
-        return await refresh(ws, http=http, fetcher=fetcher, notify=True)
-
-    with service_scope(f'job:{JOB_KIND}'):
-        return await for_each_workspace(JOB_KIND, one)

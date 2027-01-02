@@ -156,8 +156,6 @@ async def _place(ctx, city, country, business):
     selected = await _requested_city(name, country or None) if name else None
     if name and not selected:
         return None
-    if selected and ctx:
-        ctx.selected_city = selected
     return selected or getattr(business, 'region_city', None)
 
 
@@ -165,15 +163,6 @@ def _missing_city(city, question):
     if city:
         return {'status': 'location_unavailable'}
     return {'status': 'location_needed', 'question': _copy()[question]}
-
-
-async def operating_place(ctx, *, city='', country=None) -> dict:
-    business = ctx.business
-    place = await _place(ctx, city, country, business)
-    if not place:
-        return _missing_city(city, 'place_question')
-    return {'status': 'ok', 'city': place['name'], 'country': place['country'],
-            'schedule_timezone': business.zone if business else ctx.timezone}
 
 
 async def workspace_forecast(workspace_id: str, *, ctx=None, city='', country=None, business=None) -> dict:

@@ -1,10 +1,7 @@
 """Workspace routes of the business profile."""
 
-from uuid import UUID
-
 from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
-from pydantic import BaseModel, ConfigDict, StrictBool
 
 from services import business_profile as profile
 from services.auth import Principal, current_principal, require_role
@@ -16,16 +13,10 @@ router = APIRouter(prefix='/business/profile', tags=['business-profile'])
 admin_only = require_role('admin')
 
 
-class Decision(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-
-    accept: StrictBool
-
-
 def _view(who: Principal) -> dict:
     return {
-        # the one read of the profile (business.profile): the conversation's `look` reads the same row
-        'profile': reads.business_profile(get_supabase(), who.workspace_id, 'screen'),
+        # the one read of the profile (business.profile)
+        'profile': reads.business_profile(get_supabase(), who.workspace_id),
         'can_change': who.has_role('admin'),
         'schema': profile.SCHEMA,
     }
@@ -71,16 +62,3 @@ def put_profile(patch: dict, who: Principal = Depends(current_principal)):
     elif issues:
         raise HTTPException(422, {'code': 'request_invalid', 'issues': issues})
     return {**_view(who), 'issues': issues}
-
-
-@router.get('/suggestions')
-def get_suggestions(who: Principal = Depends(current_principal)):
-    query = (get_supabase().table(profile.SUGGESTIONS).select('id,field,value,source_note,created_at')
-             .eq('user_id', who.workspace_id).eq('status', 'open').order('created_at').order('id'))
-    return {'suggestions': query.execute().data}
-
-
-@router.post('/suggestions/{id}', dependencies=[Depends(admin_only)])
-def decide_suggestion(id: UUID, change: Decision, who: Principal = Depends(current_principal)):
-    decision = _rpc('kalmex_profile_decide', {'p_suggestion': str(id), 'p_accept': change.accept}, who.workspace_id)
-    return {'decision': decision, **_view(who)}

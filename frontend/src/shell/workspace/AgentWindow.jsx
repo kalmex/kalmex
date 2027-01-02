@@ -1,7 +1,6 @@
 // What Kalmex may do on its own in the open business, a kit window opened from Businesses
 // or another door: the one switch that pauses everything, one mode per kind of action (off, ask
-// first, automatic) as a Choice in a form row, the suggestions from Kalmex's track record (only the owner's click
-// changes a mode; Kalmex never changes it itself). Every member reads it; only owners and admins change modes
+// first, automatic) as a Choice in a form row (Kalmex never changes a mode itself). Every member reads it; only owners and admins change modes
 // or the pause. The backend and the database both check their role. Moving money is never possible.
 // It stays current by itself: Pause or a mode changed by anyone, on any device, reads the settings
 // again (useLive, `settings.permissions`).
@@ -11,7 +10,7 @@
 import { refusalOf } from '../backend/refusal.js'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Window, Data, Text, Chip, Button, Note, Section, Stack, SectionHead, FormRow, Choice, KeyValue, DoneLight } from '@kalmex/ui/react'
+import { Window, Data, Chip, Button, Note, Section, Stack, SectionHead, FormRow, Choice, KeyValue, DoneLight } from '@kalmex/ui/react'
 import { useWorkspace } from './WorkspaceProvider.jsx'
 import { Problems } from '../ui/pieces.jsx'
 import { canManage } from '../../components/account/roles.js'
@@ -102,24 +101,6 @@ export function AgentWindow({ onClose, onBack }) {
                   </Stack>
                 </div>
               </Section>
-              {(view.suggestions || []).length ? (
-                <Section>
-                  <div role="region" aria-label={t('ws.agent.suggestions')}>
-                    <Stack>
-                      <SectionHead title={t('ws.agent.suggestions')} />
-                      {view.suggestions.map((s) => (
-                        <div key={s.kind} data-suggestion={s.kind}>
-                          <FormRow label={t(`ws.agent.kind.${s.kind}`)}
-                            action={canChange ? <Button variant="ghost" disabled={!!busy} onClick={() => pick(s.kind, s.suggested_mode)}>
-                              {t('ws.agent.acceptSuggestion')}</Button> : null}>
-                            <Text>{t('ws.agent.suggestion', { count: s.approved, kind: t(`ws.agent.kind.${s.kind}`) })}</Text>
-                          </FormRow>
-                        </div>
-                      ))}
-                    </Stack>
-                  </div>
-                </Section>
-              ) : null}
             </>
           ) : null}
         </Stack>

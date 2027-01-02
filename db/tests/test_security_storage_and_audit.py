@@ -1,7 +1,5 @@
 """Security: plain system errors, the admin audit, the operator identity. The bounded storage tests moved to
 test_security_storage_contract.py (expand then contract)."""
-import json
-import uuid
 import psycopg
 import pytest
 
@@ -48,9 +46,9 @@ def test_local_backend_refuses_start_without_operator_identity(app_stack, monkey
 
 
 def test_get_admin_route_is_audited(app_stack):
-    response = app_stack.call('GET', '/admin/flags', headers={'X-Admin-Token': app_stack.admin_token})
+    response = app_stack.call('POST', '/admin/vault/check', headers={'X-Admin-Token': app_stack.admin_token})
     assert response.status_code == 200
     with psycopg.connect(app_stack.stack.dsn()) as conn:
         assert conn.execute(
-            "select 1 from kalmex_private.operator_audit where action = 'GET /admin/flags'"
+            "select 1 from kalmex_private.operator_audit where action = 'POST /admin/vault/check'"
         ).fetchone()

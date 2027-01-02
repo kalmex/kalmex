@@ -3,7 +3,7 @@
 //
 //   createAgentClient({ backend })
 //   client.settings()            -> { modes: { kind: 'off' | 'ask' | 'auto' }, paused, paused_at, kinds: [{ kind,
-//                                   default, modes, outward, label }], suggestions: [{ kind, approved, suggested_mode }] }
+//                                   default, modes, outward, label }] }
 //   client.setMode(kind, mode)   -> the settings (owners and admins; the backend and the database check it again)
 //   client.pause(), resume()     -> the settings: one switch pauses everything the agent does outside Kalmex
 // Errors throw Error { status, message }.

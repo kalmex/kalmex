@@ -6,7 +6,7 @@ import { dayMonth, isLate } from './taskWeek.js'
 
 const hours = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0') + ':00')
 
-// a week reads as one range: 20 - 26 Dec, 27 Dec - 2 Jan
+// a week reads as one range: "20 - 26 Dec", "27 Dec - 2 Jan"
 function weekRange(first, last) {
   if (first.slice(0, 7) === last.slice(0, 7)) return Number(first.slice(8)) + ' - ' + dayMonth(last)
   const year = first.slice(0, 4) === last.slice(0, 4) ? '' : ' ' + first.slice(0, 4)

@@ -1,22 +1,16 @@
-"""A business's connected private accounts (mailbox, calendars, drafts, files) belong to one workspace and are read
+"""A business's connected private accounts (mailbox, calendars, drafts) belong to one workspace and are read
 for its owners only.
 
-require_owner(workspace_id, account, person_id=None) is the one door to every private account (the Google tools'
-door, connectors/google_tools.allowed, the metrics reader and any future one): it judges the run's author, the
-person the running context carries (every run carries its author: services/tenancy.run_as_author, entered by the
-auth gate for a request, by the engine for a piece of work, by the worker and background_run for a job and a
-repeated request), with that person's role in the business read now
+require_owner(workspace_id, account, person_id=None) is the one door to every private account (the Google tools' door,
+connectors/google_tools.allowed, and any further one): it judges the run's author, the person the running context
+carries (services/tenancy.run_as_author, entered by the auth gate for a request and by the worker for a job), with that person's role in the business read now
 (services/tenancy.author_role_now, the one reader). A run with no author is refused, never taken for the
-owner; staff seats (admin, member) never read the owner's mailbox, calendars, drafts or files.
+owner; staff seats (admin, member) never read the owner's mailbox, calendars or drafts.
 """
 
-import logging
-
-logger = logging.getLogger(__name__)
-
 # the services of a connection whose tools read for the workspace's owners only (every Google service: mail and its
-# reply drafts, calendar, drive); the Connections window says so to admins and members (registry.providers: serves)
-OWNER_ONLY_SERVICES = frozenset({'mail', 'drafts', 'calendar', 'drive'})
+# reply drafts, calendar); the Connections window says so to admins and members (registry.providers: serves)
+OWNER_ONLY_SERVICES = frozenset({'mail', 'drafts', 'calendar'})
 
 
 def serves(role) -> bool:

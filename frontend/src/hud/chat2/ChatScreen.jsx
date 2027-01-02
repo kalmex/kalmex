@@ -2,28 +2,25 @@
 // lamp and the docked orb, Kalmex's name dot and words, the person's lines on the far side,
 // the drag overlay and the composer under it), fed only by the agent runtime: its rows come from one hook,
 // useChatRuntime.js (the stream's state and the outbox), and are drawn by hud/chat2/rows. The same screen on the
-// computer (HudScreen) and on the phone (PhoneChat, `phone`). There is one conversation path and no switch.
+// computer (HudScreen) and on the phone (PhoneChat, `phone`).
 // The screen keeps UI state only: the draft, the attached text files, the opened result, the drag
 // overlay. What a person is doing (the draft, the attached files, the opened result, the place read in the transcript)
 // lives in the chat's one store outside both layouts (chatKeep.js), so the switch between
 // the HUD and the phone page keeps it. Controls are drawn only when something reads them: attach, the quick
-// select (QuickSelect.jsx: this chat's model, read by the one setting's reader on every request), send, close; the
-// camera and the folder are not drawn until they have a live reader.
+// select (QuickSelect.jsx: this chat's model, read by the one setting's reader on every request), send, close.
 import { Refusal } from '../../shell/ui/refusal.jsx'
 import { canRetryRead } from '../../shell/backend/readJson.js'
 import { refusal, refusalOf } from '../../shell/backend/refusal.js'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Data, Button, Hint, IconButton, SideScroll } from '@kalmex/ui/react'
+import { Button, IconButton, SideScroll } from '@kalmex/ui/react'
 import { useKitFrames } from '../../lib/kit.js'
-import { getWorkspacePerson, getWorkspaceId } from '../../lib/workspace.js'
-import { formatsFor } from '../../shell/i18n/format.js'
-import { c, a, ah } from '../tokens.js'
+import { getWorkspaceId } from '../../lib/workspace.js'
+import { c, a } from '../tokens.js'
 import { CheckingAnnouncement } from '../chat/CheckingLine.jsx'
 import { ChatOutcome } from '../../components/ChatOutcome.jsx'
 import { usePlaces } from '../../shell/places/Places.jsx'
 import '../chat/chat.css'
-import { useChatRuntime } from './useChatRuntime.js'
 import { readyModel, useResumeWaiting } from './aiResume.js'
 import { RepairContext, useRepairs } from './repairs.js'
 import { openTab, useSites } from './openTabs.js'
@@ -50,7 +47,6 @@ const ACCENT = 'cyan'
 const MAX_MESSAGE = 32000          // the runtime's cap of one message (its send route's NewRequest)
 const TEXT_EXTENSIONS = ['txt', 'md', 'py', 'js', 'jsx', 'ts', 'tsx', 'json', 'csv', 'html', 'css', 'scss', 'yaml', 'yml', 'xml', 'sh', 'bat',
   'ps1', 'c', 'cpp', 'h', 'hpp', 'java', 'rs', 'go', 'rb', 'php', 'sql', 'toml', 'ini', 'cfg', 'conf', 'log', 'r', 'swift', 'kt', 'dart']
-const NO_OPTIONS = {}
 const FADE_TOP = `linear-gradient(to bottom, transparent 0, ${c(ACCENT)} 24px)`
 const FADE_BOTH = `linear-gradient(to bottom, transparent 0, ${c(ACCENT)} 24px, ${c(ACCENT)} calc(100% - 24px), transparent 100%)`
 
@@ -109,15 +105,14 @@ function LateNotice({ receipt, id, children }) {
 
 // Closing the chat is the host's control (the computer's header corner, HudCorner); `onClose` here is only Escape.
 export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels, onWork, phone = false, onConnections = null, orbRight = false, visible = true,
-  formats: given, workspaceRole, settingsWindow, connectionView, flowOn = false, onFlowClose }) {
-  const { t, i18n } = useTranslation()
+  workspaceRole, settingsWindow, connectionView, flowOn = false, onFlowClose }) {
+  const { t } = useTranslation()
   const { open: openPlace } = usePlaces()
   useChatDraftScope(rt.cid, rt.leaving)
   const [draft, setDraftRaw] = useKept('draft', '')
   const sentPictures = useSentPictures(backend, rt)
   const [pics, setPics] = useKept('pictures:' + rt.cid, [])      // { key, id, name, state: 'uploading' | 'confirm' | 'ready', preview }
   const uploads = useRef({})                      // key -> the AbortController of an upload still running
-  const formats = useMemo(() => given || formatsFor({ language: i18n?.language }), [given, i18n?.language])
   const kitFrames = useKitFrames()
   const ai = useResumeWaiting({ backend, workspaceId: getWorkspaceId(), cid: rt.cid, state: rt.state, me: rt.me })
   const cloudKey = !!(ai && (ai.providers || []).some((p) => p.provider !== 'local' && (p.state === 'works' || p.state === 'not_tried')))
@@ -476,9 +471,7 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
     if (!draft && value && ai?.local) rt.warm.schedule()
     setDraftRaw(value)
   }
-  const send = (stamp) => {
-    const start = performance.now()
-    const at = Number.isFinite(stamp) && stamp >= 0 && stamp <= start ? stamp : start
+  const send = () => {
     const waiting = pics.some(p => p.state === 'uploading')
     const sending = pics.filter(p => p.state === 'ready')
     if (waiting) { setProblem(refusal(t, 'hud.chat.pictureWait')); return }
@@ -488,17 +481,17 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
       : sending.some(p => p.page_count) ? t('hud.chat.pdfOnly') : sending.length ? t('hud.chat.pictureOnly') : '')
     if (!message.trim() || !canSend) return
     if (message.length > MAX_MESSAGE) { setProblem(refusal(t, 'hud.chat2.tooLong')); return }
-    if (sendable === 'wait') { setHeld({ at, message, cid: rt.cid, coming: rt.leaving, draft, pics: sending }); return }
+    if (sendable === 'wait') { setHeld({ message, cid: rt.cid, coming: rt.leaving, draft, pics: sending }); return }
     // "open youtube" and nothing else: the tab opens here, inside the press, where every browser allows it
     const site = sending.length ? null : aloneOf(message)?.address
-    goOut({ at, message, draft, pics: sending, opened: site ? { address: site, tab: openTab(site) } : undefined })
+    goOut({ message, draft, pics: sending, opened: site ? { address: site, tab: openTab(site) } : undefined })
   }
   // one press goes out as it was pressed: the box and the attachments are emptied only if they are still what was sent
   // (words typed while the press was held stay in the box). "Open settings" and nothing else: the page opens with it, and the
   // message still goes out, so the chat holds what was asked and done
-  const goOut = ({ at, message, draft: sentDraft, pics: sentPics = [], opened: tab }) => {
+  const goOut = ({ message, draft: sentDraft, pics: sentPics = [], opened: tab }) => {
     const page = tab || sentPics.length ? null : aloneOf(message)?.place
-    if (rt.actions.send(message, performance.now() - at, { pictures: sentPics.map(p => p.id), opened: page ? { address: page, tab: true } : tab })) {
+    if (rt.actions.send(message, { pictures: sentPics.map(p => p.id), opened: page ? { address: page, tab: true } : tab })) {
       if (draft === sentDraft) {
         setDraftRaw('')
         if (inputRef.current?.style) inputRef.current.style.height = 'auto'
@@ -551,13 +544,13 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
   // A mark is still visible to this chat's readers. Never reconstruct the exchange from cached words.
   const missingMarks = rt.head?.marks?.filter(m => m.kind === 'erased' && !rt.state.requests[m.turn_id]) || []
   const exchanges = useMemo(() => rows.map(row => {
-    const item = <RequestRow row={row} rt={rt} pictures={sentPictures[row.request.id]} onWork={onWork} backend={backend} onOpen={open} t={t} formats={formats}
-      workspaceRole={workspaceRole} cloudKey={cloudKey} onConnections={onConnections} instead={instead} ready={ready}
+    const item = <RequestRow row={row} rt={rt} pictures={sentPictures[row.request.id]} onWork={onWork} backend={backend} onOpen={open} t={t}
+      workspaceRole={workspaceRole} onConnections={onConnections} instead={instead} ready={ready}
       checking={checking?.id === row.request.id ? checking : null} checkedHere={latestId === row.request.id} />
     if (!row.late) return <li key={row.key}>{item}</li>
     const receipt = JSON.stringify([getWorkspaceId(), rt.me, rt.cid, row.request.id, row.at])
     return <LateNotice key={receipt} receipt={receipt} id={row.request.id}>{item}</LateNotice>
-  }), [rows, rt, onWork, backend, open, t, formats, workspaceRole, checking, latestId, cloudKey, onConnections, sentPictures, instead, ready])
+  }), [rows, rt, onWork, backend, open, t, workspaceRole, checking, latestId, onConnections, sentPictures, instead, ready])
   const files = pics.filter(item => item.size != null)
   const previews = pics.filter(item => item.size == null)
   const preview = item => <ComposerPicture key={item.key} item={item} backend={backend} cid={rt.cid} onRemove={() => removePicture(item)} />
@@ -622,7 +615,7 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
                 checking={checking?.id === look.of.id ? checking : null} /></li>)}
             </ol>
             {oldChat ? (
-              <StatusLine pulse={false} data-testid="chat2-old-chat" end={onHistory ? <Button compact variant="ghost" vanish={false}
+              <StatusLine pulse={false} data-testid="chat2-old-chat" end={onHistory ? <Button compact variant="ghost"
                 data-testid="chat2-old-chat-open" onClick={onHistory}>{t('hud.chat2.oldChatOpen')}</Button> : null}>
                 {t('hud.chat2.oldChat')}
               </StatusLine>
@@ -656,7 +649,7 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
             onChange={e => setDraft(e.target.value)}
             onFocus={() => { if (ai?.local) rt.warm.schedule() }}
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e.timeStamp) }
+              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
               if (e.key === 'Escape') { e.stopPropagation(); inputRef.current?.blur() }
             }}
             onPaste={e => {
@@ -681,7 +674,7 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
           {pics.some(p => p.size == null && !p.page_count && p.mime !== 'application/pdf') && noSight ? (
             <div role="status" data-testid="chat-picture-nosight" style={{ display: 'flex', alignItems: 'center', gap: 8, flexBasis: '100%', fontSize: 11, color: c('send-error') }}>
               <span>{t('hud.chat.pictureNoSight')}</span>
-              {onModels ? <Button compact variant="ghost" vanish={false} onClick={onModels}>{t('hud.chat.pictureChangeModel')}</Button> : null}
+              {onModels ? <Button compact variant="ghost" onClick={onModels}>{t('hud.chat.pictureChangeModel')}</Button> : null}
             </div>
           ) : null}
           <div className="k-composer__tools" style={phone ? { flex: '1 1 0', justifyContent: 'flex-end' } : files.length ? { flexBasis: '100%' } : undefined}>
@@ -698,7 +691,7 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
             <IconButton icon="up" data-testid="chat2-send" label={t('hud.chat.send')} title={t('hud.chat.send')}
               disabled={!canSend || held !== null || !(draft.trim() || pics.length) || pics.some(p => p.state !== 'ready')}
               aria-busy={held !== null || pics.some(p => p.state === 'uploading') ? 'true' : undefined}
-              onClick={(e) => send(e?.timeStamp)} />
+              onClick={send} />
           </div>
           <Refusal value={problem} look="inline" data-testid="chat2-composer-problem" style={{ fontSize: 11, color: c('send-error') }} />
           {readOnly ? <span role="status" data-testid="chat2-read-only" style={{ fontSize: 11, color: c('text-dim') }}>{t('hud.chat2.readOnly')}</span> : null}
@@ -710,10 +703,4 @@ export function ChatScreen({ runtime: rt, backend, onClose, onHistory, onModels,
     </div>
     </RequestProvider>
   )
-}
-
-/** The screen with its own runtime (the phone's, and every test that renders the screen alone). */
-export default function OwnChatScreen({ backend, delivery = NO_OPTIONS, me = getWorkspacePerson(), ...rest }) {
-  const runtime = useChatRuntime({ backend, delivery, me })
-  return <ChatScreen runtime={runtime} backend={backend} {...rest} />
 }

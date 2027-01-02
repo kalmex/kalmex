@@ -3,12 +3,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
 from pathlib import Path
 
 from services.locale_defaults import KNOWN_CURRENCIES
-from services.supabase_client import get_supabase
-from services.usage.estimate import tokens_of
 
 
 def _data(name):
@@ -19,14 +16,8 @@ SCHEMA = _data('schema.json')
 # a service may have a currency of its own; none: the business's currency
 SCHEMA['services']['item']['fields']['currency']['options'] = sorted(KNOWN_CURRENCIES)
 GROUPS = tuple(SCHEMA)
-FIELDS = {
-    path: group
-    for group, spec in SCHEMA.items()
-    for path in (group, *(f'{group}.{field}' for field in spec.get('fields', {})))
-}
 EMPTY = {group: [] if SCHEMA[group]['type'] == 'array' else {} for group in GROUPS}
 TABLE = 'kalmex_business_profile'
-SUGGESTIONS = 'kalmex_profile_suggestions'
 
 
 def _valid(value, spec) -> bool:
@@ -57,11 +48,6 @@ def validate(patch: dict) -> None:
             raise ValueError(f'Invalid profile group: {group}')
 
 
-def _fetch(workspace_id: str, columns: Iterable[str]) -> dict:
-    return (get_supabase().table(TABLE).select(','.join(columns)).eq('user_id', workspace_id)
-            .limit(1).execute().data or [{}])[0]
-
-
 IDENTITY = ('services', 'customers', 'tone')     # what the business block carries of the profile
 
 
@@ -73,97 +59,6 @@ def identity(client, workspace_id: str) -> dict:
             .execute().data or [])
     row = rows[0] if rows else {}
     return {group: row.get(group) or EMPTY[group] for group in IDENTITY}
-
-
-def read(workspace_id: str, fields: Iterable[str]) -> dict:
-    """Return precisely the requested groups or dotted field paths, in caller order."""
-    names = tuple(dict.fromkeys(fields))
-    unknown = set(names) - FIELDS.keys()
-    if unknown:
-        raise ValueError(f'Unknown profile fields: {", ".join(sorted(unknown))}')
-    if not names:
-        return {}
-    row = _fetch(workspace_id, dict.fromkeys(FIELDS[name] for name in names))
-    values = {}
-    for name in names:
-        group, _, field = name.partition('.')
-        value = row.get(group, list() if isinstance(EMPTY[group], list) else {})
-        values[name] = value.get(field) if field else value
-    return values
-
-
-def filled(value) -> bool:
-    if isinstance(value, str):
-        return bool(value.strip())
-    if isinstance(value, dict):
-        return any(map(filled, value.values()))
-    if isinstance(value, list):
-        return any(map(filled, value))
-    return value is not None
-
-
-def missing(workspace_id: str, fields: Iterable[str]) -> list[str]:
-    return [name for name, value in read(workspace_id, fields).items() if not filled(value)]
-
-
-def _money_for(workspace_id):
-    from services import locale_format, workspace_settings
-
-    settings = workspace_settings.load(workspace_id)
-    return lambda amount, code=None: locale_format.format_money('rate', amount, code, settings=settings)
-
-
-def _clean(value: str) -> str:
-    return ' '.join(value.split())
-
-
-def _named(name: str, value) -> str:
-    label = name.replace('_', ' ').capitalize()
-    if isinstance(value, list):
-        return f'{label}: {", ".join(_clean(item) for item in value)}'
-    if name in ('style', 'address'):
-        value = value.capitalize()
-    return f'{label}: {_clean(value)}'
-
-
-def _lines(values: dict, workspace_id: str):
-    money = None
-    for path, value in values.items():
-        if not filled(value):
-            continue
-        if path == 'services':
-            for service in value:
-                parts = [_clean(service['name'])]
-                if filled(service.get('description')):
-                    parts.append(_clean(service['description']))
-                if service.get('price') is not None:
-                    if money is None:
-                        money = _money_for(workspace_id)
-                    price = money(service['price'], service.get('currency'))
-                    prefix = 'from ' if service.get('starting_price') == 'yes' else ''
-                    parts.append(' '.join(filter(None, (prefix + price, service.get('price_unit')))))
-                if service.get('price_unit') == 'per job' and service.get('job_time') is not None:
-                    parts.append(f"usually {service['job_time']} {service.get('job_unit') or 'hours'}")
-                if service.get('price_unit') == 'per session' and service.get('duration_minutes') is not None:
-                    parts.append(f"{service['duration_minutes']} min")
-                yield f'Service: {" | ".join(parts)}'
-        elif isinstance(value, dict):
-            for field, item in value.items():
-                if field in SCHEMA[path]["fields"] and filled(item):
-                    yield f'{path.capitalize()}: {_named(field, item)}'
-        else:
-            group, field = path.split('.')
-            yield f'{group.capitalize()}: {_named(field, value)}'
-
-
-def text_for(workspace_id: str, fields: Iterable[str], max_tokens: int = 800) -> str:
-    """Take whole lines in caller order, keeping the estimate strictly below the budget."""
-    lines = []
-    for line in _lines(read(workspace_id, fields), workspace_id):
-        if tokens_of('\n'.join([*lines, line])) >= max_tokens:
-            break
-        lines.append(line)
-    return '\n'.join(lines)
 
 
 def _blank(value):

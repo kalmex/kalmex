@@ -4,6 +4,7 @@ Each test names the plant it must catch. No database, no model: the server stand
 """
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -42,8 +43,8 @@ class Server:
                 if step == 'cut':
                     return self._cut()
                 if step.startswith('status:'):
-                    code = int(step.split(':')[1])
-                    body = b'{"code":"PGRST002"}'
+                    code, said = int(step.split(':')[1]), step.split(':')[2:] or ['PGRST002']
+                    body = b'{"code":"%s"}' % said[0].encode()
                 else:
                     code, body = 200, b'[]'
                 self.send_response(code)
@@ -120,15 +121,14 @@ def test_a_marked_write_is_asked_again_after_a_lost_answer(served, client):
     assert s.seen == 2 and asked.lost is True
 
 
-def test_a_write_that_never_left_is_asked_again_whatever_it_is(fast, client):
+def test_a_write_that_never_left_is_asked_again_whatever_it_is(fast, client, caplog):
     """Nothing was sent (connection refused): asking again cannot write twice. Plant: unmarked writes never asked again."""
     s = Server([])
     url = s.url
     s.stop()                                             # nothing listens now
-    before = db_retry.stats()['again']
-    with db_retry.within(60), pytest.raises(httpx.ConnectError):   # (a refused connection takes 2 s on Windows)
+    with caplog.at_level('INFO', logger=db_retry.logger.name), db_retry.within(60), pytest.raises(httpx.ConnectError):   # (a refused connection takes 2 s on Windows)
         client.post(url, json={'a': 1})
-    assert db_retry.stats()['again'] - before == 3        # asked again 3 times, unmarked write or not
+    assert caplog.text.count('a database call is asked again') == 3        # unmarked write or not
 
 
 def test_a_refusal_the_database_said_is_never_asked_again(served, client):
@@ -151,6 +151,27 @@ def test_a_gateway_page_is_asked_again_on_a_read_and_on_a_marked_write_only(serv
         s = served([f'status:{code}'])
         with db_retry.repeatable():
             assert client.post(s.url, json={}).status_code == 200 and s.seen == 2
+
+
+def test_a_statement_the_busy_database_ended_itself_is_asked_again_by_who_waits_for_it(served, client):
+    """A 500 with its code, as PostgREST gives it for a statement whose time was over. Plant: taken for a refusal; asked again for everybody."""
+    for code in db_retry.GAVE_UP:
+        s = served([f'status:500:{code}'] * 2)
+        with db_retry.caller('writer'), db_retry.repeatable():
+            got = client.post(s.url, json={})
+        assert got.status_code == 200 and got.json() == [] and s.seen == 3, code
+        s = served([f'status:500:{code}'])
+        with db_retry.caller('writer'):
+            assert client.get(s.url).status_code == 200 and s.seen == 2, 'a read without any mark'
+        for kind, mark in (('page', db_retry.repeatable), ('request', db_retry.repeatable), ('writer', contextlib.nullcontext)):
+            s = served([f'status:500:{code}'])
+            with db_retry.caller(kind), mark():
+                got = client.post(s.url, json={})
+            assert got.status_code == 500 and got.json() == {'code': code} and s.seen == 1, (kind, code)
+    for said in ('42501', '23514', 'P0001', 'PGRST202'):
+        s = served([f'status:500:{said}'])
+        with db_retry.caller('writer'), db_retry.repeatable():
+            assert client.post(s.url, json={}).json() == {'code': said} and s.seen == 1, 'a decision'
 
 
 @pytest.fixture
@@ -248,7 +269,7 @@ def test_a_web_request_has_one_end_for_all_its_database_calls_together(served, c
 
 
 def test_the_kind_decides_how_long_and_how_often_a_call_is_asked_again(served, client):
-    """No kind: the short end and a count. A page and a request: a count inside their end. A writer and the engine: until
+    """No kind: the short end and a count. A page and a request: a count inside their end. A writer and patient work: until
     their end. Plant: any kind patient, or a kind that leaks to its caller's caller."""
     s = served(['cut_first'] * 100)
     with pytest.raises(httpx.TransportError):
@@ -259,7 +280,7 @@ def test_the_kind_decides_how_long_and_how_often_a_call_is_asked_again(served, c
         with db_retry.caller(kind), pytest.raises(httpx.TransportError):
             client.get(s.url)
         assert s.seen == 4, kind
-    for kind in ('writer', 'engine'):
+    for kind in ('writer', 'patient'):
         s = served(['cut_first'] * 8)
         with db_retry.caller(kind):
             assert client.get(s.url).status_code == 200
@@ -285,7 +306,7 @@ def test_the_event_loop_is_never_held_by_a_patient_wait(served, client):
     s = served(['cut_first'] * 100)
 
     async def on_the_loop():
-        with db_retry.caller('engine'):
+        with db_retry.caller('patient'):
             with pytest.raises(httpx.TransportError):
                 client.get(s.url)
     asyncio.run(on_the_loop())
@@ -318,7 +339,7 @@ def test_a_function_the_database_marks_stable_is_asked_again_like_a_read(served,
 
 
 def test_no_more_than_the_set_number_of_calls_are_under_way_at_once(monkeypatch):
-    """Seen on 14 Dec: ten calls at once made the small database computer swap for a minute. Every call is still answered."""
+    """Ten calls at once made the small database computer swap for a minute. Every call is still answered."""
     import threading
     import time
     import httpx
@@ -347,7 +368,7 @@ def test_no_more_than_the_set_number_of_calls_are_under_way_at_once(monkeypatch)
 
 
 def test_a_call_without_an_answer_keeps_its_line_and_one_line_stays_in_use(monkeypatch):
-    """Seen on 14 Dec: every ask again woke one more session of a database that was still busy with the first ask.
+    """Every ask again woke one more session of a database that was still busy with the first ask.
     Plant: release the line of a lost call at once (most = 4)."""
     import threading
     import time

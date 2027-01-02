@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { Page, Section, Panel, Text, Button, Cluster, StageBackground, WindowFoot, QuietButton } from '@kalmex/ui/react'
 import { i18next } from '../i18n/index.js'
+import { carryWriting } from '../../lib/pageFile.js'
 
 export function NotFound() {
   const { t } = useTranslation()
@@ -13,7 +14,7 @@ export function NotFound() {
       <Section label={t('app.notFound.label')} title={t('app.notFound.title')}>
         <Panel>
           <Text>{t('app.notFound.body')}</Text>
-          <Cluster><Button variant="main" vanish={false} onClick={() => navigate('/', { replace: true })}>{t('app.notFound.home')}</Button></Cluster>
+          <Cluster><Button variant="main" onClick={() => navigate('/', { replace: true })}>{t('app.notFound.home')}</Button></Cluster>
         </Panel>
       </Section>
     </Page>
@@ -52,8 +53,8 @@ export class ErrorBoundary extends Component {
         <Section label={t('app.error.label')} title={t('app.error.title')}>
           <Panel>
             <Text>{t('app.error.body')}</Text>
-            <WindowFoot plain away={<QuietButton onClick={() => { location.href = '/' }}>{t('app.error.home')}</QuietButton>}>
-              <Button variant="main" vanish={false} onClick={() => location.reload()}>{t('app.error.reload')}</Button>
+            <WindowFoot plain away={<QuietButton onClick={() => { carryWriting(); location.href = '/' }}>{t('app.error.home')}</QuietButton>}>
+              <Button variant="main" onClick={() => { carryWriting(); location.reload() }}>{t('app.error.reload')}</Button>
             </WindowFoot>
           </Panel>
         </Section>

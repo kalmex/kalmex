@@ -49,7 +49,7 @@ ASKED = 90                  # seconds a press may be on its way to Google before
 WAIT = 6                    # seconds a second press waits for the end of the first
 EVERY = 30                  # seconds between two looks of the follower
 # Whether a colleague's change of a task goes into the calendar of the owner who switched it on, written by the server as that owner.
-# Off until the product's owner says yes (asked on 26 Dec 2026): until then such an entry stays and its window says so
+# Off for now: such an entry stays and its window says so
 OTHERS = False
 SOON = 5                    # seconds after a change of somebody else until it is due (kalmex_private.task_entries_due)
 HOUR = timedelta(hours=1)

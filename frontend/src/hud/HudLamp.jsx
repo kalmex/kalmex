@@ -1,11 +1,6 @@
-// THE LAMP (top-left), copied from the current main screen's overview: the glowing filament with its
-// sliding node and the OVERVIEW label, the glow cone, the clock and date, the greeting, the status
-// lights, and (lamp on) the column of tiles that open each center: the open business first (it opens
-// the Businesses window), then the command deck (the cards) and the tasks of the week.
-//
-// What changed: colors are kit settings; words come from the translation file; the clock and date
-// follow the workspace's country; the greeting names the signed-in person (it named the owner); the
-// owner-only parts are gone (the Tel Aviv weather, the "on this day" line, the local PC bridge light,
+// THE LAMP (top-left): the glowing filament with its sliding node and the OVERVIEW label, the glow cone, the clock and
+// date (of the business's country), the greeting, the status lights, and (lamp on) the column of tiles that open each
+// place: the open business first (it opens the Businesses window), then the command deck and the tasks of the week.
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { c, a, ah } from './tokens.js'
@@ -20,7 +15,7 @@ export const LINKS = [
   { key: 'waitlist', href: 'https://kalmex.ai', label: 'hud.link.waitlist' },
 ]
 
-// ---- tiny inline icons (stroke = currentColor), from the original ----
+// ---- tiny inline icons (stroke = currentColor) ----
 const svg = (children) => function Icon({ size = 15 }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 }
@@ -71,8 +66,8 @@ function AmbientWidgets({ name, formats, connected, notice }) {
 /** The AI line of the Overview panel: what is wrong with the AI, in words, with the one button that fixes it.*/
 export function AiLine({ notice }) {
   return (
-    <div data-testid="ai-line" data-ai-state={notice.state} role="status"
-      style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', maxWidth: 360 }}>
+    <div data-testid="ai-line" className="hud-ai-line" data-ai-state={notice.state} role="status"
+      style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
       <span style={{ fontSize: 11.5, fontFamily: 'var(--font-ui)', color: c('amber'), lineHeight: 1.35 }}>{notice.text}</span>
       {notice.action ? <button type="button" data-testid="ai-line-button" className="hud-tile" onClick={notice.onAction}
         style={{ padding: '5px 12px', borderRadius: 8, fontSize: 11, fontFamily: 'var(--font-ui)', cursor: 'pointer', color: a('fg', 0.9),
@@ -156,7 +151,7 @@ export default function HudLamp({ chatOpen = false, name, formats, connected, ti
           <div className="hud-tiles" style={{ width: 224, display: 'flex', flexDirection: 'column', animation: 'panelEntrance 0.22s ease-out', pointerEvents: 'auto' }}>
             {tiles.map(s => renderTile(s))}
             {/* plain links under the tiles; a very low window scrolls the panel (hud.css), so no row is ever cut */}
-            <div className="hud-links" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {LINKS.map(l => (
                 <DocumentLink key={l.key} href={l.href} data-testid={`link-${l.key}`} className="hud-tile hud-link">
                   {t(l.label)}

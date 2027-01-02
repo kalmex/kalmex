@@ -1,33 +1,3 @@
-def test_a_draft_may_say_the_price_the_owner_set():
-    from services.agent import owner_word
-    said = owner_word._terms({'price': '$900', 'price_unit': 'per job', 'starting_price': 'yes', 'job_time': 3,
-                              'job_unit': 'days', 'duration_minutes': 45})
-    assert said == ['from $900 per job', 'usually 3 days a job']
-    assert owner_word._terms({'price': '$250', 'price_unit': 'per session', 'duration_minutes': 45}) == [
-        '$250 per session', '45 minutes a session']
-
-
-def test_a_service_without_a_price_keeps_its_time_for_a_draft():
-    from services.agent import owner_word
-    from services.business_context import _sells
-    one = _sells([{'name': 'Cake tasting', 'price_unit': 'per session', 'duration_minutes': 45}], 'ILS')[0]
-    assert owner_word._terms(one) == ['45 minutes a session']
-
-
-
-
-def test_the_persons_own_amount_over_a_plain_number_is_worked_out_and_stands():
-    """"Split 250 EUR between 7": the reference {{u_a/7}} was refused as an unproven sum and its sentence left out."""
-    from services.agent import figures
-    from services.agent.evidence import ladder
-    table = figures.Table('t')
-    ref = figures.mark_money(table, 'u', 250, 'EUR', {'source': 'said'})
-    said = f'Each friend pays about {{{{{ref.strip("{}").split(":")[0]}/7}}}}.'
-    unit = ladder.read_unit(said, ladder.Scope(question='Split a 250 EUR dinner between 7 friends.', table=table))
-    assert '35.71' in unit.text and not unit.missing and not unit.names
-    assert not figures.one_amount('{{u_aaaaa+u_bbbbb}}') and not figures.one_amount('{{u_aaaaa*2+1}}')
-
-
 def test_every_sentence_the_code_asks_for_by_name_exists():
     """A sentence was removed while four places still asked for it: the answer that needed it crashed."""
     import re

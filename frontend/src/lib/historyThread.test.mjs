@@ -1,11 +1,8 @@
 // The rules of the history screen: pages merge without losing or doubling a message,
-// a reply that did not finish is never shown as an answer, and the words exist in English and Hebrew.
+// and a reply that did not finish is never shown as an answer.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import en from '../shell/i18n/locales/en.json' with { type: 'json' }
-import he from '../shell/i18n/locales/he.json' with { type: 'json' }
-import { WAITING_FOR_THE_LANGUAGE_SYSTEM } from '../shell/i18n/englishOnly.js'
-import { neverUsed, dirOf, lines, mergeOlder, t, view } from './historyThread.js'
+import { neverUsed, lines, mergeOlder, titleOf, view } from './historyThread.js'
 
 const turn = (n, extra = {}) => [
   { id: `t${n}:message`, turn_id: `t${n}`, role: 'user', mine: true, content: `message ${n}`, state: 'done', pending: false },
@@ -42,22 +39,6 @@ test('a reply that did not finish is never an answer, and offers Retry to its au
   assert.deepEqual(answers.map(l => l.words), ['reply 1'], 'only the finished reply is an answer')
 })
 
-test('the words of the screen come from the words files, and Hebrew is right to left', () => {
-  const keys = words => Object.keys(words).filter(k => k.startsWith('history.')).map(k => k.slice('history.'.length))
-  const waiting = new Set(WAITING_FOR_THE_LANGUAGE_SYSTEM.filter(k => k.startsWith('history.')).map(k => k.slice('history.'.length)))
-  assert.deepEqual(keys(he).sort(), keys(en).filter(k => !waiting.has(k)).sort())
-  assert.equal(t('title', {}, 'en'), en['history.title'])
-  assert.equal(dirOf('he'), 'rtl')
-  assert.equal(dirOf('en'), 'ltr')
-  assert.equal(t('messages', { count: 12 }, 'he'), '12 הודעות')
-  assert.equal(t('kinds.test:chat', {}, 'en'), '')
-  assert.equal(t('kinds.report', {}, 'he'), 'דוח')
-  assert.equal(t('nothing.like.this', {}, 'he'), 'nothing.like.this')
-  for (const value of keys(en).map(k => t(k, {}, 'en')).concat(keys(he).map(k => t(k, {}, 'he')))) {
-    assert.doesNotMatch(value, new RegExp('[' + String.fromCharCode(0x2013, 0x2014) + ']'), 'plain hyphens only')
-  }
-})
-
 test('a reply the AI provider paused shows its plain sentence, not "did not finish"', () => {
   const v = view({ role: 'error', complete: false, failure_code: 'provider_paused', can_retry: true,
     content: 'The AI provider has paused requests for a while; Kalmex can answer again in about 2 minutes.' })
@@ -72,6 +53,10 @@ test('a saved model allowance refusal reaches History as a code', () => {
   assert.equal(line.kind, 'not-finished')
   assert.equal(line.failureCode, 'model_not_allowed')
   assert.equal(line.words, '')
+})
+
+test('a chat without a title of its own shows the line for it', () => {
+  assert.deepEqual(['New chat', ' ', null, 'The week'].map(title => titleOf(key => key, title)), ['history.untitled', 'history.untitled', 'history.untitled', 'The week'])
 })
 
 test('a chat nobody wrote in is told from one that has words', () => {

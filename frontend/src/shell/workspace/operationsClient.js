@@ -3,9 +3,6 @@
 // business on every request, the same client every other window uses. No token of its own.
 //   createOperationsClient({ backend })
 //   client.schedules()                -> { schedules }
-//   client.settings()                 -> { quiet_enabled, quiet_start, quiet_end, quiet_now, quiet_until, default }
-//   client.saveSettings(quiet)        -> the settings (owners and admins; the backend checks)
-//   client.held({ offset })           -> { messages, next_offset }    messages held during quiet hours
 //   client.usage()                    -> { spent_usd, reserved_usd, cap_usd, by_feature, cost_currency }
 //   client.charges({ offset })        -> { charges, next_offset }
 //   client.saveCap(amount)            -> { usage }                    owners and admins
@@ -31,9 +28,6 @@ export function createOperationsClient({ backend }) {
   }
   return {
     schedules: () => call('/background/schedules'),
-    settings: () => call('/background/settings'),
-    saveSettings: (quiet) => call('/background/settings', send('PUT', quiet)),
-    held: ({ offset = 0 } = {}) => call(`/background/outbox${query({ offset, limit: 20 })}`),
     usage: (period) => call(period ? '/usage/period' + query(period) : '/usage'),
     allUsage: (period) => call('/usage/all' + query(period), { workspace: false }),
     charges: ({ offset = 0, period } = {}) => call(`/usage/ledger${query({ offset, limit: 20, ...period })}`),
@@ -41,29 +35,15 @@ export function createOperationsClient({ backend }) {
   }
 }
 
-// What caused a charge (services/usage/tags.py): an explicit feature, a background job's kind,
-// "request:<METHOD> <path>" for a person's request, "router:<job type>" for a routed call, "platform[:label]".
-// Each becomes one of these keys (ws.use.feature.<key> in every language); anything else is "other".
-export const FEATURES = ['chat', 'writing', 'research', 'vision', 'speech', 'analysis', 'agent_report', 'weekly_report',
-  'email', 'social', 'documents', 'images', 'request', 'platform', 'other']
-const FEATURE_WORDS = [
-  // the agent runtime's own meter keys (backend/services/agent): a chat turn and its answer check are the chat,
-  // reading a picture is vision (without these they fell under "Specialist reports", "Writing" and "Images")
-  [/^agent_(turn|reply_check)$/, 'chat'], [/^agent_read_image$/, 'vision'],
-  [/conversation|chat|history|brain/, 'chat'], [/voice|speech|tts|transcri|audio/, 'speech'],
-  [/research|search|look/, 'research'], [/vision|image_read|screenshot|photo/, 'vision'],
-  [/image|picture|draw/, 'images'], [/writ|draft|reply|post/, 'writing'], [/mail|inbox/, 'email'],
-  [/social|reel|instagram|facebook|story|stories/, 'social'], [/document|report_storage|file|pdf/, 'documents'],
-  [/weekly/, 'weekly_report'], [/agent|specialist|report/, 'agent_report'], [/analys|math|insight/, 'analysis'],
-]
+// What caused a charge, by the name the meter keeps (services/usage/tags.py): "conversation", "web_search", "picture",
+// "request:<METHOD> <path>" for a person's request, "platform[:label]" ... Each becomes one of a few
+// words (ws.use.feature.<key>); anything else is "other".
+const FEATURE_WORDS = [[/conversation|chat|brain/, 'chat'], [/search/, 'research'], [/read_image/, 'vision'], [/picture/, 'images']]
 export function featureKey(feature) {
-  const raw = String(feature || '').trim().toLowerCase()
-  const plain = raw.replace(/^router:/, '').replace(/[\s-]+/g, '_')
-  if (FEATURES.includes(plain) && plain !== 'request') return plain
-  if (raw.startsWith('platform')) return 'platform'
-  const words = raw.replace(/^request:\s*[a-z]+\s*/, '')
-  for (const [re, key] of FEATURE_WORDS) if (re.test(words)) return key
-  return raw.startsWith('request:') ? 'request' : 'other'
+  const name = String(feature || '').toLowerCase()
+  if (name.startsWith('platform')) return 'platform'
+  for (const [words, key] of FEATURE_WORDS) if (words.test(name)) return key
+  return name.startsWith('request:') ? 'request' : 'other'
 }
 
 /** The meter's rows by feature, added up per name the reader sees (two meter keys can both be "Chat"), most
@@ -82,13 +62,6 @@ export function featureTotals(rows) {
 
 // The words of a failed call (no permission, or could not load or save) are chosen by the shared selection
 // (shell/backend/refusal.js), with the window's own line for a 403.
-
-/** Every half hour of the day, for the quiet hours' From and Until (chosen from a list, never typed). */
-export function halfHours() {
-  const out = []
-  for (let h = 0; h < 24; h++) for (const m of ['00', '30']) out.push(`${String(h).padStart(2, '0')}:${m}`)
-  return out
-}
 
 // the monthly caps offered (in the provider's billing currency); the current cap is always among them
 export const CAPS = [5, 10, 25, 50, 100, 150, 250, 500, 1000, 2500, 5000, 10000]

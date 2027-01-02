@@ -18,7 +18,7 @@ No route here waits for a mail: it leaves a row and the job worker sends it (ser
 
 Signing out everywhere is Supabase Auth's own call (POST /auth/v1/logout?scope=global, which the web app
 makes): it ends every session at once, the database refuses their tokens from that moment, and every
-backend process closes their open sockets within a second (services/auth.py, apply_access).
+backend process closes their live lines within a second (services/auth.py, apply_access).
 Every database call here uses the person's own token; each function acts on that person only.
 """
 from __future__ import annotations
@@ -36,7 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from services import account_security as sec
 from services.refusals import Refused
 from services.registry import reads
-from services.auth import (Principal, close_session_sockets, close_sockets, current_principal, two_step_state)
+from services.auth import Principal, close_lines, close_session_lines, current_principal, two_step_state
 from services.locale_defaults import location_country
 from services.geo import client_ip, country_of
 from services.supabase_client import get_supabase
@@ -77,7 +77,7 @@ async def _rpc(fn: str, params: dict):
 
 @router.get('/account/security')
 async def security(who: Principal = Depends(current_principal)):
-    return reads.settings_security(None, who.workspace_id, 'screen', who=who)
+    return reads.settings_security(who)
 
 
 @router.post('/account/two-step/recovery-codes', status_code=201)
@@ -94,8 +94,8 @@ async def use_recovery_code(body: CodeBody, request: Request, who: Principal = D
     result = await _rpc('kalmex_use_recovery_code_counted', {'p_hash': sec.recovery_code_hash(who.person_id, body.code)}) or {}
     if not result.get('ok'):
         raise Refused(400, 'recovery_code_invalid', 'This recovery code is not valid (or was used already)')
-    # every other session of the account has ended: its open sockets on this process close now
-    await close_session_sockets(who.person_id, keep_session=who.session_id)
+    # every other session of the account has ended: its live lines on this process close now
+    await close_session_lines(who.person_id, keep_session=who.session_id)
     # the alert and, when two-step methods went, that notice: the worker sends both
     try:
         await _rpc('kalmex_queue_recovery_alert', {
@@ -135,7 +135,7 @@ async def end_sign_in(sign_in_id: UUID, who: Principal = Depends(current_princip
     ended = await _rpc('kalmex_end_sign_in', {'p_sign_in': str(sign_in_id)})
     if not ended:
         raise Refused(404, 'sign_in_gone', 'No such sign-in of yours')
-    await close_session_sockets(who.person_id, sessions=[sign_in_id])
+    await close_session_lines(who.person_id, sessions=[sign_in_id])
     return {'ended': str(sign_in_id)}
 
 
@@ -148,7 +148,7 @@ async def device(body: DeviceBody, request: Request, who: Principal = Depends(cu
     # the job worker finds the new device and mails the alert: this request runs as the person, and what a person's own
     # token can write never counts as an alert
     return {'known': bool(seen.get('known')), 'first': bool(seen.get('first')),
-            'alerted': bool(seen.get('alert')) and sec._alerts_on(who.workspace_id)}
+            'alerted': bool(seen.get('alert')) and sec._alerts_on()}
 
 
 @router.post('/account/not-me')
@@ -157,7 +157,7 @@ async def not_me(body: AlertBody):
     done = await _rpc('kalmex_not_me', {'p_code_hash': sec.alert_code_hash(body.code)})
     if not done:
         raise Refused(404, 'security_link_expired', 'This link was used already or has expired')
-    await close_sockets(str(done['person_id']), None, 4401, 'Every sign-in of this account was ended')
+    await close_lines(str(done['person_id']), None, 4401, 'Every sign-in of this account was ended')
     # the password was cleared with the sessions: the worker asks for the mail that lets the owner choose a new one,
     # except when another account has the owner's address by now (address 'taken'): then nobody is mailed
     address = done.get('address') or 'unchanged'

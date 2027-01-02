@@ -11,7 +11,6 @@ import { act, create } from 'react-test-renderer'
 const hooks = {
   'AuthProvider.jsx': 'export const useAuth = () => ({ auth, session })',
   'WorkspaceProvider.jsx': 'export const useWorkspace = () => workspace',
-  'index.js': 'export const enabledLanguages = () => [{ code: "en", native: "English" }]; export const languageOf = () => null; export const saveLanguage = () => {}',
   'react-i18next': 'export const useTranslation = () => ({ t, i18n: { language: "en" } })',
   'react-router-dom': 'export const useNavigate = () => navigate; export const Outlet = () => null',
 }
@@ -27,7 +26,7 @@ const bundle = await build({
   plugins: [{
     name: 'reset-screen-test-hooks',
     setup(builder) {
-      builder.onResolve({ filter: /AuthProvider\.jsx$|WorkspaceProvider\.jsx$|i18n\/index\.js$|^react-i18next$|^react-router-dom$/ },
+      builder.onResolve({ filter: /AuthProvider\.jsx$|WorkspaceProvider\.jsx$|^react-i18next$|^react-router-dom$/ },
         ({ path }) => ({ path: path.split('/').pop(), namespace: 'test-hook' }))
       builder.onLoad({ filter: /.*/, namespace: 'test-hook' }, ({ path }) => ({ contents: hooks[path] }))
     },

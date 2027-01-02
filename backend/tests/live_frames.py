@@ -2,7 +2,6 @@
 Tests only: nothing here is imported by the app.
 
     problems(frame)   -> plain problems; [] means the frame is in the contract (a keepalive comment is not a frame)
-    parse(text)       -> (frames, keepalive comments) of a server-sent event text
 """
 from __future__ import annotations
 
@@ -50,18 +49,3 @@ def problems(frame) -> list[str]:
         else:
             out += _field(name, field, frame[name])
     return out
-
-
-def parse(text: str) -> tuple[list[dict], int]:
-    frames, comments = [], 0
-    for block in text.split('\n\n'):
-        lines = [x for x in block.split('\n') if x]
-        if not lines:
-            continue
-        if all(x.startswith(':') for x in lines):
-            comments += 1
-            continue
-        data = '\n'.join(x[5:].lstrip() for x in lines if x.startswith('data:'))
-        if data:
-            frames.append(json.loads(data))
-    return frames, comments

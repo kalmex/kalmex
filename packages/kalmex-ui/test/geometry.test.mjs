@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   toward, roundedPath, cutOutline, boxOutline, cutDepth, cornerRadius, cornerPieces, frameGeometry,
-  seedOf, seeded, initialLights, travel, spinStep, wrap01, mirrorPoints
+  seedOf, seeded, initialLights, travel, wrap01, mirrorPoints
 } from "../src/js/geometry.js";
 
-// The reference page's own path code, kept here as the oracle the kit must match.
+// The same outline written the plain way: the kit's path must match it.
 const refToward = (v, t, r) => { const dx = t[0] - v[0], dy = t[1] - v[1], L = Math.hypot(dx, dy) || 1, k = Math.min(r, L / 2) / L; return (v[0] + dx * k).toFixed(2) + "," + (v[1] + dy * k).toFixed(2); };
 function refPath(pts, r) {
   let d = ""; const n = pts.length;
@@ -13,7 +13,7 @@ function refPath(pts, r) {
   return d + "Z";
 }
 
-test("rounded path is the reference path, point for point", () => {
+test("the rounded path is the plain one, point for point", () => {
   for (const [w, h, cut] of [[480, 148, 26], [380, 66, 26], [1168, 260, 28], [200, 46, 14], [34, 34, 11]]) {
     const c = Math.min(cut, h / 2.4, w / 3), r = c > 12 ? 5 : 3;
     const pts = [[c, 0], [w, 0], [w, h - c], [w - c, h], [0, h], [0, c]];
@@ -30,7 +30,7 @@ test("window outline: two cut corners, top-left and bottom-right", () => {
   assert.ok(g.d.startsWith("M") && g.d.endsWith("Z"));
 });
 
-test("cut depth follows the reference limits (height / 2.4, width / 3)", () => {
+test("the cut is never deeper than height / 2.4 and width / 3", () => {
   assert.equal(cutDepth(26, 480, 148), 26);
   assert.equal(cutDepth(26, 480, 46), 46 / 2.4);
   assert.equal(cutDepth(26, 60, 300), 20);
@@ -83,7 +83,7 @@ test("floating corner pieces: the rounded main button floats its own corners out
   assert.equal(frameGeometry({ shape: "cut", w: 300, h: 100, corners: false }).pieces.length, 0);
 });
 
-test("light placement is stable per part and matches the reference formula", () => {
+test("light placement is stable per part", () => {
   let seed = 0; for (const ch of "kf7") seed = (seed * 31 + ch.charCodeAt(0)) % 9973;
   assert.equal(seedOf("kf7"), seed);
   const rnd = (k) => ((Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1;
@@ -104,23 +104,7 @@ test("lights travel slowly, faster under the pointer", () => {
   assert.ok(hover.b > calm.b);
 });
 
-test("click spin: the two lights run toward each other and meet", () => {
-  const cfg = { accel: 5, max: 2.2, travel: 0.6, timeout: 1600 };
-  let L = { a: 0.1, b: 0.6 }, spin = { v: 0.4, t0: 0, trav: 0 }, t = 0, done = false;
-  while (!done && t < 3000) {
-    t += 16.7;
-    const r = spinStep(L, spin, 0.0167, t, cfg);
-    L = { a: r.a, b: r.b }; spin = r.spin; done = r.done;
-  }
-  assert.ok(done, "the spin ends");
-  assert.equal(L.a, L.b, "the lights meet");
-  assert.ok(t < 1600, `meets before the timeout (${t.toFixed(0)} ms)`);
-});
-
-test("click spin always ends by the timeout", () => {
-  const cfg = { accel: 0, max: 0, travel: 99, timeout: 1600 };
-  const r = spinStep({ a: 0, b: 0.5 }, { v: 0, t0: 0, trav: 0 }, 0.016, 1700, cfg);
-  assert.ok(r.done);
-  assert.equal(r.a, r.b);
+test("a place on the edge wraps around", () => {
   assert.equal(wrap01(-0.25), 0.75);
+  assert.equal(wrap01(1.25), 0.25);
 });

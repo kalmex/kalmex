@@ -26,10 +26,17 @@ def received(ctx, mail_id: str) -> dict:
     return _opens('mail')
 
 
+def _led(ctx, address) -> bool:
+    """Whether something here that is not the person's could have chosen this address: whatever was read, or the name of an attached
+    file that a part of the address stands in."""
+    return bool(ctx.outside or getattr(ctx, 'aside', None) or set(near.words(address.host.replace('.', ' ')))
+                & {word for _, name in getattr(ctx, 'names', ()) for word in near.words(name)})
+
+
 def called(ctx, address) -> bool:
     """The front page of a site whose name the person said ("open youtube"), also with a typing mistake. A known name can
     stand before any ending, on anybody's site, so this counts only while nothing was read here that could have chosen it."""
-    if ctx.outside or getattr(ctx, 'aside', None) or address.path != '/' or address.query or address.port not in (80, 443):
+    if _led(ctx, address) or address.path != '/' or address.query or address.port not in (80, 443):
         return False
     labels = address.host.removeprefix('www.').split('.')
     name = labels[:-2] if len(labels) > 2 and len(labels[-2]) <= 3 else labels[:-1]
@@ -149,7 +156,7 @@ async def page(ctx, url: str, *, named=None, confirmed=False) -> dict:
         if url != whole or url not in buttons:
             return {'error': 'That exact address was not on an open button of the previous answer.'}
         # that the person said yes is only the AI's word, and a mail or page in this chat may have put it there
-        confirmed = not (ctx.outside or getattr(ctx, 'aside', None))
+        confirmed = not _led(ctx, address)
     if confirmed or named or shown(ctx, whole) or called(ctx, address):
         whole, account = await accounts.opened_as(ctx, named or whole)
         ctx.opens(url=whole, name=(name := _name(whole, account)), now=True)

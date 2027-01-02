@@ -6,7 +6,7 @@
 A function the database itself marks `stable` or `immutable` cannot change a row (PostgreSQL refuses it), so the
 backend's one rule for a slow database (backend/services/db_retry.py) asks a call of it again after a lost answer like
 a read. The list is never written by hand: it is read from a database built with every migration, the way the route
-inventory is read from the app (db/tools/route_inventory.py). A database test (db/tests/test_work_slow_database_db.py)
+inventory is read from the app (db/tools/route_inventory.py). A database test
 runs the same query and fails when the file is stale, so a new read function is in the list the moment its migration is.
 Only the public schema is listed: it is what the data API exposes, and what the backend calls by name.
 """

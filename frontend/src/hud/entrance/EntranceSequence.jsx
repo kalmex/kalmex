@@ -33,7 +33,7 @@ function useSettled(on, onSettled, min = HOLD.min, max = HOLD.max) {
  * onBuilt: the view is whole (the build ended or was skipped)
  * onDone: the hold or reduced-motion fade ended
  */
-export default function EntranceSequence({ mode = 'run', hint = true, onStart, onBuilt, onDone }) {
+export default function EntranceSequence({ mode = 'run', onStart, onBuilt, onDone }) {
   const { t } = useTranslation()
   const run = mode === 'run'
   const hold = mode === 'hold'
@@ -61,7 +61,7 @@ export default function EntranceSequence({ mode = 'run', hint = true, onStart, o
     ids.push(setTimeout(() => setFading(true), (TIMELINE.end - 0.6) * 1000))
     ids.push(setTimeout(() => build.current(), TIMELINE.end * 1000))
     return () => ids.forEach(clearTimeout)
-  }, [run, hold]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [run, hold])
 
   // Keep the browser's original activation. A synthetic click would fire twice on touch.
   useEffect(() => {
@@ -100,7 +100,7 @@ export default function EntranceSequence({ mode = 'run', hint = true, onStart, o
         <i data-c="ts" /><i data-c="tl" /><i data-c="bs" /><i data-c="bl" /><i data-c="te" /><i data-c="tr" /><i data-c="be" /><i data-c="br" />
         <b data-h="top" /><b data-h="bottom" />
       </div>
-      {hint && !fading ? <p data-entrance-hint="">{t('entrance.skip')}</p> : null}
+      {!fading ? <p data-entrance-hint="">{t('entrance.skip')}</p> : null}
     </div>
   )
 }

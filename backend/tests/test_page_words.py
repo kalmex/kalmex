@@ -89,7 +89,7 @@ def test_two_columns_read_the_other_way_round():
 
 def test_a_short_line_with_a_sum_stays_a_fact_with_a_name():
     got = said(['Deposit 50.00 EUR', 'Thank you for your visit today'], ['Deposit 60.00 EUR', 'Thank you for your', 'visit today'])
-    assert got.checks and 'Thank you for your visit today' in got.text and '50.00' not in got.text and got.differs
+    assert 'Thank you for your visit today' in got.text and '50.00' not in got.text and got.differs
 
 
 @pytest.mark.parametrize('readings', [

@@ -1,18 +1,17 @@
-@import "./glass-voice.css";
-/* Approved rounded glass. Used explicitly by chat surfaces only.
+@import "./glass-writing.css";
+/* Rounded glass, for the chat's surfaces only.
    Colours, blur and radii come from tokens.css; this file only arranges them.
 
    The light from the orb. The HUD root carries the orb's state once per change (data-k-light); each panel
    carries its own geometry, written only on resize, scroll or a new panel (--edge-a, --lx, --ly, --gx,
-   --gy, --sx, --sy, --k-light-near). Nothing is written per frame: the pulse (needs you) and the voice
+   --gy, --sx, --sy, --k-light-near). Nothing is written per frame: the pulse (needs you) and the
    flicker (writing) are opacity animations of a layer of their own (::after) that the browser composites. */
 @property --k-glass-light-c { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --k-orb-e { syntax: "<number>"; inherits: true; initial-value: .45; }
 
-.k-glass, .k.k-glass {
+.k-glass {
   --i: .5;
   --k-light-di: 0;
-  --k-shape: round;
   position: relative;
   border-radius: var(--k-glass-radius);
   clip-path: none;
@@ -30,13 +29,13 @@
 .k-glass::before {
   content: ""; position: absolute; inset: 0; border-radius: inherit;
   padding: var(--k-glass-rim-width); pointer-events: none; z-index: 1;
-  background: linear-gradient(var(--edge-a,180deg), var(--k-lit-rim) 0%, var(--k-lit-rim-mid) 22%, var(--k-lit-rim-off) 55%), var(--k-glass-rim-top), linear-gradient(var(--k-lit-rim-floor), var(--k-lit-rim-floor));
+  background: linear-gradient(var(--edge-a,180deg), var(--k-lit-rim) 0%, var(--k-lit-rim-mid) 22%, var(--k-lit-rim-off) 55%), var(--k-glass-rim-top);
   -webkit-mask: linear-gradient(var(--k-hud-mask) 0 0) content-box, linear-gradient(var(--k-hud-mask) 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(var(--k-hud-mask) 0 0) content-box, linear-gradient(var(--k-hud-mask) 0 0);
   mask-composite: exclude;
 }
-/* the pulse layer: the light the pulse or the voice adds on top of --i, faded in and out by opacity only */
+/* the pulse layer: the light the pulse or the flicker adds on top of --i, faded in and out by opacity only */
 .k-glass::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
   background: radial-gradient(120% 100% at var(--lx,50%) var(--ly,0%), var(--k-lit-sheen-pulse), transparent 60%);
@@ -45,18 +44,8 @@
   will-change: opacity;
 }
 .k-glass.k-glass--input { border-radius: var(--k-glass-radius-input); }
-.k-glass.k-glass--gold {
-  --k-glass-light: var(--k-light-gold);
-  --k-glass-body: var(--k-glass-body-gold);
-  box-shadow: var(--k-glass-inset), inset 0 0 26px var(--k-lit-trapped), 0 0 26px var(--k-lit-glow), 0 0 1px var(--k-lit-edge), var(--sx,0px) var(--sy,8px) 38px var(--k-glass-shade);
-}
-/* an approval line (a title and its buttons in one row) keeps the title off the rounded rim */
-.k-cluster.k-glass { padding: 12px 20px; }
-.k.k-glass > .k-in, .k.k-glass.k-tone-gold > .k-in { background: none; backdrop-filter: none; -webkit-backdrop-filter: none; clip-path: none !important; border-radius: inherit; overflow: visible; }
-.k.k-glass > .k-in::before { display: none; }
 .k-glass:focus-visible, .k-glass:has(:focus-visible) { outline: 2px solid var(--k-focus); outline-offset: 3px; }
 .k-glass:has(:is(textarea, input):focus-visible) { outline: 1px solid var(--k-focus-field); outline-offset: 0; }
-.k-glass > svg.k-fr, .k-glass > svg.k-bl { display: none; }
 .k-glass .k-table__head > * { color: var(--k-glass-head); }
 .k-glass input::placeholder, .k-glass textarea::placeholder { color: var(--k-glass-placeholder); opacity: 1; }
 .k-greeting { min-width: 112px; max-width: 360px; padding-block-start: 2px; font: 300 23px/1.2 var(--k-font-sans); color: var(--k-hud-text); letter-spacing: normal; text-transform: none; overflow-wrap: anywhere; }
@@ -67,16 +56,15 @@
 [data-k-light="writing"] { --k-orb-e: 1.125; --k-orb-e-peak: 1.25; }
 [data-k-light="waiting"] { --k-orb-e: .9; --k-orb-e-peak: 1.25; --k-glass-light: var(--k-light-gold); }
 [data-k-light="done"] { --k-orb-e: .6; --k-orb-e-peak: .6; --k-glass-light: var(--k-light-green); }
-/* focus: the approval card while it needs you, the message box at rest */
-[data-k-light="waiting"] .k-glass--gold { --k-light-focus: .45; }
+/* focus: the message box at rest */
 [data-k-light="idle"] .k-glass--input { --k-light-focus: .2; }
 /* the pulse: E = .9 + .35 * beat, beat = .5 + .5 * sin(2 pi t / 2.4 s); with reduced motion the beat stays at .5.
-   While writing: E = 1 + (.5 + .5 * |sin(t / 130 ms) * sin(t / 370 ms)|) * .25 (glass-voice.css); still, it stays at 1.125. */
+   While writing: E = 1 + (.5 + .5 * |sin(t / 130 ms) * sin(t / 370 ms)|) * .25 (glass-writing.css); still, it stays at 1.125. */
 [data-k-light="waiting"] .k-glass::after { opacity: .5; animation: k-glass-beat 1.2s cubic-bezier(.37, 0, .63, 1) -.6s infinite alternate; }
-[data-k-light="writing"] .k-glass::after { animation: k-glass-voice 15.111s linear infinite; }
+[data-k-light="writing"] .k-glass::after { animation: k-glass-writing 15.111s linear infinite; }
 @keyframes k-glass-beat { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .k-glass, .k.k-glass { transition: opacity var(--k-t-slow) var(--k-ease), transform var(--k-t-slow) var(--k-ease); }
+  .k-glass { transition: opacity var(--k-t-slow) var(--k-ease), transform var(--k-t-slow) var(--k-ease); }
   [data-k-light] .k-glass::after { animation: none; }
 }
 :root[data-k-motion="reduce"] .k-glass { transition: opacity var(--k-t-slow) var(--k-ease), transform var(--k-t-slow) var(--k-ease); }

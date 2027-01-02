@@ -1,6 +1,6 @@
 """Exact sums for the agent: totals, shares, percentages, dates and amounts of money.
 
-    calculator.calculate('add_percent(1250 * 3, 18)', currency=code)  ->  {'result': '4425.00', 'exact': True, ...}
+    calculator.calculate('add_percent(1250 * 3, 18)')  ->  {'result': '4425', 'exact': True, ...}
 
 No eval and nothing that runs the model's text. The expression is read by Python's own parser into a syntax tree
 (ast.parse reads, it never runs anything) and only an allow-list of node kinds is walked: numbers, dates written as
@@ -10,8 +10,6 @@ attribute, a subscript, a lambda, a comprehension, keywords) is refused before a
 Numbers are decimals read from their own digits (0.1 + 0.2 is 0.3, never 0.30000000000000004). Sizes are bounded: the
 expression's length, the number of its parts, a power's exponent and every value's number of digits, so no expression
 can make the server work long or fill its memory.
-
-`numbers_in` gives the numbers an expression uses. The calculator proves arithmetic, not operands.
 """
 from __future__ import annotations
 
@@ -187,17 +185,15 @@ def split_shares(total: Decimal, parts: Decimal, places: int = MONEY_PLACES) -> 
     return [(Decimal(base + (1 if i < extra else 0)) * unit) for i in range(int(n))]
 
 
-def split_note(total: Decimal, parts: Decimal, places: int = MONEY_PLACES) -> str:
+def split_note(total: Decimal, parts: Decimal) -> str:
     """How the last cent went: said in words with the result, empty when the split came out even."""
-    shares = split_shares(total, parts, places)
-    unit = Decimal(1).scaleb(-places)
+    shares = split_shares(total, parts)
     higher = [x for x in shares if x != shares[-1]]
     if not higher:
         return ''
-    word = 'cent' if places == 2 else 'smallest unit'
     first = 'The first share is' if len(higher) == 1 else f'The first {len(higher)} shares are'
     rest = len(shares) - len(higher)
-    return (f'{first} one {word} more ({format(higher[0], "f")}); the other {rest} '
+    return (f'{first} one cent more ({format(higher[0], "f")}); the other {rest} '
             f'{"is" if rest == 1 else "are"} {format(shares[-1], "f")}; together they add up to '
             f'{format(sum(shares, Decimal(0)), "f")}')
 
@@ -337,14 +333,8 @@ def _split_said(tree, expr: str) -> str:
         return ''
 
 
-def calculate(expression: str, *, currency: str = '', places: int | None = None, today: date | None = None,
-              preserve_amount: bool = False, columns=None) -> dict:
+def calculate(expression: str, *, today: date | None = None) -> dict:
     """Work out one expression exactly. Raises CalcError with a plain reason."""
-    if columns:
-        from services import chat_text
-        aggregate = chat_text.aggregate(expression, columns)
-        if aggregate is not None:
-            return aggregate
     expr = _prepare(expression)
     tree = _parse(expr)
     with localcontext() as ctx:
@@ -365,108 +355,14 @@ def calculate(expression: str, *, currency: str = '', places: int | None = None,
         return {**out, 'result': value.isoformat(), 'weekday': value.strftime('%A'), 'kind': 'date', 'exact': True}
     if isinstance(value, str):
         return {**out, 'result': value, 'kind': 'day', 'exact': True}
-    currency = str(currency or '').strip().upper()[:8]
-    if places is None and currency and not preserve_amount:
-        places = MONEY_PLACES
-    if places is not None:
-        places = max(0, min(PLACES, int(places)))
-        shown = value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
-        result = format(shown, 'f')
-    elif currency and preserve_amount:
-        shown, result = value, _text(value)
-        if len(result.partition('.')[2]) <= MONEY_PLACES:
-            result = format(value, f'.{MONEY_PLACES}f')
-    else:
-        shown = value.quantize(Decimal(1).scaleb(-PLACES), rounding=ROUND_HALF_UP) if (
-            value.as_tuple().exponent < -PLACES) else value
-        result = _text(shown)
+    shown = value.quantize(Decimal(1).scaleb(-PLACES), rounding=ROUND_HALF_UP) if value.as_tuple().exponent < -PLACES else value
     exact = not inexact and shown == value
-    out.update({'result': result, 'kind': 'number', 'exact': exact})
-    if currency:
-        out['currency'] = currency
+    out.update({'result': _text(shown), 'kind': 'number', 'exact': exact})
     said = _split_said(tree, expr)
     if said:
         out['note'] = said
     elif shown != value:
-        out['note'] = f'rounded to {places if places is not None else PLACES} decimal places'
+        out['note'] = f'rounded to {PLACES} decimal places'
     elif not exact:
         out['note'] = 'rounded (the exact value does not end)'
     return out
-
-
-def numbers_in(expression: str) -> list[Decimal]:
-    """The numbers an expression is worked out from, as written (15% gives 15). Dates are not numbers here."""
-    try:
-        expr = _prepare(expression)
-        tree = _parse(expr)
-    except CalcError:
-        return []
-    found = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
-            text = (ast.get_source_segment(expr, node) or '').replace('_', '')
-            try:
-                found.append(Decimal(text))
-            except InvalidOperation:
-                continue
-    return found                        # a written percentage gives its own number and a 100 (FREE)
-
-
-def _key(n) -> Decimal:
-    return Decimal(str(round(n, 6))).normalize()
-
-
-AMOUNT_KINDS = ('number', 'money', 'percent', 'quantity')     # identifiers, dates, times, years, ordinals are none
-
-
-def amounts_with_units(text: str, lang: str = 'en') -> list:
-    """Amounts for stated facts only. An identifier's digits still require evidence."""
-    from services.agent.evidence import values
-    text = stated_text(str(text or ''), lang)
-    out, spans = [], []
-    for v in values.values_in(text, lang):
-        if v.kind not in AMOUNT_KINDS or v.amount is None:
-            continue
-        spans.append((v.at, v.end))
-        units = set()
-        if v.kind == 'money':
-            units.update(v.currencies or ((v.currency,) if v.currency else ()))
-            # A currency word can also be a weight. Preserve both readings of that occurrence.
-            token = re.sub(r'[\d\s.,]+', '', v.text).casefold()
-            if unit := values._grammar(lang)['units'].get(token):
-                units.add(unit)
-        elif v.unit:
-            units.add(v.unit)
-        out.append((v.kind, _key(v.amount), frozenset(units)))
-    for match in re.finditer(r'\d+', text):
-        if not any(start <= match.start() < end for start, end in spans):
-            out.append(('number', Decimal(match.group()), frozenset()))
-    out += [('number', _key(n), frozenset()) for n in values.spelled_amounts(text, lang)]
-    return out
-
-
-def stated_text(text: str, lang: str = 'en') -> str:
-    """Separate digits missed as part of a word. Preserve parsed scales, signs and currency codes."""
-    from services.agent.evidence import values
-    spans = [(v.at, v.end) for v in values.values_in(text, lang) if v.kind in AMOUNT_KINDS]
-    def separate(match):
-        if any(start <= match.start() < end for start, end in spans):
-            return match.group()
-        return ' ' + match.group() + ' '
-    return re.sub(r'\d+(?:[.,]\d+)*', separate, text)
-
-
-def same_amounts(written: str, said, lang: str = 'en') -> bool:
-    """An unknown unit is no contradiction. A currency needs positive evidence."""
-    texts = [said] if isinstance(said, str) else said or ()
-    theirs = [a for words in texts for a in amounts_with_units(words, lang)]
-
-    def compatible(kind, units, other, source):
-        if kind == 'money':
-            return bool(units & source)
-        if kind == 'number' or other == 'number':
-            return True
-        return bool(units & source) or kind == other == 'percent'
-
-    return all(any(n == num and compatible(k, units, kind, source) for kind, num, source in theirs)
-               for k, n, units in amounts_with_units(written, lang))

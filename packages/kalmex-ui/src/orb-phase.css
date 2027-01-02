@@ -1,5 +1,5 @@
-/* The orb's ring in reading, writing, needs you and done (two halos, the base ring, the arc and the ticks).
-   Today's ring, rings, sound waves and inner circles stay for standby, listening and speaking and give way here.
+/* The orb's ring in reading, writing, needs you and done (two halos, the base ring and the arc).
+   At rest and while it thinks, the plain ring with its waves and inner circles shows instead (KalmexOrb.jsx).
    Sizes are the drawing's pixels at a ring radius of 121 px, scaled by --k-orb-u (this ring's radius / 121).
    Every change eases in CSS (registered properties, one approach curve); the needs-you beat is one CSS
    animation of the ring's own --k-orb-wave. No script writes a style per frame. */
@@ -13,7 +13,7 @@
 
 .k-orb-phase {
   --k-orb-arc: 0; --k-orb-pulse: 0; --k-orb-energy: .45;
-  --k-orb-base: 2.5; --k-orb-arc-w: 3; --k-orb-tick-r: 4px;
+  --k-orb-base: 2.5; --k-orb-arc-w: 3;
   --k-orb-beat: calc(var(--k-orb-pulse) * var(--k-orb-wave));
   fill: none; opacity: 0; visibility: hidden;
   transition: opacity .3s linear, visibility 0s .3s, --k-orb-arc 1.2s var(--k-ease-approach),
@@ -42,8 +42,6 @@
   opacity: calc(.95 * clamp(0, (var(--k-orb-arc) - .01) * 1000, 1));
 }
 .k-orb-phase[data-phase="done"] .k-orb-arc { stroke: var(--k-orb-arc-done); }
-.k-orb-tick { r: calc(var(--k-orb-tick-r) * var(--k-orb-u)); fill: var(--k-orb-tick-off); fill-opacity: .18; }
-.k-orb-tick[data-lit="true"] { fill: var(--k-orb-tick); fill-opacity: 1; }
 .k-orb-reading { animation: k-orb-read 4.32s linear infinite; }
 @keyframes k-orb-read { to { transform: rotate(360deg); } }
 
@@ -54,7 +52,7 @@
   font: 400 calc(10px * var(--k-orb-u, 1))/1.2 var(--k-font-wide); letter-spacing: .32em; text-transform: uppercase;
   color: var(--k-orb-word); text-shadow: 0 0 10px var(--k-orb-word-glow); transition: color .3s, text-shadow .3s;
 }
-@media (max-width: 899px) { .k-orb-phase { --k-orb-base: 1.8; --k-orb-arc-w: 1.8; --k-orb-tick-r: 2px; } }
+@media (max-width: 899px) { .k-orb-phase { --k-orb-base: 1.8; --k-orb-arc-w: 1.8; } }
 @media (prefers-reduced-motion: reduce) {
   .k-orb-reading, .k-orb-phase[data-phase="waiting"] { animation: none; }
   .k-orb-phase, .k-orb-phase[data-new], .k-orb-today, .k-orb-today[data-hidden], .k-orb-word { transition: none; }

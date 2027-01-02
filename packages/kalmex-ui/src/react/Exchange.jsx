@@ -27,10 +27,9 @@ export function ExchangeSteps({ steps = [], still, label, about, said, onOpen, s
   );
 }
 
-/** question: the person's words as an element (the caller draws them through `Data of="person"`); tone "gold": an
- *  approval or a plan in it waits for a decision (gold is pending approval only); line: what stands between the two
- *  speakers in place of the plain line (ExchangeSteps); foot: the foot's parts. */
-export function Exchange({ question, tone, foot, person, picture, speaker, orb, writing, tools, marks, line, children, ...rest }) {
+/** question: the person's words as an element (the caller draws them through `Data of="person"`); line: what stands
+ *  between the two speakers in place of the plain line (ExchangeSteps); foot: the foot's parts. */
+export function Exchange({ question, foot, person, picture, speaker, orb, writing, tools, marks, line, children, ...rest }) {
   const text = useRef(null);
   const [long, setLong] = useState(false);       // the question needs more than two lines
   const [whole, setWhole] = useState(false);     // the whole question is shown
@@ -51,12 +50,12 @@ export function Exchange({ question, tone, foot, person, picture, speaker, orb, 
   // the question may end in "..." after two lines: the whole is one tap away (the kit's mark for such a text)
   const words = <span ref={text} className="k-exchange__q-text" data-k-truncate="">{question}</span>;
   return (
-    <article className={"k-glass k-exchange" + (tone === "gold" ? " k-glass--gold" : "")} aria-labelledby={id}
+    <article className="k-glass k-exchange" aria-labelledby={id}
       data-k-exchange="" {...passProps(rest)}>
       <header className="k-exchange__user">
         {picture}
         <h2 className="k-exchange__q" id={id}>
-          <span className="k-sr-only k-exchange__person">{person}</span>
+          <span className="k-sr-only">{person}</span>
           {long || whole
             ? <button type="button" className="k-exchange__more" aria-expanded={whole ? "true" : "false"}
                 onClick={() => setWhole((v) => !v)}>{words}</button>
@@ -80,9 +79,8 @@ export function Exchange({ question, tone, foot, person, picture, speaker, orb, 
   );
 }
 
-/** One kind of answer inside an exchange (kind: "words", "ask", "failed", "progress", ...): a group in the body (not a
- *  landmark: two asks in one chat may share a name),
- *  never a frame. The "ask" kind (an approval, a plan, a Continue) carries the gold start rule. */
+/** One kind of answer inside an exchange (kind: "failed" carries the red start rule): a group in the body (not a
+ *  landmark: two of one kind in one chat may share a name), never a frame. */
 export function ExchangePart({ kind, children, ...rest }) {
   return <div className="k-exchange__part" role="group" data-k-part={kind} {...passProps(rest)}>{children}</div>;
 }

@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from services import supabase_client, vault
-from voice_worker import log_security
+from services import log_redaction as log_security
 
 A, B = '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-00000000000b'
 KEY = 'a-long-stored-key-1234'

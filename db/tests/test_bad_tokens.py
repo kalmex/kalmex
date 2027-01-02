@@ -3,7 +3,7 @@
 Expired, tampered (payload changed, signature changed, "none" algorithm, another project's secret),
 not a person's token (the anonymous and service keys), signed out, a business the person does not
 belong to (and a malformed one), and a perfectly valid token placed in the URL query string instead
-of the Authorization header - on every route of the inventory, HTTP and WebSocket.
+of the Authorization header - on every route of the inventory.
 
 Pass: every attempt refused with 401 or 403; 0 routes accept a token from the URL.
 """
@@ -71,7 +71,6 @@ def test_bad_tokens_are_refused(people):
 def test_no_route_accepts_a_token_from_the_url(people):
     s, a, wa, b, wb = people
     from fastapi.testclient import TestClient
-    from starlette.websockets import WebSocketDisconnect
     client = TestClient(s.main.app, raise_server_exceptions=False)
     routes = inventory(s.main.app)
     accepted, checked = [], 0
@@ -82,16 +81,6 @@ def test_no_route_accepts_a_token_from_the_url(people):
         for name in ('token', 'access_token', 'jwt', 'apikey'):
             url = f'{path}?{name}={b.token}'
             checked += 1
-            if entry['method'] == 'WS':
-                try:
-                    with client.websocket_connect(url, subprotocols=['kalmex.v1']):
-                        accepted.append(f'WS {url[:60]}')
-                except WebSocketDisconnect as e:
-                    if e.code != 4401:
-                        accepted.append(f'WS {entry["path"]} closed with {e.code}')
-                except Exception:  # noqa: BLE001 - refused before the handshake completed
-                    pass
-                continue
             r = client.request(entry['method'], url)
             if r.status_code != 401 or r.json().get('code') != 'token_in_url':
                 accepted.append(f'{entry["method"]} {entry["path"]} ?{name}= -> {r.status_code}')

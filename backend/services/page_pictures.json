@@ -1,7 +1,0 @@
-{
-  "min_side": 200,
-  "max_listed": 5,
-  "skip_in_address": ["logo", "sprite", "favicon", "pixel", "tracking", "spacer", "avatar", "emoji", "badge"],
-  "skip_suffix": [".svg", ".ico"],
-  "line": "pictures on this page: read one by its address with browse_page"
-}

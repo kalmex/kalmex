@@ -1,19 +1,16 @@
 """The background job engine: tests on the real database, the real job
 worker process (backend/worker.py) and a fake outside provider that counts every call.
 
-  1 kill mid-job       50 jobs, each with one outside action; the worker is hard-killed at random moments
-                       10 times. Pass: 50 of 50 finish, exactly 50 actions (0 repeats, 0 missing).
+  1 kill mid-job       50 jobs, each with one call outside under its own key; the worker is hard-killed at random
+                       moments 10 times. Pass: 50 of 50 finish, each call is with the provider once (0 missing), and a
+                       job that was killed ran again under the same key.
   2 fair share         business A queues 1,000 jobs, B and C 5 each. Pass: every job of B and C starts
                        within 60 seconds.
-  3 quiet hours        outbound messages made inside quiet hours for businesses in two time zones (a
-                       simulated day, minute by minute, on the real database). Pass: 0 sent during quiet
-                       hours; each held message goes out within 5 minutes after they end. Schedules that
-                       send are not queued during quiet hours.
+  3 own clock          a schedule with a window of the day, for businesses in three time zones. Pass: it is due in each only
+                       inside the window of that business's own clock.
   4 outage, downtime   the fake provider fails every call: the job stops after its attempts and shows
                        "failed" with the reason. A schedule due every minute while the worker is stopped
                        for 10 minutes: the missed job runs once, not 10 times.
-
-Reports go to KALMEX_EVIDENCE_DIR when set.
 """
 from __future__ import annotations
 
@@ -23,12 +20,10 @@ import random
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 import psycopg
 import pytest
 
-from db.tests.job_reports import write
 from db.tests.job_worker_fakes import FakeProvider, WorkerProcess
 
 
@@ -75,13 +70,13 @@ def _quiet_queue(conn):
 
 # ------------------------------------------------------------------ test 1
 
-def test_1_kill_mid_job_repeats_no_outside_action(app_stack, provider, tmp_path):
+def test_1_kill_mid_job_every_job_ends_and_asks_under_its_own_key(app_stack, provider, tmp_path):
     _, ws = app_stack.owner_with_workspace('Kill test business')
     conn = _conn(app_stack)
     _quiet_queue(conn)
     provider.failing = False
-    before = (provider.calls, len(provider.effects), provider.duplicates)
-    ids = queue(conn, ws, 'test:outside_action', 50, max_attempts=12,
+    before = (provider.calls, provider.duplicates)
+    ids = queue(conn, ws, 'test:outside_call', 50, max_attempts=12,
                 context={'before': [0.2, 1.0], 'after': [0.1, 0.6], 'provider_delay': 0.8})
     w = WorkerProcess(log=tmp_path / 'worker.log', KALMEX_FAKE_PROVIDER_URL=provider.url,
                       KALMEX_WORKER_LEASE_SECONDS=2, KALMEX_WORKER_POLL_SECONDS=0.2,
@@ -93,44 +88,34 @@ def test_1_kill_mid_job_repeats_no_outside_action(app_stack, provider, tmp_path)
     for k in range(10):
         time.sleep(rng.uniform(3.0, 8.0))      # a fresh worker needs about 2 s to start
         done = statuses(conn, ids).get('completed', 0)
-        inflight = conn.execute("select count(*) from public.kalmex_job_actions where job_id = any(%s::uuid[]) "
-                                "and status = 'started'", (ids,)).fetchone()[0]
         running = conn.execute("select count(*) from public.kalmex_jobs where id = any(%s::uuid[]) "
                                "and status = 'working'", (ids,)).fetchone()[0]
         w.kill()
         moments.append({'kill': k + 1, 'after_seconds': round(time.time() - t0, 1), 'jobs_done_before': done,
-                        'jobs_running_when_killed': running, 'actions_in_flight_when_killed': inflight})
+                        'jobs_running_when_killed': running})
         w.start()
     finished = wait_until(lambda: statuses(conn, ids).get('completed', 0) == 50, 300)
     w.stop()
     st = statuses(conn, ids)
-    actions = dict(conn.execute("select status, count(*) from public.kalmex_job_actions where job_id = any(%s::uuid[]) "
-                                "group by 1", (ids,)).fetchall())
-    attempts = conn.execute('select max(attempt_count), sum(attempt_count) from public.kalmex_jobs '
-                            'where id = any(%s::uuid[])', (ids,)).fetchone()
-    resumed = conn.execute("select count(*) from public.kalmex_job_actions where job_id = any(%s::uuid[]) "
-                           "and attempts > 1", (ids,)).fetchone()[0]
-    reconciled = conn.execute("select count(*) from public.kalmex_job_actions where job_id = any(%s::uuid[]) "
-                              "and receipt ? 'reconciled'", (ids,)).fetchone()[0]
-    calls = provider.calls - before[0]
-    effects = len(provider.effects) - before[1]
-    duplicates = provider.duplicates - before[2]
+    attempts = conn.execute('select max(attempt_count), sum(attempt_count), count(*) filter (where attempt_count > 1) '
+                            'from public.kalmex_jobs where id = any(%s::uuid[])', (ids,)).fetchone()
+    receipts = dict(conn.execute("select id::text, result -> 'receipt' ->> 'key' from public.kalmex_jobs where id = any(%s::uuid[])",
+                                 (ids,)).fetchall())
+    calls, again = provider.calls - before[0], provider.duplicates - before[1]
     keys = {k for k in provider.effects if k.startswith('test:') and k[5:] in set(ids)}
     report = {
         'jobs': 50, 'kills': w.kills, 'kill_moments': moments, 'jobs_completed': st.get('completed', 0),
-        'job_statuses': st, 'outside_actions_done': len(keys), 'provider_calls': calls,
-        'provider_effects': effects, 'repeated_actions': duplicates, 'missing_actions': 50 - len(keys),
-        'action_records': actions, 'actions_resumed_after_a_kill': resumed,
-        'actions_found_at_the_provider_not_repeated': reconciled,
-        'most_attempts_of_one_job': attempts[0], 'attempts_in_all': attempts[1],
-        'pass': finished and st.get('completed', 0) == 50 and len(keys) == 50 and duplicates == 0 and calls == 50,
+        'job_statuses': st, 'calls_with_the_provider': len(keys), 'provider_calls': calls,
+        'asked_again_under_the_same_key': again, 'missing_calls': 50 - len(keys),
+        'most_attempts_of_one_job': attempts[0], 'attempts_in_all': attempts[1], 'jobs_run_again_after_a_kill': attempts[2],
+        'pass': finished and st.get('completed', 0) == 50 and len(keys) == 50 and calls == 50 + again,
     }
-    write('test-1.4-1-kill-mid-job.json', report)
     assert w.kills == 10
     assert finished, report
     assert st.get('completed', 0) == 50, report
-    assert len(keys) == 50 and duplicates == 0, report     # 0 missing, 0 repeated
-    assert calls == 50, report                              # not even a repeated call
+    assert len(keys) == 50 and calls == 50 + again, report      # 0 missing; what was asked again was asked as the same call
+    assert receipts == {i: f'test:{i}' for i in ids}, report     # each job ended with the answer to its own call
+    assert attempts[2] > 0, report                               # the kills met running jobs, and they ran again
 
 
 # ------------------------------------------------------------------ test 2
@@ -164,7 +149,6 @@ def test_2_fair_share_small_businesses_start_within_60_seconds(app_stack, provid
               'a_jobs_done_meanwhile': a_done,
               'first_come_order_would_wait_seconds': round(1000 * 0.3 / 4, 1),
               'pass': ok and longest <= 60}
-    write('test-1.4-2-fair-share.json', report)
     assert ok, report
     assert longest <= 60, report
 
@@ -191,222 +175,25 @@ def job_scope():
         yield
 
 
-def test_3_quiet_hours_in_three_time_zones(app_stack, job_scope):
-    """Every business on its own clock, read from its workspace settings: Tokyo, New York and Kolkata
-    (a half-hour offset). A simulated night minute by minute on the real database."""
-    from services.background import clock, outbox
-    from services.background.context import job_run
+def test_3_a_window_of_the_day_follows_the_clock_of_each_business(app_stack, job_scope):
+    """Tokyo, New York and Kolkata (a half-hour offset), each read from its workspace settings."""
+    from services.background import clock
     from services.background.dispatcher import Dispatcher
     from services.background.schedules import Schedule
-    from services.supabase_client import bound_job
-    from services.tenancy import WorkspaceContext, workspace_context
+    from services.tenancy import WorkspaceContext
 
-    zones = {}
-    for name in ZONES:
-        person, ws = app_stack.owner_with_workspace(f'Quiet hours {name}')
-        set_zone(app_stack, person, ws, name)
-        zones[name] = ws
-        assert clock.workspace_timezone(ws) == name
-        shown = app_stack.call('GET', '/background/settings', person.token, ws).json()
-        assert shown['timezone'] == name, shown
-    conn = _conn(app_stack)
-    sent: list[dict] = []
-    sim = {'now': None}
-
-    @outbox.channel('test')
-    async def _record(payload):
-        sent.append({'workspace': payload['workspace'], 'label': payload['label'], 'at': sim['now']})
-        return True
-
-    # one real job per business (the outbox row names the job that made the message)
-    jobs = {}
-    for name, ws in zones.items():
-        jid = queue(conn, ws, 'test:sleep', 1)[0]
-        conn.execute("update public.kalmex_jobs set status = 'completed' where id = %s", (jid,))
-        jobs[ws] = {'id': jid, 'kind': 'test:sleep', 'user_id': ws}
-
-    day = datetime(2026, 11, 2, tzinfo=timezone.utc)   # a Monday, no clock change in any of the zones
-    local_times = ['20:30', '21:00', '21:30', '23:00', '02:00', '07:59', '08:00', '08:30']
-    planned = []
-    for name, ws in zones.items():
-        z = clock.zone(ws)
-        base = day.astimezone(z).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
-        for t in local_times:
-            h, m = map(int, t.split(':'))
-            local = base.replace(hour=h, minute=m) - (timedelta(days=1) if h >= 12 else timedelta(0))
-            planned.append((local.astimezone(timezone.utc), ws, name, t))
-    planned.sort()
-
-    async def make(at, ws, label):
-        sim['now'] = at
-        with bound_job(ws), workspace_context(ws), job_run(jobs[ws], 'quiet-test'):
-            return await outbox.deliver('test', {'workspace': ws, 'label': label}, lambda: _record(
-                {'workspace': ws, 'label': label}), at=at)
-
-    async def release(ws, at):
-        sim['now'] = at
-        with bound_job(ws), workspace_context(ws):
-            return await outbox.release_due(ws, now=at)
-
-    async def simulate():
-        start, end = planned[0][0] - timedelta(minutes=5), planned[-1][0] + timedelta(hours=14)
-        t, i = start, 0
-        while t <= end:
-            while i < len(planned) and planned[i][0] <= t:
-                at, ws, name, label = planned[i]
-                await make(at, ws, f'{name} {label}')
-                i += 1
-            for ws in zones.values():                      # the outbox_release schedule, every minute
-                await release(ws, t)
-            t += timedelta(minutes=1)
-    asyncio.run(simulate())
-
-    report_rows, problems = [], []
-    for at, ws, name, label in planned:
-        got = [s for s in sent if s['label'] == f'{name} {label}']
-        made_in_quiet = clock.in_quiet_hours(ws, at)
-        row = {'zone': name, 'made_at_local': label, 'made_inside_quiet_hours': made_in_quiet,
-               'sent': len(got)}
-        if got:
-            s_at = got[0]['at']
-            row['sent_at_local'] = s_at.astimezone(clock.zone(ws)).strftime('%H:%M')
-            row['sent_inside_quiet_hours'] = clock.in_quiet_hours(ws, s_at)
-            if made_in_quiet:
-                end = clock.quiet_hours_end(ws, at)
-                row['minutes_after_quiet_hours_ended'] = round((s_at - end).total_seconds() / 60, 1)
-                if not 0 <= (s_at - end).total_seconds() <= 300:
-                    problems.append(row)
-            if row['sent_inside_quiet_hours']:
-                problems.append(row)
-        if len(got) != 1:
-            problems.append(row)
-        report_rows.append(row)
-
-    # the dispatcher does not queue a sending schedule during quiet hours, and does right after, in every zone
     async def noop(ws):
         return {}
-    d = Dispatcher(schedules=[Schedule('test_outbound', noop, 'test', every=60, outbound=True)])
-    deferred = {}
-    for name, ws in zones.items():
-        z = clock.zone(ws)
-        night = datetime(2026, 11, 3, 1, 0, tzinfo=z).astimezone(timezone.utc)
-        morning = datetime(2026, 11, 3, 8, 1, tzinfo=z).astimezone(timezone.utc)
-        ctx = [WorkspaceContext(ws)]
-        deferred[name] = {'queued_at_01_00_local': len(d.due(ctx, night)), 'queued_at_08_01_local': len(d.due(ctx, morning))}
-    held = conn.execute("select count(*) from public.kalmex_outbox where user_id = any(%s::uuid[])",
-                        (list(zones.values()),)).fetchone()[0]
-    want = {n: {'queued_at_01_00_local': 0, 'queued_at_08_01_local': 1} for n in zones}
-    report = {'zones': list(zones), 'zone_source': 'each business saved its own zone (PUT /workspace/settings)',
-              'quiet_hours': '21:00 to 08:00 local (the default)',
-              'messages': report_rows, 'held_in_outbox': held,
-              'sent_during_quiet_hours': sum(1 for r in report_rows if r.get('sent_inside_quiet_hours')),
-              'held_messages_late_by_more_than_5_minutes': sum(1 for r in report_rows
-                                                              if r.get('minutes_after_quiet_hours_ended', 0) > 5),
-              'sending_schedule': deferred, 'problems': problems, 'pass': not problems and deferred == want}
-    write('test-1.4-3-quiet-hours.json', report)
-    assert not problems, json.dumps(problems, indent=1)
-    assert deferred == want, deferred
-    assert held == sum(1 for r in report_rows if r['made_inside_quiet_hours'])
-
-
-def test_3c_release_outside_a_bound_job_stays_in_its_business(app_stack, job_scope):
-    """release_due for business A called outside the job worker's bound_job (a script, an admin route):
-    business B's held and stale 'sending' messages are neither released nor sent for A."""
-    from services.background import clock, outbox
-    from services.tenancy import workspace_context
-
-    _, wa = app_stack.owner_with_workspace('Outbox release A')
-    _, wb = app_stack.owner_with_workspace('Outbox release B')
-    noon = datetime.now(clock.zone(wa)).replace(hour=12, minute=0, second=0, microsecond=0)
-    now = noon.astimezone(timezone.utc)
-    assert not clock.in_quiet_hours(wa, now)
-    due = (now - timedelta(minutes=5)).isoformat()
-    stale = (now - timedelta(hours=1)).isoformat()
-    conn = _conn(app_stack)
-    ids = {}
-    for ws, tag in ((wa, 'A'), (wb, 'B')):
-        ids[tag] = conn.execute(
-            "insert into public.kalmex_outbox (user_id, channel, payload, status, release_at) "
-            "values (%s, 'test', %s::jsonb, 'held', %s) returning id",
-            (ws, json.dumps({'workspace': ws, 'label': tag}), due)).fetchone()[0]
-    ids['B sending'] = conn.execute(
-        "insert into public.kalmex_outbox (user_id, channel, payload, status, release_at, updated_at) "
-        "values (%s, 'test', %s::jsonb, 'sending', %s, %s) returning id",
-        (wb, json.dumps({'workspace': wb, 'label': 'B sending'}), due, stale)).fetchone()[0]
-    sent: list[dict] = []
-
-    @outbox.channel('test')
-    async def _record(payload):
-        sent.append(payload)
-        return True
-
-    async def release():
-        with workspace_context(wa):          # no bound_job: the plain service client, as a script would
-            return await outbox.release_due(wa, now=now)
-    result = asyncio.run(release())
-
-    status = {tag: conn.execute('select status from public.kalmex_outbox where id = %s', (i,)).fetchone()[0]
-              for tag, i in ids.items()}
-    assert [p['label'] for p in sent] == ['A'], sent
-    assert result['sent'] == 1 and result['checked'] == 1, result
-    assert status == {'A': 'sent', 'B': 'held', 'B sending': 'sending'}, status
-
-
-def test_3b_quiet_hours_on_the_real_worker_in_three_time_zones(app_stack, provider, tmp_path, job_scope):
-    """The real worker process, the real dispatcher and the outbox_release schedule: each business sets its
-    own zone and quiet hours that end three minutes from now on ITS clock; its jobs' messages made now are
-    held, none goes out inside the hours, and all go out within a minute or two after they end."""
-    from services.background import clock
-    conn = _conn(app_stack)
-    _quiet_queue(conn)
-    businesses = {}
     for name in ZONES:
-        person, ws = app_stack.owner_with_workspace(f'Real quiet hours {name}')
+        person, ws = app_stack.owner_with_workspace(f'Own clock {name}')
         set_zone(app_stack, person, ws, name)
-        local = datetime.now(timezone.utc).astimezone(clock.zone(ws))
-        start, end = (local - timedelta(minutes=2)).strftime('%H:%M'), (local + timedelta(minutes=3)).strftime('%H:%M')
-        r = app_stack.call('PUT', '/background/settings', person.token, ws,
-                           json={'quiet_enabled': True, 'quiet_start': start, 'quiet_end': end})
-        assert r.status_code == 200, r.text
-        shown = r.json()
-        assert shown['timezone'] == name and shown['quiet_now'], shown
-        businesses[name] = {'ws': ws, 'start': start, 'end': end, 'until': shown['quiet_until']}
-        queue(conn, ws, 'test:notify', 2, context={'messages': 3})
-    w = WorkerProcess(log=tmp_path / 'worker.log', KALMEX_FAKE_PROVIDER_URL=provider.url, KALMEX_WORKER_POLL_SECONDS=0.5)
-    w.args = ['--plugin', 'db.tests.job_worker_kinds']           # every built-in kind and the dispatcher
-    workspaces = [business['ws'] for business in businesses.values()]
-
-    def deliveries_committed():
-        return conn.execute(
-            "select count(*) from public.kalmex_outbox where user_id = any(%s::uuid[]) and status = 'sent'",
-            (workspaces,),
-        ).fetchone()[0] == 18
-
-    w.start()
-    try:
-        last_end = max(datetime.fromisoformat(b['until']) for b in businesses.values())
-        wait_until(lambda: datetime.now(timezone.utc) > last_end + timedelta(seconds=150)
-                   or deliveries_committed(), 420)
-    finally:
-        w.stop()
-    out, problems = {}, []
-    for name, b in businesses.items():
-        until = datetime.fromisoformat(b['until'])
-        got = [datetime.fromisoformat(r['sent_at']) for r in provider.runs
-               if r.get('period') == 'sink' and r.get('workspace') == b['ws']]
-        held = conn.execute("select count(*) from public.kalmex_outbox where user_id = %s", (b['ws'],)).fetchone()[0]
-        inside = sum(1 for t in got if t < until)
-        late = [round((t - until).total_seconds(), 1) for t in got]
-        out[name] = {'quiet_hours_local': f"{b['start']} to {b['end']}", 'ended_utc': b['until'], 'messages': 6,
-                     'held': held, 'sent': len(got), 'sent_inside_quiet_hours': inside,
-                     'seconds_after_the_end': sorted(late)}
-        if len(got) != 6 or inside or held != 6 or any(x > 150 for x in late):
-            problems.append(name)
-    committed = deliveries_committed()
-    report = {'zones': out, 'problems': problems, 'deliveries_committed': committed,
-              'pass': not problems and committed}
-    write('test-1.4-3b-quiet-hours-real-worker.json', report)
-    assert report['pass'], json.dumps(report, indent=1)
+        assert clock.workspace_timezone(ws) == name
+        dispatcher = Dispatcher(schedules=[Schedule('test_window', noop, 'test', window=(3, 24))])
+        due = {}
+        for hour, minute in ((2, 59), (3, 0), (23, 59)):
+            at = datetime(2026, 11, 3, hour, minute, tzinfo=clock.zone(ws)).astimezone(timezone.utc)
+            due[hour] = [item['period'] for item in dispatcher.due([WorkspaceContext(ws)], at)]
+        assert due == {2: [], 3: ['2026-11-03'], 23: ['2026-11-03']}, (name, due)
 
 
 # ------------------------------------------------------------------ test 4
@@ -417,7 +204,7 @@ def test_4a_failing_provider_stops_after_its_attempts(app_stack, provider, tmp_p
     _quiet_queue(conn)
     provider.failing = True
     calls_before = provider.calls
-    jid = queue(conn, ws, 'test:outside_action', 1, max_attempts=3, context={'before': [0, 0], 'after': [0, 0]})[0]
+    jid = queue(conn, ws, 'test:outside_call', 1, max_attempts=3, context={'before': [0, 0], 'after': [0, 0]})[0]
     w = WorkerProcess(log=tmp_path / 'worker.log', KALMEX_FAKE_PROVIDER_URL=provider.url,
                       KALMEX_WORKER_LEASE_SECONDS=5, KALMEX_WORKER_POLL_SECONDS=0.2,
                       KALMEX_JOB_RETRY_SECONDS=0.5).start()
@@ -430,7 +217,6 @@ def test_4a_failing_provider_stops_after_its_attempts(app_stack, provider, tmp_p
     report = {'provider': 'fails every call (503)', 'max_attempts': 3, 'status': status, 'reason': reason,
               'attempts': attempts, 'provider_calls': calls,
               'pass': ok and status == 'failed' and attempts == 3 and calls == 3 and 'fake provider' in reason}
-    write('test-1.4-4a-failing-provider.json', report)
     assert ok and status == 'failed', report
     assert attempts == 3 and calls == 3, report
     assert 'fake provider answered 503' in reason, report
@@ -499,7 +285,6 @@ def test_4b_downtime_runs_a_missed_schedule_once(app_stack, provider, tmp_path):
                                                         'waiting_when_the_worker_came_back': waiting,
                                                         'runs_after_the_downtime': runs_case_2},
               'pass': runs_case_1 == 1 and runs_case_2 == 1 and waiting == 1}
-    write('test-1.4-4b-downtime.json', report)
     assert runs_after_first == 1 and runs_case_1 == 1, report
     assert waiting == 1 and runs_case_2 == 1, report
 
@@ -543,8 +328,6 @@ def test_every_schedule_runs_once_on_the_real_worker(app_stack, tmp_path):
     ran = {k: {'status': st, 'reason': (r or '')[:200]} for k, st, r in rows}
     code_errors = {k: v for k, v in ran.items() if any(e in v['reason'] for e in CODE_ERRORS)}
     unfinished = {k: v for k, v in ran.items() if v['status'] not in ('completed', 'failed')}
-    write('test-1.4-schedules-smoke.json', {'schedules': len(items), 'ran': ran, 'code_errors': code_errors,
-                                            'unfinished': unfinished})
     assert len(ran) == len(items), ran
     assert not unfinished, unfinished
     assert not code_errors, code_errors

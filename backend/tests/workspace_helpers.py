@@ -10,11 +10,6 @@ currency and language are the defaults table's unless the test pins them:
 
     def test_x(monkeypatch):
         use_workspace(monkeypatch, 'owner')            # pytest style, undone after the test
-
-    with as_workspace('owner'):                        # a block
-        ...
-
-    pin_workspace('owner')                             # script-style test files (own process)
 """
 from contextvars import ContextVar
 
@@ -30,41 +25,11 @@ def use_workspace(monkeypatch, workspace_id='owner', connections=True, role=None
     monkeypatch.setattr(tenancy, '_ctx', _var(workspace_id, connections, role))
 
 
-class as_workspace:
-    """A with-block, or start()/stop() for unittest setUp (like unittest.mock.patch)."""
-
-    def __init__(self, workspace_id='owner', connections=True, role=None):
-        self.var = _var(workspace_id, connections, role)
-        self.old = None
-
-    def start(self):
-        self.old = tenancy._ctx
-        tenancy._ctx = self.var
-        return self
-
-    def stop(self):
-        tenancy._ctx = self.old
-
-    def __enter__(self):
-        return self.start()
-
-    def __exit__(self, *exc):
-        self.stop()
-
-
-def pin_workspace(workspace_id='owner', connections=True, role=None):
-    tenancy._ctx = _var(workspace_id, connections, role)
-
-
 def use_settings(monkeypatch, workspace_id='owner', **values):
     """Pin the workspace settings (time zone, currency, language ...) of a test workspace."""
     from dataclasses import replace
+    import time
     from services import workspace_settings
+    from tests.pinned_settings import FOR_EVER
     settings = replace(workspace_settings.DEFAULT, workspace_id=str(workspace_id), saved=True, **values)
-    monkeypatch.setitem(workspace_settings._pinned, str(workspace_id), settings)   # undone after the test
-
-
-def pin_settings(workspace_id='owner', **values):
-    """Script-style test files: pin the settings for the rest of the process."""
-    from services import workspace_settings
-    return workspace_settings.pin(workspace_id, **values)
+    monkeypatch.setitem(workspace_settings._cache, str(workspace_id), (time.monotonic() + FOR_EVER, settings))   # undone after the test

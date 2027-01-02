@@ -21,7 +21,7 @@ that no master key decrypts (a wrong or lost master key) is never lost and never
 it is marked "needs_reentry" (`check_all`, at start-up), reads as not configured, and decrypts again
 when the right master key is back; else an owner or admin enters it again.
 
-Every decrypted value is registered with the log redaction (voice_worker/log_security.py) and the
+Every decrypted value is registered with the log redaction (services/log_redaction.py) and the
 response guard (`SecretScrubber`), so a key that slips into a log line, an error report or an answer to its
 own business is masked before it leaves the process. Connection tokens (conn:<id>:...) are
 registered in a bounded set of the newest (RECENT_TOKENS) and masked by their provider's token shape.
@@ -160,41 +160,6 @@ def decrypt(workspace_id: str, name: str, row: dict) -> str:
     return plain.decode('utf-8')
 
 
-class ResumeError(VaultError):
-    """Saved work could not be resumed."""
-
-
-def _resume_name(kind: str, row_id: str, field: str) -> str:
-    return f'resume:{kind}:{row_id}:{field}'
-
-
-def seal_resume(workspace_id: str, kind: str, row_id: str, field: str, value: dict) -> dict:
-    """Keep the state opaque to row readers and bound to its intended consumer."""
-    import json
-
-    from services.ai.sealed import open_tree
-
-    name = _resume_name(kind, row_id, field)
-    # the resume codec: resume state is encrypted, never shown; the model's words in it (a round's
-    # text) are read here only to be encrypted, and come back sealed when the work goes on
-    return {'resume_version': 1, **encrypt(workspace_id, name, json.dumps(open_tree(value), allow_nan=False))}
-
-
-def open_resume(workspace_id: str, kind: str, row_id: str, field: str, envelope: dict) -> dict:
-    """Refuse plain text, misplaced envelopes, and corrupt or unreadable state."""
-    import json
-
-    if not isinstance(envelope, dict) or envelope.get('resume_version') != 1:
-        raise ResumeError('Saved work could not be resumed.')
-    try:
-        payload = json.loads(decrypt(workspace_id, _resume_name(kind, row_id, field), envelope))
-    except (VaultError, ValueError) as exc:
-        raise ResumeError('Saved work could not be resumed.') from exc
-    if not isinstance(payload, dict):
-        raise ResumeError('Saved work could not be resumed.')
-    return payload
-
-
 def hint(value: str) -> str:
     """What a screen may show of a stored key: its last four characters, only for long values."""
     v = value.strip()
@@ -215,7 +180,7 @@ MASKED_FROM = 16
 # Connection tokens (names conn:<id>:access and conn:<id>:refresh) change every hour per
 # connection: they are not kept for good (a list that grew with every refresh rebuilt its pattern for every
 # new token, about 3 s per response at 20,000). The RECENT_TOKENS newest are masked exactly; every token of
-# a known provider is masked by its shape (voice_worker/log_security.TOKEN_SHAPE) however old it is.
+# a known provider is masked by its shape (services/log_redaction.TOKEN_SHAPE) however old it is.
 TRANSIENT_PREFIX = 'conn:'
 RECENT_TOKENS = 256
 _recent: 'OrderedDict[tuple[str, str], None]' = OrderedDict()       # (workspace, token), the newest last
@@ -223,7 +188,7 @@ _recent: 'OrderedDict[tuple[str, str], None]' = OrderedDict()       # (workspace
 
 def _token_shape():
     try:
-        from voice_worker.log_security import TOKEN_SHAPE
+        from services.log_redaction import TOKEN_SHAPE
         return TOKEN_SHAPE
     except Exception:  # noqa: BLE001 - the exact values still apply
         return ''
@@ -254,7 +219,7 @@ def _remember(workspace_id: str, value: str, name: str):
             _known[ws][name] = value
             _patterns.pop(ws, None)
     try:
-        from voice_worker.log_security import register_recent, register_secret
+        from services.log_redaction import register_recent, register_secret
         (register_recent if transient else register_secret)(value)
     except Exception:  # noqa: BLE001 - the response guard below still has it
         pass
@@ -275,14 +240,6 @@ def _pattern_of(workspace_id: str):
             ordered = sorted((v for v in values if len(v) >= MASKED_FROM), key=len, reverse=True)
             _patterns[ws] = re.compile('|'.join(map(re.escape, ordered)).encode('utf-8')) if ordered else None
         return _patterns[ws]
-
-
-def known_count() -> int:
-    return sum(len(held) for held in _known.values())
-
-
-def recent_count() -> int:
-    return len(_recent)
 
 
 # ------------------------------------------------------------------ reading (server use only)

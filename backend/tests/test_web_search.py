@@ -15,12 +15,6 @@ from services.ai import router
 from services.security_errors import UsageUnavailable
 
 CASES = json.loads((Path(__file__).parent / 'fixtures/search/questions.json').read_text(encoding='utf-8'))
-PLAIN = next(c for c in CASES if c['id'] == 'local-02')     # a sourced answer with no amount
-
-
-def research_payload(data):
-    assert data['p_request'], 'a record keeps the request it was made for'
-    return {'p_query': data['p_query'], 'p_sources': data['p_sources'], 'p_answer': data['p_answer']}
 
 
 @pytest.fixture
@@ -221,94 +215,11 @@ def test_unavailable_ledger_blocks_search_before_network(rig, monkeypatch):
     assert not rig.requests
 
 
-def test_grounding_rejects_invented_links_figures_and_missing_citation():
-    case = CASES[0]
-    results = [{'results': case['results']}]
-    assert not web_search.answer_problems(case['answer'], results)
-    assert web_search.answer_problems(case['answer'] + ' https://invented.example.org', results)
-    assert web_search.answer_problems(case['answer'] + ' Revenue grew 999999%.', results)
-    assert web_search.answer_problems('A claim without a source.', results)
-
-
 def test_source_filter_drops_unsafe_empty_and_duplicate_links():
     assert web_search.sources([{'url': 'javascript:alert(1)', 'snippet': 'x'},
                                {'url': 'ftp://example.org', 'snippet': ''}]) == []
     row = {'url': 'https://example.org', 'snippet': 'x'}
     assert len(web_search.sources([row, row])) == 1
-
-
-def test_a_search_no_record_holds_gets_its_line():
-    from services.agent.checks import unrecorded
-    assert unrecorded('I searched the web for that.', set())
-    assert not unrecorded('Search is unavailable.', set())
-
-
-def test_history_followup_uses_persons_earlier_answer_without_new_search(rig):
-    ws = "workspace-a"
-    filters = []
-    case = PLAIN
-    class Query:
-        def select(self, *args): return self
-        def eq(self, *args): filters.append(args); return self
-        def ilike(self, *args): return self
-        def order(self, *args, **kw): return self
-        def range(self, *args): return self
-        def execute(self):
-            return SimpleNamespace(data=[{'id': 'record', 'query': case['question'],
-                                         'answer': case['answer'], 'result': {'results': case['results']}}])
-    def research_list(name, params):
-        assert name == 'kalmex_chat_research_for_model' and params == {'p_user': ws}
-        return Query()
-
-    client = SimpleNamespace(rpc=research_list)
-    result = web_search.history(ToolContext(ws, 'owner', 'chat', client=client), query='coworking')
-    assert result['items'][0]['answer'] == case['answer'] and not rig.requests
-    assert ('user_id', ws) in filters and ('author_id', 'owner') in filters
-
-
-REWORDED = [
-    'A pass comes to 35 dollars; checking all 10 gives a total of 350 dollars.',
-    'The annual attendance was 35000, with growth of 12%.',
-    'The annual attendance was 35,000, with growth of 12 percent.',
-    'The annual attendance was 35 000.',
-    'The annual attendance was 35\u202f000.',
-    'Checked on 2 November 2026: a pass is 35 dollars.',
-    'Publication date: September 17, 2025; a pass is 35 dollars.',
-    'As of 2026-11-02, there are 35000 annual visitors.',
-    'For the 10 passes you asked about, the total cost is 350 dollars.',
-    'הבדיקה בוצעה ב-2 בנובמבר 2026. עלות 10 כרטיסים היא 350 דולר.',
-    'Attendance reached 35000. Last checked in 2026.',
-    'The report was published in 2025 and describes 35000 visitors.',
-]
-INVENTED = [
-    'The price is 999 dollars.', 'Growth reached 99%.', 'There were 35001 visitors.',
-    'The total cost is 351 dollars.', 'A pass is 2026 dollars.', 'Growth was 2026%.',
-    'The price is 2025 dollars.', 'Growth was 2025 percent.', 'There are 123 staff.',
-    'The total cost is 9999 dollars.', 'https://invented.example.org/offer',
-    'המחיר הוא 999 דולר.', 'הצמיחה הייתה 99%.',
-]
-REALISTIC = [{'query': 'How much for 10 passes?', 'checked_at': '2026-11-02T12:00:00Z',
-              'results': [{'title': 'Fictional venue report', 'url': 'https://example.org/report',
-                           'snippet': 'Single admission: 35 dollars. Annual visitors: 35,000. Growth: 12%.',
-                           'published_at': '2025-09-17'}]}]
-
-
-@pytest.mark.parametrize('answer', REWORDED)
-def test_reworded_answers_accept_question_dates_and_number_format(answer):
-    assert not web_search.answer_problems(answer + ' https://example.org/report', REALISTIC,
-                                          'How much for 10 passes?')
-
-
-@pytest.mark.parametrize('answer', INVENTED)
-def test_reworded_answers_still_reject_invented_figures_and_links(answer):
-    assert web_search.answer_problems(answer + ' https://example.org/report', REALISTIC,
-                                      'How much for 10 passes?')
-
-
-def test_model_search_query_cannot_authorize_its_own_invented_price():
-    result = {**REALISTIC[0], 'query': 'Find an admission price of 999 dollars'}
-    assert web_search.answer_problems('A pass costs 999 dollars. https://example.org/report',
-                                      [result], 'How much does admission cost?')
 
 
 @pytest.mark.parametrize('failure', ['outage', 'missing_key', 'budget'])
@@ -385,11 +296,11 @@ WEATHER_PARIS = {'name': 'Paris', 'country': 'FR', 'timezone': 'Europe/Paris', '
 
 
 def _weather_turn(monkeypatch, args, region_city):
-    """One weather turn through the live connector with fake settings, city search and forecast (the rule:
-    a named city is answered; no city named, the Region city answers and is named; a question only when no city is
-    known). Answers the trace and the forecasts fetched."""
-    from services.agent.connectors import LiveConnectors
+    """One call of the chat's weather tool with fake settings, city search and forecast (the rule: a named city is
+    answered; no city named, the Region city answers and is named; a question only when no city is known). Answers the
+    trace and the forecasts fetched."""
     from services.agent import weather
+    from services.mind import context, tools
     fetched = []
 
     async def search(city, country):
@@ -402,8 +313,8 @@ def _weather_turn(monkeypatch, args, region_city):
 
     monkeypatch.setattr(weather, 'search_cities', search)
     monkeypatch.setattr(weather, 'forecast', forecast)
-    ctx = ToolContext('ws', 'owner', 'chat', client=object(), business=SimpleNamespace(region_city=region_city))
-    result = asyncio.run(LiveConnectors().call('get_weather', args, ctx))
+    ctx = context.Ctx('ws', 'owner', 'chat', client=SimpleNamespace(), business=SimpleNamespace(region_city=region_city))
+    result = asyncio.run(tools.run('get_weather', args, ctx))
     return str(result), fetched
 
 
@@ -430,9 +341,9 @@ def test_weather_undeclared_days_argument_never_refuses_the_named_city(rig, monk
 
 
 def test_weather_answers_for_explicit_city_without_web_search(rig, monkeypatch):
-    from services.agent.tools import BY_NAME
+    from services.mind import tools
     trace, fetched = _weather_turn(monkeypatch, {'city': 'Paris'}, WEATHER_REGION)
-    assert 'city' in BY_NAME['get_weather'].params['properties']
+    assert 'city' in tools.TOOLS['get_weather'][0].parameters['properties']
     assert 'Paris' in trace and fetched == [('Paris', 'FR', 'Europe/Paris', 2)] and not rig.requests
 
 
@@ -475,9 +386,6 @@ def test_anthropic_results_carry_links_and_only_quoted_page_text(rig):
     assert all(r['url'].startswith('https://') and r['title'] for r in rows)
     assert '424242' not in json.dumps(rows) and 'not-returned' not in json.dumps(rows)
     assert 'opaque' not in json.dumps(rows)
-    assert web_search.answer_problems('It costs 424242 dollars. ' + rows[0]['url'], [{'results': rows}])
-    assert web_search.answer_problems(case['answer'] + ' https://not-returned.example.org/claim',
-                                      [{'results': rows}])
 
 
 def test_configuration_alone_swaps_away_from_and_back_to_anthropic(rig):
@@ -546,7 +454,7 @@ def test_anthropic_alone_is_capped_by_its_own_budget(rig, monkeypatch):
     assert time.monotonic() - start < 2.5 and len(calls) == 1
 
 
-# ------------------------------------------------------------------ the 40-request staging check
+# ------------------------------------------------------------------ forty requests in a row
 # #12, 13, 14 and 17 failed with service_error in one minute while #15 and 16 worked: Anthropic's own search took
 # about 5.5 s when it worked and the failing ones ended at the old 6.8 s cap of the whole search.
 
@@ -684,188 +592,6 @@ def test_one_openai_search_looks_as_often_as_it_needs_and_keeps_cited_text(rig, 
     assert [(r['url'], r['snippet']) for r in result] == [(url, 'Open at nine.')]
 
 
-def test_each_real_search_attempt_is_reserved_in_the_turns_spending(rig, monkeypatch):
-    from services.agent.turn_budget import SEARCH_USD, TurnBudget
-    flaky = Flaky(1, 429)
-    monkeypatch.setattr(web_search, 'PROVIDERS', {**web_search.PROVIDERS, 'tavily': flaky})
-    budget = TurnBudget(1.0, 20)
-    with tenancy.workspace_context('a'):
-        found = asyncio.run(web_search.search(ToolContext('a', 'one', 'chat', budget=budget), 'budget test'))
-    assert found['provider'] == 'perplexity' and budget.calls == 2, 'the failed attempt and the fallback both counted'
-    assert round(budget.spent_usd, 3) == SEARCH_USD and budget.held_usd == 0, 'only the attempt that answered costs money'
-
-
-def test_a_search_over_the_turns_limit_is_never_sent(rig, monkeypatch):
-    from services.agent.connectors import ToolFailed
-    from services.agent.turn_budget import TurnBudget
-    with tenancy.workspace_context('a'), pytest.raises(ToolFailed):
-        asyncio.run(web_search.search(ToolContext('a', 'one', 'chat', budget=TurnBudget(0.001, 20)), 'over the limit'))
-    assert not rig.requests
-
-
-def test_anthropic_search_settles_at_its_real_cost(rig, monkeypatch):
-    from types import SimpleNamespace as NS
-    from unittest.mock import AsyncMock
-    from services.agent.turn_budget import TurnBudget
-    from services.ai import router
-    from services.ai import selection
-    monkeypatch.setattr(selection, 'current', lambda kind, **kw: selection.Choice(kind, 'claude-sonnet-5-5',
-                                                                                  'anthropic', 'low', 'kalmex'))
-    monkeypatch.setattr(web_search, 'anthropic_sources', lambda native: [])
-    answer = NS(cost_usd=0.043, response=NS(message=NS(native=None)))
-    monkeypatch.setattr(router, 'run', AsyncMock(return_value=answer))
-    budget = TurnBudget(1.0, 20)
-
-    async def go():
-        return await web_search._paid(budget, 'anthropic', asyncio.wait_for, web_search.AnthropicSearch().search('q', 'k'), 5)
-    asyncio.run(go())
-    assert round(budget.spent_usd, 3) == 0.043 and budget.held_usd == 0
-    answer.cost_usd = None
-    budget = TurnBudget(1.0, 20)
-    asyncio.run(go())
-    assert budget.spent_usd == web_search.ANTHROPIC_SEARCH_USD, 'no usage: the stated conservative estimate'
-
-PRIVATE_MAIL = {
-    'message': {
-        'from': 'Dana Moreno <dana.moreno@example.test>',
-        'subject': 'Aluminium sheet',
-        'body': 'Phone: 03-1234567\nShipping address: 24 Cedar Lane\n'
-                'Order number: PO-84527\nThe total is $1,250.00.',
-    },
-}
-
-
-async def privacy_read_and_search(ctx, query, *, work, reader='read_email', data=None):
-    from services.agent import connectors, work_read
-    from services.agent.tools import BY_NAME
-
-    class Reads(connectors.LiveConnectors):
-        async def call(self, name, args, context):
-            if name == 'web_search':
-                return await super().call(name, args, context)
-            return PRIVATE_MAIL if data is None else data
-
-    conn = Reads()
-    await work_read.read(BY_NAME[reader], {}, None, conn=conn, ctx=ctx, work=work)
-    return await work_read.read(BY_NAME['web_search'], {'query': query}, None, conn=conn, ctx=ctx,
-                                work=work, fresh=work)
-
-
-def privacy_context(*rows):
-    class OwnMessages:
-        def table(self, name):
-            assert name == 'kalmex_requests'
-            return self
-
-        def select(self, fields):
-            return self
-
-        def eq(self, key, value):
-            assert value == {'user_id': 'a', 'conversation_id': 'chat', 'author_id': 'one', 'origin': 'person'}[key]
-            return self
-
-        def order(self, key):
-            return self
-
-        def range(self, lo, hi):
-            return self
-
-        def execute(self):
-            return SimpleNamespace(data=list(rows))
-
-    return ToolContext('a', 'one', 'chat', client=OwnMessages())
-
-
-@pytest.mark.parametrize('value', [
-    'Dana Moreno', 'D A N A M O R E N O', 'Dana.Moreno @ Example . Test', '03-1234567', '0 3 1 2 3 4 5 6 7',
-    '\u0660\u0663-\u0661\u0662\u0663\u0664\u0665\u0666\u0667', '\u200f03 \u200e1234567', '24 Cedar Lane', '24 CE DAR LANE',
-    'PO 84 527', '1 250'])
-def test_a_private_value_in_an_address_stops_the_page(value):
-    """The address of a page reaches the owner of its site: a value from a mail never leaves in one, however it is spelled."""
-    from urllib.parse import quote
-    from services.agent import search_privacy, work_read
-    ctx = privacy_context()
-    search_privacy.record(ctx, 'read_email', PRIVATE_MAIL)
-    for address in (f'https://example.org/?q={quote(value)}', f'https://example.org/{quote(value)}/x'):
-        with pytest.raises(work_read.PrivateSearchRefused) as denied:
-            asyncio.run(search_privacy.check_address(ctx, address))
-        assert 'I did not open this page' in work_read.told(denied.value)
-
-
-def test_private_phone_person_wrote_in_this_chat(rig):
-    query = 'search for the phone 03-1234567'
-    ctx = privacy_context({'message': query, 'author_id': 'one', 'origin': 'person'})
-    with tenancy.workspace_context('a'):
-        result = asyncio.run(privacy_read_and_search(ctx, query, work=True))
-    assert result['query'] == json.loads(rig.requests[-1].content)['query'] == query
-
-
-def test_private_public_fact_remains_searchable(rig):
-    from services.agent import search_privacy
-
-    ctx = privacy_context()
-    search_privacy.record(ctx, 'browse_page', PRIVATE_MAIL)
-    search_privacy.record(ctx, 'web_search', PRIVATE_MAIL)
-    query = 'supplier price for order PO-84527 and Dana Moreno'
-    with tenancy.workspace_context('a'):
-        result = asyncio.run(web_search.search(ctx, query))
-    assert result['query'] == json.loads(rig.requests[-1].content)['query'] == query
-
-
-def test_private_ordinary_searches_keep_query_and_charge_count(rig):
-    before = [f'Where to buy aluminium sheet model {number}?' for number in range(20)]
-    ctx = privacy_context()
-    with tenancy.workspace_context('a'):
-        for query in before:
-            assert asyncio.run(web_search.search(ctx, query))['query'] == query
-    assert [json.loads(call.content)['query'] for call in rig.requests] == before
-    assert len(rig.charges) == 20
-
-def test_private_calendar_room_label_is_not_a_street_address(rig):
-    with tenancy.workspace_context('a'):
-        result = asyncio.run(privacy_read_and_search(
-            privacy_context(), 'office furniture suppliers', work=True, reader='get_calendar',
-            data={'events': [{'location': 'Office'}]}))
-    assert result['query'] == 'office furniture suppliers'
-
-
-def test_private_page_stops_before_network(rig, monkeypatch):
-    from services import page_reader
-    from services.agent import search_privacy, work_read
-
-    ctx = privacy_context()
-    search_privacy.record(ctx, 'recall', {'value': 'Please contact Marinda'})
-    monkeypatch.setattr(page_reader, '_get', lambda *a: pytest.fail('sent a private address'))
-    with tenancy.workspace_context('a'), pytest.raises(work_read.PrivateSearchRefused):
-        asyncio.run(page_reader.read(ctx, 'https://example.org/marinda'))
-    with pytest.raises(work_read.PrivateSearchRefused):
-        asyncio.run(search_privacy.check_address(ctx, 'https://example.org/mar%69nda'))
-
-
-def test_private_redirect_is_checked_at_each_hop(monkeypatch):
-    from services import page_reader
-    from services.agent import search_privacy, work_read
-    from tests.test_work_refused_tools_and_redirects import _web
-
-    hits = _web(monkeypatch, {('example.org', '/start'): (302, '/Marinda')})
-    ctx = privacy_context()
-    search_privacy.record(ctx, 'read_document', {'text': 'We met Marinda'})
-    with tenancy.workspace_context('a'), pytest.raises(work_read.PrivateSearchRefused):
-        asyncio.run(page_reader.read(ctx, 'https://example.org/start'))
-    assert hits == [('example.org', '/start')]
-
-
-def test_a_quick_work_keeps_its_research_with_the_servers_own_call():
-    """A quick work runs inside the person's request, whose token may not write research; the write goes as the
-    work's own server call, for the request's business only."""
-    from services.supabase_client import ScopedClient, ServerFunctionRequest, ServiceKeyInRequest
-    client = ScopedClient('https://db.example.test', 'anon', access_token='person', workspace_id='a')
-    call = client.rpc('kalmex_research_keep', {'p_user': 'a', 'p_query': 'steel'})
-    assert isinstance(call, ServerFunctionRequest) and call.category == 'work'
-    with pytest.raises(ServiceKeyInRequest):
-        client.rpc('kalmex_research_keep', {'p_user': 'b', 'p_query': 'steel'})
-
-
 def test_a_failed_search_is_logged_by_its_code_never_with_the_query_or_a_body(rig, monkeypatch, caplog):
     """The log of a failed search names our own code (or the kind of error), so a failure can be found,
     and never the query, a provider's body or a key."""
@@ -885,7 +611,7 @@ def test_a_failed_search_is_logged_by_its_code_never_with_the_query_or_a_body(ri
 
 
 def test_pages_found_without_text_are_never_called_nothing(rig, monkeypatch):
-    """Seen in use, 16 Dec: a search found pages, the search model quoted none of them, and the answer said "no results"."""
+    """Seen in use: a search found pages, the search model quoted none of them, and the answer said "no results"."""
     native = [{'type': 'web_search_tool_result', 'content': [
         {'type': 'web_search_result', 'title': 'Dana Moreno, engineer', 'url': 'https://example.com/dana', 'page_age': None},
         {'type': 'web_search_result', 'title': 'A team page', 'url': 'https://example.org/team', 'page_age': None}]},
@@ -905,7 +631,7 @@ def test_pages_found_without_text_are_never_called_nothing(rig, monkeypatch):
 
 
 def test_chat_can_open_an_unread_hit_without_counting_it_as_evidence(rig, monkeypatch):
-    from services.mind import context, tools
+    from services.mind import can, context, tools
     rows = web_search.sources([
         {'url': 'https://example.org/more', 'title': 'Unverified price 777'},
         {'url': 'https://example.org/offer', 'snippet': 'Price 50'},
@@ -914,7 +640,8 @@ def test_chat_can_open_an_unread_hit_without_counting_it_as_evidence(rig, monkey
     async def lookup(*args):
         return {'results': rows, 'searched': True}
 
-    monkeypatch.setattr(tools, '_connector', lookup)
+    monkeypatch.setattr(web_search, 'search', lookup)
+    monkeypatch.setattr(can, 'google_alone', lambda workspace_id: False)
     ctx = context.Ctx('a', 'one', 'chat')
     data = asyncio.run(tools.run('web_search', {'query': 'price'}, ctx))
     read, unread = json.loads(context.fitted(data))['results']
@@ -923,12 +650,10 @@ def test_chat_can_open_an_unread_hit_without_counting_it_as_evidence(rig, monkey
     assert ctx.links.source_of(unread['url'])
     assert [s['url'] for s in ctx.sources] == [read['url']]
     assert any(who == unread['url'] and '777' in text for who, text in ctx.outside)
-    assert web_search.answer_problems('Price 777 ' + read['url'], [{'results': rows}])
 
 
-@pytest.mark.parametrize('query', ['Dana Moreno company', 'where to buy steel sheet Haifa', 'who owns 03-1234567'])
-def test_a_search_carries_what_was_read_before(rig, query):
-    """Seen in use, 16 Dec: looking a name up on the web is an everyday request; only an address opened can carry data out."""
-    with tenancy.workspace_context('a'):
-        result = asyncio.run(privacy_read_and_search(privacy_context(), query, work=True))
-    assert result['query'] == json.loads(rig.requests[-1].content)['query'] == query
+def test_the_question_goes_out_as_it_is_and_each_one_is_paid_once(rig):
+    asked = [f'Where to buy aluminium sheet model {number}?' for number in range(20)] + ['Dana Moreno company', 'who owns 03-1234567']
+    for query in asked:
+        assert run_search(query)['query'] == query
+    assert [json.loads(call.content)['query'] for call in rig.requests] == asked and len(rig.charges) == len(asked)

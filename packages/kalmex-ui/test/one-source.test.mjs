@@ -62,7 +62,7 @@ test("every kit variable used is defined", () => {
 
 test("the kit's scripts hold no look values (colors come from tokens.css)", () => {
   for (const f of files(join(PKG, "src"), [".js", ".jsx"])) {
-    if (f.endsWith("waves-shader.js")) continue; // the copied HUD shader keeps its own line colors
+    if (f.endsWith("waves-shader.js")) continue; // the waves keep the colors they were drawn in
     const code = readFileSync(f, "utf8").replace(/rgba\(0,0,0,0\)/g, "");
     assert.equal(/#[0-9a-fA-F]{6}\b/.test(code), false, `${f}: hex color`);
     assert.equal(/\brgba?\(\s*\d/.test(code), false, `${f}: rgb color`);

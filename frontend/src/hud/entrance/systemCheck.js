@@ -2,7 +2,7 @@ import { isReason } from '../../shell/workspace/connectionsClient.js'
 
 // Only these repair destinations and diagnostic names may reach the screen.
 export const CHECKS = ['ai_keys', 'brain', 'jobs', 'web', 'background', 'connections', 'spending', 'database',
-  'worker', 'backup', 'update', 'service', 'provider_balance', 'credits', 'payment']
+  'worker', 'backup', 'update', 'service']
 export const FIXES = ['keys', 'service', 'connections', 'models', 'usage', 'background', 'update', 'businesses']
 export const failedCheck = () => [{ key: 'service', state: 'unknown', fix: 'service' }]
 export function checkRows(data) {
@@ -22,9 +22,7 @@ export function checkRows(data) {
     ...(r.key === 'backup' && r.code === 'backup_invalid' && r.state === 'failed' ? { backupInvalid: true } : {}),
     ...(r.key === 'connections' && r.state === 'failed' && Array.isArray(r.reasons)
       ? { reasons: r.reasons.filter(isReason) } : {}),
-    providers: Array.isArray(r.providers) ? r.providers.filter(p => ['anthropic', 'openai', 'google', 'microsoft', 'apple'].includes(p)) : [],
-    days: Number.isInteger(r.days) && r.days >= 0 ? r.days : null,
-    balance: Number.isFinite(r.balance) && r.balance >= 0 ? r.balance : null,
+    providers: Array.isArray(r.providers) ? r.providers.filter(p => ['anthropic', 'openai', 'google'].includes(p)) : [],
   }))
   if (!rows.length || new Set(rows.map(r => r.key)).size !== rows.length) return failedCheck()
   // a line this screen does not know never hides the others: they stay, and the verdict is not green

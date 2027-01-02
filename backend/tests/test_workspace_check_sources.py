@@ -294,7 +294,7 @@ def test_no_keys(monkeypatch):
 
 @pytest.mark.parametrize('answers,works,said', [(True, True, 'pass'), (True, False, 'fail'), (False, True, 'fail')])
 def test_no_key_is_missing_when_the_persons_own_model_does_everything(monkeypatch, answers, works, said):
-    """Seen in use, 27 Dec: their own model did everything and the check said the AI keys need attention."""
+    """Seen in use: their own model did everything and the check said the AI keys need attention."""
     from types import SimpleNamespace
     brain_world(monkeypatch, {}, Lists())
     own = {'conversation': answers, 'jobs': works}
@@ -386,7 +386,7 @@ def test_automatic_diagnostics_never_request_a_provider_list(monkeypatch):
 
 # ---------------------------------------------------------------- whole run, real Sources, everything hangs in threads
 def test_whole_run_all_hanging(monkeypatch, caplog):
-    from services import vault, feature_flags
+    from services import vault
     from services.usage import ledger
     from services.connectors import store
     caplog.set_level(logging.DEBUG)

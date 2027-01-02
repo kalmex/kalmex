@@ -2,7 +2,6 @@
 import asyncio
 import json
 import re
-from datetime import datetime, timezone
 from urllib.parse import unquote, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree as XML
@@ -381,11 +380,7 @@ async def allow(ctx, content, key):
 
 async def run(args: dict, ctx) -> dict:
     from services.mind import opens, sources
-    from services.agent import search_privacy
-    from services.agent.tools import BY_NAME
-    from services.agent.work_read import seen
 
-    ctx.outside_read = True
     url = str(args.get('url') or '')
     if not reader._context_ok(ctx) or not reader.switched_on(ctx.workspace_id):
         return {'error': 'Page reading unavailable.', 'try': 'Check account and page reading settings.'}
@@ -399,8 +394,6 @@ async def run(args: dict, ctx) -> dict:
         return url                                          # its card
     if not url:
         return {'error': 'Missing or unverified address.', 'try': 'Use a supplied or discovered link.'}
-    search_privacy.given_site(ctx, url)
-    seen(ctx, BY_NAME['browse_page'], None, urlsplit(url).hostname)
     alone = openable.by_card(ctx, url) or bool(named)
     row = await read_page(url, str(args.get('question') or ''), ctx=ctx, follow=not alone)
     if alone and row['source'] != url:                      # it led on: what was allowed is still the address on the card
@@ -411,10 +404,6 @@ async def run(args: dict, ctx) -> dict:
             openable.read(ctx, source, page=url)
             for link in row['links']:
                 openable.read(ctx, link['url'], page=source, label=link['name'])
-        evidence = dict(url=source, title=row['title'], content=row['text'],
-                        checked_at=datetime.now(timezone.utc).isoformat())
-        search_privacy.record(ctx, 'browse_page', evidence)
-        ctx.research_results.append(reader.as_research(evidence))
     if not row['text']:
         row.update(error=row['missing'], **{'try': 'Only public pages are readable. A screenshot or pasted text from the '
                                           'page as the person sees it works even behind a sign-in.'})

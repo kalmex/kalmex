@@ -5,7 +5,7 @@
     async def run(args, ctx): ...
     TOOL = Tool(name='order_status', label='order status', description='...', input_schema={...}, does='reads', run=run)
 
-The files are read once, when the process starts. services/agent/tools.py turns every good one into a row of its
+The files are read once, when the process starts. services/mind/tools.py turns every good one into a row of its
 catalogue, and everything else (the chat, background work, the approval card, the receipt, the ability list, System
 check) reads that row, so a tool is one file and no list elsewhere names it.
 
@@ -222,11 +222,6 @@ def missing_settings(tool: Tool) -> list[str]:
     return [name for name in tool.settings if not _setting(name)]
 
 
-def absent() -> dict[str, str]:
-    """{tool: why} of the tools that wait for a setting (connectors.LiveConnectors.absent)."""
-    return {t.wire_name: f'{t.label} is not set up on this server yet.' for t in TOOLS if missing_settings(t)}
-
-
 # ------------------------------------------------------------------ what the rest of Kalmex derives from a declaration
 
 def closed(schema: Mapping) -> dict:
@@ -239,13 +234,6 @@ def closed(schema: Mapping) -> dict:
     if out['type'] == 'array':
         out['items'] = closed(out['items'])
     return out
-
-
-def argument_kinds() -> dict[str, dict[str, str]]:
-    """The kinds of the arguments (services/ai/arguments.py), from the types of the schema."""
-    from services.ai.arguments import schema_leaves
-    return {t.wire_name: {path: 'closed:enum' if enum else 'given' if kind == 'string' else 'measure'
-                          for path, kind, enum in schema_leaves(closed(t.input_schema))} for t in TOOLS}
 
 
 def argument_problem(tool: Tool, args: Mapping) -> str | None:
@@ -322,7 +310,7 @@ def _plain(value: Any) -> Any:
 async def _run(tool: Tool, args: Mapping, ctx, key: str | None = None) -> Any:
     from services.agent.connectors import NotConnected, ToolFailed
     if missing_settings(tool):
-        raise NotConnected(absent()[tool.wire_name])
+        raise NotConnected(f'{tool.label} is not set up on this server yet.')
     if found := argument_problem(tool, args):
         raise ToolFailed(found)
     settings = {name: _setting(name) for name in tool.settings}
@@ -341,17 +329,15 @@ async def _run(tool: Tool, args: Mapping, ctx, key: str | None = None) -> Any:
 
 
 async def read(tool: Tool, args: Mapping, ctx) -> Any:
-    """A reading tool's answer. The road of every read (work_read.read) limits its time and marks it as outside
-    information."""
+    """A reading tool's answer. The caller (mind/tools.py) limits its time and marks it as outside information."""
     return await _run(tool, args, ctx)
 
 
 async def act(tool: Tool, content: Mapping, key: str, ctx):
     """One approved action. Returned: done. ToolError: it did not happen. Anything else, a time-out too: not confirmed."""
-    from services.agent.connectors import ActResult
     answer = await asyncio.wait_for(_run(tool, content, ctx, key), ACT_SECONDS)
     text = json.dumps(answer, ensure_ascii=False)
-    return ActResult('done', {'answer': answer if len(text) <= RESULT_CHARS else text[:RESULT_CHARS] + '... [cut]'})
+    return {'answer': answer if len(text) <= RESULT_CHARS else text[:RESULT_CHARS] + '... [cut]'}
 
 
 # ------------------------------------------------------------------ System check

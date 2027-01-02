@@ -1,0 +1,47 @@
+/* The flicker while Kalmex writes: the light gains .125 * |sin(t / 130 ms) * sin(t / 370 ms)|,
+   drawn as the pulse layer's opacity. The two waves meet again after 37 * 130 * pi ms = 15.111 s, so one loop of
+   that length repeats exactly; the keyframes sample the product every 0.4 percent (60 ms) of the loop. */
+@keyframes k-glass-writing {
+  0%{opacity:0} 0.4%{opacity:.073} 0.8%{opacity:.257} 1.2%{opacity:.463} 1.6%{opacity:.583} 2%{opacity:.531}
+  2.4%{opacity:.286} 2.8%{opacity:.103} 3.2%{opacity:.527} 3.6%{opacity:.86} 4%{opacity:.996} 4.4%{opacity:.897}
+  4.8%{opacity:.599} 5.2%{opacity:.201} 5.6%{opacity:.169} 6%{opacity:.406} 6.4%{opacity:.461} 6.8%{opacity:.356}
+  7.2%{opacity:.174} 7.6%{opacity:.021} 8%{opacity:.016} 8.4%{opacity:.095} 8.8%{opacity:.315} 9.2%{opacity:.552}
+  9.6%{opacity:.693} 10%{opacity:.655} 10.4%{opacity:.411} 10.8%{opacity:.012} 11.2%{opacity:.433} 11.6%{opacity:.794}
+  12%{opacity:.965} 12.4%{opacity:.903} 12.8%{opacity:.642} 13.2%{opacity:.277} 13.6%{opacity:.067} 14%{opacity:.287}
+  14.4%{opacity:.336} 14.8%{opacity:.236} 15.2%{opacity:.07} 15.6%{opacity:.058} 16%{opacity:.062} 16.4%{opacity:.085}
+  16.8%{opacity:.343} 17.2%{opacity:.615} 17.6%{opacity:.786} 18%{opacity:.768} 18.4%{opacity:.535} 18.8%{opacity:.136}
+  19.2%{opacity:.321} 19.6%{opacity:.703} 20%{opacity:.905} 20.4%{opacity:.878} 20.8%{opacity:.654} 21.2%{opacity:.327}
+  21.6%{opacity:.014} 22%{opacity:.181} 22.4%{opacity:.215} 22.8%{opacity:.111} 23.2%{opacity:.049} 23.6%{opacity:.158}
+  24%{opacity:.136} 24.4%{opacity:.045} 24.8%{opacity:.34} 25.2%{opacity:.649} 25.6%{opacity:.854} 26%{opacity:.864}
+  26.4%{opacity:.651} 26.8%{opacity:.261} 27.2%{opacity:.198} 27.6%{opacity:.594} 28%{opacity:.819} 28.4%{opacity:.823}
+  28.8%{opacity:.636} 29.2%{opacity:.345} 29.6%{opacity:.069} 30%{opacity:.095} 30.4%{opacity:.106} 30.8%{opacity:.012}
+  31.2%{opacity:.173} 31.6%{opacity:.274} 32%{opacity:.232} 32.4%{opacity:.023} 32.8%{opacity:.306} 33.2%{opacity:.652}
+  33.6%{opacity:.894} 34%{opacity:.938} 34.4%{opacity:.751} 34.8%{opacity:.379} 35.2%{opacity:.073} 35.6%{opacity:.473}
+  36%{opacity:.713} 36.4%{opacity:.742} 36.8%{opacity:.586} 37.2%{opacity:.333} 37.6%{opacity:.094} 38%{opacity:.035}
+  38.4%{opacity:.015} 38.8%{opacity:.124} 39.2%{opacity:.297} 39.6%{opacity:.398} 40%{opacity:.345} 40.4%{opacity:.116}
+  40.8%{opacity:.242} 41.2%{opacity:.624} 41.6%{opacity:.904} 42%{opacity:.984} 42.4%{opacity:.83} 42.8%{opacity:.483}
+  43.2%{opacity:.047} 43.6%{opacity:.348} 44%{opacity:.594} 44.4%{opacity:.64} 44.8%{opacity:.51} 45.2%{opacity:.29}
+  45.6%{opacity:.088} 46%{opacity:.004} 46.4%{opacity:.051} 46.8%{opacity:.218} 47.2%{opacity:.412} 47.6%{opacity:.523}
+  48%{opacity:.469} 48.4%{opacity:.226} 48.8%{opacity:.154} 49.2%{opacity:.566} 49.6%{opacity:.882} 50%{opacity:1}
+  50.4%{opacity:.882} 50.8%{opacity:.566} 51.2%{opacity:.154} 51.6%{opacity:.226} 52%{opacity:.469} 52.4%{opacity:.523}
+  52.8%{opacity:.412} 53.2%{opacity:.218} 53.6%{opacity:.051} 54%{opacity:.004} 54.4%{opacity:.088} 54.8%{opacity:.29}
+  55.2%{opacity:.51} 55.6%{opacity:.64} 56%{opacity:.594} 56.4%{opacity:.348} 56.8%{opacity:.047} 57.2%{opacity:.483}
+  57.6%{opacity:.83} 58%{opacity:.984} 58.4%{opacity:.904} 58.8%{opacity:.624} 59.2%{opacity:.242} 59.6%{opacity:.116}
+  60%{opacity:.345} 60.4%{opacity:.398} 60.8%{opacity:.297} 61.2%{opacity:.124} 61.6%{opacity:.015} 62%{opacity:.035}
+  62.4%{opacity:.094} 62.8%{opacity:.333} 63.2%{opacity:.586} 63.6%{opacity:.742} 64%{opacity:.713} 64.4%{opacity:.473}
+  64.8%{opacity:.073} 65.2%{opacity:.379} 65.6%{opacity:.751} 66%{opacity:.938} 66.4%{opacity:.894} 66.8%{opacity:.652}
+  67.2%{opacity:.306} 67.6%{opacity:.023} 68%{opacity:.232} 68.4%{opacity:.274} 68.8%{opacity:.173} 69.2%{opacity:.012}
+  69.6%{opacity:.106} 70%{opacity:.095} 70.4%{opacity:.069} 70.8%{opacity:.345} 71.2%{opacity:.636} 71.6%{opacity:.823}
+  72%{opacity:.819} 72.4%{opacity:.594} 72.8%{opacity:.198} 73.2%{opacity:.261} 73.6%{opacity:.651} 74%{opacity:.864}
+  74.4%{opacity:.854} 74.8%{opacity:.649} 75.2%{opacity:.34} 75.6%{opacity:.045} 76%{opacity:.136} 76.4%{opacity:.158}
+  76.8%{opacity:.049} 77.2%{opacity:.111} 77.6%{opacity:.215} 78%{opacity:.181} 78.4%{opacity:.014} 78.8%{opacity:.327}
+  79.2%{opacity:.654} 79.6%{opacity:.878} 80%{opacity:.905} 80.4%{opacity:.703} 80.8%{opacity:.321} 81.2%{opacity:.136}
+  81.6%{opacity:.535} 82%{opacity:.768} 82.4%{opacity:.786} 82.8%{opacity:.615} 83.2%{opacity:.343} 83.6%{opacity:.085}
+  84%{opacity:.062} 84.4%{opacity:.058} 84.8%{opacity:.07} 85.2%{opacity:.236} 85.6%{opacity:.336} 86%{opacity:.287}
+  86.4%{opacity:.067} 86.8%{opacity:.277} 87.2%{opacity:.642} 87.6%{opacity:.903} 88%{opacity:.965} 88.4%{opacity:.794}
+  88.8%{opacity:.433} 89.2%{opacity:.012} 89.6%{opacity:.411} 90%{opacity:.655} 90.4%{opacity:.693} 90.8%{opacity:.552}
+  91.2%{opacity:.315} 91.6%{opacity:.095} 92%{opacity:.016} 92.4%{opacity:.021} 92.8%{opacity:.174} 93.2%{opacity:.356}
+  93.6%{opacity:.461} 94%{opacity:.406} 94.4%{opacity:.169} 94.8%{opacity:.201} 95.2%{opacity:.599} 95.6%{opacity:.897}
+  96%{opacity:.996} 96.4%{opacity:.86} 96.8%{opacity:.527} 97.2%{opacity:.103} 97.6%{opacity:.286} 98%{opacity:.531}
+  98.4%{opacity:.583} 98.8%{opacity:.463} 99.2%{opacity:.257} 99.6%{opacity:.073} 100%{opacity:0}
+}

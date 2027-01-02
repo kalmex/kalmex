@@ -10,7 +10,6 @@ import { SCREEN_FILES, screenSource } from './screenSource.mjs'
 import { KINDS, SCHEMA, VIEWS, kindOf, messageKind, problems } from './frameContract.mjs'
 
 const FIXTURES = JSON.parse(readFileSync(new URL('../../../../docs/contracts/chat/frames.fixtures.json', import.meta.url), 'utf8'))
-const ME = 'p1'
 const unwrap = (f) => (f && typeof f === 'object' && 'bad' in f && 'frame' in f ? f.frame : f)
 
 async function seams(file, ...names) {
@@ -18,7 +17,7 @@ async function seams(file, ...names) {
   for (const n of names) if (mod[n] === undefined) assert.fail(`feature missing: ${file.replace('./', '')} ${n}`)
   return mod
 }
-const STATE_SEAMS = ['FRAME_KINDS', 'reduce', 'initialState', 'columnRows', 'viewOf', 'whyOf', 'choicesOf', 'costOf']
+const STATE_SEAMS = ['FRAME_KINDS', 'reduce', 'initialState', 'columnRows', 'viewOf', 'whyOf', 'costOf']
 
 // ------------------------------------------------------------------ the contract itself (green: pins the validator)
 
@@ -54,9 +53,8 @@ test('contract: near misses are refused (extra key, wrong type, missing field, a
   assert.notDeepEqual(problems({ ...outcome, data: { ...outcome.data, routing } }, 'sender'), [])
   assert.deepEqual(problems({ ...outcome, data: { ...outcome.data, routing } }, 'receiver'), [])
   assert.notDeepEqual(problems({ ...outcome, surprise: true }), [], 'the envelope is closed')
-  assert.equal(messageKind('POST', '/brain/v2/chats/c1/requests', { id: 'a', message: 'Hi', origin: 'form', origin_ref: 'q', values: { choice: 0 } }), 'send.form')
-  assert.equal(messageKind('POST', '/brain/v2/chats/c1/requests', { id: 'a', message: 'Hi', work_item_id: 'w1' }), null)
-  assert.equal(messageKind('POST', '/brain/v2/chats/c1/requests', { id: 'a', message: 'Hi', origin: 'form', origin_ref: 'q', values: { choice: 0, target: 'w9' } }), null)
+  assert.equal(messageKind('POST', '/brain/v2/chats/c1/requests', { id: 'a', message: 'Hi', ask_reply: { question: 'q', rows: ['q1'], pick: false } }), 'send.person')
+  assert.equal(messageKind('POST', '/brain/v2/chats/c1/requests', { id: 'a', message: 'Hi', ask_reply: { question: 'q', rows: ['q1'], pick: false, target: 'w9' } }), null)
   assert.equal(messageKind('POST', '/brain/v2/chats/c1/warm', null), 'warm')
   assert.equal(messageKind('GET', '/brain/v2/chats/c1/stream?after=12', null), 'stream')
 })
@@ -90,20 +88,13 @@ test('a memory-hidden note advances the cursor with only the chat-level code', a
 })
 
 test('the screen sends only the messages of the contract', async () => {
-  const s = await seams('./requestStream.js', 'requestBody', 'formTap')
+  const s = await seams('./requestStream.js', 'requestBody')
   const path = '/brain/v2/chats/c1/requests'
-  assert.equal(messageKind('POST', path, s.requestBody({ id: 'r1', message: 'Hi', freeMs: 42 })), 'send.person')
-  assert.equal(s.requestBody({ id: 'r1', message: 'Hi', freeMs: 42 }).client_free_ms, 42)
-  const rewrite = s.requestBody({ id: 'r3', message: 'Write it again', values: { regenerate: 'r1' } })
-  assert.equal(messageKind('POST', path, rewrite), 'send.person')
-  assert.equal(rewrite.regenerate, 'r1')
+  assert.equal(messageKind('POST', path, s.requestBody({ id: 'r1', message: 'Hi' })), 'send.person')
   assert.equal(messageKind('POST', path, s.requestBody({ id: 'r2', message: 'Hi', origin: 'retry', originRef: 'r1' })), 'send.retry')
-  const tap = s.formTap({ formId: 'q2', index: 0, label: 'Stop Solar tenders' })
-  assert.equal(messageKind('POST', path, s.requestBody(tap)), 'send.form')
-  assert.deepEqual(s.requestBody(tap).values, { choice: 0 })
-  assert.equal(s.requestBody(tap).origin_ref, 'q2')
-  assert.equal(s.formTap({ formId: 'q2', index: 0, label: 'Stop Solar tenders' }, [{ ...tap, status: 'waiting' }]).id, tap.id, 'one id per form per screen')
-  assert.notEqual(s.formTap({ formId: 'q7', index: 0, label: 'Stop' }, [{ ...tap, status: 'waiting' }]).id, tap.id)
+  const chosen = s.requestBody({ id: 'r4', message: 'Which day? Sunday', values: { askReply: { question: 'q2', rows: ['q1'], pick: false } } })
+  assert.equal(messageKind('POST', path, chosen), 'send.person')
+  assert.deepEqual(chosen.ask_reply, { question: 'q2', rows: ['q1'], pick: false })
 })
 
 test('the model selector client sends the contracted messages', async () => {
@@ -132,7 +123,7 @@ for (const c of FIXTURES.cases) {
     for (const check of checks) {
       for (; i < check.after; i += 1) ({ state, gap } = st.reduce(state, unwrap(c.frames[i])))
       const at = `${c.name} after frame ${check.after}`
-      for (const [rid, want] of Object.entries(check.view || {})) assert.equal(st.viewOf(state, rid, { me: c.me || ME }), want, `${at}: view of ${rid}`)
+      for (const [rid, want] of Object.entries(check.view || {})) assert.equal(st.viewOf(state, rid), want, `${at}: view of ${rid}`)
       for (const [rid, want] of Object.entries(check.live || {})) {
         const row = st.columnRows(state).find(r => r.request.id === rid && !r.late)
         const live = row && row.live ? row.live.text : null
@@ -141,15 +132,6 @@ for (const c of FIXTURES.cases) {
       for (const [rid, want] of Object.entries(check.answer || {})) assert.equal(state.requests[rid].answer.text, want, `${at}: answer of ${rid}`)
       for (const [rid, want] of Object.entries(check.why || {})) assert.equal(st.whyOf(state.requests[rid]), want, `${at}: dot of ${rid}`)
       for (const [rid, want] of Object.entries(check.cost || {})) assert.deepEqual(st.costOf(state.requests[rid]), want, `${at}: cost of ${rid}`)
-      for (const [rid, want] of Object.entries(check.choices || {})) {
-        const got = st.choicesOf(state, rid, { me: c.me || ME })
-        if (want === null) assert.equal(got, null, `${at}: choices of ${rid}`)
-        else {
-          assert.ok(got, `${at}: choices of ${rid}`)
-          assert.deepEqual({ purpose: got.purpose, action: got.action ?? null, options: got.options.map(o => o.label), tappable: got.tappable }, want, `${at}: choices of ${rid}`)
-          assert.deepEqual(got.options.map(o => o.index), want.options.map((_, n) => n))
-        }
-      }
       if ('rows' in check) assert.deepEqual(st.columnRows(state).map(r => r.key), check.rows, `${at}: rows`)
       if ('ignored' in check) assert.equal(state.ignored || 0, check.ignored, `${at}: frames ignored as out of the contract`)
       if ('cursor' in check) assert.equal(state.cursor, check.cursor, `${at}: cursor`)
@@ -168,28 +150,15 @@ test('every fixture: the durable events applied a second time change nothing (re
   }
 })
 
-test('a tap moves the confirm to tapped until form.answered, and only the author can tap', async () => {
-  const st = await seams('./requestState.js', ...STATE_SEAMS)
-  const c = FIXTURES.cases.find(x => x.name.startsWith('the one-tap confirm'))
-  let s = st.initialState()
-  for (const f of c.frames.slice(0, 10)) s = st.reduce(s, f).state
-  assert.equal(st.viewOf(s, 'q2', { me: ME }), 'confirm')
-  assert.equal(st.viewOf(s, 'q2', { me: ME, tapped: new Set(['q2']) }), 'tapped')
-  assert.equal(st.choicesOf(s, 'q2', { me: ME, tapped: new Set(['q2']) }).tappable, false)
-  assert.equal(st.choicesOf(s, 'q2', { me: 'someone-else' }).tappable, false)
-  for (const f of c.frames.slice(10, 12)) s = st.reduce(s, f).state
-  assert.equal(st.viewOf(s, 'q2', { me: ME, tapped: new Set(['q2']) }), 'answered')
-})
-
 test('a request only in the outbox is sending; every view of the contract is reachable', async () => {
   const st = await seams('./requestState.js', ...STATE_SEAMS)
-  assert.equal(st.viewOf(st.initialState(), 'x1', { me: ME, item: { id: 'x1', status: 'waiting', message: 'Hi' } }), 'sending')
-  const seen = new Set(['sending', 'tapped'])
+  assert.equal(st.viewOf(st.initialState(), 'x1', { items: [{ id: 'x1', status: 'waiting', message: 'Hi' }] }), 'sending')
+  const seen = new Set(['sending'])
   for (const c of FIXTURES.cases) {
     let s = st.initialState()
     for (const f of c.frames) {
       s = st.reduce(s, unwrap(f)).state
-      for (const rid of s.order) seen.add(st.viewOf(s, rid, { me: c.me || ME }))
+      for (const rid of s.order) seen.add(st.viewOf(s, rid))
     }
   }
   assert.deepEqual([...seen].sort(), [...VIEWS].sort())
@@ -213,7 +182,7 @@ test('warm: on focus and on the first keystroke, at most once per 2 s per chat, 
   for (const [method, path, body] of posts) assert.equal(messageKind(method, path, body), 'warm')
 })
 
-test('client_free_ms rides with the person\'s message, the same on every post of it', async () => {
+test('every post of one message is the same message', async () => {
   const s = await seams('./requestStream.js', 'requestBody', 'createOutbox')
   const bodies = []
   let n = 0
@@ -221,13 +190,13 @@ test('client_free_ms rides with the person\'s message, the same on every post of
   const { testClock } = await import('./deliveryFakes.mjs')
   const clock = testClock()
   const box = s.createOutbox({ storage: null, backend, cid: 'c1', sleep: clock.sleep, now: clock.now, online: () => new Promise(() => {}), offline: () => false })
-  box.send('Hello', { id: 'r1', freeMs: 37 })
+  box.send('Hello', { id: 'r1' })
   await clock.pass(10000)
   box.stop()
   assert.ok(bodies.length >= 2)
   for (const b of bodies) {
     assert.equal(messageKind('POST', '/brain/v2/chats/c1/requests', b), 'send.person')
-    assert.equal(b.client_free_ms, 37)
+    assert.deepEqual(b, { id: 'r1', message: 'Hello' })
   }
 })
 
@@ -236,10 +205,9 @@ test('the screen\'s words are in its own text file, English, every key the colum
   if (!existsSync(file)) assert.fail('feature missing: frontend/src/hud/chat2/locales/en.json (the screen\'s text keys)')
   const own = JSON.parse(readFileSync(file, 'utf8'))
   const shell = JSON.parse(readFileSync(new URL('../../shell/i18n/locales/en.json', import.meta.url), 'utf8'))
-  const need = ['hud.chat2.whyLabel', 'hud.chat2.why.conversation_fixed', 'hud.chat2.why.stepped_up_rule', 'hud.chat2.why.stepped_up_unsure',
-    'hud.chat2.why.fallback', 'hud.chat2.why.form', 'hud.chat2.why.chosen_by_person', 'hud.chat2.why.chosen_by_business',
-    'hud.chat2.choiceSent', 'hud.chat2.alreadyAnswered', 'hud.chat2.formElsewhere', 'hud.chat2.cost', 'hud.chat2.costAbout',
-    'hud.chat2.priorWork']
+  const need = ['hud.chat2.whyLabel', 'hud.chat2.why.conversation_fixed',
+    'hud.chat2.why.fallback', 'hud.chat2.why.chosen_by_person', 'hud.chat2.why.chosen_by_business',
+    'hud.chat2.formElsewhere', 'hud.chat2.cost', 'hud.chat2.costAbout']
   for (const k of need) assert.ok(typeof own[k] === 'string' && own[k].length, `missing ${k}`)
   for (const k of Object.keys(own)) {
     assert.ok(k.startsWith('hud.chat2.'), k)

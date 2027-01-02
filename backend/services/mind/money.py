@@ -76,7 +76,6 @@ class Call:
         self.response = self.entry = self.cost = None
         self.fees, self.looked = None, 0.0                  # what the company takes beside its tokens (research.py): of the answer; of the
         #                                                     searches seen so far, for a call that never came to an answer
-        self.raw = {}
 
     async def __aenter__(self) -> 'Call':
         from services.usage import ledger
@@ -120,7 +119,7 @@ class Call:
     async def __aexit__(self, kind, exc, _tb):
         from services.usage.ended import ended_cost
         cost, basis, units = ended_cost(self.model, self.usd, progress=self.progress, response=self.response,
-                                        failure=exc, raw=self.raw, output_limit=self.max_tokens)
+                                        failure=exc, output_limit=self.max_tokens)
         if self.fees and self.response is not None:
             cost += self.fees(self.response)
         elif self.response is None:

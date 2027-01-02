@@ -32,6 +32,9 @@ logger = logging.getLogger(__name__)
 
 LEVELS = ('chat', 'person', 'business')
 
+# the kinds of work whose model a request reads from this setting: a choice is offered for these only
+HONOURED = ('conversation', 'jobs', 'search')
+
 
 def _held(inputs: selection.Inputs) -> list[str]:
     from services.ai import router
@@ -42,7 +45,7 @@ def _without(inputs: selection.Inputs, levels) -> selection.Inputs:
     """The same read with the values of these levels taken out: what would run without them."""
     values = {k: (None if k in levels else v) for k, v in inputs.values.items()}
     return selection.Inputs(role=inputs.role, chat_author=inputs.chat_author, values=values,
-                            allowance=inputs.allowance, key_names=inputs.key_names, listed=inputs.listed,
+                            key_names=inputs.key_names, listed=inputs.listed,
                             lists=inputs.lists, answer_models=inputs.answer_models, refused=inputs.refused)
 
 
@@ -64,7 +67,6 @@ def _row(cat: catalog.Catalogue, model: str, kinds, on: date) -> dict:
         'status': entry.get('status'), 'image_input': bool(entry.get('image_input', True)), 'context_tokens': entry.get('context_tokens'),
         'prices': {'input': price.get('input'), 'output': price.get('output')} if price else None,
         'good_for': (entry.get('good_for') or {}).get('text'),
-        'best_at': list(cat.best_at(model) or ()) or None,
         'cost': {k: cat.typical_cost(model, k, on) for k in kinds},
         'speed': {k: cat.speed(model, k) for k in kinds},
         'measured_on': {k: (cat.measured(model, k) or {}).get('measured_on') for k in kinds},

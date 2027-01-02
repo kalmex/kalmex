@@ -11,12 +11,9 @@ FIELDS = [{'key': 'date', 'label': 'Which day?', 'kind': 'date', 'required': Tru
           {'key': 'guests', 'label': 'How many guests?', 'kind': 'text', 'required': True}]
 
 
-def _ask(c, ws, rid, purpose=None):
-    form = {'form_id': rid, 'title': 'The open day', 'fields': FIELDS, **({'purpose': purpose} if purpose else {})}
-    if purpose:
-        form['fields'] = [{'key': 'choice', 'kind': 'choice', 'required': True, 'options': ['Yes', 'No']}]
-    return call(c, 'kalmex_request_outcome', ws, rid, {'outcome': 'ask', 'answer': {'text': 'Two details first?',
-                                                                                   'form': form}})
+def _ask(c, ws, rid):
+    form = {'form_id': rid, 'title': 'The open day', 'fields': FIELDS}
+    return call(c, 'kalmex_request_answer', ws, rid, {'kind': 'ask', 'text': 'Two details first?', 'form': form})
 
 
 def _answer_kind(c, rid):
@@ -38,21 +35,20 @@ def test_a_second_round_of_questions_is_refused_for_the_same_chain(team):
         assert _answer_kind(c, r2) is None
         state = c.execute('select state from public.kalmex_requests where id = %s', (r2,)).fetchone()[0]
         assert state == 'received'                                  # nothing stored: the answer can still come
-        call(c, 'kalmex_request_outcome', ws, r2, {'outcome': 'answer', 'answer': {'text': 'Here is the plan.'}})
+        call(c, 'kalmex_request_answer', ws, r2, {'kind': 'answer', 'text': 'Here is the plan.'})
         assert _answer_kind(c, r2) == 'answer'
 
 
-def test_a_new_chain_may_ask_and_a_code_built_form_is_not_a_round(team):
+def test_a_new_chain_may_ask_again(team):
     s, ws, owner = team['s'], team['ws'], team['owner']
     cid = new_chat(s, owner, ws)
     with db(s) as c:
         r1, _ = begin(c, owner, ws, cid, 'Plan the summer fair')
         _ask(c, ws, r1)
-        r2, _ = begin(c, owner, ws, cid, 'Stop the search')
-        _ask(c, ws, r2, purpose='confirm')                           # the confirm card of a stop: not a question round
-        assert _answer_kind(c, r2) == 'ask'
+        r2, _ = begin(c, owner, ws, cid, 'On Friday, for 20 guests')
+        call(c, 'kalmex_request_answer', ws, r2, {'kind': 'answer', 'text': 'Here is the plan.'})
         r3, _ = begin(c, owner, ws, cid, 'Now plan the winter fair')
-        _ask(c, ws, r3)                                              # its newest earlier request was the confirm card
+        _ask(c, ws, r3)                                              # its newest earlier request was answered, not asked
         assert _answer_kind(c, r3) == 'ask'
 
 
@@ -80,14 +76,14 @@ def test_the_round_never_reads_another_chat(team):
     a_chat, b_chat = new_chat(s, owner, ws), new_chat(s, owner, ws)
     with db(s) as c:
         b1, _ = begin(c, owner, ws, b_chat, 'Hello')
-        call(c, 'kalmex_request_outcome', ws, b1, {'outcome': 'answer', 'answer': {'text': 'Hello there.'}})
+        call(c, 'kalmex_request_answer', ws, b1, {'kind': 'answer', 'text': 'Hello there.'})
         bx, _ = begin(c, owner, ws, b_chat, 'Thanks')
-        call(c, 'kalmex_request_outcome', ws, bx, {'outcome': 'answer', 'answer': {'text': 'Glad to help.'}})
+        call(c, 'kalmex_request_answer', ws, bx, {'kind': 'answer', 'text': 'Glad to help.'})
         with c.transaction():                     # the test's own raw arrangement, rules off for this one write
             c.execute('set local session_replication_role = replica')
             c.execute('update public.kalmex_requests set author_id = %s where id = %s', (team['admin'].user_id, bx))
         a0, _ = begin(c, owner, ws, a_chat, 'A first message')
-        call(c, 'kalmex_request_outcome', ws, a0, {'outcome': 'answer', 'answer': {'text': 'Hello.'}})
+        call(c, 'kalmex_request_answer', ws, a0, {'kind': 'answer', 'text': 'Hello.'})
         a1, _ = begin(c, owner, ws, a_chat, 'Plan our open day')
         _ask(c, ws, a1)
         b2, _ = begin(c, owner, ws, b_chat, 'Plan the shop party')

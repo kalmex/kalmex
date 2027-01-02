@@ -14,23 +14,7 @@
 import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { ev, received } from '../src/hud/chat2/eventFakes.mjs'
-import { COUNTRY_CODES } from '../src/shell/workspace/regions.js'
-
-// The visual run uses the same authenticated workspace gate as the other local requests.
-// Keep this fixture out of ordinary local development.
-const reference = process.env.VITE_KALMEX_KIT_REFERENCE === '1'
-const deck = reference && JSON.parse(readFileSync(new URL('../../backend/services/deck_sizes.json', import.meta.url), 'utf8'))
-
-function referenceChat(author_id) {
-  const week = 'The weekly results are ready.\n\n| Week | Orders |\n| --- | --- |\n| 1 | 41 |\n| 2 | 48 |'
-  return [
-    received(1, 'fixture', 'Show the weekly results.', { author_id }),
-    ev(2, 'request.outcome', 'fixture', { outcome: 'answer' }),
-    ev(3, 'answer.committed', 'fixture', { text: week, kind: 'answer' }),
-    ev(4, 'request.state', 'fixture', { state: 'answered' }),
-    ev(5, 'approval.opened', 'fixture', { approval_id: 'fixture-approval', title: 'Send the weekly report' }),
-  ]
-}
+import { REGIONS } from '../src/shell/workspace/regions.js'
 
 // GET answers of a business where nothing happened yet, in the shapes of the real routes. `manage`: an owner or admin asks
 const PROVIDERS = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google' }
@@ -67,7 +51,7 @@ export function createAccountApi({ personOf }) {
   const members = new Map()             // workspace id -> Map(person id -> { role, joinedAt, lastUsedAt })
   const lastUsed = new Map()            // person id -> workspace id
   const settings = new Map()            // workspace id -> its settings
-  const preferences = new Map()         // person id -> { language, sounds, layout }
+  const preferences = new Map()         // person id -> { layout }
   const requests = []
   const chats = new Map()               // chat id -> { id, workspace, person, title, started_at, frames, listeners }
   const lines = new Set()               // the open event streams, ended by reset()
@@ -109,11 +93,11 @@ export function createAccountApi({ personOf }) {
     if (m) m.lastUsedAt = new Date().toISOString()
     lastUsed.set(personId, wsId)
   }
-  const START = { timezone: 'UTC', currency: 'USD', report_currency: null, language: 'en', country: null, week_start: 'monday',
-    business: {}, report_recipients: [] }
+  const START = { timezone: 'UTC', currency: 'USD', language: 'en', country: null, week_start: 'monday',
+    business: {} }
   const settingsView = (wsId, role) => ({
     settings: settings.get(wsId) || { ...START },
-    options: { presets: [], languages: [{ code: 'en', name: 'English', native: 'English', dir: 'ltr' }], countries: COUNTRY_CODES, currencies: [], week_starts: ['monday', 'sunday', 'saturday'] },
+    options: { countries: Object.keys(REGIONS), currencies: [], week_starts: ['monday', 'sunday', 'saturday'] },
     role, can_change: role === 'owner' || role === 'admin',
     vault: { configured: false, problem: 'the local stand-in has no key vault' }
   })
@@ -134,8 +118,8 @@ export function createAccountApi({ personOf }) {
   async function chatRoute(req, res, url, workspace, person) {
     const route = `${req.method} ${url.pathname}`
     const mine = [...chats.values()].filter((c) => c.workspace === workspace && c.person === person).reverse()
-    const head = ({ id, title, started_at, frames }) => ({ id, title, kind: 'chat', title_custom: false, started_at, last_message_at: started_at, closed_at: null,
-      summary: '', author_id: person, mine: true, shared: false, shared_at: null, can_write: true, has_messages: frames.length > 0, open_items: {}, marks: [] })
+    const head = ({ id, title, started_at, frames }) => ({ id, title, kind: 'chat', title_custom: false, started_at, last_message_at: started_at,
+      author_id: person, mine: true, shared: false, shared_at: null, can_write: true, has_messages: frames.length > 0, open_items: {}, marks: [] })
     if (route === 'GET /history/threads') {
       const written = mine.filter((c) => c.frames.length)
       return send(res, 200, { threads: written.map(head), offset: 0, limit: 20, next_offset: null }), true
@@ -174,7 +158,7 @@ export function createAccountApi({ personOf }) {
     const business = /^\/workspaces\/[0-9a-f-]{36}$/.test(path)
     const known = account || business || path.startsWith('/brain/') || path.startsWith('/account/') || path.startsWith('/history/')
       || path.startsWith('/workspace/') || path === '/flags' || path === '/me/preferences' || path === '/system-check/run' || path in NOTHING_YET
-    if (!known && !reference) return false
+    if (!known) return false
 
     requests.push({ method: req.method, path, token: /^Bearer\s+\S+/i.test(req.headers.authorization || ''),
       workspace: req.headers[WORKSPACE_HEADER] || null, at: Date.now() })
@@ -183,38 +167,6 @@ export function createAccountApi({ personOf }) {
     // the gate: a signed-in person, before any route
     const person = personOf(req)
     if (!person) return fail(res, 401, 'Not signed in', 'not_signed_in'), true
-    if (reference && !account && !business && path !== '/me/preferences' && !path.startsWith('/workspace/')) {
-      const workspace = req.headers[WORKSPACE_HEADER]
-      if (!roleOf(workspace, person.id)) return fail(res, 403, 'Not a member', 'not_a_member'), true
-      const key = workspace + ':' + person.id
-      if (!chats.has(key)) chats.set(key, { frames: referenceChat(person.id), listeners: new Set() })
-      const chat = chats.get(key), { frames } = chat
-      const route = req.method + ' ' + path
-      if (route === 'POST /decks/main') return send(res, 200, {
-        id: 'main', revision: 1, sizes: deck.kinds, grid: deck.grid, can_undo: false,
-        layout: { schema: 1, widgets: [
-          { id: 'sample', kind: 'number', metric: 'sample.number', x: 0, y: 0, w: 6, h: 1, tone: 'default' },
-        ] },
-      }), true
-      if (route === 'GET /metrics') return send(res, 200, { metrics: [] }), true
-      if (route === 'GET /flags') return send(res, 200, { flags: { chat_approvals: 'on' } }), true
-      if (route === 'GET /models') return send(res, 200, { models: [{ id: 'fixture-model', label: 'Fixture model' }],
-        providers: [], kinds: [{ kind: 'conversation', resolved: { model: 'fixture-model' } }] }), true
-      if (route === 'GET /history/resume') return send(res, 200, { thread: { id: 'fixture-chat' } }), true
-      if (route === 'GET /history/threads/fixture-chat') return send(res, 200,
-        { id: 'fixture-chat', can_write: true, title: 'Fixture chat', started_at: '2026-11-13T18:03:00Z' }), true
-      if (route === 'GET /brain/v2/chats/fixture-chat/stream') {
-        follow(res, chat, Number(url.searchParams.get('after') || 0))
-        return true
-      }
-      if (route === 'POST /brain/v2/approvals/fixture-approval/decide') {
-        const body = await readBody(req)
-        if (body?.approve !== true || frames.some(frame => frame.type === 'approval.decided')) return fail(res, 409, 'Unexpected decision'), true
-        push(chat, ev(frames.length + 1, 'approval.decided', 'fixture', { approval_id: 'fixture-approval', state: 'approved' }))
-        return send(res, 200, { ok: true }), true
-      }
-      return fail(res, 404, 'Not found'), true
-    }
     if (path === '/account/me' && req.method === 'GET') {
       const list = listFor(person.id)
       const headerWs = req.headers[WORKSPACE_HEADER]
@@ -239,14 +191,11 @@ export function createAccountApi({ personOf }) {
       return send(res, 200, { active: { id: body.workspace_id, name: workspaces.get(body.workspace_id).name, role } }), true
     }
     if (path === '/me/preferences') {
-      const mine = preferences.get(person.id) || { language: null, sounds: {}, layout: {} }
+      const mine = preferences.get(person.id) || { layout: {} }
       if (req.method === 'GET') return send(res, 200, mine), true
       if (req.method === 'PUT') {
         const body = await readBody(req) || {}
-        const next = { ...mine }
-        if ('language' in body) next.language = body.language || null
-        if (body.sounds && typeof body.sounds === 'object') next.sounds = body.sounds
-        if (body.layout && typeof body.layout === 'object') next.layout = body.layout
+        const next = { layout: { ...mine.layout, ...body.layout } }
         preferences.set(person.id, next)
         return send(res, 200, next), true
       }
@@ -264,7 +213,6 @@ export function createAccountApi({ personOf }) {
         const body = await readBody(req) || {}
         const s = { ...(settings.get(headerWs) || START) }
         for (const k of Object.keys(START)) if (k in body) s[k] = body[k]
-        if (typeof s.report_recipients === 'string') s.report_recipients = s.report_recipients.split(',').map((x) => x.trim()).filter(Boolean)
         settings.set(headerWs, s)
         return send(res, 200, settingsView(headerWs, myRole)), true
       }

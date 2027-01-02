@@ -5,7 +5,7 @@ Two classes:
   durable events   rows of kalmex_request_events, written by the database functions of the record in
                    the same transaction as what they report. Every event states the whole new state of its object, never a
                    difference, so applying one twice changes nothing. Envelope: {seq, type, request_id, at, data}.
-  frames           not stored: a text frame (the words of part ack or answer being written, at their offset), and the
+  frames           not stored: a text frame (the words of the answer being written, at their offset), and the
                    control frames ready, again and keepalive.
 
 The screen (frontend/src/hud/chat2/requestState.js) draws only from these: an answer only from answer.committed.
@@ -15,35 +15,24 @@ from __future__ import annotations
 from typing import Any
 
 # every durable type, the database check lists the same
-DURABLE = ('request.received', 'request.outcome', 'ack.committed', 'answer.committed', 'request.state',
-           'work.created', 'work.planned', 'work.step', 'work.state', 'approval.opened', 'approval.decided',
-           'receipt.recorded', 'output.added', 'form.answered', 'notice', 'plan.proposed', 'plan.decided',
-           'lookup.done', 'request.charged', 'memory.hidden', 'action.opened', 'action.changed')
-PARTS = ('ack', 'answer')
+DURABLE = ('request.received', 'request.outcome', 'answer.committed', 'request.state', 'receipt.recorded',
+           'output.added', 'form.answered', 'request.charged', 'memory.hidden', 'action.opened', 'action.changed')
+PARTS = ('answer',)
 
 
 # ------------------------------------------------------------------ frames (never stored)
 
-WRITERS = ('conversation', 'work')
-
-
-def text_frame(request_id, part: str, at: int, text: str, by: str = 'conversation', attempt: int | None = None,
-               generation: int | None = None) -> dict:
-    """The words of `part` from character `at` on, and whose they are (`by`: the conversation before the outcome,
-    the work while it runs). A frame of the conversation role carries its key (frames.schema.json): `attempt` (1 to
-    3, the writer's call: first, retry or handover, the lookup's second call) and `generation` (the writer's lease
-    generation, the database's); words of one key are contiguous from offset 0, and a newer key replaces an older one
-    on the screen. A frame without a key is read by the screen as (0, 0)."""
+def text_frame(request_id, part: str, at: int, text: str, attempt: int | None = None, generation: int | None = None) -> dict:
+    """The words of `part` from character `at` on, written by the conversation before the outcome. A frame carries its
+    key (frames.schema.json): `attempt` (1 to 3, the writer's call: first, retry or handover, the lookup's second call)
+    and `generation` (the writer's lease generation, the database's); words of one key are contiguous from offset 0, and
+    a newer key replaces an older one on the screen. A frame without a key is read by the screen as (0, 0)."""
     if part not in PARTS:
         raise ValueError(f'not a text part: {part}')
-    if by not in WRITERS:
-        raise ValueError(f'not a writer: {by}')
     if at < 0:
         raise ValueError('a text frame starts at 0 or later')
-    frame = {'type': 'text', 'request_id': str(request_id), 'part': part, 'by': by, 'at': int(at), 'text': text}
+    frame = {'type': 'text', 'request_id': str(request_id), 'part': part, 'by': 'conversation', 'at': int(at), 'text': text}
     if attempt is not None or generation is not None:
-        if by != 'conversation':
-            raise ValueError('only conversation words carry an attempt and a generation')
         _key(attempt, generation)
         frame['attempt'], frame['generation'] = int(attempt), int(generation)
     return frame
@@ -88,7 +77,7 @@ def is_durable(event: Any) -> bool:
 def request_charged(*, open: int, recorded: bool = True, why: str | None = None, cost_usd=None, total_usd=None,
                     basis: str | None = None, charges: int | None = None, parts=(), models=()) -> dict:
     """The price mark of a reply, the registry's costs.charges `one` answer as it is
-    (services/registry/look.py `charge`): recorded, the reply's own cost (its conversation part, only when settled),
+    (services/registry/reads.py `charge`): recorded, the reply's own cost (its conversation part, only when settled),
     the whole request's settled cost, the basis, how many charges and how many still open, and the models with their
     parts; or `recorded: false, why: open` with how many are open while none is settled (never a 0)."""
     if not recorded:

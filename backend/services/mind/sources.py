@@ -11,6 +11,9 @@ the business did not already have on record:
   a name, three words in a row, or a whole line of two words and more, taken over from the source.
 A shared everyday word, or a day that happens to be the same, is no source.
 
+The name of an attached file is a source like these: whoever made the file chose it. It is compared with what is done, and holds back
+nothing else: what was read here (`ctx.outside`) may have led the AI in more than one place, and then more is asked about.
+
 A source without its text (a picture, a text that was cut before it was kept) can not be compared. Whatever the person did
 not say themselves may come from there, so it counts as coming from there.
 
@@ -24,7 +27,7 @@ import json
 import re
 from datetime import date, datetime, timedelta
 
-from services.mind import facts, near, words as label
+from services.mind import near, words as label
 
 NO_WORDS = ('calendar', 'id', 'ids', 'draft_id', 'revision', 'mail_id', 'thread_id', 'mailbox', 'reply_to', 'replaces', 'turn', 'kind', 'done',
             'quote', 'files', 'estimate_usd', 'limit_usd', 'from', 'new_to')
@@ -138,9 +141,10 @@ def nothing(got) -> bool:
 def _owner(part: dict) -> str | None:
     """Who or what this part of a result is from, by the field its connector filled: the sender of a mail, the address of a
     page, the title of a calendar entry. Never by anything a text says."""
+    from services.connectors import arrived
     from services.mind import mail
     if isinstance(part.get('sender'), str):
-        return mail.writer(part['sender'])
+        return arrived.named(mail.writer(part['sender']), part)
     if isinstance(part.get('summary'), str) and 'start' in part:
         return entry(part['summary'])
     return next((part[k][:400] for k in ('source', 'url') if isinstance(part.get(k), str)), None)
@@ -166,11 +170,16 @@ def _split(value, parts: dict, rest: list) -> None:
         rest.append(str(value))
 
 
+def foreign(ctx) -> list:
+    """[(who, its text)] of all that stands in front of the AI and is not the person's: what was read here, and the names of files."""
+    return [*ctx.outside, *getattr(ctx, 'names', ())]
+
+
 def _sources(ctx) -> tuple[list, list]:
     """([(who, what it said)], [who said something that can not be compared]). A result kept for later answers stands once
     for all its mails; what of it can not be given to one of them is from somebody, but nobody is named for it."""
     texts, out, nobody = {}, [], []
-    for who, text in ctx.outside:
+    for who, text in foreign(ctx):
         if text:
             texts.setdefault(text, {})[who] = None
     for text, whos in texts.items():
@@ -255,7 +264,7 @@ def _name_words(text: str) -> set[str]:
 def own_name(ctx, about: str, sentence: str) -> str:
     """What a fact is called: as the AI calls it, unless a word of that comes from what was read here and not from the person. Then the
     first words of their sentence, as many as tell it from the facts there are: a fact of the same name takes the other one's place."""
-    said, read = ({w for _, text in texts for w in _name_words(text)} for texts in (ctx.said_here, ctx.outside))
+    said, read = ({w for _, text in texts for w in _name_words(text)} for texts in (ctx.said_here, foreign(ctx)))
     if about.strip() and not (_name_words(about) - said) & read:
         return about
     words, taken = re.findall(r"[\w'\u2019-]+", sentence), {str(r.get('label')).casefold() for r in ctx.facts}
@@ -439,7 +448,7 @@ def persons_own(ctx, content: dict, shown: dict | None = None) -> bool:
     state, task = content.get('done') or content.get('status'), (shown or {}).get('task') or ''
     if state and ctx.read_now:                          # whatever else it carries: what was read now may have asked for it
         return False
-    if not ctx.outside:
+    if not foreign(ctx):
         return True
     messages = [m for _, m in ctx.said_here] or [ctx.question]
     if state and not _named(messages[-1], task):
@@ -447,7 +456,8 @@ def persons_own(ctx, content: dict, shown: dict | None = None) -> bool:
     if came_from(ctx, content) or _unsaid_time(ctx, content):
         return False
     said = set(near.words(' '.join(m for _, m in ctx.said_here)))
-    words = near.words(' '.join(_flat(v) for k, v in {**content, **{k: v for k, v in (shown or {}).items() if k != 'task'}}.items()
+    # of what stands in both the value counts, not how Kalmex words it on the card: "at that time" of a reminder nobody has to have said
+    words = near.words(' '.join(_flat(v) for k, v in {**{k: v for k, v in (shown or {}).items() if k != 'task'}, **content}.items()
                                 if k not in (*NO_WORDS, *TIMES, 'status')))
     if not words and task:                              # a state, or a day and an hour, which are the person's own already
         return bool(state) or _named(' '.join(messages), task)

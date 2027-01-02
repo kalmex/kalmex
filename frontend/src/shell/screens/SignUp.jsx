@@ -64,7 +64,7 @@ export default function SignUp() {
     return (
       <AuthScreen label={t('auth.signup.label')} title={t('auth.signup.closedTitle')}>
         <Text>{t('auth.signup.closedBody')}</Text>
-        <Cluster><Button variant="main" vanish={false} onClick={() => navigate('/login')}>{t('auth.login.submit')}</Button></Cluster>
+        <Cluster><Button variant="main" onClick={() => navigate('/login')}>{t('auth.login.submit')}</Button></Cluster>
       </AuthScreen>
     )
   }
@@ -94,7 +94,7 @@ export default function SignUp() {
         </div>
         <Problems key={tries} id="signup-problems" items={problems} />
         <div data-orb-submit="">
-          <Button variant="main" type="submit" vanish={false} disabled={busy} aria-busy={busy ? 'true' : undefined}>
+          <Button variant="main" type="submit" disabled={busy} aria-busy={busy ? 'true' : undefined}>
             {busy ? t('auth.signup.busy') : t('auth.signup.submit')}
           </Button>
         </div>

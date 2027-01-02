@@ -1,4 +1,4 @@
-"""The one model setting on a database built with every migration and the test site's grants,
+"""The one model setting on a database built with every migration,
 through the real backend's routes (uvicorn) and the real conversation role. Only the provider's HTTP answers are faked
 (ConversationModel of test_conversation_db: the front call answered as the real model answers); the business's key
 is a test string. No paid call, no outside service.
@@ -7,14 +7,14 @@ is a test string. No paid call, no outside service.
      model and new chats use the personal default
   -  a person's own default answers a new chat; a chat with its own pick keeps its pick
   -  nothing set: Kalmex's recommendation of a provider with a key; no model listed of a provider without a key
-  -  a member with the starting rule cannot pick (409 not_allowed); a pick saved while allowed is not used once
-            the owner narrows the rule, and the reply's routing says so
+  -  a member cannot pick (409 not_allowed); a pick that is stored all the same is not used, and the reply's
+            routing says so
   -  a member: the business default (403), a model field in the send body (422), their own row written with
             their token is theirs, and skipped
   -  a pick on another person's chat: the route and the row rule refuse it, nothing written
   -  a model of a provider without a key: 409 no_key
   -  another business reads or writes nothing of these tables and cannot call the read for this business
-  -  a kind this version does not show (422), someone's local model as the business default (409)
+  -  a kind this version does not know (422), someone's local model as the business default (409)
   -  two tabs at once: one row
   -  the kinds the table accepts are the catalogue's kinds (read from the database)
 """
@@ -31,9 +31,8 @@ from psycopg.rows import dict_row
 
 from db.tests import chat_fakes
 from db.tests.chat_stream_fakes import business_with_a_key
-from db.tests.planner_fakes import wait_for
+from db.tests.chat_record_helpers import wait_for
 from db.tests.test_conversation_db import ConversationModel
-from db.tests.test_staging_grants import apply_staging_rights
 
 SONNET, HAIKU, OPUS, ARGON = 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'gemini-4-hydrogen'
 
@@ -45,10 +44,6 @@ def w(app_stack, request):
     admin, member = s.sign_up(), s.sign_up()
     other, other_ws = business_with_a_key(s, 'Other model business')
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        apply_staging_rights(c)
-        own_grants(c)
-        from db.tests.test_model_moves_db import own_grants as notice_grants
-        notice_grants(c)
         for p, role in ((admin, 'admin'), (member, 'member')):
             c.execute('insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, %s)',
                       (ws, p.user_id, role))
@@ -60,18 +55,6 @@ def w(app_stack, request):
     request.addfinalizer(server.stop)
     return {'s': s, 'api': httpx.Client(base_url=server.url, timeout=60), 'ws': ws, 'owner': owner, 'admin': admin,
             'member': member, 'other': other, 'other_ws': other_ws, 'model': model}
-
-
-def own_grants(c) -> None:
-    """The test site's rights snapshot (db/tests/test_staging_grants.py) predates these two tables, so applying
-    it takes back their column grants; until the deploy writes them to the test site, they are given again here exactly
-    as the database text gives them (read from it, never a copied list)."""
-    import re
-    from db.tools import final_schema
-    grants = re.findall(r'^grant [^;]+ on (?:table )?public\.kalmex_model_(?:settings|allowance) to [^;]*authenticated[^;]*;', final_schema.text(), re.M | re.I)
-    assert grants
-    for grant in grants:
-        c.execute(grant)
 
 
 def headers(person, ws):
@@ -89,12 +72,6 @@ def rest(w, person, ws, path, method='GET', prefer='return=representation', **kw
     return httpx.request(method, f'{s.stack.url}/rest/v1/{path}', headers={
         'apikey': s.stack.anon_key, 'Content-Type': 'application/json', 'Prefer': prefer,
         **headers(person, ws)}, timeout=30, **kw)
-
-
-def set_stored_allowance(w, mode):
-    with db(w) as c:
-        c.execute("insert into public.kalmex_model_allowance (user_id, kind, mode) values (%s, 'conversation', %s) "
-                  "on conflict (user_id, kind) do update set mode = excluded.mode", (w['ws'], mode))
 
 
 def rows_of(w, chat: str) -> list[dict]:
@@ -153,7 +130,6 @@ def on(got: dict, model: str) -> bool:
 def clear(w):
     with db(w) as c:
         c.execute('delete from public.kalmex_model_settings where user_id = %s', (w['ws'],))
-        c.execute('delete from public.kalmex_model_allowance where user_id = %s', (w['ws'],))
 
 
 # ------------------------------------------------------------------ acceptance
@@ -272,16 +248,17 @@ def test_line_4_nothing_set_runs_the_recommendation_of_a_provider_with_a_key(w):
     assert ARGON not in r.json()['models'] and SONNET in r.json()['models']
 
 
-def test_line_9_a_members_pick_runs_only_while_allowed(w):
+def test_a_members_own_pick_is_refused_and_a_stored_one_is_not_used(w):
     clear(w)
     member = w['member']
     mine = new_chat(w, member)
-    r = put(w, 'mine/conversation', HAIKU, member)
-    assert r.status_code == 409 and r.json()['code'] == 'not_allowed', r.text           # the starting rule
-    set_stored_allowance(w, 'any')
-    assert put(w, f'chats/{mine}/conversation', HAIKU, member).status_code == 200
-    assert on(reply(w, mine, member), HAIKU)
-    set_stored_allowance(w, 'only_default')
+    for path in ('mine/conversation', f'chats/{mine}/conversation'):
+        r = put(w, path, HAIKU, member)
+        assert r.status_code == 409 and r.json()['code'] == 'not_allowed', r.text
+    with db(w) as c:
+        for level, chat in (('chat', mine), ('person', None)):
+            c.execute('insert into public.kalmex_model_settings (user_id, level, person_id, chat_id, kind, model) '
+                      "values (%s, %s, %s, %s, 'conversation', %s)", (w['ws'], level, member.user_id, chat, HAIKU))
     got = reply(w, mine, member)
     assert on(got, SONNET), got
     assert got['routing'].get('dropped') == [
@@ -298,9 +275,6 @@ def test_a1_a_member_cannot_choose_for_the_business_nor_through_the_send_body(w)
     clear(w)
     member = w['member']
     assert put(w, 'business/conversation', HAIKU, member).status_code == 403
-    denied = rest(w, member, w['ws'], 'kalmex_model_allowance', 'POST', prefer='return=minimal',
-                  json={'user_id': w['ws'], 'kind': 'conversation', 'mode': 'any', 'models': []})
-    assert denied.status_code == 403, denied.text
     r = rest(w, member, w['ws'], 'kalmex_model_settings', 'POST', prefer='return=minimal', json={
         'user_id': w['ws'], 'level': 'business', 'kind': 'conversation', 'model': HAIKU})
     assert r.status_code in (401, 403), r.text
@@ -385,18 +359,14 @@ def test_a_refused_key_is_not_chosen_while_another_key_can_work(w):
 def test_a5_another_business_reads_and_writes_nothing(w):
     clear(w)
     assert put(w, 'business/conversation', HAIKU).status_code == 200
-    set_stored_allowance(w, 'any')
     other, other_ws = w['other'], w['other_ws']
     assert rest(w, other, other_ws, f'kalmex_model_settings?user_id=eq.{w["ws"]}').json() == []
-    assert rest(w, other, other_ws, f'kalmex_model_allowance?user_id=eq.{w["ws"]}').json() == []
     r = rest(w, other, other_ws, 'kalmex_model_settings', 'POST', prefer='return=minimal', json={
         'user_id': w['ws'], 'level': 'business', 'kind': 'conversation', 'model': OPUS})
     assert r.status_code in (401, 403), r.text
     rest(w, other, other_ws, f'kalmex_model_settings?user_id=eq.{w["ws"]}', 'PATCH', prefer='return=minimal',
          json={'model': OPUS})
     rest(w, other, other_ws, f'kalmex_model_settings?user_id=eq.{w["ws"]}', 'DELETE', prefer='return=minimal')
-    rest(w, other, other_ws, f'kalmex_model_allowance?user_id=eq.{w["ws"]}', 'PATCH', prefer='return=minimal',
-         json={'mode': 'only_default'})
     r = rest(w, other, w['ws'], 'rpc/kalmex_model_choice_inputs', 'POST', json={
         'p_user': w['ws'], 'p_kind': 'conversation', 'p_chat': None, 'p_models': [SONNET]})
     assert r.status_code >= 400 and 'claude' not in r.text
@@ -406,21 +376,18 @@ def test_a5_another_business_reads_and_writes_nothing(w):
     with db(w) as c:
         assert c.execute('select model from public.kalmex_model_settings where user_id = %s', (w['ws'],)).fetchall() \
             == [{'model': HAIKU}]
-        assert c.execute('select mode from public.kalmex_model_allowance where user_id = %s', (w['ws'],)).fetchall() \
-            == [{'mode': 'any'}]
 
 
-def test_a6_a7_a_kind_not_shown_and_someones_local_model(w):
+def test_a6_a7_an_unknown_kind_and_someones_local_model(w):
     clear(w)
-    assert put(w, 'business/video', SONNET).status_code == 422
-    assert put(w, 'business/video', SONNET).json()['code'] == 'kind_not_shown'
-    assert put(w, 'business/teleport', SONNET).json()['code'] == 'kind_unknown'
+    r = put(w, 'business/video', SONNET)
+    assert r.status_code == 422 and r.json()['code'] == 'kind_unknown'
     r = put(w, 'business/conversation', 'local:llama3.2')
     assert r.status_code == 409 and r.json()['code'] == 'cannot_do'
 
 
 def test_the_switch_for_all_chats_clears_only_the_picks_of_its_own_person(w):
-    """"Use it as" in AI models speaks for every chat of the person who pressed it, and for nobody else (one choice, 27 Dec 2026)."""
+    """"Use it as" in AI models speaks for every chat of the person who pressed it, and for nobody else (one choice)."""
     from routers.models import others_kept, picks_follow_the_switch
     from services.supabase_client import service_scope
     clear(w)
@@ -495,14 +462,14 @@ def test_a10_two_tabs_at_once_leave_one_row(w):
 
 
 def test_the_tables_kinds_are_the_catalogues(w):
-    """The check constraints' kinds are the catalogue's kinds of work (read from the database, never a copied list)."""
+    """The kinds the table's check accepts are the catalogue's kinds of work (read from the database, never a copied list)."""
     from services.ai import catalog
     with db(w) as c:
         defs = [r['d'] for r in c.execute(
-            "select pg_get_constraintdef(oid) d from pg_constraint where conrelid in "
-            "('public.kalmex_model_settings'::regclass, 'public.kalmex_model_allowance'::regclass) and contype = 'c' "
+            "select pg_get_constraintdef(oid) d from pg_constraint where conrelid = "
+            "'public.kalmex_model_settings'::regclass and contype = 'c' "
             "and pg_get_constraintdef(oid) like '%%kind%%'").fetchall()]
     import re
-    assert len(defs) == 2
+    assert len(defs) == 1
     for d in defs:
         assert set(re.findall(r"'(\w+)'::text", d)) == set(catalog.default().kinds()), d

@@ -12,11 +12,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from services import account_security as sec, mailer, workspace_settings as ws
+from services import account_security as sec, mailer
 from services import email_templates as et
-from services.email_templates import (COPY, FACTOR_WORDS, UNKNOWN_FACTOR, factor_words, lifetime_phrase, notification_message,
-                                      notification_templates, render, supabase_templates, token_lifetime_seconds)
-from tests import mail_queue
+from services.email_templates import COPY, FACTOR_WORDS, UNKNOWN_FACTOR, factor_words, lifetime_phrase, token_lifetime_seconds
+from tools.email_templates import notification_templates, supabase_templates
+from tests import mail_queue, pinned_settings
 
 ROOT = Path(__file__).resolve().parents[2]
 BUSINESS = '00000000-0000-0000-0000-000000000098'
@@ -36,9 +36,9 @@ def sink(monkeypatch, tmp_path):
     monkeypatch.setenv('KALMEX_APP_URL', 'https://app.example.test')
     monkeypatch.setenv('KALMEX_SMTP_FROM', 'kalmex@example.test')
     monkeypatch.setenv('KALMEX_LINK_SECRET', 'test-link-secret')
-    ws.pin(BUSINESS, timezone='Asia/Jerusalem')
+    pinned_settings.pin(BUSINESS, timezone='Asia/Jerusalem')
     yield tmp_path
-    ws.unpin(BUSINESS)
+    pinned_settings.unpin(BUSINESS)
 
 
 def sent(folder):
@@ -181,10 +181,6 @@ def check_account_address(html, text, gotrue):
     assert line in visible(html) and (not text or line in text)
 
 
-def footer_paragraphs(html):
-    return re.findall(r'<p style="margin:0(?: 0 10px)?;color:#ffffff;font-size:1[23]px;[^>]*>([^<]*)</p>', html.split('<hr')[-1])
-
-
 def check_phishing_line(html):
     phishing = COPY['shared']['phishing']
     paragraphs = [htmllib.unescape(p) for p in re.findall(r'<p [^>]*>([^<]*)</p>', html)]
@@ -202,7 +198,7 @@ def check_preheader(html, subject=None):
 
 def test_every_mail_names_the_account_and_has_the_phishing_line_and_a_hidden_verdict(sink):
     mails = every_mail(sink)
-    assert len(mails) >= 12
+    assert len(mails) >= 11
     for name, (html, text) in mails.items():
         generic = name.endswith('-account')      # mailer.send's text part is the caller's own text, as before
         check_account_address(html, '' if generic else text, 'template' if name.startswith('gotrue-') else False)

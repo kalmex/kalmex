@@ -6,19 +6,17 @@ export function response(row) {
   return (row?.custom ? row.text : row?.option)?.trim() || ''
 }
 
-/** Chat and plan questions share one set of controls. The caller owns the submission route. */
-export function QuestionForm({ fields, title, given, setGiven, send, defaults, t, testid, busy, closed, repair, refresh, asked }) {
+/** The questions of an answer with their choices. The caller sends what was chosen. */
+export function QuestionForm({ fields, title, given, setGiven, send, defaults, t, closed, asked }) {
   const id = useId()
-  const chat = testid === 'chat2-ask'
-  // The answer ends with the question itself: the buttons stand under those words, the form does not ask a second time (26 Dec 2026).
+  // The answer ends with the question itself: the buttons stand under those words, the form does not ask a second time.
   // The question stays the name of the buttons for who does not see the page
   const said = fields.length === 1 && /[?\u061f]["')*_\s]*$/.test(asked || '')
-  // Current forms need one answer per row. Older plans can delegate blank rows.
+  // Current forms need one answer per row. A form without the mark of its own words may leave some to Kalmex.
   const ready = fields.some((_, i) => response(given[i])) &&
     fields.every((field, i) => (!given[i]?.custom && field.free === undefined) || response(given[i]))
   return (
-    <Stack data-testid={chat ? 'chat2-ask-fields' : testid} role={title || !chat ? 'group' : undefined}
-      aria-label={title || (chat ? undefined : t('hud.work.needs.label'))}>
+    <Stack data-testid="chat2-ask-fields" role={title ? 'group' : undefined} aria-label={title || undefined}>
       {title && <Data of="model">{title}</Data>}
       {fields.map(({ key, label, options = [], kind, free }, index) => {
         const question = label?.trim() || title || key
@@ -26,38 +24,37 @@ export function QuestionForm({ fields, title, given, setGiven, send, defaults, t
         const name = `${id}-question-${index}`
         const update = patch => setGiven(now => ({ ...now, [index]: { ...now[index], ...patch } }))
         const choose = value => update({ custom: false, option: value })
-        const fallback = !options.length && repair?.(kind)
         const box = !options.length || row.custom
         return (
-          <Stack key={key} data-testid={`${testid}-need`} role="group" aria-labelledby={name}>
-            <Data of="model" id={name} hidden={said || undefined} data-testid={chat ? 'chat2-ask-field' : `${testid}-question`}>
+          <Stack key={key} data-testid="chat2-ask-need" role="group" aria-labelledby={name}>
+            <Data of="model" id={name} hidden={said || undefined} data-testid="chat2-ask-field">
               {question}
             </Data>
-            {closed ? <Data of="person">{response(row)}</Data> : fallback || <>
+            {closed ? <Data of="person">{response(row)}</Data> : <>
               {options.length > 5 ? (
                 <Choice label={t('hud.work.needs.choose')} aria-describedby={name} value={row.custom ? '' : row.option || ''}
-                  options={options.map(value => ({ value, label: value, data: chat ? 'model' : 'business' }))}
-                  disabled={busy} empty={t('hud.work.needs.choose')} searchLabel={t('hud.work.needs.search')}
-                  noMatch={t('ws.settings.noMatch')} onChange={choose} data-wrap-value="" data-testid={`${testid}-list`} />
+                  options={options.map(value => ({ value, label: value, data: 'model' }))}
+                  empty={t('hud.work.needs.choose')} searchLabel={t('hud.work.needs.search')}
+                  noMatch={t('ws.settings.noMatch')} onChange={choose} data-wrap-value="" data-testid="chat2-ask-list" />
               ) : null}
               {options.length && (options.length <= 5 || free) ? (
                 <Picks aria-labelledby={name}>
                   {options.length <= 5 && options.map((option, i) => {
                     const selected = !row.custom && row.option === option
-                    return <Pick key={i} on={selected} disabled={busy} data-testid={`${testid}-option`} data-field={index} data-index={i}
+                    return <Pick key={i} on={selected} data-testid="chat2-ask-option" data-field={index} data-index={i}
                       onClick={() => choose(selected ? '' : option)}>
-                      <Data of={chat ? 'model' : 'business'}>{option}</Data>
+                      <Data of="model">{option}</Data>
                     </Pick>
                   })}
-                  {free && <Pick on={!!row.custom} disabled={busy} data-testid={`${testid}-other`} aria-expanded={!!row.custom}
+                  {free && <Pick on={!!row.custom} data-testid="chat2-ask-other" aria-expanded={!!row.custom}
                     onClick={() => update({ custom: !row.custom, option: '' })}>{t('hud.chat2.questionOther')}</Pick>}
                 </Picks>
               ) : null}
-              {box && <Field label={t(chat ? 'hud.chat2.formAnswerBox' : 'hud.work.needs.box')} aria-labelledby={name} data-testid={`${testid}-input`}
+              {box && <Field label={t('hud.chat2.formAnswerBox')} aria-labelledby={name} data-testid="chat2-ask-input"
                 type={['date', 'time'].includes(kind) ? kind : 'text'} data-field={index} data-need={key}
-                value={row.text || ''} disabled={busy} onChange={e => update({ text: e.target.value, custom: true })}
+                value={row.text || ''} onChange={e => update({ text: e.target.value, custom: true })}
                 onKeyDown={e => {
-                  if (e.key === 'Enter' && !e.nativeEvent?.isComposing && ready && !refresh) {
+                  if (e.key === 'Enter' && !e.nativeEvent?.isComposing && ready) {
                     e.preventDefault()
                     send()
                   }
@@ -66,12 +63,10 @@ export function QuestionForm({ fields, title, given, setGiven, send, defaults, t
           </Stack>
         )
       })}
-      {!closed && <WindowFoot plain away={defaults ? <QuietButton disabled={busy} data-testid={chat ? 'chat2-just-pick' : `${testid}-pick`}
-        onClick={defaults}>{t(refresh ? 'hud.work.needs.refresh' : chat ? 'hud.chat2.justPick' : 'hud.work.needs.pick')}</QuietButton> : null}>
-        {fields.length && !refresh ? <Button compact variant="main" data-testid={`${testid}-send`}
-          disabled={busy || !ready} aria-busy={busy || undefined} onClick={send}>{t('hud.chat2.questionSend')}</Button> : null}
+      {!closed && <WindowFoot plain away={defaults ? <QuietButton data-testid="chat2-just-pick" onClick={defaults}>{t('hud.chat2.justPick')}</QuietButton> : null}>
+        {fields.length ? <Button compact variant="main" data-testid="chat2-ask-send" disabled={!ready} onClick={send}>{t('hud.chat2.questionSend')}</Button> : null}
       </WindowFoot>}
-      {!closed && chat && defaults && <Hint data-testid="chat2-form-elsewhere">{t('hud.chat2.formElsewhere')}</Hint>}
+      {!closed && defaults && <Hint data-testid="chat2-form-elsewhere">{t('hud.chat2.formElsewhere')}</Hint>}
     </Stack>
   )
 }

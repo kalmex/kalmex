@@ -1,11 +1,6 @@
-// The HUD's corner controls, copied from the current main screen: the language (globe and code, the
-// registry's switch; disabled with one language) and LOGOUT at the top, and at the
-// bottom corner the chat menu (new / name / export / chats), the work launcher and the modes menu.
-//
-// What changed: every control is a kit part (icon buttons, menus in a glass panel), so the main screen's
-// buttons are one family with the rest of the app; words come from the translation
-// file. Positions use logical sides (inset-inline-end), so a
-// right-to-left language mirrors them; the anchors are the original's.
+// The HUD's corner controls: at the top the language and LOGOUT, at the bottom corner the chat menu (new / name / export /
+// chats), the work launcher and the modes menu. Every control is a kit part. Positions use logical sides
+// (inset-inline-end), so a right-to-left language mirrors them.
 import { isRefusal } from '../shell/backend/refusal.js'
 import { RefusalText } from '../shell/ui/refusal.jsx'
 import { useRef, useState } from 'react'
@@ -24,7 +19,7 @@ function ChatMenu({ onNew, onSave, onExport, onChats, exportMsg }) {
   return (
     <>
       <IconButton ref={trigger} icon="chat" data-testid="chat-menu-btn" label={t('hud.chatMenu.label')} title={t('hud.chatMenu.title')} aria-expanded={open}
-        vanish={false} onClick={() => setOpen(o => !o)} />
+        onClick={() => setOpen(o => !o)} />
       {open && (
         <Popover anchor={trigger.current} onClose={() => setOpen(false)} grow="start" label={t('hud.chatMenu.label')} data-hud="chat-menu">
           <Menu label={t('hud.chatMenu.label')}>
@@ -51,7 +46,7 @@ export function ModeMenu({ wavesOn, onToggleWaves, onModel, flowOn, onToggleFlow
   return (
     <>
       <IconButton ref={trigger} icon="diamond" data-testid="orb-mode-toggle" label={t('hud.modes.label')} aria-expanded={open} title={t('hud.modes.label')}
-        vanish={false} onClick={() => setOpen(o => !o)} />
+        onClick={() => setOpen(o => !o)} />
       {open && (
         <Popover anchor={trigger.current} onClose={() => setOpen(false)} grow="start" label={t('hud.modes.label')} data-hud="modes-menu">
           <Menu label={t('hud.modes.label')}>
@@ -70,11 +65,11 @@ export function ModeMenu({ wavesOn, onToggleWaves, onModel, flowOn, onToggleFlow
   )
 }
 
-export function HudTopCorner({ onLogout, saveLanguage }) {
+export function HudTopCorner({ onLogout }) {
   const { t } = useTranslation()
   return (
     <div data-hud="corner-top" className="hud-corner-top">
-      <LanguageButton save={saveLanguage} />
+      <LanguageButton />
       <IconButton icon="logout" data-testid="logout-btn" label={t('hud.logoutLabel')} title={t('hud.logout')} onClick={onLogout} />
     </div>
   )
@@ -91,8 +86,8 @@ export default function HudCorner({ chat, work, modes, main, starting, onCloseCh
       </span>}
       <span data-hud="corner-bottom" style={{ position: 'fixed', insetInlineEnd: 136, bottom: 24, zIndex: 95, display: 'inline-flex' }}>
         {main ? <IconButton icon="chat" data-testid="chat-menu-btn" data-hud="start-chat"
-          label={t('hud.chatMenu.new')} title={t('hud.chatMenu.new')} vanish={false}
-          disabled={starting} onClick={chat.onNew} /> : <IconButton icon="close" data-testid="chat-close" data-hud="close-chat" vanish={false}
+          label={t('hud.chatMenu.new')} title={t('hud.chatMenu.new')}
+          disabled={starting} onClick={chat.onNew} /> : <IconButton icon="close" data-testid="chat-close" data-hud="close-chat"
             label={t('hud.chat.close')} title={t('hud.chat.closeTitle')} onClick={onCloseChat} />}
       </span>
       <span data-hud="corner-bottom" style={{ position: 'fixed', insetInlineEnd: 80, bottom: 24, zIndex: 95, display: 'inline-flex' }}>

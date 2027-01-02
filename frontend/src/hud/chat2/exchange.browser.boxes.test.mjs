@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { timedExchangeFile } from './exchangeFileBudget.mjs'
 import { boxesDrawn, browserSession } from './exchangeBrowser.mjs'
-import { ev, received } from './eventFakes.mjs'
 import { PHONE } from '../../shell/phone.js'
 import { CASES, KEEP_CASE } from './exchangeCaseFakes.mjs'
 import { limit } from '../../testLimit.mjs'
@@ -75,7 +74,7 @@ test('the transcript fills the free height clear of the HUD controls and orb', a
     await page.locator('[data-hud="transcript"]').evaluate(async log => {
       await document.fonts.ready
       const range = document.createRange()
-      range.selectNodeContents(log.querySelector('[data-hud="msg-text"]'))
+      range.selectNodeContents(document.createTreeWalker(log.querySelector('[data-hud="msg-text"]'), NodeFilter.SHOW_TEXT).nextNode())   // its words, line by line
       const line = range.getClientRects()[0]
       log.dispatchEvent(new WheelEvent('wheel'))
       log.scrollTop += line.top + line.height / 2
@@ -85,41 +84,6 @@ test('the transcript fills the free height clear of the HUD controls and orb', a
     assert.deepEqual(await cuts(), [])
     await page.locator('[data-hud="transcript"]').evaluate(log => { log.style.maskImage = 'none' })
     assert.ok((await cuts()).length, 'a clipped line without the fade must still fail at the screen edge')
-  }
-  assert.deepEqual(problems, [])
-})
-
-test('one press answers the rule change on desktop and phone, replay restores the server decision', async () => {
-  const problems = []
-  for await (const { page, show } of browserSession({ width: 1366, height: 768 }, problems)) {
-    for (const [width, height] of [[1366, 768], [390, 844]]) {
-      const size = { width, height, phone: width === 390 }
-      await page.setViewportSize({ width, height })
-      const question = { ...CASES.replaceRule, setup: { replyOnSend: 'Decision recorded.' } }
-      await page.reload()
-      await show(question, size)
-      const row = page.getByTestId('chat2-answer').first()
-      const confirm = row.getByRole('button', { name: 'Confirm', exact: true })
-      const keep = row.getByRole('button', { name: 'Keep', exact: true })
-      assert.equal(await confirm.count(), 1)
-      assert.equal(await keep.count(), 1)
-      assert.match(await row.innerText(), /Five sentences/)
-      const text = await row.getByTestId('chat2-answer-text').boundingBox()
-      for (const button of [confirm, keep]) {
-        const box = await button.boundingBox()
-        assert.ok(box.y >= text.y + text.height - 1 && box.x >= 0 && box.x + box.width <= width && box.y + box.height <= height)
-      }
-      const accept = !size.phone
-      await (accept ? confirm : keep).click()
-      await page.waitForFunction(() => window.__confirmation)
-      assert.deepEqual(await page.evaluate(() => window.__confirmation), { question: 'q1', kind: 'style_confirm', accept })
-      await confirm.waitFor({ state: 'detached' })
-      await page.reload()
-      await show({ ...question, frames: [...question.frames, received(5, 'q2', accept ? 'Confirm' : 'Keep'),
-        ev(6, 'answer.committed', 'q2', { kind: 'answer', text: 'Decision recorded.', reply_to_seq: 5 })] }, size)
-      assert.equal(await confirm.count(), 0)
-      assert.equal(await keep.count(), 0)
-    }
   }
   assert.deepEqual(problems, [])
 })

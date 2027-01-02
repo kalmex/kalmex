@@ -4,7 +4,7 @@ The service key passes every database row rule. This test finds every place that
 checks each against the reviewed allowlist (backend/services/service_key_allowlist.py):
 
   static   the key is read in exactly one module (services/supabase_client.py); every trusted scope in
-           the code names a reviewed category (job, admin, callback, startup); admin and callback scope
+           the code names a reviewed category (job, admin, startup); admin scope
            names are the reviewed routes of ROUTE_RULES; no web app file mentions the key; the
            migration runner connects to the database directly (no key);
   runtime  inside an API request the service key cannot be obtained at all (it raises), the database
@@ -20,16 +20,17 @@ from pathlib import Path
 
 import pytest
 
+from tools.shipped_check import published
+
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / 'backend'
 
 
 def code_files():
-    for p in sorted(BACKEND.rglob('*.py')):
-        rel = p.relative_to(BACKEND).as_posix()
-        if rel.startswith(('tests/', 'scripts/')) or '/tests/' in rel:
-            continue
-        yield rel, p.read_text(encoding='utf-8')
+    for path in sorted(published()):
+        rel = path.removeprefix('backend/')
+        if rel != path and rel.endswith('.py') and not re.search(r'(^|/)tests/', rel):
+            yield rel, (ROOT / path).read_text(encoding='utf-8')
 
 
 def test_the_key_is_read_in_one_place_only():
@@ -48,8 +49,6 @@ def test_the_key_is_read_in_one_place_only():
 
 # Scope names built at run time; check_scope() validates them when they are used.
 DYNAMIC = {
-    ('services/auth.py', 'service_scope', "f'{kind}:{method} {template}'"):
-        'the auth gate: kind is admin or callback, and the route must be that kind in ROUTE_RULES',
     ('services/supabase_client.py', 'service_scope', 'name'):
         "bound_job: the job worker's scope for one job, always job:<kind> (checked there), and the "
         "key it gives is bound to that job's business (services/background/job_client.py)",
@@ -61,14 +60,11 @@ DYNAMIC = {
 # scope gives its bound client anyway, and a new place that opens one (a job that names `job:dispatcher` in a
 # thread of its own, say) fails here.
 JOB_SCOPES = {
-    ('services/ai/model_lists.py', "f'job:{JOB_KIND}'"): 'the daily model lists outside the worker (the script, '
-                                                          'every business in its own context)',
-    ('services/auth.py', "'job:socket_access_events'"): 'the process-wide watcher of membership changes',
+    ('services/auth.py', "'job:access_events'"): 'the process-wide watcher of membership changes',
     ('services/background/worker.py', "'job:startup'"): "the worker's start-up housekeeping",
     ('services/background/worker.py', "f'job:{key}'"): "the worker's platform services, one scope each",
     ('services/background/worker.py', "'job:dispatcher'"): "the worker's dispatcher (queues every schedule)",
-    ('services/feature_flags.py', "'job:feature_flags'"): 'the flags snapshot (the flags tables only)',
-    ('services/log_store.py', "'job:service_logs'"): "the EU log copy's writer (the log table only)",
+    ('services/feature_flags.py', "'job:feature_flags'"): 'the switches (their table only)',
     # the scope job:live_marks of services/service_key_allowlist.py (WORKER_FUNCTIONS, kalmex_live_marks)
     ('services/live/watch.py', "'job:live_marks'"): "the live channel's watcher: one call of kalmex_live_marks a second "
                                                     'for the lines of this process, nothing else',
@@ -83,7 +79,6 @@ def test_every_trusted_scope_is_reviewed():
     import sys
     sys.path.insert(0, str(BACKEND))
     from services.service_key_allowlist import CATEGORIES
-    from services.auth import ROUTE_RULES
     uses = []
     for rel, src in code_files():
         tree = ast.parse(src)
@@ -112,20 +107,6 @@ def test_every_trusted_scope_is_reviewed():
         elif literal.group(1) == 'job' and (rel, text) not in JOB_SCOPES:
             problems.append(f'{rel}:{line} job scope {text} is not reviewed for this file (JOB_SCOPES)')
     assert not problems, problems
-    # the gate's admin and callback scopes are exactly the reviewed routes
-    kinds = {k: r['kind'] for k, r in ROUTE_RULES.items()}
-    print(f"[service key] admin routes: {sum(1 for v in kinds.values() if v == 'admin')}, "
-          f"verified callbacks: {sum(1 for v in kinds.values() if v == 'callback')}")
-    for key, rule in ROUTE_RULES.items():
-        if rule['kind'] == 'callback':
-            assert len(rule.get('why', '')) > 20, f'{key}: a callback needs its verification written down'
-    # every callback is reviewed in the allowlist: how it verifies its caller and which workspace it
-    # writes into (the decision recorded in services/service_key_allowlist.py)
-    from services.service_key_allowlist import CALLBACKS
-    callbacks = {k for k, v in kinds.items() if v == 'callback'}
-    assert callbacks == set(CALLBACKS), (callbacks ^ set(CALLBACKS))
-    for key, review in CALLBACKS.items():
-        assert len(review.get('verifies', '')) > 20 and len(review.get('workspace', '')) > 10, key
 
 
 # a job's code runs in its business's bound context, where every client is
@@ -139,23 +120,19 @@ FRESH_CONTEXTS = {
     'services/chat_pdf.py': 'the two PDF readers: each starts one process on the given bytes and waits (no database, no token, '
                             'no scope)',
     'main.py': 'the job worker inside the web process (KALMEX_WORKER_INLINE), in a context of its own',
-    'services/auth.py': 'the process-wide watcher of membership changes (scope job:socket_access_events)',
+    'services/auth.py': 'the process-wide watcher of membership changes (scope job:access_events)',
     'services/background/worker.py': 'the job worker: a clean context per job (then bound to its business), '
                                      'one per platform service',
     'services/feature_flags.py': 'the flags refresh thread (scope job:feature_flags, the flags table only)',
     'services/db_retry.py': 'a timer gives back our own place of a lost database call after 20 s: a counter in memory, no '
                             'database, no token, no scope',
     'services/logs.py': "the error tracker's sending thread (no database)",
-    'services/log_store.py': "the EU log copy's writer thread (scope job:service_logs, the log table only)",
     'services/live/watch.py': "the live channel's watcher task (scope job:live_marks, kalmex_live_marks only), started "
                               "like the access watch of services/auth.py, never inside one person's request",
     'services/agent/evidence/values.py': 'warms the value grammar tables of a language in memory (no database, no request token)',
     'services/agent/evidence/zones.py': 'warms the time-zone name tables of a language in memory (no database, no request token)',
     'services/ai/local_check.py': "the check of a model on the person's own computer: its thread runs in copy_context(), so "
                                   'it holds that person\'s token and opens no trusted scope',
-    'services/brain/conversation.py': "the settlers' pool closes a finished answer's hold in copy_context(), the writer's "
-                                      'own context; it opens no trusted scope',
-    'voice_worker/safe_logs.py': "the voice worker's log forwarding threads (its own process, no service key)",
 }
 STARTERS = {
     'threading': {'Thread', 'Timer'}, 'contextvars': {'Context', 'copy_context'},
@@ -285,7 +262,7 @@ def test_signed_in_routes_use_the_service_key_zero_times(app_stack):
     s = app_stack
     person, ws = s.owner_with_workspace('Audit Business')
     db.reset_service_key_uses()
-    paths = ['/background/jobs', '/background/schedules', '/background/settings', '/usage', '/history/threads',
+    paths = ['/background/jobs', '/background/schedules', '/workspace/settings', '/usage', '/history/threads',
              '/history/results', '/chats', '/account/me', '/workspaces', '/usage/ledger']
     statuses = {}
     for path in paths:
@@ -293,8 +270,8 @@ def test_signed_in_routes_use_the_service_key_zero_times(app_stack):
     r = s.call('POST', '/brain/v2/chats', person.token, ws)
     statuses['POST /brain/v2/chats'] = r.status_code
     # the process-wide watcher of membership changes (a reviewed job, never part of a request) may poll
-    # while sockets of earlier tests are still open
-    uses = {k: v for k, v in db.service_key_uses().items() if k != 'job:socket_access_events'}
+    # while live lines of earlier tests are still open
+    uses = {k: v for k, v in db.service_key_uses().items() if k != 'job:access_events'}
     print(f'\n[service key] signed-in requests: {statuses}; service key uses: {uses}')
     assert all(v < 500 for v in statuses.values()), statuses
     assert uses == {}, uses

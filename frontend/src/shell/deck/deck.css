@@ -178,11 +178,10 @@
 [data-k-id="deck"][data-narrow] { --pad: 18px; --in: 18px; --k-ibtn-size: var(--k-touch); }
 [data-deck-page]:has([data-narrow]) { padding: 8px; padding-block-start: max(8px, env(safe-area-inset-top, 0px)); }
 [data-deck-page][data-dock] { padding-block-end: 92px; }
-[data-k-id="deck"][data-narrow]:not([data-k-opens]) > .k-in { height: auto; min-height: calc(100dvh - 16px); max-height: none; }
+[data-k-id="deck"][data-narrow] > .k-in { height: auto; min-height: calc(100dvh - 16px); max-height: none; }
 [data-k-id="deck"][data-narrow] > .k-in > .k-win__bar { padding: 12px 12px 11px 26px; min-height: 68px; gap: 8px; background: var(--k-week-tile-ground); }
 [data-k-id="deck"][data-narrow] > .k-in > .k-win__bar:dir(rtl) { padding: 12px 26px 11px 12px; }
 :where([data-deck-page]) [data-narrow] .k-win__bar > .k-win__handle { flex: 1; }
-:where([data-deck-page]) [data-narrow] .k-win__bar > [data-k-back] { margin-inline-start: 0; }
 :where([data-deck-page]) [data-narrow] .k-win__bar > :is([data-k-back], [data-testid="deck-menu-btn"]) > .k-in, [data-k-id="deck"] [data-testid="deck-menu-btn"] > .k-in { border-color: transparent; background: none; }
 :where([data-deck-page]) [data-narrow] .k-win__bar > [data-k-back] + .k-win__handle > .k-dot { display: none; }
 [data-k-id="deck"][data-narrow] .k-win__handle .k-label { font-size: 0.6875rem; white-space: nowrap; }

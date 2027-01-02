@@ -236,29 +236,18 @@ test('the reply text passes through the kit Markdown and the reply blocks, never
 
 test('exactly one reply dot per reply; a late answer is drawn once, at the bottom, with its jump line', async () => {
   const s = await screen()
-  await s.push([received(1, 'q1', 'Find tenders'), ev(2, 'request.outcome', 'q1', { outcome: 'delegate', routing: routing() }),
-    ev(3, 'ack.committed', 'q1', { text: 'On it, I am looking that up.', reply_to_seq: 1 }),
-    ev(4, 'work.created', 'q1', { work_item_id: 'w1', kind: 'long', title: 'Solar tenders', executor: 'worker', budget_usd: 1 }),
-    ev(5, 'request.state', 'q1', { state: 'working' }),
-    ev(6, 'work.planned', 'q1', { work_item_id: 'w1', steps: [1, 2, 3, 4].map(n => ({ n, title: `Step title ${n}`, state: n === 1 ? 'done' : 'pending' })) }),
-    ev(7, 'work.state', 'q1', { work_item_id: 'w1', state: 'running', stopping: false, reason_code: null, spent_usd: 0, budget_usd: 1, executor: 'worker' }),
-    ev(8, 'work.step', 'q1', { work_item_id: 'w1', step: { n: 2, title: 'Step title 2', state: 'running' } })])
-  const kalmex = hud(s, 'msg-kalmex')
-  assert.equal(within(kalmex[0], testid('chat2-ack')).length, 1, 'the ack is Kalmex\'s words')
-  const prior = byTestId(s.ui, 'chat2-prior-work')
-  assert.equal(prior.length, 1, 'work an earlier version left open: one line')
-  assert.equal(prior[0].props['data-hud'], 'status-line')
-  await s.push([received(9, 'q2', 'And a quick one', { request_seq: 2 }), ev(10, 'request.outcome', 'q2', { outcome: 'answer', routing: routing() }),
-    answer(11, 'q2', 'answer', 'Quick.', { reply_to_seq: 2 }), ev(12, 'request.state', 'q2', { state: 'answered' }),
-    answer(13, 'q1', 'result', 'Three tenders.', { written_by: 'work', work_item_id: 'w1', cost_usd: 0.04, cost_basis: 'measured' }),
-    ev(14, 'request.state', 'q1', { state: 'done' })])
+  await s.push([received(1, 'q1', 'Find tenders'), received(2, 'q2', 'And a quick one')])
+  await s.push([ev(3, 'request.outcome', 'q2', { outcome: 'answer', routing: routing() }),
+    answer(4, 'q2', 'answer', 'Quick.', { reply_to_seq: 2 }), ev(5, 'request.state', 'q2', { state: 'answered' }),
+    ev(6, 'request.outcome', 'q1', { outcome: 'answer', routing: routing() }), answer(7, 'q1', 'answer', 'Three tenders.'),
+    ev(8, 'request.state', 'q1', { state: 'answered' })])
   assert.equal(s.ui.root.findAll(n => n.props && n.props['data-testid'] === 'chat2-answer' && n.props['data-request-id'] === 'q1').length, 1,
     'drawn once')
   assert.equal(byTestId(s.ui, 'chat2-jump').length, 1)
   for (const row of byTestId(s.ui, 'chat2-request')) {
     assert.ok(within(row, testid('chat2-why')).length <= 1, 'never two dots on one reply')
   }
-  assert.equal(byTestId(s.ui, 'chat2-why').length, 2, 'one dot per reply: the quick answer and the late result')
+  assert.equal(byTestId(s.ui, 'chat2-why').length, 2, 'one dot per reply: the quick answer and the late one')
 })
 
 test('a failed request is one line with Retry; Retry posts one new request of origin retry', async () => {
@@ -272,46 +261,6 @@ test('a failed request is one line with Retry; Retry posts one new request of or
   if (byTestId(s.ui, 'chat2-retry').length) await s.click('chat2-retry')   // a second fast press: the look holds it
   const retries = s.posts().filter(p => p.body && p.body.origin === 'retry')
   assert.equal(retries.length, 1)
-})
-
-// Every event field that carries an approval (the backend's one list,
-// figures.json approvals.events) set to an approval the money format would show below itself; wherever the screen
-// shows one, it is rounded up ($0.83), never $0.82. A new place that shows a listed field another way fails here.
-const APPROVALS = JSON.parse(readFileSync(new URL('../../../../backend/services/agent/evidence/data/figures.json', import.meta.url),
-  'utf8')).approvals.events
-const withApproval = (type, data, value) => {
-  const out = structuredClone(data)
-  for (const path of APPROVALS[type] || []) {
-    const keys = path.split('.')
-    let node = out
-    for (const k of keys.slice(0, -1)) node = (node[k] = node[k] && typeof node[k] === 'object' ? node[k] : {})
-    node[keys.at(-1)] = value
-  }
-  return out
-}
-
-test('every approval the chat shows, from every event that carries one, is rounded up and never below', async () => {
-  assert.deepEqual(Object.keys(APPROVALS).sort(), ['plan.decided', 'plan.proposed', 'work.created', 'work.state'])
-  const steps = [{ n: 1, title: 'Compare' }]
-  const sent = [
-    ['work.created', { work_item_id: 'w1', kind: 'long', title: 'Market research', executor: 'inline' }],
-    ['work.state', { work_item_id: 'w1', state: 'running', stopping: false, reason_code: null, spent_usd: 0.0749,
-      executor: 'inline' }],
-    ['plan.proposed', { plan_id: 'p1', work_item_id: 'w1', version: 1, state: 'proposed',
-      plan: { title: 'Market research', steps } }],
-    ['plan.decided', { plan_id: 'p1', work_item_id: 'w1', version: 1, state: 'approved',
-      plan: { title: 'Market research', steps } }],
-  ]
-  const paid = { recorded: true, total_usd: 0.0749, basis: 'measured', open: 0, charges: 1, parts: [{ part: 'work', cost_usd: 0.0749, open: 0 }],
-    models: [{ part: 'work', provider: 'anthropic', model: 'claude-sonnet-5-5', cost_usd: 0.0749 }] }
-  const s = await screen({ onCharge: () => paid })
-  await s.push([received(1, 'q1', 'Research the market'), ev(2, 'request.outcome', 'q1', { outcome: 'delegate', routing: routing() }),
-    ...sent.map(([type, data], i) => ev(3 + i, type, 'q1', withApproval(type, data, 0.823716))),
-    answer(20, 'q1', 'result', 'Three suppliers.', { written_by: 'work', work_item_id: 'w1', cost_usd: 0.0749, cost_basis: 'measured' }),
-    ev(21, 'request.state', 'q1', { state: 'done' })])
-  const text = shown(s.ui)
-  assert.match(text, /Approved up to \$0\.83/)
-  assert.doesNotMatch(text, /\$0\.82/)
 })
 
 const actionWords = JSON.parse(readFileSync(new URL('../../shell/i18n/locales/en.json', import.meta.url), 'utf8'))
@@ -353,7 +302,7 @@ for (const due_day of ['2026-12-28', null]) {
     const told = { state: 'done', outcome: 'done', task_id: 'stored-id', due_day }
     await s.push([received(1, 'q1', 'Add a task'),
       ev(2, 'receipt.recorded', 'q1', { receipt_id: 'r1', kind: 'record', summary, told }),
-      answer(3, 'q1', 'result', 'Done: ' + summary)])
+      answer(3, 'q1', 'answer', 'Done: ' + summary)])
     assert.equal(shown(s.ui).split(summary).length, 2)
     assert.equal(s.count('chat2-task-go'), 1)
     assert.equal(s.count('chat2-task-calendar'), due_day ? 1 : 0)
@@ -372,89 +321,24 @@ test('a failed action and a record with no returned task id cannot offer a calen
   assert.equal(s.count('chat2-task-calendar'), 0)
 })
 
-test('a quick record replaces its checking line and shows the same saved words once', async () => {
+test('a quick record shows the same saved words once', async () => {
   const s = await screen()
   const summary = 'Dana. It is in Customers.'
-  await s.push([received(1, 'q1', 'Save Dana'), ev(2, 'ack.committed', 'q1', { text: 'Checking the action.' }),
-    ev(3, 'receipt.recorded', 'q1', { receipt_id: 'r1', kind: 'record', summary, told: { state: 'done', outcome: 'done' } }),
-    answer(4, 'q1', 'result', 'Done: ' + summary)])
+  await s.push([received(1, 'q1', 'Save Dana'),
+    ev(2, 'receipt.recorded', 'q1', { receipt_id: 'r1', kind: 'record', summary, told: { state: 'done', outcome: 'done' } }),
+    answer(3, 'q1', 'answer', 'Done: ' + summary)])
   assert.equal(shown(s.ui).split(summary).length, 2)
-  assert.equal(s.count('chat2-ack'), 0)
 })
 
 test('a completed handler alone cannot confirm an old outward action', async () => {
   const s = await screen()
   await s.push([received(1, 'q1', 'Send the offer'), answer(2, 'q1', 'answer', 'Your request.'),
     ev(3, 'receipt.recorded', 'q1', { receipt_id: 'r1', kind: 'send', told: { state: 'done' } }),
-    ev(4, 'approval.decided', 'q1', { approval_id: 'a1', state: 'done' }),
-    ev(5, 'receipt.recorded', 'q1', { receipt_id: 'r2', kind: 'draft', told: { state: 'done', outcome: 'done' } })])
+    ev(4, 'receipt.recorded', 'q1', { receipt_id: 'r2', kind: 'draft', told: { state: 'done', outcome: 'done' } })])
   const receipts = byTestId(s.ui, 'chat2-action-outcome')
   const says = code => n => n.children.includes(sentence(code))
   assert.ok(within(receipts[0], says('unknown')).length)
-  assert.ok(within(byTestId(s.ui, 'chat2-approval-outcome')[0], says('unknown')).length)
   assert.ok(within(receipts[1], says('done')).length)
-})
-
-test('an approval explains its recorded failure after the decision buttons close', async () => {
-  const s = await screen()
-  await s.push([received(1, 'q1', 'Add an appointment'), answer(2, 'q1', 'answer', 'Calendar request.'),
-    ev(3, 'approval.opened', 'q1', { approval_id: 'a1', title: 'Add an appointment' }),
-    ev(4, 'approval.decided', 'q1', { approval_id: 'a1', state: 'failed', action_outcome: 'failed',
-      error_code: 'action_not_started' })])
-  const words = shown(s.ui)
-  assert.ok(words.includes(sentence('action_not_started')), words)
-  assert.doesNotMatch(words, /action_not_started|chat\.actionOutcome/)
-  assert.equal(byTestId(s.ui, 'chat2-approve').length, 0)
-})
-
-test('an approval is the gold card; Approve posts the runtime\'s decide route once', async () => {
-  const s = await screen()
-  await s.push([received(1, 'q1', 'Send it'), ev(2, 'request.outcome', 'q1', { outcome: 'answer', routing: routing() }),
-    answer(3, 'q1', 'answer', 'Ready.'), ev(4, 'approval.opened', 'q1', { approval_id: 'a1', title: 'Send the offer' })])
-  const card = byTestId(s.ui, 'chat2-approval')
-  assert.equal(card.length, 1)
-  assert.equal(card[0].props['data-k-part'], 'ask')
-  const [win] = s.ui.root.findAll(n => n.type === 'article' && n.props['data-testid'] === 'chat2-request')
-  assert.match(win.props.className, /\bk-glass--gold\b/, 'the window is gold while the approval waits')
-  await s.click('chat2-approve')
-  if (byTestId(s.ui, 'chat2-approve').length) await s.click('chat2-approve')   // a second fast press: the look holds it
-  const decides = s.calls.filter(c => /\/brain\/v2\/approvals\/a1\/decide$/.test(c.path))
-  assert.equal(decides.length, 1)
-  assert.equal(s.calls.filter(c => c.path.includes('/brain/conversation/')).length, 0)
-})
-
-test('a plan an earlier version left waiting shows one line and nothing to press, and is never called running', async () => {
-  for (const state of ['queued', 'planning', 'running', 'waiting_approval', 'waiting_info', 'paused']) {
-    const s = await screen()
-    await s.push([received(1, 'q1', 'Research the market'), ev(2, 'request.outcome', 'q1', { outcome: 'delegate', routing: routing() }),
-      ev(3, 'ack.committed', 'q1', { text: 'On it.', reply_to_seq: 1 }),
-      ev(4, 'work.created', 'q1', { work_item_id: 'w1', kind: 'long', title: 'Market research', executor: 'inline', budget_usd: null }),
-      ev(5, 'request.state', 'q1', { state: 'working' }),
-      ev(6, 'plan.proposed', 'q1', { plan_id: 'p1', work_item_id: 'w1', version: 1, state: 'proposed',
-        plan: { title: 'Market research', steps: [{ n: 1, title: 'Search' }, { n: 2, title: 'Compare' }], ceiling_usd: 0.823716 },
-        cost: { low_usd: 2.5, high_usd: 4 }, spent_before_usd: 0.02, approved_usd: null }),
-      ev(7, 'work.state', 'q1', { work_item_id: 'w1', state, stopping: false, reason_code: null, spent_usd: 0, budget_usd: null, executor: 'inline' })])
-    assert.equal(byTestId(s.ui, 'chat2-prior-work').length, 1, state)
-    assert.match(shown(s.ui), /from an earlier version/)
-    assert.doesNotMatch(shown(s.ui), /Working|Planning|Waiting for|\$/, state)
-    for (const id of ['chat2-stop', 'chat2-approve', 'chat2-reject']) assert.equal(byTestId(s.ui, id).length, 0, `${state}: ${id}`)
-  }
-})
-
-test('passing the estimate quietly shows the approved limit and settled work only', async () => {
-  const s = await screen()
-  await s.push([received(1, 'q1', 'Compare suppliers'), ev(2, 'request.outcome', 'q1', { outcome: 'delegate', routing: routing() }),
-    ev(3, 'work.created', 'q1', { work_item_id: 'w1', title: 'Compare' }),
-    ev(4, 'plan.decided', 'q1', { plan_id: 'p1', work_item_id: 'w1', version: 1, state: 'approved',
-      decision: 'approve', plan: { ceiling_usd: 1.831, likely_usd: 0.24 } }),
-    answer(5, 'q1', 'result', 'Three suppliers.', { written_by: 'work', work_item_id: 'w1' }),
-    ev(6, 'request.state', 'q1', { state: 'done' })])
-  assert.equal(byTestId(s.ui, 'chat2-plan-result').length, 0)
-  await s.push([ev(7, 'request.charged', 'q1', { recorded: true, total_usd: 0.43, basis: 'measured', open: 0,
-    charges: 2, models: [], parts: [{ part: 'conversation', cost_usd: 0.05, open: 0 }, { part: 'work', cost_usd: 0.38, open: 0 }] })])
-  assert.equal(byTestId(s.ui, 'chat2-plan-result').length, 1)
-  assert.ok(shown(s.ui).includes('Approved up to $1.84, cost $0.38'), shown(s.ui))
-  assert.equal(byTestId(s.ui, 'chat2-plan-card').length, 0)
 })
 
 test('every control the screen draws posts or changes something; no camera or folder; the model button is the quick select', () => {
@@ -582,43 +466,25 @@ test('opening another chat waits for its head and can recover without posting', 
   assert.equal(s.posts().length, 0)
 })
 
-test('another reader has no approval buttons and a late failed receipt cannot reverse rejection', async () => {
-  const s = await screen()
-  await s.push([received(1, 'q1', 'Add a task', { author_id: 'someone-else' }),
-    ev(2, 'approval.opened', 'q1', { approval_id: 'a1', title: 'Add a task' })])
-  for (const control of ['approve', 'reject', 'always-allow']) assert.equal(s.count('chat2-' + control), 0)
-  assert.match(shown(s.ui), /Only the person who asked/)
-  await s.push([ev(3, 'approval.decided', 'q1', { approval_id: 'a1', state: 'rejected' }),
-    ev(4, 'receipt.recorded', 'q1', { receipt_id: 'r1', kind: 'record', allowed_by: { approval_id: 'a1' },
-      told: { state: 'failed', outcome: 'failed' } })])
-  assert.equal(s.count('chat2-action-outcome'), 0)
-  assert.match(shown(s.ui), /action was rejected/)
-})
-
-test('a waiting receipt and its uncertain result count once after a later failed card arrives', async () => {
+test('a waiting receipt and its uncertain result count once', async () => {
   const s = await screen()
   const receipt = (n, told) => ev(n, 'receipt.recorded', 'q1', {
     receipt_id: 'r' + n, kind: 'send', allowed_by: { approval_id: 'a1' }, told,
   })
   await s.push([received(1, 'q1', 'Send the offer'),
-    ev(2, 'approval.opened', 'q1', { approval_id: 'a1', title: 'Send the offer' }),
-    receipt(3, { state: 'waiting_approval' }), receipt(4, { state: 'failed', outcome: 'unknown' }),
-    ev(5, 'approval.decided', 'q1', { approval_id: 'a1', state: 'failed' })])
+    receipt(3, { state: 'waiting_approval' }), receipt(4, { state: 'failed', outcome: 'unknown' })])
   assert.equal(s.count('chat2-action-outcome'), 1)
   assert.equal(byTestId(s.ui, 'chat2-actions')[0].props['data-count'], 1)
   assert.match(shown(s.ui), /not confirmed/i)
 })
 
-test('a missing service has one repair button for managers, no duplicate explanation and no dead control', async () => {
+test('a missing service has one repair button for managers and no dead control', async () => {
   for (const [workspaceRole, ability, label] of [['owner', 'calendar_block', 'Connect Google Calendar'],
     ['admin', 'read_email', 'Connect Gmail'], ['member', 'calendar_read', null], ['owner', 'unknown', null]]) {
     let opened = 0
     const s = await screen({ workspaceRole, onConnections: () => { opened++ } })
-    await s.push([received(1, 'q1', 'Check today'), ev(2, 'request.outcome', 'q1', { outcome: 'cannot', routing: routing() }),
-      answer(3, 'q1', 'cannot', 'This service needs a connection.', { cannot: {
-        reason_code: 'not_connected', status: 'needs_connection', ability_key: ability, way_forward_key: 'ability.way.connect',
-      } }), ev(4, 'request.state', 'q1', { state: 'answered' })])
-    assert.equal(s.count('chat2-cannot-reason'), 0)
+    await s.push([received(1, 'q1', 'Check today'), answer(2, 'q1', 'answer', 'This service needs a connection.',
+      { notes: [{ key: 'chat.action', target: 'connect', ability }] }), ev(3, 'request.state', 'q1', { state: 'answered' })])
     assert.equal(s.count('chat2-connect'), label ? 1 : 0)
     if (label) {
       assert.ok(shown(s.ui).includes(label))
@@ -654,11 +520,11 @@ test('the connections note opens the window once without a service name or a sec
 })
 
 test('actions follow committed evidence in every reply, never the wording', async () => {
-  for (const kind of ['answer', 'ask', 'cannot', 'work']) {
+  for (const kind of ['answer', 'ask', 'cannot']) {
     const s = await screen({ workspaceRole: 'owner', onConnections: () => {} })
     const notes = ['read_email', 'send_email', 'calendar_block'].map(ability => ({ key: 'chat.action', target: 'connect', ability }))
     await s.push([received(1, 'q1', 'Check both'), ev(2, 'request.outcome', 'q1', { outcome: 'answer', routing: routing() }),
-      answer(3, 'q1', kind === 'work' ? 'answer' : kind, 'Access needed.', { notes, written_by: kind === 'work' ? 'work' : 'conversation' }),
+      answer(3, 'q1', kind, 'Access needed.', { notes }),
       ev(4, 'request.state', 'q1', { state: 'answered' })])
     assert.equal(s.count('chat2-connect'), 2, kind)
   }
@@ -696,9 +562,7 @@ test('Connections opened separately updates the same exchange without sending un
   const { path, body } = s.posts()[0]
   assert.equal(path, '/brain/v2/chats/c1/requests')
   assert.equal(body.message, 'block my calendar')
-  await s.push([received(4, body.id, body.message),
-    ev(5, 'approval.opened', body.id, { approval_id: 'a1', title: 'Block my calendar' })])
-  assert.equal(s.count('chat2-approval'), 1)
+  await s.push([received(4, body.id, body.message)])
   status = 'needs_reconnect'
   await s.settings('connections')
   await s.settings(null)

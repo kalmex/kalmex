@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import json
-import os
 import statistics
 import time
-from pathlib import Path
 
 import httpx
 import psycopg
@@ -13,14 +11,6 @@ import pytest
 
 from db.tests import chat_fakes
 
-ROOT = Path(__file__).resolve().parents[2]
-EVIDENCE = ROOT / 'docs' / 'evidence' / 'chat-history'
-
-
-def write_evidence(name: str, data: dict):
-    if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
-        EVIDENCE.mkdir(parents=True, exist_ok=True)
-        (EVIDENCE / name).write_text(json.dumps(data, indent=1, default=str) + '\n', encoding='utf-8', newline='\n')
 
 
 @pytest.fixture(scope='module')
@@ -141,7 +131,6 @@ def test_2_long_history(stack, model, net):
                                       'older_page_ms_max': max(p['ms'] for p in pages2[1:])},
         'ai_calls': model.count() - calls_before,
     }
-    write_evidence('test2-long-history.json', report)
     print('\n[long history] ' + json.dumps({k: report[k] for k in ('stored_messages', 'messages_received', 'lost',
                                                                   'doubled', 'first_page_ms', 'older_page_ms_max')}))
     assert stored == 5000 and api_count == stored
@@ -150,16 +139,3 @@ def test_2_long_history(stack, model, net):
     assert max(older) < 500, sorted(older)[-5:]
     assert set(expected) <= set(seen2) and len(seen2) == len(set(seen2))
     assert report['ai_calls'] == 0
-
-
-# ------------------------------------------------------------------ the generated guards are current
-
-@pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_chat_history_function_guards_are_current(new_db):
-    from db import migrate
-    from db.tools import function_guards
-    _, dsn = new_db
-    part = next(p for p in function_guards.PARTS if p.chat)          # part 3
-    migrate.apply_release(dsn, shim=True, log=lambda *_: None, until=part.until)
-    assert function_guards.build(dsn, part) == part.out.read_text(encoding='utf-8'), \
-        'rerun: python -m db.tools.function_guards --part 3 --dsn <a database built up to ' + part.until + '>'

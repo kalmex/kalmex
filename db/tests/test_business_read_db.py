@@ -1,4 +1,4 @@
-"""The business read against the real database (migrations, PostgREST, the test site's row rules): the business
+"""The business read against the real database (migrations, PostgREST, the row rules): the business
 context's zone is the database's own zone rule for every stored shape, and the context is read with the asker's own
 rights.
 
@@ -12,7 +12,6 @@ Fakes only for the model (none is called); no outside request.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import uuid
 
@@ -50,11 +49,6 @@ def world(app_stack):
     assert r.status_code == 200, r.text
     return {'s': s, 'wa': wa, 'wb': wb, 'owner_a': owner_a, 'owner_b': owner_b, 'member_a': member_a,
             'member_b': member_b, 'both': both}
-
-
-def person_client(person, ws):
-    from services.supabase_client import RequestAccess
-    return RequestAccess(person.token, ws, '/test').client()
 
 
 def read_as(person, ws, asked=None):
@@ -170,8 +164,3 @@ def test_11_through_work_the_jobs_bound_client_reads_its_own_business_only(world
     assert (own.country, own.currency, own.name) == ('US', 'USD', 'Region B Bakery')
     assert other.country is None and other.currency is None and other.name in (None, ''), \
         "a job of B reads nothing of A's"
-
-
-def test_11_the_read_passes_the_registrys_g6():
-    from services.registry import guard
-    assert guard.g6() == []

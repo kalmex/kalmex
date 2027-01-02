@@ -176,7 +176,7 @@ def others_kept(user: str, person: str) -> bool:
 
 def _own_model_steps_back(user: str, person: str) -> None:
     """One choice, the last one made: a model of a company picked for the answers takes the place of the person's own model, which is a
-    guide again. The two switches stood side by side, and the own one won however often the other was pressed (seen in use, 27 Dec 2026)."""
+    guide again. The two switches stood side by side, and the own one won however often the other was pressed."""
     from services.ai import local_models
     if local_models.self_hosted() and (setup := local_models.setup_of(user, person)) and setup.chat_on:
         local_models.set_switch(user, chat_on=False, person_id=person)
@@ -243,7 +243,6 @@ def _view(user: str, person: str, chat: str | None, rows: list) -> dict:
     with the person's own token), then services/ai/model_view.build. The chat's last reply and the retiring dates
     are read only for what they add (the switching cost)."""
     from services.ai import catalog, health, model_view, selection
-    from services.registry import reads
     cat = catalog.default()
     client = get_supabase()
     shown = list(cat.kinds_shown(rows))
@@ -251,7 +250,7 @@ def _view(user: str, person: str, chat: str | None, rows: list) -> dict:
               for kind in shown}
     author = bool(chat and any(i.chat_author for i in inputs.values()))
     state = model_view.chat_state(client, user, chat) if author else None
-    return model_view.build(cat, inputs, shown=shown, honoured=set(reads.honoured_model_kinds()), chat=chat,
+    return model_view.build(cat, inputs, shown=shown, honoured=model_view.HONOURED, chat=chat,
                             chat_state=state, retiring=model_view.retiring_models(client, user),
                             notices=model_view.moved_notices(client, user),
                             measured=model_view.measured_models(client, user),

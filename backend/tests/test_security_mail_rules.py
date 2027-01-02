@@ -11,9 +11,10 @@ from unittest.mock import MagicMock
 import pytest
 
 from services import locale_format as lf, mailer, workspace_settings as ws
-from services.email_templates import notification_message, notification_templates, render, supabase_templates
+from services.email_templates import notification_message
+from tools.email_templates import notification_templates, supabase_templates
 
-from tests import mail_queue
+from tests import mail_queue, pinned_settings
 
 CHROME_WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36'
 SAFARI_IPHONE = ('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) '
@@ -30,9 +31,9 @@ GOTRUE_PICTURE_SOURCE = '{{ .SiteURL }}/email/'
 def sink(monkeypatch, tmp_path):
     monkeypatch.setenv('KALMEX_MAIL_CAPTURE_DIR', str(tmp_path))
     monkeypatch.setenv('KALMEX_APP_URL', 'https://app.example.test')
-    ws.pin(BUSINESS, timezone='Asia/Jerusalem')
+    pinned_settings.pin(BUSINESS, timezone='Asia/Jerusalem')
     yield
-    ws.unpin(BUSINESS)
+    pinned_settings.unpin(BUSINESS)
 
 
 def captured(result):

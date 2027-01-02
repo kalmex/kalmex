@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, openDemo } from './helpers.mjs';
+import { launch, openDemo, turn } from './helpers.mjs';
 
 test('cached coordinates stay within a quarter pixel of native SVG, including curves and RTL', async () => {
   const browser = await launch();
   try {
     const {page} = await openDemo(browser);
     for (const dir of ['ltr', 'rtl']) {
-      await page.evaluate(dir => { window.__kalmex.kit.setPrefs({dir}); window.KalmexUI.stopLights(); }, dir);
+      if (dir === 'rtl') await turn(page);
+      await page.evaluate(() => window.KalmexUI.stopLights());
       const result = await page.evaluate(() => {
         let checked = 0, mismatches = 0, worst = 0;
         for (const el of window.KalmexUI.framedParts) {

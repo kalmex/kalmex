@@ -5,15 +5,14 @@
     ...the call...
     ledger.settle(entry, cost=0.0031, basis='measured', units={...})
 
-Most code never calls this: services/usage/meter.py does it for every HTTP call to a paid provider. Call it
-yourself only for usage that is not one HTTP call (a voice session over a WebSocket: `record`).
+Most code never calls this: services/usage/meter.py does it for every HTTP call to a paid provider.
 
 The business is the running code's (a person's request, or a job); the tags (feature, specialist, build,
 optional) come from services/usage/tags.py. A paid call made while no business runs (start-up checks,
 platform work) is reserved as estimated system spend before sending and settled after the reply. Inside a person's request the server-only ledger functions are
 reached through the request's own ledger client (services/supabase_client.py, LedgerRequest), inside a job
 through the job's bound client: either way only for that business. Optional work refused at the cap
-raises SpendingCapReached; the job worker then pauses the job and tells the owner once a month.
+raises SpendingCapReached; the job worker then pauses the job.
 """
 from __future__ import annotations
 
@@ -39,17 +38,6 @@ class SpendingCapReached(RuntimeError):
         self.summary = summary or {}
         super().__init__('This business reached its monthly spending cap; optional work is paused until the cap '
                          'is raised or the month turns.')
-
-
-def caller_sees_figures() -> bool:
-    """Whether the running code may SHOW the business's money figures: an owner's or an admin's request, or the
-    server's own work (a job). A member's request may not (the ledger's rule, 20261114100000)."""
-    from services.supabase_client import in_request
-    from services.tenancy import current_workspace
-    if not in_request():
-        return True
-    ctx = current_workspace()
-    return ctx is not None and ctx.role in ('owner', 'admin')
 
 
 def default_cap() -> float:
@@ -108,10 +96,6 @@ def _system_rpc(params: dict):
 def reserve(*, provider: str, model: str = '', estimate: float, input_estimate: float = 0.0, attempt: int = 1,
             entry_id: str | None = None, tags: dict | None = None, ttl: int = TTL_SECONDS) -> Entry:
     """Persist an estimate before sending a paid call."""
-    return _reserve(provider, model, estimate, input_estimate, attempt, entry_id, tags, ttl, already_used=False)
-
-
-def _reserve(provider, model, estimate, input_estimate, attempt, entry_id, tags, ttl, *, already_used):
     from services.auth import principal
     from services.security_errors import UsageUnavailable
     from services.tenancy import current_workspace
@@ -125,21 +109,17 @@ def _reserve(provider, model, estimate, input_estimate, attempt, entry_id, tags,
     who = principal()
     person = who.person_id if who is not None else workspace.person_id if workspace else None
     # Device-local inference keeps its ledger row and has no platform spend to gate.
-    paid_preflight = not already_used and (provider != 'local' or estimate != 0.0)
+    paid_preflight = provider != 'local' or estimate != 0.0
     try:
         if ws:
             params = {
                 'p_user': ws, 'p_id': entry.id, 'p_provider': provider, 'p_model': entry.model,
                 'p_feature': tags['feature'], 'p_specialist': tags['specialist'], 'p_build': tags['build'],
-                'p_optional': not already_used and (tags['optional'] or (paid_preflight and person is not None)),
+                'p_optional': tags['optional'] or (paid_preflight and person is not None),
                 'p_estimate': _usd(estimate), 'p_input_estimate': _usd(input_estimate),
                 'p_default_cap': str(default_cap()), 'p_ttl_seconds': int(ttl), 'p_attempt': int(attempt),
             }
-            if paid_preflight:
-                params.update(p_voice_person=person, p_include_audio_models=True)
             got = _rpc('reserve_kalmex_usage', params)
-        elif already_used:
-            return entry
         else:
             got = _system_rpc(_system_payload(entry, cost=estimate, basis='estimated', p_reserve=True))
     except Exception as exc:
@@ -166,25 +146,13 @@ def _actor():
     return who.person_id if who else None
 
 
-def raise_hold(entry: Entry, tag: str, target: float) -> None:
-    from services.security_errors import UsageUnavailable
-    got = _rpc('reserve_kalmex_usage', {
-        'p_user': entry.workspace_id, 'p_id': entry.id, 'p_build': tag, 'p_model': entry.model,
-        'p_raise_to': _usd(target), 'p_default_cap': str(default_cap()), 'p_person': _actor()}) or {}
-    if got.get('outcome') == 'paused':
-        raise SpendingCapReached(got)
-    if got.get('outcome') != 'reserved':
-        raise UsageUnavailable()
-
-
 def settle(entry: Entry | None, *, cost: float, basis: str, units: dict | None = None, receipt: dict | None = None,
-           request_ref: str = '', reason: str = '', already_used: bool = False) -> dict:
+           request_ref: str = '', reason: str = '') -> dict:
     """A measured receipt can replace one estimate. Retries return the stored charge."""
     if entry is None:
         return {'outcome': 'unmetered'}
     if not entry.workspace_id:
-        extra = {} if already_used else {'p_reserve': False}
-        got = _system_rpc(_system_payload(entry, cost=cost, basis=basis, units=units, reason=reason, **extra)) or {}
+        got = _system_rpc(_system_payload(entry, cost=cost, basis=basis, units=units, reason=reason, p_reserve=False)) or {}
         entry.settled = got.get('outcome') in ('recorded', 'settled', 'already')
         entry.result = got
         return got
@@ -195,14 +163,6 @@ def settle(entry: Entry | None, *, cost: float, basis: str, units: dict | None =
     entry.settled = got.get('outcome') in ('settled', 'already')
     entry.result = got
     return got
-
-
-def record(*, provider: str, model: str, cost: float, basis: str, units: dict | None = None, reason: str = '',
-           tags: dict | None = None) -> dict:
-    """Usage that was not one HTTP call (a voice session): reserved and settled at once, never paused
-    (it already happened)."""
-    entry = _reserve(provider, model, cost, cost, 1, None, tags, TTL_SECONDS, already_used=True)
-    return settle(entry, cost=cost, basis=basis, units=units, reason=reason, already_used=True)
 
 
 COST_PAGE = 1000

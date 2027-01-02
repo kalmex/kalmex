@@ -38,7 +38,7 @@ function NewBusinessDialog({ onClose }) {
         </FormRow>
         <Problems items={problems} />
         <WindowFoot plain away={<QuietButton onClick={exit.close}>{t('ws.biz.cancel')}</QuietButton>}>
-          <Button variant="main" type="submit" vanish={false} disabled={busy} aria-busy={busy ? 'true' : undefined}>{busy ? t('ws.gate.creating') : t('ws.biz.create')}</Button>
+          <Button variant="main" type="submit" disabled={busy} aria-busy={busy ? 'true' : undefined}>{busy ? t('ws.gate.creating') : t('ws.biz.create')}</Button>
         </WindowFoot>
       </form>
     </Dialog>
@@ -85,7 +85,7 @@ function DeleteBusinessDialog({ business, onClose }) {
           <Field label={t('ws.settings.deleteType')} name="delete-name" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
         </FormRow>
         <WindowFoot plain away={<QuietButton onClick={onClose}>{t('ws.biz.cancel')}</QuietButton>}>
-          <Button variant="main" type="submit" vanish={false} disabled={!matches || busy} aria-busy={busy ? 'true' : undefined}>
+          <Button variant="main" type="submit" disabled={!matches || busy} aria-busy={busy ? 'true' : undefined}>
             {busy ? t('ws.settings.deleting') : t('ws.settings.deleteNow', { name: business.name })}</Button>
         </WindowFoot>
       </form>
@@ -104,7 +104,7 @@ function ErrorDialog({ refused, onClose }) {
   return (
     <Dialog id="error" title={t('app.error.label')} onClose={onClose} data-testid="error-dialog">
       <Refusal value={refused} look="text" box="stack" before={mark}>
-        <Cluster><Button variant="main" vanish={false} onClick={onClose}>{t('ws.empty.dismiss')}</Button></Cluster>
+        <Cluster><Button variant="main" onClick={onClose}>{t('ws.empty.dismiss')}</Button></Cluster>
       </Refusal>
     </Dialog>
   )
@@ -135,7 +135,7 @@ function RenameBusinessDialog({ business, onClose }) {
         </FormRow>
         <Problems items={problems} />
         <WindowFoot plain away={<QuietButton onClick={exit.close}>{t('ws.biz.cancel')}</QuietButton>}>
-          <Button variant="main" type="submit" vanish={false} disabled={busy} aria-busy={busy ? 'true' : undefined}>{t('ws.biz.renameSave')}</Button>
+          <Button variant="main" type="submit" disabled={busy} aria-busy={busy ? 'true' : undefined}>{t('ws.biz.renameSave')}</Button>
         </WindowFoot>
       </form>
     </Dialog>
@@ -207,9 +207,9 @@ export function BusinessesWindow({ connectionsOn, onSignOut }) {
           <Title as="h3"><Data of="business">{workspace.name}</Data></Title>
           <Hint>{t(`ws.role.${workspace.role || 'member'}`)}</Hint>
         </div>
-        <FormRow label={t('ws.biz.switch')} data-testid="business-switch-row" action={<IconButton icon="plus" label={t('ws.biz.new')} data-testid="new-business" vanish={false} onClick={() => setDialog('new')} />}>
+        <FormRow label={t('ws.biz.switch')} data-testid="business-switch-row" action={<IconButton icon="plus" label={t('ws.biz.new')} data-testid="new-business" onClick={() => setDialog('new')} />}>
           <Choice label={t('ws.biz.switch')} value={workspace.id} options={options} onChange={open} data-testid="business-choice" data-wrap-value=""
-            searchLabel={t('ws.biz.search')} noMatch={t('ws.biz.noMatch')} more={(n) => t('ws.settings.more', { count: n })} />
+            searchLabel={t('ws.biz.search')} noMatch={t('ws.biz.noMatch')} />
         </FormRow>
         <Problems items={problems} />
         <Menu label={t('ws.biz.places')} data-testid="business-places">

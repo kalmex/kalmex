@@ -14,11 +14,10 @@ const bundled = await build({ entryPoints: [fileURLToPath(new URL('./backendClie
   bundle: true, write: false, format: 'esm', platform: 'neutral', logLevel: 'error' })
 const { createBackend } = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].text).toString('base64'))
 
-// The English words exactly as the app has them: every en.json the language registry merges, read from
-// registry.js itself, so a words file the registry adds is never missed here.
-const registryUrl = new URL('../i18n/registry.js', import.meta.url)
-const en = Object.assign({}, ...[...readFileSync(registryUrl, 'utf8').matchAll(/^import \w+ from '([^']*\/en\.json)'/gm)]
-  .map(([, file]) => JSON.parse(readFileSync(new URL(file, registryUrl)))))
+// The words exactly as the app has them: every words file i18n/index.js joins, read from it, so none is missed here.
+const wordsUrl = new URL('../i18n/index.js', import.meta.url)
+const en = Object.assign({}, ...[...readFileSync(wordsUrl, 'utf8').matchAll(/^import \w+ from '([^']*\/en\.json)'/gm)]
+  .map(([, file]) => JSON.parse(readFileSync(new URL(file, wordsUrl)))))
 const t = (key, vars) => {
   assert.ok(Object.hasOwn(en, key), 'no local words for ' + key)
   return String(en[key]).replace(/{{(\w+)}}/g, (m, k) => (vars && k in vars ? vars[k] : m))

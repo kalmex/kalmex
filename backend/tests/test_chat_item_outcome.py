@@ -1,10 +1,8 @@
 """Every route that names a chat item answers a missing one with the one outcome. The routes are found, never
-listed: every route of the app whose path id
+listed: every route whose path id
 OBJECT_RULES checks against a table the chat trash's read policies cover (`chat_trash_select`, read from the
 finished database text).
-The app's routes are read from the code, not by importing the app or its old routers: the registry's route
-list (services/registry/guard.py app_routes, held equal to the running app's own by test_registry_every_table_placed.py) and,
-for each route, its endpoint read from its router's source.
+The routes are read from the source, each with its endpoint (that every route file is on the app: test_every_route_file.py).
 
   1. services/chat_outcome.py CHAT_ITEM_TABLES equals those tables (OBJECT_RULES tables with a trash read policy)
   2. the routes are found (40 today) and each one's 404 comes from the gate's one outcome
@@ -33,7 +31,7 @@ def covered_tables() -> set:
     return set(re.findall(r'create policy chat_trash_select on public\.(\w+)', final_schema.text(), re.I))
 
 
-_VERBS = {'get', 'post', 'put', 'patch', 'delete', 'websocket', 'api_route'}
+_VERBS = {'get', 'post', 'put', 'patch', 'delete', 'api_route'}
 
 
 def module_routes(source: str) -> list:
@@ -61,9 +59,7 @@ def module_routes(source: str) -> list:
                     and isinstance(d.args[0], ast.Constant)):
                 continue
             verb = d.func.attr
-            if verb == 'websocket':
-                methods = ['WS']
-            elif verb == 'api_route':
+            if verb == 'api_route':
                 methods = [str(m.value).upper() for k in d.keywords if k.arg == 'methods'
                            for m in getattr(k.value, 'elts', []) if isinstance(m, ast.Constant)]
             else:
@@ -95,12 +91,10 @@ def app_route_code() -> dict:
 
 def doors(routes=None, code=None):
     """[(method, path, [(module, endpoint name, code)])] of every route whose path id names a chat item. By default
-    the app's own routes (the registry's route list, read from the code) with their endpoints read from the source."""
+    every route a backend module declares."""
     from services.auth import object_checks
-    if routes is None:
-        from services.registry import guard
-        routes = [(m, p) for m, p, _ in guard.app_routes(ROOT)]
     code = app_route_code() if code is None else code
+    routes = list(code) if routes is None else routes
     covered, out = covered_tables(), []
     for method, path in routes:
         params = re.findall(r'\{(\w+)\}', path or '')
@@ -137,7 +131,7 @@ def own_words(routes=None, code=None) -> list[str]:
 def test_the_chat_item_tables_are_the_trash_policy_tables_of_object_rules():
     from services.auth import OBJECT_RULES
     from services.chat_outcome import CHAT_ITEM_TABLES
-    # Open, found on 24 Dec 2026: a missing mail draft (POST /chats/{cid}/drafts/{did}/ask) answers `not_found`, not the
+    # A missing mail draft (POST /chats/{cid}/drafts/{did}/ask) answers `not_found`, not the
     # one outcome `unavailable`. A hidden and a missing draft answer alike, so nothing is given away. Any other table fails.
     open_ones = {'kalmex_mail_drafts'}
     assert set(CHAT_ITEM_TABLES) | open_ones == {t for _, _, t in OBJECT_RULES} & covered_tables()
@@ -148,17 +142,16 @@ def test_every_chat_item_route_is_found_and_answers_with_the_one_outcome():
     # '/usage/jobs/{job_id}/receipt' is gone (the route and its object rule)
     required = {
         ('DELETE', '/models/chats/{cid}/{kind}'),
-        ('DELETE', '/recovery/documents/{document_id}'),
-        ('GET', '/brain/v2/chats/{cid}/state'),
         ('GET', '/brain/v2/chats/{cid}/stream'),
         ('GET', '/brain/v2/requests/{rid}/charge'),
         ('GET', '/facts/{fact_id}'),
         ('GET', '/history/results/{rid}'),
         ('GET', '/history/threads/{cid}'),
         ('GET', '/history/threads/{cid}/messages'),
-        ('GET', '/history/threads/{cid}/results'),
         ('PATCH', '/chats/{cid}/title'),
-        ('POST', '/brain/v2/approvals/{aid}/decide'),
+        ('POST', '/brain/v2/actions/{aid}/change'),
+        ('POST', '/brain/v2/actions/{aid}/decide'),
+        ('POST', '/brain/v2/actions/{aid}/undo'),
         ('POST', '/brain/v2/chats/{cid}/requests'),
         ('POST', '/brain/v2/chats/{cid}/requests/{rid}/stop'),
         ('POST', '/brain/v2/chats/{cid}/warm'),

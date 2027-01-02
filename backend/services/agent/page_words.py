@@ -1,7 +1,7 @@
 """The running text of a picture: two or three readings of it, laid beside each other word by word.
 
 Compared line by line, one "mouth" for "month" threw a whole clause away, and other line ends nearly the whole page (real
-readings of photos, 26 Dec 2026). Here every place of the page has one column with what each reading has there, a word or
+readings of photos). Here every place of the page has one column with what each reading has there, a word or
 nothing. A word stands when two readings have it in the same column. Every other column gets the mark, also when only one
 of three has a word there. One thing goes without a sign: a whole line one reading has at another place than the two others.
 
@@ -267,9 +267,7 @@ def _vote(keys, column):
 @dataclass(frozen=True)
 class Blend:
     lines: tuple[str | None, ...]       # in the lines of the first reading; None for one in which nothing is sure
-    open: tuple[tuple[int, str, tuple[str, ...]], ...]     # short lines with one open place: which line, the words around it, what the readings have there
     sure: bool
-    more: tuple = ()
 
 
 def blend(first: list[str], second: list[str], third: list[str], mark: str) -> Blend:
@@ -281,7 +279,7 @@ def blend(first: list[str], second: list[str], third: list[str], mark: str) -> B
     columns = [(c, *_vote(keys, c), n in table.unsure) for n, c in enumerate(table.columns)]
     columns = _joined(said, columns)
     quiet, passage = _moved(said, columns)
-    lines, options, inside = [[]], {}, False
+    lines, inside = [[]], False
     whole = {}                                              # lines of the later readings the first has nothing of
     for column, key, _who, _unsure in columns:
         for r, i in enumerate(column):
@@ -303,12 +301,11 @@ def blend(first: list[str], second: list[str], third: list[str], mark: str) -> B
             lines[-1].append((word.text, word.glued))
         elif key is None or unsure:
             lines[-1].append((mark, False))
-            options.setdefault(len(lines) - 1, []).append([said[x][i].text for x, i in enumerate(column) if i is not None])
         else:
             shown = said[who[0]][column[who[0]]]
             lines[-1].append((shown.text, shown.glued))
-    out, open_, last, sure = [], [], None, True
-    for n, line in enumerate(x for x in lines if x):
+    out, last, sure = [], None, True
+    for line in (x for x in lines if x):
         text = ''
         for word, glued in line:
             if word == mark and text.endswith(mark):
@@ -324,9 +321,7 @@ def blend(first: list[str], second: list[str], third: list[str], mark: str) -> B
             continue
         last = kind
         out.append(text)
-        if text.count(mark) == 1 and len(rest) < PASSAGE and len(options.get(n, [])) == 1:
-            open_.append((n, ' '.join(rest), tuple(options[n][0])))
-    return Blend(tuple(out), tuple(open_), sure)
+    return Blend(tuple(out), sure)
 
 
 def _joined(said, columns):

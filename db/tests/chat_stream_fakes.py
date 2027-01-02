@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import threading
 import time
 import uuid
@@ -46,8 +45,7 @@ def recorded_list(provider: str) -> list[dict]:
 
 def words_for(message: str, n: int = 40, sentence_words: int = 0) -> str:
     """A deterministic answer of n words that names the message it answers (so doubled or lost text shows): one
-    sentence, or with `sentence_words` a sentence every so many words. The reply reaches the person sentence by
-    sentence (services/agent/release.py), so only an answer of several sentences is shown while it is written."""
+    sentence, or with `sentence_words` a sentence every so many words."""
     tag = ''.join(ch for ch in message if ch.isalnum())[-12:] or 'x'
     if not sentence_words:
         return ' '.join(f'w{i:02d}-{tag}' for i in range(n)) + '.'
@@ -210,37 +208,6 @@ def context_text(body: dict) -> str:
     return found[-1] if found else ''
 
 
-# ---- a model that reads the mailbox (on the one brain)
-MAIL_ASK = re.compile(r'\b(e-?mails?|mail|inbox)\b|מייל|דואר', re.I)
-
-
-def given(call: dict) -> list[str]:
-    """The facts the model was given in this request: the reason of a read that could not be done (its tool result)
-    and the connected accounts that need attention (the turn's context block)."""
-    facts = []
-    for line in (call.get('tool_result_text') or '').splitlines():
-        try:
-            data = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(data, dict) and data.get('available') is False and data.get('reason'):
-            facts.append(str(data['reason']))
-    context = call.get('context') or ''
-    if '{' in context:
-        info = json.loads(context[context.index('{'):context.rindex('}') + 1])
-        facts += [a['fact'] for a in (info.get('connections_needing_attention') or {}).get('accounts', [])]
-    return list(dict.fromkeys(facts))
-
-
-def written_from_given(call: dict) -> str:
-    """The answer after the mail read, written only from what the model was given."""
-    facts = given(call)
-    if facts:
-        return ' '.join(facts)
-    found = re.findall(r'"subject": "([^"]*)"', call.get('tool_result_text') or '')
-    return f'Your inbox has {len(found)} messages.' if found else 'Your inbox has no messages I could see.'
-
-
 def business_with_a_key(s, name: str = 'Chat business'):
     """An owner, a business holding a (fake) Anthropic key in its vault, its model lists read once."""
     owner, ws = s.owner_with_workspace(name)
@@ -256,51 +223,3 @@ def give_a_key(s, owner, ws):
     with fake.installed():
         r = s.call('GET', '/ai/models', owner.token, ws)
         assert r.status_code == 200, r.text
-
-
-def flag_on(s, key: str, *workspaces):
-    """A feature flag on for these businesses only (other tests of the run are not touched)."""
-    import psycopg
-    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        c.execute('insert into public.kalmex_feature_flags (key, description) values (%s, %s) on conflict (key) do nothing',
-                  (key, f'{key} (tests)'))
-        for ws in workspaces:
-            c.execute('insert into public.kalmex_flag_workspaces (flag_key, workspace_id, is_on) values (%s, %s, true) '
-                      'on conflict (flag_key, workspace_id) do update set is_on = true', (key, ws))
-    from services import feature_flags
-    feature_flags.store.refresh_now()
-
-
-def flag_off(s, key: str, *workspaces):
-    """A feature flag off for these businesses only: for an operator switch (feature_flags.OPERATOR_SWITCHES, on
-    without a row) this is the operator's off switch for one business."""
-    import psycopg
-    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        c.execute('insert into public.kalmex_feature_flags (key, description) values (%s, %s) on conflict (key) do nothing',
-                  (key, f'{key} (tests)'))
-        for ws in workspaces:
-            c.execute('insert into public.kalmex_flag_workspaces (flag_key, workspace_id, is_on) values (%s, %s, false) '
-                      'on conflict (flag_key, workspace_id) do update set is_on = false', (key, ws))
-    from services import feature_flags
-    feature_flags.store.refresh_now()
-
-
-def read_events(response) -> list[dict]:
-    """Every event of a server-sent event stream (httpx streaming response), until it ends."""
-    events, buffer = [], ''
-    for chunk in response.iter_text():
-        buffer += chunk
-        while '\n\n' in buffer:
-            frame, buffer = buffer.split('\n\n', 1)
-            data = '\n'.join(line[5:].lstrip() for line in frame.splitlines() if line.startswith('data:'))
-            if data:
-                events.append(json.loads(data))
-    return events
-
-
-def apply_text(shown: str, event: dict) -> str:
-    """What the page does with one text event: add only what lies beyond what it already shows."""
-    at, text = int(event.get('at', len(shown))), event.get('text', '')
-    if at > len(shown):
-        raise AssertionError(f'a gap: the event starts at {at}, the page shows {len(shown)} characters')
-    return shown + text[len(shown) - at:]

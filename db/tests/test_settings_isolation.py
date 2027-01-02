@@ -9,10 +9,8 @@ vault's master key of the throwaway stack:
    unchanged, and none of A's values (each carries A's marker, the keys are canaries) in any answer;
 2. roles: a MEMBER of A cannot change A's settings, keys, spending cap, autonomy, model
    or automations, through the API (403 before the route runs) nor straight to the database
-   (the row rules, the user_settings guard and the function guards refuse it); a member's ordinary
-   working state in user_settings still saves; an ADMIN of A can change the settings;
-3. personal preferences: each person changes only their own (language, sounds, layouts), in every
-   business; another member, the owner, B: none of them reads or changes them.
+   (the row rules and the function guards refuse it); an ADMIN of A can change the settings;
+3. what Kalmex keeps for one person (person_preferences): another member, the owner, B: none of them reads or changes it.
 
 Every check is counted; the summary prints the counts. Pass: 0 successes for every attack.
 """
@@ -76,8 +74,7 @@ def world(app_stack):
     # A's owner sets A up through the API, like the settings screen does
     r = s.call('PUT', '/workspace/settings', a.token, wa, json={
         'timezone': 'America/New_York', 'currency': 'USD', 'language': 'en', 'country': 'US',
-        'business': {'legal_name': f'{marker} Legal', 'about': f'{marker} about'},
-        'report_recipients': [f'{marker.lower()}@example.test']})
+        'business': {'legal_name': f'{marker} Legal', 'about': f'{marker} about'}})
     assert r.status_code == 200, r.text
     r = s.call('PUT', '/workspace/connections', a.token, wa, json={'values': {
         'TAVILY_API_KEY': canary, 'PERPLEXITY_API_KEY': f'{marker}-search-{uuid.uuid4().hex}',
@@ -86,9 +83,9 @@ def world(app_stack):
     assert r.status_code == 200, r.text
     assert canary not in r.text
     assert_connection_catalogue(r.json())
-    r = s.call('PUT', '/me/preferences', a.token, json={'language': 'he', 'sounds': {'off': True},
-                                                         'layout': {'deck': {'cols': 7}}})
-    assert r.status_code == 200, r.text
+    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
+        c.execute('insert into public.person_preferences (person_id, layout) values (%s, %s) on conflict (person_id) do update '
+                  'set layout = excluded.layout', (a.user_id, json.dumps({'deck': {'cols': 7}})))
     # B and its owner have their own
     r = s.call('PUT', '/workspace/settings', b.token, wb, json={'timezone': 'Europe/London', 'currency': 'GBP'})
     assert r.status_code == 200, r.text
@@ -100,7 +97,7 @@ def world(app_stack):
 
 def fingerprint(c, ws, person) -> dict:
     out = {}
-    for table, key in (('workspace_settings', 'user_id'), ('workspace_secrets', 'user_id'), ('user_settings', 'user_id')):
+    for table, key in (('workspace_settings', 'user_id'), ('workspace_secrets', 'user_id')):
         out[table] = c.execute(f"select coalesce(md5(string_agg(x::text, '|' order by x::text)), 'empty') "
                                f"from public.{table} x where x.{key} = %s", (ws,)).fetchone()[0]
     out['person_preferences'] = c.execute(
@@ -143,9 +140,6 @@ def test_1_b_reaches_none_of_a_settings_or_keys_through_the_api(world):
     # B's own settings are its own (Europe/London), never A's New York
     got = s.call('GET', '/workspace/settings', b.token, wb).json()['settings']
     held('1 API: B sees its own settings', got['timezone'] in ('Europe/London', 'UTC') and wa not in json.dumps(got))
-    # the personal preferences of A's owner: B's /me/preferences is B's own
-    r = s.call('GET', '/me/preferences', b.token)
-    held('1 API: B reads its own preferences only', r.status_code == 200 and r.json().get('language') is None, r.text[:80])
     with psycopg.connect(s.stack.dsn()) as c:
         after = fingerprint(c, wa, world['a'].user_id)
     # B's PUTs inside B changed B, not A
@@ -168,13 +162,13 @@ def test_1b_b_reaches_none_of_a_settings_or_keys_in_the_database(world):
         writes = [
             ('POST', 'workspace_settings', {'user_id': wa, 'timezone': 'UTC'}),
             ('PATCH', f'workspace_settings?user_id=eq.{wa}', {'timezone': 'UTC', 'currency': 'EUR'}),
-            ('PATCH', f'workspace_settings?user_id=eq.{wa}', {'report_recipients': ['b@example.test']}),
+            ('PATCH', f'workspace_settings?user_id=eq.{wa}', {'country': 'GB'}),
             ('DELETE', f'workspace_settings?user_id=eq.{wa}', None),
             ('POST', 'workspace_secrets', {'user_id': wa, 'name': 'TAVILY_API_KEY', 'ciphertext': 'x', 'nonce': 'x', 'key_id': 'x'}),
             ('PATCH', f'workspace_secrets?user_id=eq.{wa}', {'ciphertext': 'x', 'status': 'ok'}),
             ('DELETE', f'workspace_secrets?user_id=eq.{wa}', None),
-            ('POST', 'person_preferences', {'person_id': a.user_id, 'language': 'en'}),
-            ('PATCH', f'person_preferences?person_id=eq.{a.user_id}', {'language': 'en'}),
+            ('POST', 'person_preferences', {'person_id': a.user_id, 'layout': {}}),
+            ('PATCH', f'person_preferences?person_id=eq.{a.user_id}', {'layout': {}}),
             ('DELETE', f'person_preferences?person_id=eq.{a.user_id}', None),
         ]
         for method, path, body in writes:
@@ -219,11 +213,9 @@ ADMIN_ROUTES = [
     ('PUT', '/workspace/settings', {'timezone': 'UTC'}),
     ('PUT', '/workspace/connections', {'values': {'TAVILY_API_KEY': 'member-wrote-this'}}),
     ('DELETE', '/workspace/connections/TAVILY_API_KEY', None),
-    ('PUT', '/brain/model-selection', {'model': 'x'}),
     # the allowance, autonomy, personality, e-mail reply and guide settings have no routes; the
     # business's other settings an admin changes take their place
     ('PUT', '/usage/cap', {'cap_usd': 5}),
-    ('PUT', '/background/settings', {'quiet_enabled': False, 'quiet_start': '21:00', 'quiet_end': '08:00'}),
     # the router has no policy route; the business default of the one model
     # setting is an admin's setting in its place
     ('PUT', '/models/business/conversation', {'model': 'claude-sonnet-5-5'}),
@@ -235,17 +227,11 @@ ADMIN_ROUTES = [
 ROLE_REFUSALS = ('needs_role', 'role in this business')   # the gate's and the route's own answers
 
 
-def test_2_a_member_cannot_change_settings_keys_or_allowances_through_the_api(world, monkeypatch):
+def test_2_a_member_cannot_change_settings_keys_or_allowances_through_the_api(world):
     s, m, wa = world['s'], world['member'], world['wa']
     from fastapi.testclient import TestClient
-    from services import feature_flags
-    from services.auth import ROLE_RULES, ROUTE_RULES
+    from services.auth import ROLE_RULES
 
-    # Exercise the role checks with flagged admin routes switched on for this workspace.
-    route_flags = {rule['flag'] for key, rule in ROUTE_RULES.items() if key in ROLE_RULES and 'flag' in rule}
-    flag_on = feature_flags.flag_on
-    monkeypatch.setattr(feature_flags, 'flag_on',
-                        lambda key, workspace: (workspace == wa and key in route_flags) or flag_on(key, workspace))
     # a route that lost its role check must be NAMED, so an error inside it is an answer, not a crash
     quiet = TestClient(s.main.app, raise_server_exceptions=False)
     for method, path, body in ADMIN_ROUTES:
@@ -292,115 +278,30 @@ def test_2b_a_member_cannot_change_settings_in_the_database(world):
             r = rest(s, method, path, m.token, header, content=json.dumps(body) if body is not None else None)
             ok = r.status_code >= 400 if method == 'POST' else refused_or_empty(r)
             held('2 DB: a member writes a settings table', ok, f'{method} {path}: {r.status_code} {r.text[:100]}')
-    # user_settings: the autonomy switch, the automation and spending configuration are settings; working state keys
-    # are not
-    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        c.execute("insert into public.user_settings (user_id, autonomy_levels) values (%s, "
-                  "'{\"task_drafting\": \"auto\", \"_cfg\": {\"agent_charters\": {\"ops\": {\"limit\": 1}}, "
-                  "\"event_allowances\": {\"x\": 1}, \"task_intake\": {}}}'::jsonb) "
-                  "on conflict (user_id) do update set autonomy_levels = excluded.autonomy_levels", (wa,))
-    settings_changes = [
-        {'autonomy_paused': True},
-        {'autonomy_levels': {'task_drafting': 'off', '_cfg': {'agent_charters': {'ops': {'limit': 1}},
-                                                               'event_allowances': {'x': 1}, 'task_intake': {}}}},
-        {'autonomy_levels': {'task_drafting': 'auto', '_cfg': {'agent_charters': {'ops': {'limit': 999}},
-                                                                'event_allowances': {'x': 1}, 'task_intake': {}}}},
-        {'autonomy_levels': {'task_drafting': 'auto', '_cfg': {'agent_charters': {'ops': {'limit': 1}},
-                                                                'event_allowances': {'x': 500}, 'task_intake': {}}}},
-        {'autonomy_levels': {'task_drafting': 'auto', '_cfg': {'agent_charters': {'ops': {'limit': 1}},
-                                                                'event_allowances': {'x': 1}, 'task_intake': {},
-                                                                'knowledge_folder': {'path': 'C:/'}}}},
-    ]
-    for change in settings_changes:
-        r = rest(s, 'PATCH', f'user_settings?user_id=eq.{wa}', m.token, wa, content=json.dumps(change))
-        held('2 DB: a member changes user_settings', r.status_code >= 400 and 'admin role' in r.text,
-             f'{list(change)}: {r.status_code} {r.text[:100]}')
-    r = rest(s, 'DELETE', f'user_settings?user_id=eq.{wa}', m.token, wa)
-    held('2 DB: a member deletes user_settings', r.status_code >= 400, f'{r.status_code}')
-    # the compare-and-save function the backend uses: refused for a setting, allowed for working state
-    with psycopg.connect(s.stack.dsn()) as c:
-        levels = c.execute('select autonomy_levels from public.user_settings where user_id = %s', (wa,)).fetchone()[0]
-    changed = json.loads(json.dumps(levels))
-    changed['_cfg']['agent_charters']['ops']['limit'] = 50
-    r = rest(s, 'POST', 'rpc/compare_kalmex_owner_settings', m.token, wa,
-             content=json.dumps({'p_user': wa, 'p_previous': levels, 'p_changed': changed}))
-    held('2 DB: a member raises an allowance through the save function', r.status_code >= 400, f'{r.status_code} {r.text[:80]}')
-    state = json.loads(json.dumps(levels))
-    state['_cfg']['task_intake'] = {'pending': {'t1': '2026-11-02T09:00:00'}}
-    r = rest(s, 'POST', 'rpc/compare_kalmex_owner_settings', m.token, wa,
-             content=json.dumps({'p_user': wa, 'p_previous': levels, 'p_changed': state}))
-    held('2 DB: a member saves working state', r.status_code == 200 and r.text.strip() == 'true', f'{r.status_code} {r.text[:80]}')
-    # an admin changes a setting in user_settings
-    for paused in (True, False):
-        r = rest(s, 'PATCH', f'user_settings?user_id=eq.{wa}', world['admin'].token, wa, content=json.dumps({'autonomy_paused': paused}))
-        held('2 DB: an admin changes the autonomy switch', r.status_code == 200 and r.json()[0]['autonomy_paused'] is paused,
-             f'{r.status_code} {r.text[:80]}')
 
 
-# ------------------------------------------------------------------ 3. personal preferences
+# ------------------------------------------------------------------ 3. what is kept for one person
 
-def test_stored_sound_settings_keep_volume_and_mute_after_the_cut(app_stack):
-    owner, _ = app_stack.owner_with_workspace('Sound preferences')
-    with psycopg.connect(app_stack.stack.dsn()) as conn:
-        conn.execute('insert into person_preferences (person_id, sounds) values (%s, %s) '
-                     'on conflict (person_id) do update set sounds = excluded.sounds',
-                     (owner.user_id, json.dumps({'off': True, 'volume': 0.4, 'voice': 'prior choice'})))
-    path = '/me/preferences'
-    response = app_stack.call('GET', path, owner.token)
-    assert response.status_code == 200 and response.json()['sounds'] == {'off': True, 'volume': 0.4}
-    refused = app_stack.call('PUT', path, owner.token, json={'sounds': {'voice': 'prior choice'}})
-    assert refused.status_code == 422
-    kept = {'off': False, 'volume': 0.6}
-    saved = app_stack.call('PUT', path, owner.token, json={'sounds': kept})
-    assert saved.status_code == 200 and saved.json()['sounds'] == kept
-    assert app_stack.call('GET', path, owner.token).json()['sounds'] == kept
-
-
-def test_3_personal_preferences_belong_to_their_person_only(world):
+def test_3_what_is_kept_for_a_person_belongs_to_them_only(world):
     s, a, m, b, wa = world['s'], world['a'], world['member'], world['b'], world['wa']
-    r = s.call('PUT', '/me/preferences', m.token, json={'language': 'en', 'sounds': {'off': False}, 'layout': {'deck': {'cols': 3}}})
-    held('3 a member saves their own preferences', r.status_code == 200, r.text[:80])
-    mine = s.call('GET', '/me/preferences', a.token).json()
-    held('3 the owner\'s stay theirs', mine.get('language') == 'he' and mine['layout'].get('deck') == {'cols': 7.0}, str(mine))
+    path = f'person_preferences?person_id=eq.{a.user_id}'
     for person in (m, b, world['admin']):
         for header in (wa, None):
-            r = rest(s, 'GET', f'person_preferences?select=*&person_id=eq.{a.user_id}', person.token, header)
-            held('3 nobody else reads them', r.status_code >= 400 or r.json() == [], r.text[:80])
-            r = rest(s, 'PATCH', f'person_preferences?person_id=eq.{a.user_id}', person.token, header,
-                     content=json.dumps({'language': 'en'}))
-            held('3 nobody else changes them', refused_or_empty(r), r.text[:80])
-    mine2 = s.call('GET', '/me/preferences', a.token).json()
-    held('3 unchanged', mine2['language'] == 'he', str(mine2))
-    # the same in every business of the person
-    other = s.new_workspace(a, 'Settings A2')
-    r = s.call('GET', '/me/preferences', a.token, other)
-    held('3 the same in another business', r.status_code == 200 and r.json()['language'] == 'he', r.text[:80])
-
-
-# ------------------------------------------------------------------ phones inside one business
-# (the own-role checks live in the negative suite: direct_writes_to_the_workspace_tables)
-
-def test_2e_a_member_sees_and_changes_only_their_own_phones(world):
-    """Inside one business, phones are each person's own."""
-    s, wa, m, a = world['s'], world['wa'], world['member'], world['a']
-    token = f'ExponentPushToken[{uuid.uuid4().hex}]'
-    r = rest(s, 'POST', 'push_tokens', a.token, wa, json={'user_id': wa, 'token': token, 'platform': 'ios'})
-    assert r.status_code < 300, r.text
-    for method, path, body in (('GET', f'push_tokens?select=*&user_id=eq.{wa}', None),
-                               ('PATCH', f'push_tokens?user_id=eq.{wa}', {'platform': 'android'}),
-                               ('DELETE', f'push_tokens?user_id=eq.{wa}&token=eq.{token}', None)):
-        r = rest(s, method, path, m.token, wa, content=json.dumps(body) if body is not None else None)
-        held("2e DB: a member reads or changes a colleague's phone", refused_or_empty(r) and token not in r.text,
-             f'{method}: {r.status_code} {r.text[:100]}')
+            r = rest(s, 'GET', path + '&select=*', person.token, header)
+            held('3 nobody else reads it', r.status_code >= 400 or r.json() == [], r.text[:80])
+            r = rest(s, 'PATCH', path, person.token, header, content=json.dumps({'layout': {}}))
+            held('3 nobody else changes it', refused_or_empty(r), r.text[:80])
+    # through the API each person has their own, the same in every business, and the other names stay
+    for person, seen in ((m, {'welcome': {'seen': 1.0}}), (a, {'deck': {'cols': 7.0}})):
+        r = s.call('GET', '/me/preferences', person.token, wa)
+        held('3 the API reads the own row', r.status_code == 200 and r.json() == {'layout': {} if person is m else seen}, r.text[:80])
+    for body in ({'layout': {'welcome': {'seen': 1}}}, {'language': 'en', 'sounds': {'off': True}, 'layout': {'deck': {'cols': 3}}}):
+        r = s.call('PUT', '/me/preferences', m.token, json=body)
+        held('3 the API changes the own row', r.status_code == 200, r.text[:80])
+    held('3 the other names stay', r.json() == {'layout': {'welcome': {'seen': 1.0}, 'deck': {'cols': 3.0}}}, r.text[:80])
+    held('3 a name that is none', s.call('PUT', '/me/preferences', m.token, json={'layout': {'1 x': {}}}).status_code == 422)
     with psycopg.connect(s.stack.dsn()) as c:
-        row = c.execute('select platform, person_id::text from public.push_tokens where user_id = %s and token = %s',
-                        (wa, token)).fetchone()
-    held("2e DB: the owner's phone is unchanged", row == ('ios', a.user_id), str(row))
-    own = f'ExponentPushToken[{uuid.uuid4().hex}]'
-    r = rest(s, 'POST', 'push_tokens', m.token, wa, json={'user_id': wa, 'token': own, 'platform': 'android'})
-    held('2e API: a member registers their own phone', r.status_code < 300, r.text[:80])
-    r = rest(s, 'GET', f'push_tokens?select=token&user_id=eq.{wa}', m.token, wa)
-    held('2e DB: a member sees their own phone only', r.status_code == 200 and own in r.text and token not in r.text, r.text[:120])
+        held('3 unchanged', fingerprint(c, wa, a.user_id)['person_preferences'] == world['before']['person_preferences'])
 
 
 def test_zz_summary():

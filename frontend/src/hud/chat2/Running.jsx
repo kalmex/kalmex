@@ -7,7 +7,7 @@ import { Hint } from '@kalmex/ui/react'
 import { FlowWindow } from '../flow/FlowPlaces.jsx'
 import { isRunning, liveSteps, titleOf } from '../flow/flow.js'
 import { useJobFlow } from '../flow/useAnswerFlow.js'
-import { canStopAnswer, isMine, jobLife, startedJob, waitsForReplyOf } from './requestState.js'
+import { canStopAnswer, isMine, jobLife, startedJob } from './requestState.js'
 import { placesOf } from './useChatRuntime.js'
 import { useActionPosts } from './useActionPosts.js'
 
@@ -74,13 +74,11 @@ export function RunningProvider({ items, backend, children }) {
 }
 
 // A plan is not a count of tool calls: only the steps received so far are drawn, and no number of steps is promised.
-function progressOf({ action, req, steps, id }, records, t) {
+function progressOf({ action, steps, id }, records, t) {
   const life = action && jobLife(action.job)
   const chart = steps.length ? steps : records[id] || []
-  const waits = life?.waiting || (!action && waitsForReplyOf(req))
-  if (waits) {
-    return { words: t(life ? life.job.card : 'hud.chat2.afterReply'),
-      pieces: chart.map(step => (isRunning(step) ? { n: step.n, state: life ? 'waiting' : 'still' } : step)) }
+  if (life?.waiting) {
+    return { words: t(life.job.card), pieces: chart.map(step => (isRunning(step) ? { n: step.n, state: 'waiting' } : step)) }
   }
   const current = chart.findLast(isRunning)
   const words = current ? t('hud.chat2.running.step', { n: current.n }) + ': ' + titleOf(t, current) : t(life?.job?.card || 'hud.chat2.doing.other')

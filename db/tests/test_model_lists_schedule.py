@@ -19,7 +19,6 @@ import psycopg
 from psycopg.rows import dict_row
 
 from db.tests.ai_router_fakes import FakeProviders
-from db.tests.job_reports import write
 
 
 def test_the_daily_model_lists_run_for_every_business_with_an_ai_key(app_stack):
@@ -39,7 +38,7 @@ def test_the_daily_model_lists_run_for_every_business_with_an_ai_key(app_stack):
     with service_scope('job:test'):
         get_supabase().rpc('kalmex_save_spend_cap', {'p_user': with_anthropic, 'p_cap': 0.01}).execute()
     schedule = next(x for x in SCHEDULES if x.key == 'ai_model_lists')
-    assert schedule.enabled and schedule.essential and not schedule.outbound and not schedule.needs, schedule
+    assert schedule.essential and not schedule.needs, schedule
     assert set(schedule.needs_any) == {'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GOOGLE_API_KEY'}, schedule
 
     # a moment inside the window (03:00 to 24:00) on each business's own clock
@@ -93,7 +92,6 @@ def test_the_daily_model_lists_run_for_every_business_with_an_ai_key(app_stack):
         'list_calls_at_the_providers': sorted(fake.list_calls),
         'usage_ledger_rows_added': ledger_after - ledger_before,
     }
-    write('test-1.4-ai-model-lists-schedule.json', report)
     assert all(v['status'] == 'completed' for v in by_business.values()), report
     assert set(stored) == {(with_anthropic, 'anthropic'), (with_openai, 'openai')}, report
     assert all(n > 0 for n in stored.values()), report

@@ -22,7 +22,7 @@ def test_priced_paths_only():
     assert meter.provider_of(request('api.anthropic.com', '/v1/messages/count_tokens', {})) is None
     assert meter.provider_of(httpx.Request('GET', 'https://api.anthropic.com/v1/models')) is None
     assert meter.provider_of(request('generativelanguage.googleapis.com', '/v1beta/models/gemini-3.8-flash:generateContent', {})) == 'google'
-    assert meter.provider_of(request('api.deepgram.com', '/v1/listen', {}, '?model=nova-3')) == 'deepgram'
+    assert meter.provider_of(request('api.tavily.com', '/search', {})) == 'tavily'
     assert meter.provider_of(request('example.com', '/v1/messages', {})) is None
 
 
@@ -54,7 +54,7 @@ def test_a_cut_stream_is_estimated_not_measured():
     assert s.cost()[1] == 'estimated'
 
 
-def test_openai_google_deepgram_numbers():
+def test_openai_and_google_numbers():
     o = call('openai', 'api.openai.com', '/v1/responses', {'model': 'gpt-6-luna', 'max_output_tokens': 100})
     o.take({'type': 'response.completed', 'response': {'id': 'r', 'usage': {'input_tokens': 1000, 'output_tokens': 10,
             'input_tokens_details': {'cached_tokens': 400}}, 'output': [{'type': 'web_search_call'}]}})
@@ -64,12 +64,6 @@ def test_openai_google_deepgram_numbers():
     g.take({'usageMetadata': {'promptTokenCount': 50, 'candidatesTokenCount': 5, 'thoughtsTokenCount': 7},
             'candidates': [{'finishReason': 'STOP'}]})
     assert g.cost()[2]['output_tokens'] == 12 and g.model == 'gemini-3.8-flash'
-    d = call('deepgram', 'api.deepgram.com', '/v1/listen', {}, '?model=nova-3')
-    d.take({'metadata': {'duration': 90.0, 'request_id': 'x'}})
-    cost, basis, units, _ = d.cost()
-    assert basis == 'measured' and abs(cost - 90 / 60 * 0.0043) < 1e-12
-    sp = call('deepgram', 'api.deepgram.com', '/v1/speak', {'text': 'a' * 1000}, '?model=aura-2-thalia-en')
-    assert sp.model == 'aura-2' and abs(sp.cost()[0] - 0.03) < 1e-12
 
 
 def test_the_reservation_bounds_what_a_text_prompt_can_cost():

@@ -219,14 +219,14 @@ export function PlaceBox({ place, hebrew }) {
 }
 
 /** The same choice from a word of an answer: the word, and the box with its list in one panel. */
-function Pick({ value, words, name, label, hint, testid, rows, loading, onSaid, onText, fits = () => true, children }) {
+function Pick({ value, words, name, label, hint, testid, rows, loading, onSaid, onText, children }) {
   const { t } = useTranslation()
   const anchor = useRef(null)
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState('')
   const say = said => { setTyped(said); onSaid?.(said) }
   const close = () => { setOpen(false); say(''); anchor.current?.focus?.({ preventScroll: true }) }
-  const list = open ? rows(typed) : [], own = typed.trim() && fits(typed.trim())
+  const list = open ? rows(typed) : [], own = typed.trim()
   const use = () => { onText(typed.trim()); close() }
   return <span className="cb-client">
     <Button ref={anchor} variant="link" data-testid={testid} aria-haspopup="dialog" aria-expanded={open ? 'true' : 'false'} aria-label={name} onClick={() => open ? close() : setOpen(true)}>

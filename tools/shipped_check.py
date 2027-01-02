@@ -4,8 +4,8 @@ of our own repository in it is the public one.
 
     python tools/shipped_check.py
 
-The published files are this checkout's files minus those .gitattributes marks export-ignore (what `git archive`
-writes). In a folder without git, they are the files that are there.
+The published files are what `git archive` writes from this checkout: every file, but one that .gitattributes marks
+export-ignore. In a folder without git, they are the files that are there.
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def published() -> set[str]:
             found.update((Path(folder) / f).relative_to(ROOT).as_posix() for f in files)
         return found
     files = [f for f in git('ls-files', '-co', '--exclude-standard', '-z') if (ROOT / f).is_file()]
-    # an export-ignore mark on a folder leaves out everything in it, so every folder of a path is asked too
+    # a mark on a folder leaves out everything in it, so every folder of a path is asked too
     prefixes = sorted({'/'.join(parts[:i]) for f in files for parts in [f.split('/')] for i in range(1, len(parts) + 1)})
     answers = git('check-attr', '-z', '--stdin', 'export-ignore', stdin=''.join(p + '\0' for p in prefixes))
     left_out = {path for path, _, value in zip(answers[::3], answers[1::3], answers[2::3]) if value == 'set'}

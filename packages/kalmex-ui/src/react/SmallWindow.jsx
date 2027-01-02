@@ -19,12 +19,12 @@ const stop = (items, value) => Math.max(0, items.findIndex((item) => item.value 
 
 /** A row of days. days: [{ value, name: "Sun", number: 27, label: the whole day for screen readers, today }].
  *  first: a window that opens starts at the chosen day. */
-export function DayRow({ label, days, value, onPick, first, disabled, ...rest }) {
+export function DayRow({ label, days, value, onPick, first, ...rest }) {
   return (
     <div className="k-days" role="toolbar" aria-label={label} onKeyDown={walk} {...passProps(rest)}>
       {days.map((day, i) => (
         <button key={day.value} type="button" className="k-day" data-k-inner="control" data-day={day.value} data-line-data="business" aria-label={day.label} aria-pressed={day.value === value}
-          aria-current={day.today ? "date" : undefined} tabIndex={i === stop(days, value) ? 0 : -1} data-focus-first={first && i === stop(days, value) ? "" : undefined} disabled={disabled} onClick={() => onPick(day.value)}>
+          aria-current={day.today ? "date" : undefined} tabIndex={i === stop(days, value) ? 0 : -1} data-focus-first={first && i === stop(days, value) ? "" : undefined} onClick={() => onPick(day.value)}>
           <Data of="business" part="k-day__name">{day.name}</Data><Data of="business" part="k-day__number">{day.number}</Data>
         </button>
       ))}
@@ -34,12 +34,12 @@ export function DayRow({ label, days, value, onPick, first, disabled, ...rest })
 
 /** A row of hours. hours: [{ value, name: "10", label, taken }]. A press on the chosen one takes it off: onPick(null).
  *  taken: something stands there already (hatched); it can still be chosen. */
-export function HourRow({ label, hours, value, onPick, disabled, ...rest }) {
+export function HourRow({ label, hours, value, onPick, ...rest }) {
   return (
     <div className="k-hours" role="toolbar" aria-label={label} onKeyDown={walk} {...passProps(rest)}>
       {hours.map((hour, i) => (
         <button key={hour.value} type="button" className="k-hour" data-k-inner="control" data-hour-choice={hour.value} aria-label={hour.label} aria-pressed={hour.value === value}
-          data-taken={hour.taken || undefined} tabIndex={i === stop(hours, value) ? 0 : -1} disabled={disabled}
+          data-taken={hour.taken || undefined} tabIndex={i === stop(hours, value) ? 0 : -1}
           onClick={() => onPick(hour.value === value ? null : hour.value)}>
           <span className="k-hour__box" /><Data of="business">{hour.name}</Data>
         </button>

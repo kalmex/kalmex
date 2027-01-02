@@ -18,7 +18,6 @@ database could not store; 5c a code made without PKCE.
 The mail checks use the current Work reader with each owner's real database scope. They inspect the tool
 result presented to the work model, the answer that passed release and its connection-specific card notes.
 
-Real Google: pending. With KALMEX_WRITE_EVIDENCE=1 the measurements are written out.
 Outbound network is closed: the backend reaches only this machine.
 """
 from __future__ import annotations
@@ -51,7 +50,6 @@ ROOT = Path(__file__).resolve().parents[2]
 _VALUE_START = r'(?:(?<![A-Za-z0-9+/_-])|(?<=\\[nrt]))'      # not inside a run of base64 or word characters
 GOOGLE_SHAPES = re.compile(r'ya29\.[A-Za-z0-9_.-]{20,}|' + _VALUE_START + r'(?:1//0[A-Za-z0-9_-]{20,}|4/0[A-Za-z0-9_-]{20,})')
 SEEN: dict = {'responses': [], 'logs': []}
-evidence = h.evidence
 
 
 class Capture(logging.Handler):
@@ -107,7 +105,6 @@ def google(app_stack, closed_network):
 
 def new_business(s, google, name):
     person, ws = s.owner_with_workspace(name)
-    h.enable(s, ws)
     return person, ws
 
 
@@ -147,12 +144,6 @@ def test_1_connect_and_disconnect_five_new_people(app_stack, google):
         assert run['tokens_issued'] >= 2 and run['provider_says_invalid'] == run['tokens_issued']
         runs.append(run)
     print('\n[connections] test 1:', json.dumps([{k: v for k, v in r.items() if k != 'row_after'} for r in runs]))
-    evidence('test-1-connect-disconnect.json', {
-        'what': 'test 1: connect and disconnect Google, 5 brand-new people, each in a new business (API path the web '
-                'app takes; the browser run of the same is test-1-browser.json)',
-        'provider': 'the local Google stand-in (tools/oauth_standin/google.py); real Google pending',
-        'runs': runs, 'max_seconds_to_connected': max(r['seconds_to_connected'] for r in runs),
-        'pass': True})
 
 
 def test_1b_several_accounts_of_one_service_each_its_own_connection(app_stack, google):
@@ -240,23 +231,16 @@ def test_1c_refusals_members_cancel_used_codes_declined_permissions(app_stack, g
 
 # ------------------------------------------------------------------ test 2
 
-def read_mail_packet(s, person, ws):
-    """Read through the same live tool as the conversation."""
+def inbox(s, person, ws) -> dict:
+    """The newest mails as the chat's own tool gives them: {messages, failed}, or {error}."""
     import asyncio
-    from services.agent import tool_context
-    from services.agent.connectors import ConnectionProblem, LIVE
-    from services.supabase_client import RequestAccess, request_access
+    from services.mind import context, mail
+    from services.supabase_client import RequestAccess, get_supabase, request_access
     from services.tenancy import workspace_context
 
     with request_access(RequestAccess(person.token, ws, '/test')), workspace_context(ws, 'owner', person.user_id):
-        try:
-            result = asyncio.run(LIVE.call('search_email', {'query': 'in:inbox'},
-                                           tool_context.build(ws, person.user_id, '')))
-        except ConnectionProblem as exc:
-            return {'available': False, 'error_code': 'connection_' + exc.notice['kind'],
-                    'reason': str(exc), 'data': None}
-        return {'available': True, 'completeness': 'partial' if result.get('complete') is False else '',
-                'data': result['messages'], 'warnings': [result['not_read']] if 'not_read' in result else []}
+        ctx = context.Ctx(ws, person.user_id, '', client=get_supabase(), question='x')
+        return asyncio.run(mail.search_mail({'query': 'in:inbox', 'exact': True}, ctx))
 
 
 # ------------------------------------------------------------------ test 3
@@ -337,9 +321,6 @@ def test_3_refresh_under_load_one_refresh_call(app_stack, google):
     assert report['refresh_calls'] == 1 and report['jobs_ok'] == 10 and report['distinct_tokens'] == 1, report
     assert works == 200 and status[0] == 'connected'
     s.call('DELETE', f'/connections/{cid}', person.token, ws)
-    evidence('test-3-refresh-under-load.json', {
-        'what': 'test 3: access token forced to expire, 10 jobs at once on one connection (5 threads here, 5 in a second '
-                'process): one refresh call at the provider', 'report': report, 'pass': True})
 
 
 # ------------------------------------------------------------------ follow-up cases
@@ -425,7 +406,6 @@ def test_2e_messages_gmail_did_not_return_are_said_never_an_empty_or_complete_ma
     import asyncio
     from services.agent import tool_context
     from services.connectors import gmail
-    from services.connectors import chat as connection_chat, use
     from services.connectors.base import ConnectionUnavailable
     from services.supabase_client import RequestAccess, request_access
     from services.tenancy import workspace_context
@@ -440,27 +420,15 @@ def test_2e_messages_gmail_did_not_return_are_said_never_an_empty_or_complete_ma
     report = {}
     google.admin('POST', 'faults', json={'email': email, 'endpoint': 'message', 'kind': 'unavailable',
                                          'ids': [mail[1]['id'], mail[2]['id']]})
-    packet = read_mail_packet(s, person, ws)
-    report['two_of_four_fail'] = {'available': packet['available'], 'completeness': packet['completeness'],
-                                  'messages': len(packet['data'] or []), 'warnings': packet['warnings']}
-    assert packet['available'] and packet['completeness'] == 'partial' and len(packet['data']) == 2, packet
-    assert any('2 of 4 messages could not be read' in w for w in packet['warnings']), packet['warnings']
-    with request_access(RequestAccess(person.token, ws, '/test')), workspace_context(ws, 'owner', person.user_id):
-        with use.collect() as box:
-            got = asyncio.run(gmail.search(tool_context.build(ws, person.user_id, ''), 'in:inbox', 10))
-        answer = connection_chat.with_notices('Here is what came in.', box, ws)
-    report['chat_turn'] = {'read': len(got), 'failed': got.failed, 'notices': [{k: n[k] for k in ('kind', 'read', 'asked')}
-                                                                             for n in box], 'answer': answer}
-    assert len(got) == 2 and got.failed == 2 and [n['kind'] for n in box] == ['partial']
-    assert 'I could read only 2 of 4 messages in "Sales mailbox"' in answer and 'not complete' in answer, answer
+    got = inbox(s, person, ws)
+    report['two_of_four_fail'] = {'read': len(got['messages']), 'failed': got['failed']}
+    assert len(got['messages']) == 2 and got['failed'] == 2, got          # the chat is told how many are missing
     row = row_of(s, person, ws, cid)
     assert (row['status'], row['failures']) == ('connected', 0), row       # a partial read is not the connection's fault
     # none of them: unavailable, never an empty mailbox
     google.admin('POST', 'faults', json={'email': email, 'endpoint': 'message', 'kind': 'backendError'})
-    packet = read_mail_packet(s, person, ws)
-    report['all_fail'] = {'available': packet['available'], 'error_code': packet['error_code'], 'reason': packet['reason'],
-                          'data': packet['data']}
-    assert not packet['available'] and packet['error_code'] == 'connection_unavailable' and packet['data'] is None, packet
+    got = report['all_fail'] = inbox(s, person, ws)
+    assert got['error'] and 'messages' not in got, got
     assert row_of(s, person, ws, cid)['failures'] == 1
     # A failed read by id raises as well.
     with request_access(RequestAccess(person.token, ws, '/test')), workspace_context(ws, 'owner', person.user_id):
@@ -468,14 +436,10 @@ def test_2e_messages_gmail_did_not_return_are_said_never_an_empty_or_complete_ma
             asyncio.run(gmail.read(tool_context.build(ws, person.user_id, ''), f"{cid}:{mail[0]['id']}"))
         report['read_message'] = 'raised ConnectionUnavailable'
     google.admin('POST', 'faults', json={'email': email, 'clear': True})
-    packet = read_mail_packet(s, person, ws)
-    assert packet['available'] and len(packet['data']) == 4 and packet['completeness'] != 'partial'
+    got = inbox(s, person, ws)
+    assert len(got['messages']) == 4 and got['failed'] == 0
     s.call('DELETE', f'/connections/{cid}', person.token, ws)
     print('\n[connections] test 2e:', json.dumps(report, default=str))
-    evidence('test-2e-single-messages.json', {
-        'what': 'Gmail lists 4 messages and does not return 2 of them (503): the read is partial and says 2 of 4 could '
-                'not be read, the chat turn says the list is not complete; none returned: unavailable, never empty; a '
-                'thread or a message Gmail did not return raises', 'report': report, 'pass': True})
 
 
 def test_3b_a_refreshed_token_the_database_could_not_store_is_never_used_and_the_lease_is_let_go(app_stack, google,
@@ -524,10 +488,6 @@ def test_3b_a_refreshed_token_the_database_could_not_store_is_never_used_and_the
     print('\n[connections] test 3b:', json.dumps(report))
     assert told < 5 and waited < 2.5 and live and token and report['status_after'] == 'connected', report
     s.call('DELETE', f'/connections/{cid}', person.token, ws)
-    evidence('test-3b-store-fails.json', {
-        'what': 'the database did not store a refreshed token: the caller gets ConnectionUnavailable (storage_unavailable) '
-                'at once, the token is not used, the lease is let go (another process takes it in about a second, it was '
-                'about 30), the refresh token stays live and the retry works', 'report': report, 'pass': True})
 
 
 def test_5c_a_code_made_without_pkce_is_refused(app_stack, google):
@@ -569,10 +529,6 @@ def test_5c_a_code_made_without_pkce_is_refused(app_stack, google):
     assert r.status_code == 200
     httpx.post(f'{google.url}/revoke', data={'token': r.json()['access_token']}, timeout=20)
     print('\n[connections] test 5c:', json.dumps(report))
-    evidence('test-5c-code-without-pkce.json', {
-        'what': "an attacker's code made without PKCE posted with the victim's state: refused by the stand-in (RFC 9700 "
-                '2.1.1), nothing stored; a code without PKCE exchanged without a verifier still works (control)',
-        'report': report, 'pass': True})
 
 
 # ------------------------------------------------------------------ test 4 (runs last in this file)
@@ -603,7 +559,7 @@ def test_2f_two_services_on_one_account_each_keeps_its_own_state(app_stack, goog
     cid = first.json()['connection']['id']
     assert second.json()['connection']['id'] == cid and second.json()['outcome'] == 'connected', second.text
     assert states(cid) == {'calendar': 'connected', 'drafts': 'connected', 'mail': 'connected'}
-    assert read_mail_packet(s, person, ws)['available']
+    assert 'error' not in inbox(s, person, ws)
     report['calendar_then_gmail'] = states(cid)
     # 2. Google's answer without the earlier grant (the person removed the app at Google, then connected Gmail again):
     #    the stored scopes are that answer's; calendar needs reconnecting, mail reads, the account is connected
@@ -613,7 +569,7 @@ def test_2f_two_services_on_one_account_each_keeps_its_own_state(app_stack, goog
     row = row_of(s, person, ws, cid)
     assert row['status'] == 'connected' and states(cid) == {'calendar': 'needs_reconnect', 'drafts': 'connected',
                                                              'mail': 'connected'}, row
-    assert read_mail_packet(s, person, ws)['available']
+    assert 'error' not in inbox(s, person, ws)
     with h.as_job(ws):
         asyncio.run(health.connection_health(ws))
     assert row_of(s, person, ws, cid)['status'] == 'connected' and states(cid)['calendar'] == 'needs_reconnect'
@@ -636,7 +592,7 @@ def test_2f_two_services_on_one_account_each_keeps_its_own_state(app_stack, goog
     row = row_of(s, person, ws, cid)
     assert row['status'] == 'connected' and states(cid) == {'calendar': 'needs_reconnect', 'drafts': 'connected',
                                                              'mail': 'connected'}, row
-    assert read_mail_packet(s, person, ws)['available']
+    assert 'error' not in inbox(s, person, ws)
     report['calendar_permission_refused_later'] = states(cid)
     # 5. the new function is the server's only: a person, another business and a stale token version change nothing
     with psycopg.connect(s.stack.dsn()) as c:
@@ -655,9 +611,6 @@ def test_2f_two_services_on_one_account_each_keeps_its_own_state(app_stack, goog
     assert after == before
     s.call('DELETE', f'/connections/{cid}', person.token, ws)
     print('\n[connections] test 2f:', json.dumps(report))
-    evidence('test-2f-two-services-one-account.json', {
-        'what': 'Calendar then Gmail on one Google account (stand-in), each service in its own '
-                'state', 'report': report, 'pass': True})
 
 
 def test_4_no_token_outside_the_vault(app_stack, google):
@@ -668,11 +621,11 @@ def test_4_no_token_outside_the_vault(app_stack, google):
     h.account(google, email)
     done, _ = h.connect(s, person, ws, google, 'Scanned mailbox', ['mail'], email)
     cid = done.json()['connection']['id']
-    read_mail_packet(s, person, ws)
+    inbox(s, person, ws)
     google.admin('POST', 'expire-access', json={'email': email})
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         c.execute("update public.kalmex_connections set access_expires_at = now() - interval '1 minute' where id = %s", (cid,))
-    read_mail_packet(s, person, ws)                                  # a refresh
+    inbox(s, person, ws)                                  # a refresh
     s.call('POST', f'/connections/{cid}/check', person.token, ws)
     # every token the provider ever issued in this module, every account
     issued = set()
@@ -705,17 +658,13 @@ def test_4_no_token_outside_the_vault(app_stack, google):
               'hits': hits}
     print('\n[connections] test 4:', json.dumps(report))
     s.call('DELETE', f'/connections/{cid}', person.token, ws)
-    evidence('test-4-no-token-outside-the-vault.json', {
-        'what': 'test 4: every token and code the provider issued during tests 1 to 4, and Google token shapes, searched '
-                'in the backend log lines, the error ring, every API response, every row of every table (the vault '
-                'holds only ciphertext) and the environment', 'report': report, 'pass': not hits})
     assert len(issued) >= 4, f'only {len(issued)} tokens were issued: nothing was really scanned for'
     assert not hits, hits
 
 
 def test_4b_the_token_shape_rule_ignores_base64_and_still_catches_a_token_in_text(monkeypatch):
-    """The rule above read one token shape in a work item although Kalmex issued none. Cause, reproduced here with
-    the real resume codec (services/vault.py seal_resume, the writer of kalmex_work_items.checkpoint): its base64
+    """The rule above read one token shape in a stored row although Kalmex issued none. Cause, reproduced here with
+    the real codec of sealed data (services/vault.py encrypt): its base64
     ciphertext holds '4/0' + 20 more characters in about 1 of 60 to 1 of 600 envelopes, so with the rows other test
     files leave in the database the old unanchored rule fired now and then. The rule is anchored; a token in text, in
     a URL, a header, a JSON string or after a line break is still found."""
@@ -726,12 +675,12 @@ def test_4b_the_token_shape_rule_ignores_base64_and_still_catches_a_token_in_tex
     monkeypatch.setattr(vault, 'active_key', lambda: vault.MasterKey(key_id='t1', key=secrets.token_bytes(32)))
     old_hits = new_hits = 0
     for i in range(1500):
-        env = vault.seal_resume('w', 'work', f'id{i}', 'checkpoint', {'messages': [{'content': 'x' * 8000}], 'i': i})
+        env = vault.encrypt('w', f'id{i}', 'x' * 8000)
         text = json.dumps(env)
         old_hits += bool(unanchored.search(text))
         new_hits += bool(GOOGLE_SHAPES.search(text))
-    assert old_hits >= 1, 'the cause is not reproduced: the old rule found nothing in 1500 sealed checkpoints'
-    assert new_hits == 0, f'{new_hits} of 1500 sealed checkpoints still match'
+    assert old_hits >= 1, 'the cause is not reproduced: the old rule found nothing in 1500 sealed values'
+    assert new_hits == 0, f'{new_hits} of 1500 sealed values still match'
     body = secrets.token_urlsafe(40)
     for text in (f'code=4/0{body}&scope=email', f'"refresh_token": "1//0{body}"', f'Bearer ya29.a0{body}', f'x ya29.a0{body}',
                  f'{{"a": "line\\n4/0{body}"}}', f'4/0{body}', f'a=1//0{body}', f'path 4/0{body} end'):

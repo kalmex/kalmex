@@ -2,6 +2,7 @@
 import ast
 from collections import defaultdict
 from pathlib import Path
+import subprocess
 
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -21,6 +22,23 @@ def command(path, executable):
         return [executable, '-m', 'pytest', '-q', str(path)]
     return [executable, str(path)]
 
+
+def unreachable(folders, selected, root=Path(__file__).resolve().parents[2]):
+    """What is wrong with the test files of these folders: not selected by (folder, pattern) of a runner, or tests in it that no runner sees."""
+    files = subprocess.check_output(['git', 'ls-files', '*.py'], cwd=root, text=True).splitlines()
+    chosen = {p.resolve() for folder, pattern in selected for p in (root / folder).glob(pattern)}
+    problems = []
+    for name in files:
+        path = root / name
+        if not name.startswith(folders) or not (path.name.startswith('test_') or path.name.endswith('_test.py')):
+            continue
+        if path.resolve() not in chosen:
+            problems.append(f'{name}: not selected by any check suite')
+        problems.extend(f'{name}: {problem}' for problem in inventory_problems(path))
+        if name.startswith('backend/tests/') and definitions(ast.parse(path.read_text(encoding='utf-8-sig'))):
+            if command(path, 'python')[1:3] != ['-m', 'pytest']:
+                problems.append(f'{name}: test definitions bypass discovery')
+    return problems
 
 
 def inventory_problems(path):

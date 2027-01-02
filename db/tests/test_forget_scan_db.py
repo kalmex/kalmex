@@ -17,10 +17,9 @@ import httpx
 import psycopg
 import pytest
 
-from db.tests.test_begin_trip_db import as_server
-from db.tests.test_chat_lock_order_db import _f1_answer, _f1_hidden, _f1_remember, roomy, stater_may_erase  # noqa: F401
-from db.tests.test_two_releases_together_db import t5  # noqa: F401
-from db.tests.test_request_record import as_person, begin, call, db, new_chat, team  # noqa: F401
+from db.tests.message_writer import t5  # noqa: F401
+from db.tests.test_chat_lock_order_db import _f1_answer, _f1_hidden, _f1_remember, stater_may_erase  # noqa: F401
+from db.tests.test_request_record import as_person, as_server, begin, call, db, new_chat, team  # noqa: F401
 
 
 def forget_via_route(t, person, fid):
@@ -44,8 +43,8 @@ def seed_fact(c, t, person, rid, quote, label, value):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_f2_path_hides_what_states_the_fact_and_nothing_else(roomy):
-    t = roomy
+def test_f2_path_hides_what_states_the_fact_and_nothing_else(t5):
+    t = t5
     s, ws, owner, member = t['s'], t['ws'], t['owner'], t['member']
     tag = uuid.uuid4().hex[:6].translate(str.maketrans('0123456789', 'ghijklmnop'))
     m_chat, o_chat, shared = new_chat(s, member, ws), new_chat(s, owner, ws), new_chat(s, owner, ws)
@@ -76,9 +75,9 @@ def test_f2_path_hides_what_states_the_fact_and_nothing_else(roomy):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_f2_a_person_cannot_pass_rows_or_scan(roomy):
+def test_f2_a_person_cannot_pass_rows_or_scan(t5):
     """The scan's functions are the server's. A person's token is refused, and nothing is hidden."""
-    t = roomy
+    t = t5
     s, ws, member = t['s'], t['ws'], t['member']
     m_chat = new_chat(s, member, ws)
     with db(s) as c:
@@ -90,7 +89,6 @@ def test_f2_a_person_cannot_pass_rows_or_scan(roomy):
         before = hidden_rows(c, ws)
     for fn, args in (('kalmex_forget_hide', {'p_user': ws, 'p_forget': str(fid_forget),
                                             'p_rows': [{'reader': 'request', 'id': other, 'rule': 'R4'}]}),
-                     ('kalmex_forget_scan_page', {'p_user': ws, 'p_forget': str(fid_forget), 'p_after': None, 'p_limit': 10}),
                      ('kalmex_forget_scan_page_v2', {'p_user': ws, 'p_forget': str(fid_forget), 'p_after': None, 'p_limit': 10}),
                      ('kalmex_forget_scan_close', {'p_user': ws, 'p_forget': str(fid_forget)})):
         got = httpx.post(f'{s.stack.url}/rest/v1/rpc/{fn}', json=args, headers={
@@ -118,10 +116,10 @@ def begun(c, t, person, fid):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_f2_the_database_checks_each_proposed_row_again(roomy):
+def test_f2_the_database_checks_each_proposed_row_again(t5):
     """Rule R3 (Kalmex states it) needs the time and the sight, R4 (a person states it) the stater
     or the forgetter's reach; a row that fails is dropped. The scan is bypassed on purpose: the server proposes everything, the database decides."""
-    t = roomy
+    t = t5
     s, ws, owner, member, admin = t['s'], t['ws'], t['owner'], t['member'], t['admin']
     m_chat, o_chat, shared = new_chat(s, member, ws), new_chat(s, owner, ws), new_chat(s, owner, ws)
     with db(s) as c:
@@ -172,8 +170,8 @@ def test_f2_the_database_checks_each_proposed_row_again(roomy):
             server_hide(c, ws, f_member, [{'reader': 'request', 'id': older, 'rule': 'R4'}])
 
 
-def test_f2_rights_a_refused_forget_hides_nothing(roomy):
-    t = roomy
+def test_f2_rights_a_refused_forget_hides_nothing(t5):
+    t = t5
     s, ws, owner, member = t['s'], t['ws'], t['owner'], t['member']
     o_chat, m_chat = new_chat(s, owner, ws), new_chat(s, member, ws)
     with db(s) as c:
@@ -191,8 +189,8 @@ def test_f2_rights_a_refused_forget_hides_nothing(roomy):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_f2_a_forget_makes_no_model_call_and_no_ledger_row(roomy):
-    t = roomy
+def test_f2_a_forget_makes_no_model_call_and_no_ledger_row(t5):
+    t = t5
     s, ws, member = t['s'], t['ws'], t['member']
     chat = new_chat(s, member, ws)
     with db(s) as c:
@@ -225,7 +223,7 @@ def _run(s, fn):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_f2_race_the_four_functions_never_deadlock_or_refuse_a_send(roomy):
+def test_f2_race_the_four_functions_never_deadlock_or_refuse_a_send(t5):
     """Lock-order race of the four new functions (the scan's three server functions and the person's fact list), against
     the forget's own begin and finish and against ingress. They are not chat-writing entry points (they write only
     model_hidden and the forget's state), so lock_order.check does not list them; this test is their driver:
@@ -234,7 +232,7 @@ def test_f2_race_the_four_functions_never_deadlock_or_refuse_a_send(roomy):
       - two hides, a page read, a close and the fact list in parallel with an open hide all finish."""
     import time
     from db.tests.test_chat_lock_order_db import _send_while_open  # noqa: F401
-    t = roomy
+    t = t5
     s, ws, owner, member = t['s'], t['ws'], t['owner'], t['member']
     m_chat, o_chat = new_chat(s, member, ws), new_chat(s, owner, ws)
     with db(s) as c:
@@ -293,10 +291,10 @@ def test_f2_race_the_four_functions_never_deadlock_or_refuse_a_send(roomy):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_a_send_between_begin_and_finish_gets_no_such_fact(roomy):
+def test_a_send_between_begin_and_finish_gets_no_such_fact(t5):
     """From the begin on, the fact reader leaves the fact out (a send in the gap reads nothing of it); it
     returns when the forget expires; a request that had begun before the forget is hidden by the finish."""
-    t = roomy
+    t = t5
     s, ws, owner, member = t['s'], t['ws'], t['owner'], t['member']
     m_chat, o_chat = new_chat(s, member, ws), new_chat(s, owner, ws)
     with db(s) as c:
@@ -322,8 +320,8 @@ def test_a_send_between_begin_and_finish_gets_no_such_fact(roomy):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_f2_the_loser_of_two_forgets_is_not_found_never_role_required(roomy):
-    t = roomy
+def test_f2_the_loser_of_two_forgets_is_not_found_never_role_required(t5):
+    t = t5
     s, ws, member = t['s'], t['ws'], t['member']
     m_chat = new_chat(s, member, ws)
     with db(s) as c:
@@ -385,9 +383,9 @@ def _after_a_failure(t, fid, response):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_a_scan_that_fails_gives_the_fact_back(roomy, monkeypatch):
+def test_a_scan_that_fails_gives_the_fact_back(t5, monkeypatch):
     from services.stated_facts import forget_scan
-    t = roomy
+    t = t5
     _, fid = _open_fact(t)
     monkeypatch.setattr(forget_scan.Scan, 'feed', lambda self, rows: (_ for _ in ()).throw(RuntimeError('scan broke')))
     r = forget_via_route(t, t['member'], fid)
@@ -396,9 +394,9 @@ def test_a_scan_that_fails_gives_the_fact_back(roomy, monkeypatch):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_a_finish_that_fails_gives_the_fact_back(roomy, monkeypatch):
+def test_a_finish_that_fails_gives_the_fact_back(t5, monkeypatch):
     from routers import facts
-    t = roomy
+    t = t5
     _, fid = _open_fact(t)
     real = facts._db
 
@@ -420,8 +418,8 @@ def test_a_finish_that_fails_gives_the_fact_back(roomy, monkeypatch):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_a_chat_held_by_another_session_gives_the_fact_back(roomy):
-    t = roomy
+def test_a_chat_held_by_another_session_gives_the_fact_back(t5):
+    t = t5
     chat, fid = _open_fact(t)
     with db(t['s']) as holder:
         holder.execute('select pg_advisory_lock(hashtextextended(%s::text, 0))', (chat,))
@@ -433,9 +431,9 @@ def test_a_chat_held_by_another_session_gives_the_fact_back(roomy):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_a_forget_nobody_ended_lets_go_after_ten_minutes(roomy):
+def test_a_forget_nobody_ended_lets_go_after_ten_minutes(t5):
     """A process that died after begin never calls the end. Only the clock moves here (begun_at), never the state."""
-    t = roomy
+    t = t5
     _, fid = _open_fact(t)
     with db(t['s']) as c:
         forget = begun(c, t, t['member'], fid)
@@ -456,8 +454,8 @@ def test_a_forget_nobody_ended_lets_go_after_ten_minutes(roomy):
      ['Noa is the shift manager this week.', 'The shift manager is Noa.']),
 ])
 @pytest.mark.usefixtures('stater_may_erase')
-def test_a_name_quote_hides_no_unrelated_reply_but_the_statements(roomy, label, value, unrelated, states):
-    t = roomy
+def test_a_name_quote_hides_no_unrelated_reply_but_the_statements(t5, label, value, unrelated, states):
+    t = t5
     s, ws, member = t['s'], t['ws'], t['member']
     chat = new_chat(s, member, ws)
     with db(s) as c:
@@ -474,8 +472,8 @@ def test_a_name_quote_hides_no_unrelated_reply_but_the_statements(roomy, label, 
 
 # ---- Kalmex_forget_abort ends only a live forget of its own business
 @pytest.mark.usefixtures('stater_may_erase')
-def test_f2_abort_never_ends_a_forget_that_is_done_nor_one_of_another_business(roomy):
-    t = roomy
+def test_f2_abort_never_ends_a_forget_that_is_done_nor_one_of_another_business(t5):
+    t = t5
     s, ws, member = t['s'], t['ws'], t['member']
     chat = new_chat(s, member, ws)
     with db(s) as c:
@@ -516,8 +514,8 @@ def test_f2_abort_never_ends_a_forget_that_is_done_nor_one_of_another_business(r
 @pytest.mark.parametrize('label,value,said', [('Health condition', 'heart disease', 'He has heart disease.'),
                                               ('Family status', 'getting divorced', 'He is getting divorced.')])
 @pytest.mark.usefixtures('stater_may_erase')
-def test_f2_a_restated_health_or_family_fact_is_hidden_through_remember_and_the_route(roomy, label, value, said):
-    t = roomy
+def test_f2_a_restated_health_or_family_fact_is_hidden_through_remember_and_the_route(t5, label, value, said):
+    t = t5
     s, ws, member = t['s'], t['ws'], t['member']
     chat = new_chat(s, member, ws)
     with db(s) as c:

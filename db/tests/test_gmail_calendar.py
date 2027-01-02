@@ -5,18 +5,16 @@ import time
 from contextlib import contextmanager
 from email import policy
 from email.parser import BytesParser
-from pathlib import Path
 
 import httpx
 import psycopg
 import pytest
 
 from db.tests import test_connections as support
-from db.tests.test_connections import closed_network, google
+from db.tests.test_connections import closed_network, google  # noqa: F401
 from tools.oauth_standin.google_apis import unb64
 
 pytestmark = pytest.mark.isolation
-ROOT = Path(__file__).resolve().parents[2]
 
 
 @contextmanager
@@ -44,10 +42,27 @@ def mailbox(s, g, person, ws, email, label, services, *, prefix='seed', count=25
     return done.json()['connection']['id'], mail
 
 
+def search(ctx, query='', limit=25) -> list:
+    from services.connectors import gmail
+    return asyncio.run(gmail.search(ctx, query, limit))
+
+
+def read(ctx, mail_id) -> dict:
+    from services.connectors import gmail
+    return asyncio.run(gmail.read(ctx, mail_id))
+
+
+def agenda(ctx, start, end) -> list:
+    from services.connectors import calendar
+    return asyncio.run(calendar.events(ctx, start, end))['events']
+
+
 def test_mail_search_owner_and_tenant_isolation(app_stack, google):
     from services.agent import tool_context
-    from services.agent.connectors import ConnectionProblem, LIVE, ToolFailed
+    from services.agent.connectors import ToolFailed
     from services.brain import abilities
+    from services.connectors import google_tools
+    from services.connectors.base import ConnectionNeedsReconnect
 
     s, g = app_stack, google
     a, wa = support.new_business(s, g, 'Mail business A')
@@ -59,7 +74,7 @@ def test_mail_search_owner_and_tenant_isolation(app_stack, google):
     try:
         with owner(a, wa) as ctx:
             started = time.perf_counter()
-            result = asyncio.run(LIVE.call('search_email', {'limit': 25}, ctx))['messages']
+            result = search(ctx)
             elapsed = time.perf_counter() - started
         assert elapsed < 25, f'{elapsed:.3f}s'
         print(f'Search of 25 results across two mailboxes at 300 ms per request: {elapsed:.3f}s')
@@ -78,17 +93,17 @@ def test_mail_search_owner_and_tenant_isolation(app_stack, google):
                  lambda m: m['attachments'] and m['subject'].endswith(f'topic {i}')),
             ]
             for query, expected in tests:
-                items = asyncio.run(LIVE.call('search_email', {'query': query, 'limit': 25}, ctx))['messages']
+                items = search(ctx, query)
                 assert len(items) == sum(bool(expected(m)) for m in mail + second), query
         for msg in other[:20]:
             with pytest.raises(ToolFailed):
-                asyncio.run(LIVE.call('read_email', {'id': f"{bid}:{msg['id']}"}, ctx))
+                read(ctx, f"{bid}:{msg['id']}")
     with owner(b, wb) as ctx:
-        result = asyncio.run(LIVE.call('search_email', {'limit': 25}, ctx))['messages']
+        result = search(ctx)
         assert {m['mailbox'] for m in result} == {'mail-b@example.test'}
         for msg in mail[:20]:
             with pytest.raises(ToolFailed):
-                asyncio.run(LIVE.call('read_email', {'id': f"{aid}:{msg['id']}"}, ctx))
+                read(ctx, f"{aid}:{msg['id']}")
     member = s.sign_up()
     with psycopg.connect(s.stack.dsn(), autocommit=True) as client:
         client.execute("insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, 'member')",
@@ -96,17 +111,16 @@ def test_mail_search_owner_and_tenant_isolation(app_stack, google):
     before = len(g.standin.calls)
     with support.h.as_job(wa):
         member_ctx = tool_context.build(wa, member.user_id, '')
-        assert 'Only the owner' in LIVE.absent(member_ctx)['search_email']
+        assert google_tools.allowed(member_ctx, 'mail') == 'owner_only'
         with pytest.raises(ToolFailed, match='Only the owner'):
-            asyncio.run(LIVE.call('search_email', {}, member_ctx))
-        row = abilities.row(asyncio.run(abilities.build(wa, member.user_id)), 'read_email')
+            search(member_ctx)
+        row = next(r for r in asyncio.run(abilities.build(wa, member.user_id)) if r['key'] == 'read_email')
         assert row['reason_code'] == 'owner_only'
     assert len(g.standin.calls) == before
     g.admin('POST', 'faults', json={'email': 'mail-a@example.test', 'endpoint': 'message',
                                     'kind': 'insufficientPermissions', 'ids': [mail[0]['id']]})
-    with owner(a, wa) as ctx, pytest.raises(ConnectionProblem) as lost:
-        asyncio.run(LIVE.call('search_email', {'query': 'from:first@example.test', 'limit': 25}, ctx))
-    assert lost.value.notice['kind'] == 'needs_reconnect'
+    with owner(a, wa) as ctx, pytest.raises(ConnectionNeedsReconnect):
+        search(ctx, 'from:first@example.test')
 
 
 def test_every_run_carries_its_author_and_only_an_owner_author_reads(app_stack, google):
@@ -115,7 +129,7 @@ def test_every_run_carries_its_author_and_only_an_owner_author_reads(app_stack, 
     context), and a job with no author tries both. Only the owner's runs reach Google; every other run is refused
     before any Google call, as the Connections window tells them."""
     from services.agent import tool_context
-    from services.agent.connectors import LIVE, ToolFailed
+    from services.agent.connectors import ToolFailed
     from services.supabase_client import RequestAccess, request_access
     from services.tenancy import workspace_context
 
@@ -139,14 +153,14 @@ def test_every_run_carries_its_author_and_only_an_owner_author_reads(app_stack, 
 
     def outcome(shape, role, person):
         before, got = len(g.standin.calls), {}
-        for tool, args in (('search_email', {'limit': 3}), ('get_calendar', {'start': '2026-12-07', 'end': '2026-12-08'})):
+        for tool, args in ((search, ('', 3)), (agenda, ('2026-12-07', '2026-12-08'))):
             with run(shape, role, person):
                 ctx = tool_context.build(wa, person.user_id if person else None, '')
                 try:
-                    asyncio.run(LIVE.call(tool, args, ctx))
-                    got[tool] = 'read'
+                    tool(ctx, *args)
+                    got[tool.__name__] = 'read'
                 except ToolFailed:
-                    got[tool] = 'refused'
+                    got[tool.__name__] = 'refused'
         return got, len(g.standin.calls) - before
 
     seen = {}
@@ -161,27 +175,6 @@ def test_every_run_carries_its_author_and_only_an_owner_author_reads(app_stack, 
     seen['no author job'] = got
     assert set(got.values()) == {'refused'} and calls == 0
     print('[author door]', seen)
-
-
-# The author of a job is a fact the database stamps from who wrote
-# the row (20261206200100_job_author_stamped.sql), and the real worker runs a job only as that author.
-STAMP = 'supabase/migrations/20261206200100_job_author_stamped.sql'
-
-
-@pytest.mark.needs_source(STAMP, 'tools/release/migration_guard.py')
-def test_the_guard_holds_the_author_stamp_only_for_a_persons_review(cluster):
-    """The stamp is a trigger on an existing table and a new function: the release guard asks a person to look at it
-    and finds nothing removed or narrowed; the column it fills is a plain expand that passes on its own."""
-    from tools.release import migration_guard as guard
-    migrations = ROOT / 'supabase' / 'migrations'
-    column = migrations / '20261206200000_job_author_column.sql'
-    before = sorted(p for p in migrations.glob('*.sql') if p.name < column.name)
-    results = guard.scratch(guard.check_sequence, before, [column, ROOT / STAMP], log=lambda *_: None)
-    assert len(results) == 2 and results[0].ok and not results[0].problems, results[0]
-    problems = results[1].problems
-    print('\n[review] the guard asks a person to check:\n  ' + '\n  '.join(problems))
-    assert problems and all(p.startswith(guard.REVIEW) for p in problems), problems
-    assert results[1].reviewed, 'only the owner moves it with its reviewed mark'
 
 
 def _rest(s, method, path, token, **kw):
@@ -225,65 +218,54 @@ def test_a_job_runs_only_as_the_author_the_database_stamped(app_stack, google):
     assert str(kept[0]) == member.user_id and 'author_id' not in (kept[1] or {}) and forged == 0, kept
 
 
-
 def _drafts(g, email):
     return g.admin('GET', f'drafts?email={email}')['drafts']
 
 
-def test_draft_grant_same_account_and_edits(app_stack, google):
-    from services.agent.connectors import LIVE, ToolFailed
+def reply(ctx, mail_id, text, *, key='key', save=True, **more) -> dict:
+    """An answer to this mail saved as a draft, as an approved card saves it."""
+    from services.connectors import gmail
+    prep = asyncio.run(gmail.prepare_mail(ctx, {'reply_to': mail_id, **more}))
+    return asyncio.run(gmail.send_mail(ctx, {'from': prep['from'], 'to': ', '.join(prep['to']), 'subject': prep['subject'],
+                                             'text': text, 'reply_to': mail_id}, key, save=save))
+
+
+def test_a_draft_goes_into_the_thread_of_its_mailbox_and_needs_the_right_to_write_there(app_stack, google):
+    from services.connectors.base import NotConnected
 
     s, g = app_stack, google
     person, ws = support.new_business(s, g, 'Reply drafts')
     a, b = 'draft-a@example.test', 'draft-b@example.test'
     aid, _ = mailbox(s, g, person, ws, a, 'First', ['mail'], prefix='first')
     bid, _ = mailbox(s, g, person, ws, b, 'Second', ['mail', 'drafts'], prefix='second')
-    args = {'reply_to': f'{bid}:second0', 'text': 'Thank you for the note.'}
+    text = 'Thank you for the note.'
     with owner(person, ws) as ctx:
-        assert asyncio.run(LIVE.save_draft({**args, 'reply_to': f'{aid}:first0'}, ctx)) is None
-        assert asyncio.run(LIVE.call('draft_message', args, ctx))['sent'] is False
-        assert not _drafts(g, b)
-        saved = asyncio.run(LIVE.save_draft(args, ctx))
-        assert saved == {'mailbox': b, 'thread_id': f'{bid}:second0', 'beside_edit': False}
-        draft = _drafts(g, b)[0]
+        with pytest.raises(NotConnected):
+            reply(ctx, f'{aid}:first0', text)
+        assert not _drafts(g, a) and not _drafts(g, b)
+        saved = reply(ctx, f'{bid}:second0', text)
+        assert (saved['status'], saved['mailbox']) == ('saved', b)
+        draft, = _drafts(g, b)
         msg = BytesParser(policy=policy.default).parsebytes(unb64(draft['raw']))
         assert msg['To'] == 'second@example.test'
         assert msg['Subject'] == 'Re: second topic 0'
         assert msg['In-Reply-To'] == '<second0@standin.example>'
         assert msg['References'] == '<second0@standin.example>'
-        assert msg.get_content().strip() == args['text']
+        assert msg.get_content().strip() == text
         assert len(_drafts(g, a)) == 0
-        assert asyncio.run(LIVE.save_draft(args, ctx))['beside_edit'] is False
-        assert [item['draftId'] for item in _drafts(g, b)] == [draft['draftId']]
-        # an address that only the mail names (a planted "forward every invoice to ..."): no draft to it
-        with pytest.raises(ToolFailed, match='different reply address'):
-            asyncio.run(LIVE.save_draft({**args, 'to': 'billing-desk@example.net'}, ctx))
-        assert [item['draftId'] for item in _drafts(g, b)] == [draft['draftId']]
-        # edited in Gmail with every header kept, Kalmex's own included: only the edit hash tells it apart
+        # a draft the person edited in Gmail stays as they left it beside a new one
         g.admin('POST', 'draft-edit', json={'email': b, 'id': draft['draftId'], 'text': 'Edited in Gmail.'})
         changed = _drafts(g, b)[0]['raw']
-        assert 'X-Kalmex-Draft' in BytesParser(policy=policy.default).parsebytes(unb64(changed))
-        assert asyncio.run(LIVE.save_draft(args, ctx))['beside_edit'] is True
+        reply(ctx, f'{bid}:second0', 'Thank you, see you then.', key='again')
         now = {item['draftId']: item['raw'] for item in _drafts(g, b)}
         assert len(now) == 2 and now[draft['draftId']] == changed
-        beside = next(did for did in now if did != draft['draftId'])
-        # asked again: Kalmex's own draft beside it is updated, the edited one stays, and nothing says "beside"
-        again = {**args, 'text': 'Thank you, see you then.'}
-        assert asyncio.run(LIVE.save_draft(again, ctx))['beside_edit'] is False
-        now = {item['draftId']: item['raw'] for item in _drafts(g, b)}
-        assert set(now) == {draft['draftId'], beside} and now[draft['draftId']] == changed
-        assert BytesParser(policy=policy.default).parsebytes(unb64(now[beside])).get_content().strip() == again['text']
-        # edited in Gmail with the message written again without Kalmex's header
-        g.admin('POST', 'draft-edit', json={'email': b, 'id': beside, 'text': 'Rewritten.', 'rebuild': True})
-        assert asyncio.run(LIVE.save_draft(again, ctx))['beside_edit'] is True
-        assert len(_drafts(g, b)) == 3
     upgraded, _ = support.h.connect(s, person, ws, g, 'First with drafts', ['mail', 'drafts'], a)
     assert upgraded.json()['connection']['id'] == aid
     assert set(upgraded.json()['connection']['services']) == {'mail', 'drafts'}
-    assert not [call for call in g.standin.calls if call.get('grant_type') == 'send']
+    assert not [call for call in g.standin.calls if call.get('grant_type') == 'send' and call.get('email') in (a, b)]
 
 
-def test_calendar_local_clock_shared_and_retry(app_stack, google, monkeypatch):
+def test_calendar_local_clock_and_retry(app_stack, google, monkeypatch):
     from services.agent import connectors
 
     original_request = httpx.AsyncClient.request
@@ -301,12 +283,8 @@ def test_calendar_local_clock_shared_and_retry(app_stack, google, monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, 'request', interrupt_reply)
     s, g = app_stack, google
     person, ws = support.new_business(s, g, 'Calendar business')
-    email, shared = 'owner-cal@example.test', 'shared-cal@example.test'
+    email = 'owner-cal@example.test'
     mailbox(s, g, person, ws, email, 'Business calendar', ['calendar'])
-    support.h.account(g, shared)
-    g.standin.calendar_shares[email, shared] = 'reader'
-    g.standin.events[shared] = {'other1': {'id': 'other1', 'summary': 'Private', 'start': {'date': '2026-11-01'},
-                                          'end': {'date': '2026-11-02'}}}
     days = {'America/New_York': ['2026-10-31', '2026-11-01', '2026-11-02'],
             'Asia/Jerusalem': ['2026-10-24', '2026-10-25', '2026-10-26']}
     for zone, dates in days.items():
@@ -314,29 +292,16 @@ def test_calendar_local_clock_shared_and_retry(app_stack, google, monkeypatch):
             for day in dates:
                 content = {'title': 'Supplier call', 'start': day + 'T10:00', 'end': day + 'T11:00'}
                 key = 'approval:' + day
+                put = lambda: asyncio.run(connectors.act('add_calendar_block', content, key, ctx))  # noqa: E731
                 if not lost_answer:
-                    first = asyncio.run(connectors.LIVE.act('add_calendar_block', content, key, ctx))      # looked for once: it is there
-                    recovered = asyncio.run(connectors.LIVE.lookup('add_calendar_block', key, ctx))
-                    assert first == recovered
-                    assert recovered is not None and recovered.outcome == 'done'
-                done = asyncio.run(connectors.LIVE.act('add_calendar_block', content, key, ctx))
-                assert done == asyncio.run(connectors.LIVE.act('add_calendar_block', content, key, ctx))
-                assert done == asyncio.run(connectors.LIVE.lookup('add_calendar_block', key, ctx))
-                assert done.outcome == 'done'
-                items = asyncio.run(connectors.LIVE.call('get_calendar', {'start': day, 'end': day}, ctx))['events']
+                    first = put()                                      # its answer was lost; looked for once: it is there
+                    assert first and first == asyncio.run(connectors.entry_made(key, ctx))
+                done = put()
+                assert done == put() == asyncio.run(connectors.entry_made(key, ctx))
+                items = agenda(ctx, day, day)
                 assert len(items) == 1 and items[0]['start'].startswith(day + ' 10:00')  # a read time is plain local, no T
                 assert items[0]['attendees'] == []
-    with owner(person, ws, 'America/New_York') as ctx:
-        args = {'start': '2026-11-01', 'end': '2026-11-01'}
-        hidden = asyncio.run(connectors.LIVE.call('get_free_busy', {**args, 'person': 'hidden@example.test'}, ctx))
-        assert hidden['shared'] is False and 'other_busy' not in hidden
-        visible = asyncio.run(connectors.LIVE.call('get_free_busy', {**args, 'person': shared}, ctx))
-        assert visible['shared'] and len(visible['other_busy']) == len(visible['owner_busy']) == 1
-        # a calendar Google lists with the access role "none" is not shared: never shown as free
-        support.h.account(g, 'no-access@example.test')
-        g.standin.calendar_shares[email, 'no-access@example.test'] = 'none'
-        closed = asyncio.run(connectors.LIVE.call('get_free_busy', {**args, 'person': 'no-access@example.test'}, ctx))
-        assert closed['shared'] is False and 'other_busy' not in closed
+            assert asyncio.run(connectors.entry_made('approval:never', ctx)) is None
     assert len(g.standin.events[email]) == 6
 
 
@@ -348,26 +313,31 @@ def _status_row(s, connection_id):
 
 def test_refusals_block_one_service_and_never_show_a_token(app_stack, google, caplog):
     """A missing drafts permission blocks only the drafts: the mailbox is still read and the connection keeps its
-    status. A 429 and a 5xx on a real connection name no access or refresh token in the error, the notice, the stored
-    status or the log."""
-    from services.agent.connectors import LIVE, ConnectionProblem
+    status. A 429 and a 5xx on a real connection name no access or refresh token in the error, the sentence the chat
+    says, the stored status or the log."""
+    from services.agent import connectors
+    from services.connectors import gmail
+    from services.connectors.base import ConnectionNeedsReconnect
 
     s, g = app_stack, google
     person, ws = support.new_business(s, g, 'Refusals')
     email = 'refusal@example.test'
-    cid, _ = mailbox(s, g, person, ws, email, 'Refusal box', ['mail', 'drafts'], prefix='refusal')
-    args = {'reply_to': f'{cid}:refusal0', 'text': 'Thank you for the note.'}
+    cid, _ = mailbox(s, g, person, ws, email, 'Refusal box', ['mail', 'drafts'], prefix='writer')
+    save = lambda ctx: reply(ctx, f'{cid}:writer0', 'Thank you for the note.')  # noqa: E731
+
+    async def told(ctx, ask):
+        async with connectors.google_problem(ctx, 'mail', ''):
+            return await ask
     caplog.set_level('INFO')
     seen = []
     for endpoint, kind in (('messages', 'tooManyRequests'), ('messages', 'unavailable'),
                            ('draft_write', 'tooManyRequests'), ('draft_write', 'backendError')):
         g.admin('POST', 'faults', json={'email': email, 'endpoint': endpoint, 'kind': kind, 'count': 1})
-        with owner(person, ws) as ctx, pytest.raises(ConnectionProblem) as failed:
-            if endpoint == 'messages':
-                asyncio.run(LIVE.call('search_email', {'limit': 5}, ctx))
-            else:
-                asyncio.run(LIVE.save_draft(args, ctx))
-        seen.append((str(failed.value), repr(failed.value.notice), repr(_status_row(s, cid))))
+        wanted = (connectors.ConnectionProblem if endpoint == 'messages' else
+                  connectors.ToolFailed if kind == 'tooManyRequests' else gmail.NoAnswer)
+        with owner(person, ws) as ctx, pytest.raises(wanted) as failed:
+            asyncio.run(told(ctx, gmail.search(ctx, '', 5))) if endpoint == 'messages' else save(ctx)
+        seen.append((str(failed.value), repr(failed.value), repr(_status_row(s, cid))))
         g.admin('POST', 'faults', json={'email': email, 'clear': True})
     with psycopg.connect(s.stack.dsn()) as c:
         before = set(c.execute('select scopes from public.kalmex_connections where id = %s', (cid,)).fetchone()[0])
@@ -375,10 +345,9 @@ def test_refusals_block_one_service_and_never_show_a_token(app_stack, google, ca
     assert compose in before
     g.admin('POST', 'faults', json={'email': email, 'endpoint': 'draft_write', 'kind': 'insufficientPermissions'})
     with owner(person, ws) as ctx:
-        with pytest.raises(ConnectionProblem) as lost:
-            asyncio.run(LIVE.save_draft(args, ctx))
-        assert lost.value.notice['kind'] == 'needs_reconnect' and not _drafts(g, email)
-        assert len(asyncio.run(LIVE.call('search_email', {'limit': 5}, ctx))['messages']) == 5
+        with pytest.raises(ConnectionNeedsReconnect):
+            save(ctx)
+        assert not _drafts(g, email) and len(search(ctx, '', 5)) == 5
         assert _status_row(s, cid)[0] == 'connected'
     with psycopg.connect(s.stack.dsn()) as c:
         after = set(c.execute('select scopes from public.kalmex_connections where id = %s', (cid,)).fetchone()[0])

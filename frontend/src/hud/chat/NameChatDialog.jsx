@@ -6,12 +6,12 @@ import { Refusal } from '../../shell/ui/refusal.jsx'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFormExit } from '../../shell/workspace/business-profile/useFormExit.jsx'
-import { Dialog, Field, FormRow, Button, Note, WindowFoot, QuietButton } from '@kalmex/ui/react'
+import { Dialog, Field, FormRow, Button, WindowFoot, QuietButton } from '@kalmex/ui/react'
 import { formatDateTime } from '../../lib/format.js'
 
-export function NameChatDialog({ chats, cid, startedAt = null, current = '', onDone, onClose }) {
+export function NameChatDialog({ chats, cid, startedAt = null, onDone, onClose }) {
   const { t } = useTranslation()
-  const [title, setTitle] = useState(() => formatDateTime(startedAt) || (current === 'New chat' ? '' : current))
+  const [title, setTitle] = useState(() => formatDateTime(startedAt) || '')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const first = useRef(title)
@@ -38,7 +38,7 @@ export function NameChatDialog({ chats, cid, startedAt = null, current = '', onD
         </FormRow>
         <Refusal value={problem} />
         <WindowFoot plain away={<QuietButton onClick={exit.close}>{t('hud.chatName.cancel')}</QuietButton>}>
-          <Button variant="main" type="submit" vanish={false} disabled={busy} aria-busy={busy ? 'true' : undefined} data-testid="chat-name-save">{t('hud.chatName.save')}</Button>
+          <Button variant="main" type="submit" disabled={busy} aria-busy={busy ? 'true' : undefined} data-testid="chat-name-save">{t('hud.chatName.save')}</Button>
         </WindowFoot>
       </form>
     </Dialog>

@@ -40,9 +40,9 @@ FIGURES = {'decision': {'right': 99, 'total': 100}, 'committed': {'committed': 1
 def view(*args, **kw):
     """The view with the kinds whose reader is live today (the registry's `models.<kind>` keys), as GET /models
     builds it."""
-    from services.registry import reads
+    from services.ai import model_view
     from tests.test_model_view import view as built
-    return built(*args, honoured=tuple(reads.honoured_model_kinds()), **kw)
+    return built(*args, honoured=tuple(model_view.HONOURED), **kw)
 
 
 def views() -> dict:

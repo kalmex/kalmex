@@ -1,5 +1,5 @@
 """The tables that the database itself holds, on a database
-built with every migration and the test site's grants (as test_request_record does).
+built with every migration.
 
   trip     the one begin trip (the server role, for the chat's author): begin, the role's lease and
            the first call's reservation in one transaction; the same holder gets the same lease, another holder
@@ -7,26 +7,23 @@ built with every migration and the test site's grants (as test_request_record do
            the trip says what its row holds; a busy chat stores nothing
   lease    every cell of the lease table on the leased live, outcome and fail: the current token (a lapsed lease nobody
            took is re-taken), an old token (refused 55000 hint lease, nothing changed), a request with no front lease;
-           no token is the old signature, which answers as in the previous release
-  answer   the direct answer keeps its answer beside the role; the role's commit then stores nothing
+           no token is the older signature (an answer, live words, a fail without a lease)
+  answer   the direct answer is refused beside the role; the role's commit is the one answer
+  outcome  answer, ask, cannot and control are the four outcomes; any other word (delegate too) is refused, nothing stored
   stale    the stale rule fails a silent request; the role's beat keeps its writer alive
   form     a form is answered once (a second tap is 23505 hint one answer); the same id replays
-  limit    the fourth unfinished work item of a chat is refused by name (work_limit)
   key      the live words carry the attempt the writer names and the generation of its lease, the database's
   routing  routing only gains keys
   rights   another business's or another member's chat: refused before anything is written
 """
 from __future__ import annotations
 
-import json
 import uuid
-from contextlib import contextmanager
 
 import psycopg
 import pytest
 
-from db.tests.test_request_record import as_person, call, db, new_chat
-from db.tests.test_staging_grants import apply_staging_rights
+from db.tests.test_request_record import as_person, as_server, call, db, new_chat
 
 
 @pytest.fixture(scope='module')
@@ -36,20 +33,9 @@ def team(app_stack):
     member = s.sign_up()
     other_owner, other_ws = s.owner_with_workspace('Other conversation business')
     with db(s) as c:
-        apply_staging_rights(c)
         c.execute('insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, %s)',
                   (ws, member.user_id, 'member'))
     return {'s': s, 'ws': ws, 'owner': owner, 'member': member, 'other': other_owner, 'other_ws': other_ws}
-
-
-@contextmanager
-def as_server(c, ws):
-    """One transaction as the server role for the business the request names (a ServerFunctionRequest)."""
-    with c.transaction():
-        c.execute('set local role service_role')
-        c.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps({'role': 'service_role'}),))
-        c.execute("select set_config('request.headers', %s, true)", (json.dumps({'x-kalmex-workspace': ws}),))
-        yield c
 
 
 def trip(c, t, cid, rid, *, holder='h1', usd=0.02, call_id=None, message='Hello', origin=None, origin_ref=None,
@@ -131,7 +117,7 @@ def test_trip_table(team, cell):
             assert (other['writer'], other['generation']) == ('yours', 2) and other['lease'] != lease
 
 
-@pytest.mark.parametrize('fn', ['kalmex_request_live', 'kalmex_request_outcome', 'kalmex_request_fail'])
+@pytest.mark.parametrize('fn', ['kalmex_request_live', 'answer', 'kalmex_request_fail'])
 @pytest.mark.parametrize('lease_state', ['alive', 'lapsed_free', 'taken_by_other', 'no_row'])
 @pytest.mark.parametrize('token', ['current', 'old', 'none'])
 def test_lease_table(team, fn, lease_state, token):
@@ -157,8 +143,11 @@ def test_lease_table(team, fn, lease_state, token):
         allowed = (token == 'none' and (lease_state == 'no_row' or fn == 'kalmex_request_fail')) or (lease_state != 'no_row' and token == 'current')
         before = c.execute('select state, live_text, outcome from public.kalmex_requests where id = %s', (rid,)).fetchone()
         lease = () if given is None else (given,)
+        if fn == 'answer':              # the leased commit, or without a lease the older answer
+            fn = 'kalmex_request_outcome_v4' if lease else 'kalmex_request_answer'
         args = {'kalmex_request_live': (t['ws'], rid, 'answer', 'Words.', 'conversation', *lease, *((1,) if lease else ())),
-                'kalmex_request_outcome': (t['ws'], rid, {'outcome': 'answer', 'answer': {'text': 'Words.'}}, *lease),
+                'kalmex_request_outcome_v4': (t['ws'], rid, {'outcome': 'answer', 'answer': {'text': 'Words.'}}, *lease),
+                'kalmex_request_answer': (t['ws'], rid, {'kind': 'answer', 'text': 'Words.'}),
                 'kalmex_request_fail': (t['ws'], rid, {'code': 'front_timeout'}, *lease)}[fn]
 
         def go():
@@ -195,7 +184,7 @@ def test_direct_answer_is_refused_beside_the_role_and_the_key_is_the_databases(t
         lease = trip(c, t, cid, other, usd=None)[0]['lease']
         assert refused(lambda: _as(c, t, 'kalmex_request_answer', t['ws'], other, {
             'kind': 'answer', 'text': 'Words.', 'written_by': 'conversation'})) == ('55000', 'lease')
-        assert _as(c, t, 'kalmex_request_outcome', t['ws'], other, {
+        assert _as(c, t, 'kalmex_request_outcome_v4', t['ws'], other, {
             'outcome': 'answer', 'answer': {'text': 'Other words.'}}, lease)['state'] == 'answered'
 
 
@@ -221,43 +210,34 @@ def test_stale_rule_is_b3s_and_the_beat_keeps_a_writer_alive(team):
         assert states == {alive: 'received', gone: 'failed'}
 
 
-def test_a_form_is_answered_once(team):
-    t = team
-    cid = new_chat(t['s'], t['owner'], t['ws'])
-    ask = str(uuid.uuid4())
-    with db(t['s']) as c:
-        lease = trip(c, t, cid, ask, usd=None)[0]['lease']
-        got = refused(lambda: trip(c, t, cid, str(uuid.uuid4()), usd=None, message='Stop it', origin='form',
-                                   origin_ref=ask))                  # no ask answer yet: no form
-        assert got == ('55000', 'not_a_form'), got
-        _as(c, t, 'kalmex_request_outcome', t['ws'], ask, {'outcome': 'ask', 'answer': {'text': 'Stop it?', 'form': {
-            'form_id': ask, 'purpose': 'confirm', 'fields': []}}}, lease)
-        first = str(uuid.uuid4())
-        trip(c, t, cid, first, usd=None, message='Stop it', origin='form', origin_ref=ask)
-        got = refused(lambda: trip(c, t, cid, str(uuid.uuid4()), usd=None, message='Stop it', origin='form',
-                                   origin_ref=ask))
-        assert got == ('23505', 'one answer'), got
-        again, _ = trip(c, t, cid, first, usd=None, message='Stop it', origin='form', origin_ref=ask)
-        assert again['request_id'] == first and again['replay'] is True
-
-
-def test_work_limit_and_routing_only_gains(team):
+def test_the_outcomes_are_three_and_no_other(team):
     t = team
     cid = new_chat(t['s'], t['owner'], t['ws'])
     with db(t['s']) as c:
-        for n in range(3):
-            rid = str(uuid.uuid4())
-            lease = trip(c, t, cid, rid, usd=None)[0]['lease']
-            _as(c, t, 'kalmex_request_outcome', t['ws'], rid, {'outcome': 'delegate', 'ack': 'On it.', 'work': {
-                'title': f'Unfinished work {n + 1}', 'brief': 'b', 'kind': 'quick', 'executor': 'inline'}}, lease)
         rid = str(uuid.uuid4())
         lease = trip(c, t, cid, rid, usd=None)[0]['lease']
-        got = refused(lambda: _as(c, t, 'kalmex_request_outcome', t['ws'], rid, {
-            'outcome': 'delegate', 'ack': 'On it.', 'work': {'title': 'A fourth piece', 'brief': 'b', 'kind': 'quick',
-                                                             'executor': 'inline'}}, lease))
-        assert got == ('55000', 'work_limit'), got
-        _as(c, t, 'kalmex_request_outcome', t['ws'], rid, {'outcome': 'answer', 'answer': {'text': 'Not now.'},
-                                                           'routing': {'reason': 'conversation_fixed'}}, lease)
+        for outcome in ('delegate', 'control', 'work', '', None):
+            got = refused(lambda: _as(c, t, 'kalmex_request_outcome_v4', t['ws'], rid, {
+                'outcome': outcome, 'answer': {'text': 'On it.'}}, lease))
+            assert got and got[0] == '22023', (outcome, got)
+        assert c.execute('select state, outcome from public.kalmex_requests where id = %s', (rid,)).fetchone() == (
+            'received', None)
+        for outcome in ('answer', 'ask', 'cannot'):
+            rid = str(uuid.uuid4())
+            lease = trip(c, t, cid, rid, usd=None)[0]['lease']
+            assert _as(c, t, 'kalmex_request_outcome_v4', t['ws'], rid, {'outcome': outcome, 'answer': {'text': 'Words.'}},
+                       lease)['state'] == 'answered'
+            assert c.execute('select q.outcome, a.kind, a.text from public.kalmex_requests q join public.kalmex_request_answers a '
+                             'on a.request_id = q.id where q.id = %s', (rid,)).fetchone() == (outcome, outcome, 'Words.')
+
+
+def test_routing_only_gains(team):
+    t = team
+    cid, rid = new_chat(t['s'], t['owner'], t['ws']), str(uuid.uuid4())
+    with db(t['s']) as c:
+        lease = trip(c, t, cid, rid, usd=None)[0]['lease']
+        _as(c, t, 'kalmex_request_outcome_v4', t['ws'], rid, {'outcome': 'answer', 'answer': {'text': 'Not now.'},
+                                                              'routing': {'reason': 'conversation_fixed'}}, lease)
         assert refused(lambda: _as(c, t, 'kalmex_request_routing_add', t['ws'], rid, {'reason': 'fallback'})) == (
             '55000', 'routing')
         _as(c, t, 'kalmex_request_routing_add', t['ws'], rid, {'measured': True})

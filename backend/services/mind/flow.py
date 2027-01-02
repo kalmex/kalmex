@@ -27,8 +27,10 @@ import re
 import time
 import uuid
 
+from services import db_retry
 from services.ai.sealed import open_text
 from services.mind import facts, words
+from services.mind.joint import Joint, follows
 
 logger = logging.getLogger(__name__)
 PART, REMARK = 'flow', 'wrong:'         # the parts of kalmex_request_reads: the steps; a sentence of the person on one
@@ -49,11 +51,6 @@ SHOWN = {
     'get_weather': ('city', 'country'), 'web_search': ('query',), 'browse_page': ('url', 'question'), 'open_page': ('page', 'url'), 'read_file': (),
     'create_document': ('title',), 'create_picture': ('title', 'description', 'shape'), 'today': (), 'action_log': ('period',), 'job': ('action', 'title', 'steps', 'change', 'limit_usd'),
     'kalmex_help': (), 'cost': (), 'ask_choices': ('questions',), 'close_card': (), 'stop_answer': ()}
-HIDDEN = ('id', 'ids', 'action_id', 'file_id', 'draft_id', 'mail_id', 'text_asked', 'remove_files', 'another', 'replaces', 'files', 'kind', 'quote', 'goal', 'known', 'research', 'answers',
-          'other_titles', 'instead_of', 'confirmed', 'start_from', 'transparent',
-          'also_fits', 'overview', 'show',
-          'set', 'remove',          # of a card that is changed: the card itself shows it
-          'close', 'everything', 'whats_new')          # of Kalmex's own windows and news: the screen shows them
 _QUIET = ('id', 'action_id', 'request_id', 'workspace_id')       # of a developer's own tool
 _QUERY = (('is:unread', 'unread'), ('is:read', 'read'), ('is:starred', 'starred'), ('is:important', 'important'),
           ('has:attachment', 'with a file'), ('in:inbox', 'in the inbox'), ('in:sent', 'sent'), ('in:anywhere', 'everywhere'),
@@ -134,6 +131,7 @@ class Flow:
         self.before = max((s['round'] for s in self.steps), default=0)      # the rounds of earlier runs of a job
         self.round, self.calling, self.writing = self.before, None, None
         self.wrote, self.now = [], []       # the AI's words as its company sent them: finished rounds, this round
+        self.begun = ''                     # and those before this round, of an answer that goes on (loop.GO_ON)
         self.kept = {}                      # what is known at the end only: see `committed`
 
     def _ms(self) -> int:
@@ -161,12 +159,10 @@ class Flow:
     def heard(self, piece) -> None:
         """Words as they come. The first one ends the thinking the person waited for."""
         text = open_text(piece)
-        if self.writing is None:
-            if not text.strip():
-                return
+        self.now.append(text)               # blanks too: in code that goes on they are the indentation
+        if self.writing is None and text.strip():
             self.end(self.calling)
             self.writing = self.begin('answer')
-        self.now.append(text)
 
     def refused(self, code: str) -> None:
         """This try did not come to an end: its words, if any, do not stand."""
@@ -177,9 +173,24 @@ class Flow:
         self.say(self.calling)
         self.now, self.writing = [], None
 
+    def goes_on(self, cost: float | None) -> None:
+        """The length limit cut these words, and the next call goes on with them: one text in two steps."""
+        piece = follows(self.begun, ''.join(self.now), cut=True)
+        self.end(self.calling, cost_usd=cost)
+        if self.writing:
+            self.end(self.writing, kind='said', out=[cut(unmarked(piece), WORDS)])
+        self.begun, self.now, self.writing = self.begun + piece, [], None
+
+    def once_more(self, cost: float | None) -> None:
+        """Nothing of this call stands, and it is made again. What stood before it still does."""
+        self.end(self.calling, cost_usd=cost)
+        if self.writing:
+            self.end(self.writing, kind='said', out=[cut(unmarked(''.join(self.now)), WORDS)])
+        self.now, self.writing = [], None
+
     def answered(self, cost: float | None, tools: bool) -> str:
         """The call is over. Words before tool calls were not the answer yet; gives them back, short."""
-        said = ''.join(self.now).strip()
+        said, self.begun = (self.begun + follows(self.begun, ''.join(self.now))).strip(), ''
         self.end(self.calling, cost_usd=cost)
         if self.writing:
             self.end(self.writing, **({'kind': 'said', 'out': [cut(unmarked(said), WORDS)]} if tools else {}))
@@ -219,8 +230,9 @@ class Flow:
     def committed(self, *, stopped: bool = False, last: bool = False) -> None:
         """The words the person reads are stored. What the AI wrote is kept as a fingerprint, so a reader can compare the
         two and need not believe a sentence. `last`: only the last words are the result (a job)."""
-        said = self.wrote[-1:] if last else [*self.wrote, *([''.join(self.now).strip()] if stopped else [])]
-        said = [s for s in said if s]
+        on_screen = Joint(self.begun)(''.join(self.now)) if stopped else ''
+        said = [s for s in (*self.wrote, (self.begun + on_screen).strip()) if s]
+        said = said[-1:] if last else said
         self.close('stopped' if stopped else 'done')
         if not any(s['kind'] == 'answer' for s in self.steps):
             self.end(self.begin('answer' if said else 'own'), 'stopped' if stopped else 'done')
@@ -294,8 +306,8 @@ def brief(name: str, got, zone: str = 'UTC') -> tuple[list, int, list]:
         return [cut(got)], 0, []
     if got.get('error'):
         return [cut(got['error'], WORDS)], 0, []
-    if got.get('action_id') or got.get('shown'):
-        return [], 0, []                                    # its card, or its question, stands in the chat
+    if got.get('action_id') or name in ('ask_choices', 'search_mail') and got.get('shown'):
+        return [], 0, []                                    # its card, its question or its mails stand in the chat
     if name == 'search_mail' and 'messages' in got:
         rows = got['messages']
         return [], 0, [_mail(m) for m in rows[:SOURCES]]
@@ -338,8 +350,9 @@ def brief(name: str, got, zone: str = 'UTC') -> tuple[list, int, list]:
 # ------------------------------------------------------------------ the record
 
 def keep(client, workspace_id: str, request_id: str, part: str, content: dict) -> None:
-    client.rpc('kalmex_mind_keep', {'p_user': str(workspace_id), 'p_request': str(request_id), 'p_part': part,
-                                    'p_content': content}).execute()
+    with db_retry.repeatable():             # a part is kept once: the first stays
+        client.rpc('kalmex_mind_keep', {'p_user': str(workspace_id), 'p_request': str(request_id), 'p_part': part,
+                                        'p_content': content}).execute()
 
 
 def _rows(record, request_id: str) -> list[dict]:
@@ -357,9 +370,9 @@ def _visible(client, workspace_id: str, person_id: str, kept: list) -> list[dict
     """Kept steps as they may be shown now: a fact forgotten and a customer deleted since are not named, and a step whose lines
     held the fact is empty."""
     from services import customers
-    from services.stated_facts import provider, store
+    from services.stated_facts import store
     ids = {i for s in kept for i in (*s.get('facts', ()), *(s.get('given') or {}).get('facts', ()))}
-    viewer, there, out = provider._viewer(client, str(workspace_id), str(person_id)), {}, []
+    viewer, there, out = store.viewer(client, str(workspace_id), str(person_id)), {}, []
     for start in range(0, len(ids), 200):
         there |= {str(f['id']): f for f in store.by_ids(client, viewer, sorted(ids)[start:start + 200])}
     called = customers.names_of(client, workspace_id, {i for s in kept for i in (s.get('given') or {}).get('customers', ())})
@@ -389,14 +402,14 @@ def _instruction(kept: dict) -> dict:
 def read(record, person_id: str, request_id: str) -> dict | None:
     """The steps of one answer as its author may see them now (blocking), or None. The table's own rules give nothing to
     anyone else, nothing of a chat in the bin and nothing of a message that held a forgotten fact."""
-    from services.registry import look
+    from services.registry import reads
     rows = _rows(record, request_id)
     kept = next((r['content'] for r in rows if r['part'] == PART), None)
     if kept is None:
         return None
     answer = (record.client.table('kalmex_request_answers').select('text').eq('user_id', record.workspace_id)
               .eq('request_id', str(request_id)).limit(1).execute().data or [])
-    charge = look.charge(record.client, str(record.workspace_id), str(request_id)) or {}
+    charge = reads.charge(record.client, str(record.workspace_id), str(request_id)) or {}
     return {'steps': _visible(record.client, record.workspace_id, person_id, kept['steps']), 'ms': kept['ms'],
             'words': _words(kept.get('wrote'), (answer[0]['text'] or '') if answer else None),
             'cost_usd': charge.get('total_usd'), 'instruction': _instruction(kept), 'remarks': _remarks(rows, None)}

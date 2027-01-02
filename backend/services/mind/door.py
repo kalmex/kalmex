@@ -20,16 +20,16 @@ FILES = ('download', 'create_signed_url', 'list')           # what may be done w
 # The functions of the database that only read, by its own word (stable): a tool may call them.
 READS = frozenset({
     'kalmex_action_facts', 'kalmex_actions_registry_v4', 'kalmex_brain_stats', 'kalmex_chat_context', 'kalmex_chat_erase_due',
-    'kalmex_chat_page', 'kalmex_chat_read', 'kalmex_chat_research_for_model', 'kalmex_chat_rows_for_model',
+    'kalmex_chat_page', 'kalmex_chat_read', 'kalmex_chat_rows_for_model',
     'kalmex_chat_trash_list', 'kalmex_check_worker', 'kalmex_connection_may_change', 'kalmex_connection_shared',
     'kalmex_connections_owner_look', 'kalmex_fact_copy_counts', 'kalmex_fact_forget_facts', 'kalmex_flags_snapshot',
-    'kalmex_forget_scan_page', 'kalmex_forget_scan_page_v2', 'kalmex_list_workspaces', 'kalmex_live_marks',
-    'kalmex_metric_count', 'kalmex_model_choice_inputs', 'kalmex_model_measurements', 'kalmex_model_visible_ids',
-    'kalmex_open_item_rows', 'kalmex_open_items', 'kalmex_outbox_due', 'kalmex_pause_name', 'kalmex_push_targets', 'kalmex_sign_ins_to_tell',
+    'kalmex_forget_scan_page_v2', 'kalmex_list_workspaces', 'kalmex_live_marks',
+    'kalmex_model_choice_inputs', 'kalmex_model_measurements', 'kalmex_model_visible_ids',
+    'kalmex_open_item_rows', 'kalmex_open_items', 'kalmex_pause_name', 'kalmex_sign_ins_to_tell',
     'kalmex_usage_bounds', 'kalmex_usage_figures_v2', 'kalmex_usage_open_charges', 'kalmex_usage_summary',
-    'kalmex_usage_totals', 'kalmex_vault_values', 'kalmex_week_metric_count', 'kalmex_whoami', 'kalmex_words_shown',
-    'kalmex_work_registry_for_model_v2', 'kalmex_work_registry_v2', 'kalmex_work_settled_charges', 'kalmex_worker_settings',
-    'kalmex_worker_status', 'kalmex_workspace_invites', 'kalmex_workspace_members', 'kalmex_workspace_owner_emails',
+    'kalmex_vault_values', 'kalmex_whoami', 'kalmex_words_shown',
+    'kalmex_worker_settings',
+    'kalmex_worker_status', 'kalmex_workspace_members',
 })
 # What a tool may call or write without asking although it is not marked so, and why nobody has to be asked; nothing of it is ever
 # deleted. A part added to Kalmex names its own functions here once, at start, those that only read as well:
@@ -38,7 +38,6 @@ KEEPS = {
     'kalmex_fact_read_v3': 'it reads the saved facts, under a lock that keeps a forget out meanwhile',
     'kalmex_mind_document': 'a document the answer makes: it is shown under it and in History, and goes nowhere',
     'kalmex_mail_drafts': 'a mail as it is written here, shown under the answer: nobody gets it, and Gmail does not know it, before its card',
-    'kalmex_research_keep': 'what a search found, kept beside the answer that stands on it',
     'kalmex_picture_transcription_put': 'the words read in a picture, kept so that it is read and paid once',
     'kalmex_picture_transcription_release': 'a read of a picture that failed lets the next one begin',
 }

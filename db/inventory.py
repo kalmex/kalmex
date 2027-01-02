@@ -59,11 +59,6 @@ def inventory(dsn: str) -> list[tuple[str, str, str]]:
         return [tuple(r) for r in conn.execute(QUERY).fetchall()]
 
 
-def load_csv(path) -> list[tuple[str, str, str]]:
-    with open(path, encoding='utf-8', newline='') as f:
-        return [(r['kind'], r['name'], r['definition']) for r in csv.DictReader(f)]
-
-
 def write_csv(rows, out):
     w = csv.writer(out, lineterminator='\n')
     w.writerow(['kind', 'name', 'definition'])

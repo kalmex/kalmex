@@ -1,19 +1,20 @@
-"""Private data: business.facts on a database built with every migration, through the real
+"""Private data: the facts a person's chat is given, on a database built with every migration, through the real
 backend, PostgREST and the fact functions. Facts are kept through the guarded function the chat uses
 (kalmex_fact_remember). Fakes only: no model, no outside service.
 
-    F1  each person's `look business.facts list` is exactly the Facts window's list for them (GET /facts): owner,
-        admin, and two members
-    F2  a member's personal fact is theirs: another member, the admin and the owner never read it by look; shared, it
-        reaches the owners and admins only; a second-hand detail reaches its teller and the managers only
-    F3  another business reads nothing of these facts, with its own person and the header of this business
-    F4  no person in the request, or a person of another business: nothing is read
+    F1  what each person's chat is given (services/mind/facts.py) is exactly what their Facts window shows as in force
+        (GET /facts): owner, admin, and two members
+    F2  a member's personal fact is theirs: another member, the admin and the owner never get it; shared, it reaches the
+        owners and admins only; a second-hand detail reaches its teller and the managers only, as waiting
+    F3  another business gets nothing of these facts, with its own person and the header of this business
+    F4  naming another person opens nothing: the token decides
 """
 from __future__ import annotations
 
 import json
 
 import pytest
+from postgrest.exceptions import APIError
 
 from db.tests.test_facts_isolation import db, keep  # noqa: F401
 
@@ -46,90 +47,84 @@ def world(app_stack):
             'scope': 'business', 'subject': 'omer.birthday', 'label': "Omer's birthday", 'value': 'June 9',
             'category': 'personal', 'quote': "Omer's birthday is June 9"}),
     }
-    roles = {'a': 'owner', 'd': 'admin', 'x': 'member', 'y': 'member', 'b': 'owner'}
-    return {'s': s, 'a': a, 'wa': wa, 'b': b, 'wb': wb, 'x': x, 'y': y, 'd': d, 'f': f, 'roles': roles}
+    return {'s': s, 'a': a, 'wa': wa, 'b': b, 'wb': wb, 'x': x, 'y': y, 'd': d, 'f': f}
 
 
-def look(w, who, slip=None, *, ws=None, principal=True):
-    """`look business.facts` as the person `who` asks it in a request: their own client and their own principal."""
-    from services import auth
-    from services.registry import look as lk
+def chat(w, who, *, ws=None, person=None, today=None):
+    """The facts the chat of the person `who` is given, with their own token, and the text the model reads of them."""
+    from datetime import datetime, timezone
+
+    from services.mind import facts
     from services.supabase_client import RequestAccess
-    person, ws = w[who], ws or w['wa']
-    token = auth._principal.set(auth.Principal(person_id=person.user_id, access_token=person.token, workspace_id=ws,
-                                               role=w['roles'][who]) if principal else None)
-    try:
-        got = lk.run(slip or {'item': 'business.facts', 'op': 'list'},
-                     lk.Context(client=RequestAccess(person.token, ws, '/test').client(), workspace_id=ws))
-    finally:
-        auth._principal.reset(token)
-    return {**json.loads(got.content), '_raw': got.content, '_record': json.dumps(got.record)}
+    client = RequestAccess(w[who].token, ws or w['wa'], '/test').client()
+    person = (person or w[who]).user_id
+    rows = facts.read(client, w['wa'], person, today or datetime.now(timezone.utc).date())
+    return rows, facts.block(rows, person, 'UTC')
 
 
 def window(w, who):
     r = w['s'].call('GET', '/facts', w[who].token, w['wa'])
     assert r.status_code == 200, r.text
-    return sorted((f['label'], f['value']) for f in r.json()['facts'])
+    return r.json()['facts']
 
 
-def test_f1_each_persons_look_is_their_facts_window(world):
+def test_f1_what_each_chat_is_given_is_what_the_facts_window_shows_in_force(world):
     w = world
     for who in ('a', 'd', 'x', 'y'):
-        got = look(w, who)
-        assert got['recorded'], (who, got)
-        assert sorted((r['label'], r['value']) for r in got['rows']) == window(w, who), who
-        assert PRIVATE not in got['_record'] and 'Oven service' not in got['_record'], 'the slip record holds no fact'
+        rows, text = chat(w, who)
+        shown = [(f['label'], f['value']) for f in window(w, who) if f['in_force'] == 'now']
+        assert shown and sorted((r['label'], r['value']) for r in rows) == sorted(shown), who
+        assert all(f'{label}: {value}' in text for label, value in shown), who
 
 
 def test_f2_personal_shared_and_second_hand_facts_reach_only_their_people(world):
     w = world
-    seen = {who: {r['label'] for r in look(w, who)['rows']} for who in ('a', 'd', 'x', 'y')}
-    assert 'Birthday' in seen['y'] and all('Birthday' not in seen[o] for o in ('a', 'd', 'x')), seen
+    seen = {who: {r['label'] for r in chat(w, who)[0]} for who in ('a', 'd', 'x', 'y')}
+    shown = {who: {f['label']: f for f in window(w, who)} for who in ('a', 'd', 'x', 'y')}
+    for got in (seen, shown):
+        assert 'Birthday' in got['y'] and all('Birthday' not in got[o] for o in ('a', 'd', 'x')), got
+        assert 'Team lunch' in got['a'] and 'Team lunch' in got['d'] and 'Team lunch' not in got['x'], got
+        assert all('Oven service' in v for v in got.values()), got
     for who in ('a', 'd', 'x'):
-        assert PRIVATE not in look(w, who)['_raw'], who
-    assert 'Team lunch' in seen['a'] and 'Team lunch' in seen['d'] and 'Team lunch' not in seen['x'], seen
-    assert "Omer's birthday" in seen['x'] and "Omer's birthday" in seen['a'] and "Omer's birthday" in seen['d']
-    assert "Omer's birthday" not in seen['y'], seen
-    assert all('Oven service' in v for v in seen.values())
-    mine = {r['label']: r for r in look(w, 'y')['rows']}
-    assert mine['Birthday']['whose'] == 'yours'
-    waiting = {r['label']: r for r in look(w, 'x')['rows']}
-    assert waiting["Omer's birthday"]['waiting'] is True
+        assert PRIVATE not in chat(w, who)[1] and PRIVATE not in json.dumps(window(w, who)), who
+    # told second-hand it waits for a manager: seen in the window by its teller and the managers, given to no chat
+    assert all("Omer's birthday" in shown[who] for who in ('a', 'd', 'x')) and "Omer's birthday" not in shown['y']
+    assert shown['x']["Omer's birthday"]['status'] == 'unconfirmed'
+    assert not any("Omer's birthday" in v for v in seen.values())
+    assert shown['y']['Birthday']['mine'] is True
 
 
-def test_f3_another_business_reads_nothing(world):
+def test_f3_another_business_is_given_nothing(world):
     w = world
-    got = look(w, 'b', ws=w['wa'])
-    assert got['recorded'] is False, got
-    for secret in (PRIVATE, 'Oven service', 'Team lunch', "Omer's"):
-        assert secret not in got['_raw']
+    for ws in (w['wa'], w['wb']):
+        try:
+            rows, text = chat(w, 'b', ws=ws)
+        except APIError as exc:
+            assert exc.code == '42501', exc
+            continue
+        assert rows == [], rows
+        for secret in (PRIVATE, 'Oven service', 'Team lunch', "Omer's"):
+            assert secret not in text
 
 
-def test_f4_no_request_person_reads_nothing(world):
+def test_f4_naming_another_person_opens_nothing(world):
     w = world
-    got = look(w, 'a', principal=False)
-    assert got['recorded'] is False and got['why'] == 'unavailable'
-    from services import auth
-    from services.registry import look as lk
-    from services.supabase_client import RequestAccess
-    token = auth._principal.set(auth.Principal(person_id=w['y'].user_id, access_token=w['y'].token,
-                                               workspace_id=w['wb'], role='member'))
-    try:
-        got = lk.run({'item': 'business.facts', 'op': 'list'},
-                     lk.Context(client=RequestAccess(w['a'].token, w['wa'], '/test').client(), workspace_id=w['wa']))
-    finally:
-        auth._principal.reset(token)
-    assert json.loads(got.content)['recorded'] is False and PRIVATE not in got.content
+    for who in ('a', 'd', 'x'):
+        rows, text = chat(w, who, person=w['y'])
+        assert PRIVATE not in text and 'Birthday' not in {r['label'] for r in rows}, who
 
 
 def test_f5_a_fact_ends_on_the_business_clock_not_on_utc(world):
-    """With the business in a zone whose day differs from UTC's, a fact that ended on the
-    business's day is out of the list, as the Facts window's own day says."""
-    from datetime import datetime, timezone
+    """With the business in a zone whose day differs from UTC's, a fact that ended on the business's day is out of what the
+    chat is given, as the Facts window's own day says."""
+    from datetime import date, datetime, timezone
     from zoneinfo import ZoneInfo
 
-    from services import workspace_settings
     w = world
+
+    def clock(zone):
+        r = w['s'].call('PUT', '/workspace/settings', w['a'].token, w['wa'], json={'timezone': zone})
+        assert r.status_code == 200, r.text
     now = datetime.now(timezone.utc)
     zone = next(z for z in ('Pacific/Kiritimati', 'Pacific/Pago_Pago') if now.astimezone(ZoneInfo(z)).date() != now.date())
     biz_day, utc_day = now.astimezone(ZoneInfo(zone)).date(), now.date()
@@ -137,14 +132,16 @@ def test_f5_a_fact_ends_on_the_business_clock_not_on_utc(world):
     keep(w['s'], w['a'], w['wa'], 'Remember: the clock fact holds for a day.', {
         'scope': 'business', 'subject': 'clock.fact', 'label': 'Clock fact', 'value': 'one day', 'category': 'other',
         'quote': 'the clock fact holds for a day', 'valid_until': until.isoformat()})
-    workspace_settings.pin(w['wa'], timezone=zone)
+    clock(zone)
     try:
-        labels = {r['label'] for r in look(w, 'a')['rows']}
-        today = w['s'].call('GET', '/facts', w['a'].token, w['wa']).json()['today']
-        assert today == biz_day.isoformat()
+        page = w['s'].call('GET', '/facts', w['a'].token, w['wa']).json()
+        assert page['today'] == biz_day.isoformat()
+        shown = next(f for f in page['facts'] if f['label'] == 'Clock fact')
+        assert (shown['in_force'] == 'ended') == (biz_day > until), (zone, biz_day, utc_day, shown)
+        labels = {r['label'] for r in chat(w, 'a', today=date.fromisoformat(page['today']))[0]}
         assert ('Clock fact' not in labels) == (biz_day > until), (zone, biz_day, utc_day, labels)
     finally:
-        workspace_settings.unpin(w['wa'])
+        clock('UTC')
 
 
 @pytest.fixture
@@ -182,68 +179,17 @@ def crowded_facts(app_stack):
                      (previous, ids['press.schedule']))
         conn.execute('update public.kalmex_stated_facts set replaced_by_id = %s where id = %s',
                      (ids['press.schedule'], previous))
-    return {'s': s, 'a': a, 'wa': wa, 'roles': {'a': 'owner'}, 'ids': ids, 'previous': previous}
-
-
-def crowded_results(w, monkeypatch, *, measure=False):
-    import asyncio
-    from statistics import median
-    from time import perf_counter
-    from types import SimpleNamespace
-
-    from db.tests.facts_read import facts_of
-    from db.tests.test_facts_isolation import turn
-    from services.stated_facts import provider
-    from services.supabase_client import RequestAccess
-
-    a, wa, s = w['a'], w['wa'], w['s']
-    monkeypatch.setattr(provider, 'mode', lambda ws: 'automatic')
-    newest = w['ids']['press.schedule']
-    pending = w['ids']['pending.supplier']
-
-    def request(method, path, **kw):
-        return s.call(method, path, a.token, wa, **kw)
-
-    def measured(path):
-        if not measure:
-            return request('GET', path), None
-        request('GET', path)
-        samples = []
-        for _ in range(5):
-            start = perf_counter()
-            response = request('GET', path)
-            samples.append((perf_counter() - start) * 1000)
-        return response, round(median(samples), 2)
-
-    detail, detail_ms = measured(f'/facts/{newest}')
-    listed, list_ms = measured('/facts')
-    registry = look(w, 'a')
-    _, tid = turn(s, a, wa, 'What do you know about the press schedule?')
-    client = RequestAccess(a.token, wa, '/test').client()
-    memory = provider.StatedFactsMemory()
-    known = facts_of(client, wa, a.user_id)
-    recall = asyncio.run(memory.recall(
-        SimpleNamespace(client=client, workspace_id=wa, person_id=a.user_id, turn_id=tid), 'press schedule',
-    ))
-    corrected = request('POST', f'/facts/{newest}/correct', json={'value': 'Thursday'})
-    forgotten = request('POST', f"/facts/{corrected.json().get('id', newest)}/erase")
-    confirmed = request('POST', f'/facts/{pending}/confirm')
-    return {
-        'detail': detail.status_code, 'history': [h['id'] for h in detail.json().get('history', [])],
-        'total': listed.json()['total'], 'list_cut': listed.json().get('cut'),
-        'count': registry.get('count'), 'registry_cut': registry['limits']['cut'],
-        'standing': any(row['value'] == 'Wednesday' for row in known),
-        'recall': any('Wednesday' in row['fact'] for row in recall['facts']),
-        'correct': corrected.status_code, 'corrected_value': corrected.json().get('value'),
-        'forget': forgotten.status_code, 'forgotten': forgotten.json().get('forgotten'),
-        'confirm': confirmed.status_code, 'confirmed_status': confirmed.json().get('status'),
-        'detail_ms': detail_ms, 'list_ms': list_ms,
-    }
+    return {'s': s, 'a': a, 'wa': wa, 'ids': ids, 'previous': previous}
 
 
 def test_facts_beyond_the_cap_open_and_reach_the_conversation(crowded_facts, monkeypatch):
     import httpx
     from services.stated_facts.store import READER_RPC
+    w = crowded_facts
+    newest, pending = w['ids']['press.schedule'], w['ids']['pending.supplier']
+
+    def request(method, path, **kw):
+        return w['s'].call(method, path, w['a'].token, w['wa'], **kw)
 
     selected_ids = []
     send = httpx.Client.send
@@ -254,20 +200,21 @@ def test_facts_beyond_the_cap_open_and_reach_the_conversation(crowded_facts, mon
         return send(client, request, *args, **kwargs)
 
     monkeypatch.setattr(httpx.Client, 'send', watch)
-    result = crowded_results(crowded_facts, monkeypatch)
-    assert selected_ids[0] == ({'select': 'id'}, [crowded_facts['ids']['press.schedule']])
-    assert result == {
-        'detail': 200, 'history': [crowded_facts['previous']],
-        'total': 3, 'list_cut': True, 'count': 3, 'registry_cut': False,
-        'standing': True, 'recall': True,
-        'correct': 200, 'corrected_value': 'Thursday', 'forget': 200, 'forgotten': 3,
-        'confirm': 200, 'confirmed_status': 'active',
-        'detail_ms': None, 'list_ms': None,
-    }
+    detail, listed = request('GET', f'/facts/{newest}'), request('GET', '/facts').json()
+    assert selected_ids[0] == ({'select': 'id'}, [newest])
+    assert detail.status_code == 200 and [h['id'] for h in detail.json()['history']] == [w['previous']]
+    assert listed['total'] == 3 and listed['cut'] is True
+    rows, text = chat(w, 'a')
+    assert {r['value'] for r in rows} == {'Fleming', 'Wednesday'} and 'Press schedule: Wednesday' in text
+    corrected = request('POST', f'/facts/{newest}/correct', json={'value': 'Thursday'})
+    assert corrected.status_code == 200 and corrected.json()['value'] == 'Thursday'
+    forgotten = request('POST', f"/facts/{corrected.json()['id']}/erase")
+    assert forgotten.status_code == 200 and forgotten.json()['forgotten'] == 3
+    confirmed = request('POST', f'/facts/{pending}/confirm')
+    assert confirmed.status_code == 200 and confirmed.json()['status'] == 'active'
 
 
-def test_current_facts_over_the_cap_report_the_number_read(app_stack, monkeypatch):
-
+def test_current_facts_over_the_cap_report_the_number_read(app_stack):
     s = app_stack
     a, wa = s.owner_with_workspace('Many current facts')
     with db(s) as conn:
@@ -284,6 +231,5 @@ def test_current_facts_over_the_cap_report_the_number_read(app_stack, monkeypatc
             """, (wa,)).fetchone()[0]
     listed = s.call('GET', '/facts', a.token, wa).json()
     assert listed['total'] == 5000 and listed['cut'] is True
-    registry = look({'s': s, 'wa': wa, 'a': a, 'roles': {'a': 'owner'}}, 'a')
-    assert registry['count'] == 5000 and registry['limits']['cut'] is True
+    assert len(chat({'wa': wa, 'a': a}, 'a')[0]) == 5000
     assert s.call('GET', f'/facts/{oldest}', a.token, wa).status_code == 200

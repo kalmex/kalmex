@@ -1,4 +1,4 @@
-Draft, not in force until Reznikov Engineering has approved this text.
+Draft. Until Reznikov Engineering approves this text, we read suggestions and fault reports, but we do not merge code from outside.
 
 # Kalmex public contributor agreement
 

@@ -68,7 +68,7 @@ def parse(raw: str) -> Picture:
     text = raw.strip()
     fence = re.fullmatch(r'```(?:json)?\s*\n(.*)\n\s*```', text, re.S | re.I)
     if fence:
-        text = fence.group(1)           # a reply wrapped in a code fence (seen on Haiku 5.5, 20 Dec): only the wrapper goes
+        text = fence.group(1)           # a reply wrapped in a code fence (seen on Haiku 5.5): only the wrapper goes
     data = json.loads(text, object_pairs_hook=unique)
     for table in (data.get('tables') if isinstance(data, dict) else None) or ():
         # a table that prints no heading row (a till receipt, a quote): the model sends [] or blank headings; the
@@ -84,7 +84,6 @@ def parse(raw: str) -> Picture:
 @dataclass(frozen=True)
 class Reading:
     text: str
-    checks: tuple[str, ...] = ()
     differs: bool = False
 
 
@@ -284,17 +283,6 @@ def _winner(values):
     return next((v for v in values if v is not None and votes[normal(v)] >= 2), None)
 
 
-def _option(value):
-    """Show compact printed alternatives as quoted data. Do not publish addresses or raw markup."""
-    if not value:
-        return None
-    if normal(value)[0] in ('number', 'date'):
-        return value
-    if re.fullmatch(r'[\w /()-]{1,60}', value) and len(value.split()) <= 5:
-        return '"' + value + '"'
-    return None
-
-
 def compare(first: Picture, second: Picture, third: Picture | None = None) -> Reading:
     """Only the first pair opens positions. A tie-breaker cannot add facts of its own."""
     docs = [first, second] + ([third] if third else [])
@@ -315,7 +303,6 @@ def compare(first: Picture, second: Picture, third: Picture | None = None) -> Re
     settled = _align(groups, reads[2], False) if third else {}
 
     output = {}
-    checks = []
     # Lines that no reading gave as a field or a cell are the running text: compared in the order of the page, word by word.
     fact = {e for g in groups if any(e.kind != 'line' for e in g) for e in g}
     fact |= {e for e, g in settled.items() if g[0] in fact}
@@ -330,14 +317,7 @@ def compare(first: Picture, second: Picture, third: Picture | None = None) -> Re
     running = blend(text[0], text[1], text[2] if third else [], '[' + RULE['unclear'] + ']')
     differs = not running.sure
 
-    def unclear(place, options, fallback):
-        if not re.fullmatch(r'[\w $£€₪%()/]{1,60}', place):
-            place = fallback
-        values = list(dict.fromkeys(option for v in options if (option := _option(v))))
-        if values:
-            checks.append(RULE['check'].format(place=place, values=' / '.join(values)))
-        return RULE['unclear']
-
+    unclear = RULE['unclear']
     shared = {e.row for e in rows[0]} & {e.row for e in rows[1]}
     confirmed = {group[0].row for group in groups if len(group) >= 2}
     for group in groups:
@@ -351,12 +331,10 @@ def compare(first: Picture, second: Picture, third: Picture | None = None) -> Re
             differs = True
         if e.row and (not e.label.strip() or (e.row not in confirmed and e.row not in shared)):
             if e.row not in output:
-                options = [e.label] + [g[0].value for g in groups if g[0].row == e.row]
-                output[e.row] = [place + ' ' + unclear(place, options, place)]
+                output[e.row] = [place + ' ' + unclear]
             continue
         if len(group) < 2 and not e.row:
-            # a loose word one read saw and the other did not has no name a person could look for: marked, never asked about
-            output[e] = [place + ' ' + (unclear(e.label, values, place) if e.label else RULE['unclear'])]
+            output[e] = [place + ' ' + unclear]
             continue
         if not e.label and e.value and normal(e.value)[0] == 'number':
             value = None
@@ -372,7 +350,7 @@ def compare(first: Picture, second: Picture, third: Picture | None = None) -> Re
                 heading = ''
             if value is None:
                 heading = RULE['cell'].format(heading=heading, row=e.number)
-                value = unclear(heading, values, place)
+                value = unclear
         else:
             parts = output[e] = []
             flat = next((x for x in group if not x.row), e)
@@ -384,13 +362,11 @@ def compare(first: Picture, second: Picture, third: Picture | None = None) -> Re
                     seen = sum(x.heading == e.heading for x in group) >= 2
                     heading = e.label + ' ' + (e.heading if seen else RULE['column'].format(column=e.column))
             if value is None:
-                value = unclear(heading or place, values, place)
+                value = unclear
         parts.append((heading + ' ' + value).strip())
     for i, line in enumerate(running.lines, 1):
-        output['text', i] = [line or RULE['line'].format(number=i) + ' ' + RULE['unclear']]
-    for i, label, values in running.open:
-        unclear(label, values, RULE['line'].format(number=i + 1))
-    return Reading('\n'.join(' | '.join(parts) for parts in output.values()), tuple(checks), differs and third is None)
+        output['text', i] = [line or RULE['line'].format(number=i) + ' ' + unclear]
+    return Reading('\n'.join(' | '.join(parts) for parts in output.values()), differs and third is None)
 
 
 SILENCE = 10.0              # seconds a company may be silent before the next one is asked
@@ -424,7 +400,6 @@ async def read_twice(ctx, image, *, room: int = ROOM, earlier: Sequence[str] = (
     one that was cut off), and `earlier` takes them back for the same picture, each in the place of a call. `most`: answers
     there may be in all; with 2 a pair that differs comes back with its marks and no third is asked."""
     from services import ai
-    from services.agent.turn_budget import VISION_USD
     from services.ai import background_http, catalog, health, pauses, router
     from services.ai.errors import ProviderError
     from services.usage.ledger import CapReached, SpendingCapReached
@@ -447,22 +422,10 @@ async def read_twice(ctx, image, *, room: int = ROOM, earlier: Sequence[str] = (
         raise ToolFailed(RULE['unavailable'])
 
     async def read_with(model):
-        held = ctx.budget is not None
-        if held:
-            try:
-                ctx.budget.admit(VISION_USD, fatal=False)
-            except CapReached:
-                raise ToolFailed(RULE['unavailable']) from None
-        cost = 0.0
-        try:
-            reply = await router.run('pictures', model=model, effort='low',
-                                     prompt=RULE['prompt'],
-                                     image=image, feature='agent_read_image', max_output_tokens=room,
-                                     http=background_http(), retry=ai.NO_RETRIES, thinking_timeout=SILENCE)
-            cost = reply.cost_usd
-        finally:
-            if held:
-                ctx.budget.settle(VISION_USD, cost)
+        reply = await router.run('pictures', model=model, effort='low',
+                                 prompt=RULE['prompt'],
+                                 image=image, feature='agent_read_image', max_output_tokens=room,
+                                 http=background_http(), retry=ai.NO_RETRIES, thinking_timeout=SILENCE)
         said = reply.text if reply.response.finish_reason == 'stop' else None
         if keep is not None:
             await asyncio.shield(keep(open_tree(said) or ''))

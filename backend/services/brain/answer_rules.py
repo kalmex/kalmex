@@ -1,22 +1,12 @@
-"""The person's answer rules: a standing wish about how Kalmex answers them, read as a typed rule and measured by code
+"""The person's answer rules: a standing wish about how Kalmex answers them, read as a typed rule by code.
 
-Why it failed: "From now on keep replies short, up to two sentences" was kept only if the model chose to, reached the
-answer only as words, and nothing counted the answer: "tell me a story" got three sentences.
-The general feature: the wish is the person's chat style in the fact store (one home); code reads it as a
-typed rule from the person's own quoted words, on every chat turn and every work run, and measures every answer
-against it: within the rule it is shown, broken it gets the one retry, still broken it is cut at the last whole unit
-within the limit. Never shown broken.
+The wish is the person's chat style in the fact store (one home); code reads it as a typed rule from the person's own
+quoted words, so the same wish said in other words is the same rule.
 
     rules = answer_rules.of(viewer, rows, today)        # the viewer's own chat styles in force -> (Rule, ...)
-    answer_rules.cut(text, rules)                       # the text up to the last whole unit within every limit
 
-A rule's kind is one of the data's closed list (max_sentences, max_words, max_lines, no_lists, no_tables, other);
-`other` is followed by the model and never measured. What the person asks for in the message itself (a length, a number
-of items, a list, a table) wins over the standing rule for that one answer: the answer
-stands with the "as you asked" line when it is longer than the rule. The model signals this with [[more:yes]].
-Units are the truth ladder's own (brain/truth/sentences.units), so a
-"sentence" is what the release shows: a list item is a unit, a table line is a table. Every word that depends on the
-language is data (data/answer_rules_<lang>.json); the code reads shapes only.
+A rule's kind is one of the data's closed list (max_sentences, max_words, max_lines, no_lists, no_tables, other). Every
+word that depends on the language is data (data/answer_rules_<lang>.json); the code reads shapes only.
 """
 from __future__ import annotations
 
@@ -26,11 +16,10 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from services.agent.evidence import sentences
-
 DATA = Path(__file__).resolve().parent / 'data'
 LENGTH_UNITS = ('max_sentences', 'max_words', 'max_lines')
-RULE_KINDS = ('length', 'no_lists', 'no_tables', 'other')
+
+
 MEASURED = (*LENGTH_UNITS, 'no_lists', 'no_tables')
 
 
@@ -39,7 +28,6 @@ def identity(kind: str) -> str:
 
 
 _TOKEN = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
-_TABLE = re.compile(r'^\s*\|.*\|')
 
 
 @dataclass(frozen=True)
@@ -98,7 +86,6 @@ def _lexicon(lang: str) -> dict:
         'lists': _phrases(d.get('list_words') or ()),
         'tables': _phrases(d.get('table_words') or ()),
         'answer': frozenset(t for p in _phrases(d.get('answer_words') or ()) for t in p),
-        'line_words': int(d.get('line_words') or 20),
         'after_unit': frozenset(t for p in _phrases(d.get('after_unit') or ()) for t in p),
         'number_window': int(d.get('number_window') or 3),
         'negation_window': int(d.get('negation_window') or 3),
@@ -224,85 +211,4 @@ def of(viewer, rows, today, lang: str = 'en') -> tuple[Rule, ...]:
     return (*[best[k] for k in MEASURED if k in best], *others)
 
 
-def measured(rules) -> tuple[Rule, ...]:
-    return tuple(r for r in (rules or ()) if isinstance(r, Rule) and r.measured)
-
-
-def plain(rules, lang: str = 'en') -> str:
-    """The rules in plain words (the retry note's {rule})."""
-    words = _data(lang).get('plain') or {}
-    parts = []
-    for r in measured(rules):
-        if r.kind == 'max_sentences' and r.limit == 1 and words.get('max_sentences_one'):
-            parts.append(words['max_sentences_one'])
-        else:
-            parts.append(str(words.get(r.kind, r.kind)).format(n=r.limit))
-    return str(words.get('joiner', '; ')).join(parts)
-
-
-def _units(text: str, lang: str) -> list[str]:
-    return [text[a:b] for a, b in sentences.units(text, lang)]
-
-
-def _is_table(unit: str) -> bool:
-    return bool(_TABLE.match(unit.strip('\n')))
-
-
-def _limits(rules) -> dict:
-    out: dict = {}
-    for r in measured(rules):
-        if r.limit is None:
-            out[r.kind] = True
-        elif r.kind not in out or r.limit < out[r.kind]:
-            out[r.kind] = r.limit
-    return out
-
-
-def _words(text: str) -> int:
-    return len(str(text).split())
-
-
-def _lines(text: str, lang: str) -> int:
-    """The lines `text` takes: each text line one line per line_words words (the screen wraps a longer one)."""
-    per = _lexicon(lang)['line_words']
-    return sum(-(-_words(line) // per) for line in str(text).splitlines() if line.strip())
-
-
-def cut(text: str, rules, lang: str = 'en') -> str:
-    """`text` up to the last whole unit within every limit, never empty: list items and table lines left out under
-    no_lists and no_tables. When even the first unit passes a word limit, or every unit is a list item or a table
-    line, the first unit (or the whole text) stands. A unit is never split, so a figure reference inside it is never split either."""
-    text = str(text or '')
-    limits = _limits(rules)
-    if not limits or not text.strip():
-        return text
-    units = _units(text, lang)
-    kept, count, words = [], 0, 0
-    for u in units:
-        if not u.strip():
-            kept.append(u)
-            continue
-        if limits.get('no_lists') and sentences.is_item(u):
-            continue
-        if limits.get('no_tables') and _is_table(u):
-            continue
-        if 'max_sentences' in limits and count + 1 > limits['max_sentences']:
-            break
-        if 'max_words' in limits and words + _words(u) > limits['max_words']:
-            break
-        if 'max_lines' in limits and _lines(''.join(kept) + u, lang) > limits['max_lines']:
-            break
-        kept.append(u)
-        count += 1
-        words += _words(u)
-    out = ''.join(kept).strip()
-    if out:
-        return out
-    first = next((u for u in units if u.strip() and not (limits.get('no_lists') and sentences.is_item(u))
-                  and not (limits.get('no_tables') and _is_table(u))), None)
-    if first is not None:
-        return first.strip()
-    return text.strip()
-
-
-__all__ = ['Rule', 'MEASURED', 'read', 'of', 'measured', 'plain', 'cut']
+__all__ = ['Rule', 'MEASURED', 'read', 'of']

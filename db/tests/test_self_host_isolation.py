@@ -19,10 +19,11 @@ import httpx
 import psycopg
 import pytest
 from db.cluster import Cluster
-from db.tests import appstack
+from db.tests import appstack, chat_state
 from tools.self_host import maintenance, cli, restore_messages as messages
 from tools.self_host import restore_switch
 from tools.self_host.fake_backend import FAKE_KEY, provider
+from backend.services.backup_integrity import digest
 from tools.recovery import backup as recovery
 
 
@@ -52,7 +53,7 @@ def test_backup_restore_and_pre_upgrade_with_real_database(tmp_path, monkeypatch
                                        json={'values': {'ANTHROPIC_API_KEY': FAKE_KEY}})
             assert response.status_code == 200
             dsn = source.stack.dsn()
-            name, version = 'test.txt', 'fixture-version'
+            name, version = f'{uuid.uuid4()}.png', 'fixture-version'
             with psycopg.connect(dsn) as conn:
                 # The test shim omits the upstream Storage object's version column.
                 conn.execute('alter table storage.objects add column if not exists version text')
@@ -91,6 +92,8 @@ def test_backup_restore_and_pre_upgrade_with_real_database(tmp_path, monkeypatch
                 cli.operate('upgrade', source=install, run=execute)
             assert [step[0] for step in steps] == ['config', 'config', 'run', 'stop', 'run', 'build', 'pull', 'up']
             assert steps[2][-1] == 'folder' and steps[4][-2] == 'backup'
+            # a person copies a backup away: Windows refuses a path of more than 260 letters
+            assert max(len(path.relative_to(destination).as_posix()) for path in destination.rglob('*')) < 80
             damaged = damaged_backups(tmp_path, destination, dsn)
             with psycopg.connect(dsn) as conn:
                 source_rows = table_hashes(conn)
@@ -111,6 +114,12 @@ def test_backup_restore_and_pre_upgrade_with_real_database(tmp_path, monkeypatch
         target = cluster.dsn('restored')
         restored_files = tmp_path / 'restored'
         recovery.full_restore(target, destination, restored_files)
+        # a backup of v0.1.1 and older holds the files under their own long names
+        cluster.create_db('restored_earlier')
+        earlier = as_an_earlier_version_made_it(destination, tmp_path / 'earlier')
+        recovery.full_restore(cluster.dsn('restored_earlier'), earlier, tmp_path / 'restored-earlier')
+        assert maintenance.verified_backup(earlier)[0]['hashes'].keys() >= {'files/' + file for file in recovery.files(storage)}
+        assert recovery.files(tmp_path / 'restored-earlier') == recovery.files(storage)
         from services import vault
         with psycopg.connect(target) as conn:
             restored_rows = table_hashes(conn)
@@ -163,6 +172,19 @@ def test_backup_restore_and_pre_upgrade_with_real_database(tmp_path, monkeypatch
         ):
             assert_kill_recovery(cluster, tmp_path, position, committed, destination,
                                  installation, source, owner, workspace, monkeypatch, capsys)
+
+
+def as_an_earlier_version_made_it(backup, folder):
+    shutil.copytree(backup, folder)
+    manifest = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
+    for short, name in manifest.pop('files').items():
+        target = folder / 'files' / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        (folder / 'files' / short).rename(target)
+    manifest['hashes'] = recovery.files(folder)
+    manifest['hashes'].pop('manifest.json')
+    (folder / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+    return folder
 
 
 def admin_dsn(cluster):
@@ -231,7 +253,7 @@ def assert_bootstrap_order(cluster, folder, target, storage, secrets_root, opera
         if args[-3:] == ['config', '--format', 'json']:
             calls.append('config')
             config = {'name': 'restored', 'services': {'web': {'ports': [{'published': '18942'}]},
-                      'backend': {'environment': {'ALLOWED_ORIGIN': 'http://localhost:18942'}}}}
+                      'backend': {'image': 'restored-backend:v0.0.1', 'environment': {'ALLOWED_ORIGIN': 'http://localhost:18942'}}}}
             return subprocess.CompletedProcess(args, 0, json.dumps(config), '')
         calls.append(args[-1])
         stdout, stderr = StringIO(), StringIO()
@@ -387,9 +409,9 @@ def assert_kill_recovery(cluster, root, position, committed, backup, restored_st
         with installation_vault(monkeypatch, state['vault']):
             assert vault.decrypt(workspace, 'ANTHROPIC_API_KEY', row) == FAKE_KEY
         active_files = recovery.files(storage, ignore=restore_switch.storage_ignore)
-        expected = recovery.files(backup / 'files')
+        expected = {name: seen for name, (_, seen) in recovery.stored_files(recovery.verify(backup)).items()}
         if not committed:
-            expected['active-only.txt'] = recovery.digest(storage / 'active-only.txt')
+            expected['active-only.txt'] = digest(storage / 'active-only.txt')
         assert active_files == expected
     finally:
         with psycopg.connect(cluster.dsn(), autocommit=True) as conn:
@@ -447,16 +469,16 @@ def restore_worker(folder, storage, secrets_root, operational, position, marker)
     recovering = position in ('during-recovery', 'recovery-journal-write', 'recovery-cleanup')
     switching = recovering
 
-    def slow_copytree(source, target, *args, **kwargs):
+    def no_switch_copytree(source, target, *args, **kwargs):
         assert not switching, 'Storage was copied during the switch'
-        result = copytree(source, target, *args, **kwargs)
-        if position == 'staging' and Path(target).name == 'restored':
-            pause()
-        return result
+        return copytree(source, target, *args, **kwargs)
 
     def no_switch_copy(source, target, *args, **kwargs):
         assert not switching, 'A file was copied during the switch'
-        return copy2(source, target, *args, **kwargs)
+        result = copy2(source, target, *args, **kwargs)
+        if position == 'staging' and 'restored' in Path(target).parts:         # with the files of the backup half there
+            pause()
+        return result
 
     def stop_at_transaction(switch, data, password):
         nonlocal switching
@@ -489,7 +511,7 @@ def restore_worker(folder, storage, secrets_root, operational, position, marker)
             pause()
         cleanup(switch, data, decision)
 
-    with patch.object(shutil, 'copytree', slow_copytree), patch.object(shutil, 'copy2', no_switch_copy), \
+    with patch.object(shutil, 'copytree', no_switch_copytree), patch.object(shutil, 'copy2', no_switch_copy), \
             patch.object(restore_switch.RestoreSwitch, 'commit', stop_at_transaction), \
             patch.object(restore_switch.RestoreSwitch, 'cleanup', stop_after_cleanup_secret), \
             patch.object(restore_switch, 'publish', stop_in_journal_write), \
@@ -516,7 +538,7 @@ def damaged_backups(root, valid, dsn):
         recovery.pg('pg_dump', dsn, '--format=custom', '--no-owner', option, '--file=' + str(archive))
         manifest_path = folder / 'manifest.json'
         manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-        manifest['hashes']['database.dump'] = recovery.digest(archive)
+        manifest['hashes']['database.dump'] = digest(archive)
         manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
         recovery.verify(folder)
         cases[folder] = message
@@ -593,6 +615,17 @@ def table_hashes(conn):
     query = recovery.sql.SQL("select md5(coalesce(string_agg(to_jsonb(t)::text,',' order by to_jsonb(t)::text),'')) from {} t")
     return {(schema, table): conn.execute(query.format(recovery.sql.Identifier(schema, table))).fetchone()[0]
             for schema, table in tables}
+
+
+@pytest.mark.parametrize('command', ['backup', 'restore'])
+def test_every_maintenance_command_ends_an_interrupted_restore_first(tmp_path, monkeypatch, command):
+    done = []
+    monkeypatch.setenv('KALMEX_DATABASE_URL', 'postgresql://postgres@127.0.0.1/fixture')
+    monkeypatch.setattr(maintenance, 'backup', lambda *args: done.append('backup'))
+    monkeypatch.setattr(maintenance, 'stage_and_switch', lambda *args: done.append('restore'))
+    switch = SimpleNamespace(dsn='', recover=lambda: done.append('recover'))
+    maintenance.run_locked(switch, [command, 'nightly'], storage=tmp_path, secrets_root=tmp_path, backup_root=tmp_path)
+    assert done == ['recover', command]
 
 
 def test_recovery_refuses_journal_names_and_foreign_pointer(tmp_path, monkeypatch, capsys):
@@ -875,9 +908,8 @@ def assert_restored_chat(source, owner, workspace, target, installation, monkeyp
                 assert sent.status_code == 202, sent.text
                 async with asyncio.timeout(20):
                     while True:
-                        state = await client.get(f'/brain/v2/chats/{cid}/state')
-                        assert state.status_code == 200, state.text
-                        answer = state.json()['requests'][sent.json()['request_id']].get('answer')
+                        state = await asyncio.to_thread(chat_state.of, headers, cid)
+                        answer = state['requests'][sent.json()['request_id']].get('answer')
                         if answer:
                             assert 'Here is the quick answer.' in answer['text']
                             break
@@ -984,7 +1016,7 @@ def test_older_backup_uses_dump_snapshot_and_migrates_before_switch(tmp_path, mo
         manifest = recovery.verify(older)
         assert manifest['release'] == 'fixture-release'
         assert manifest['migration_head'] == first
-        assert recovery.files(older / 'files').keys() == {'active-file'}
+        assert recovery.stored_files(manifest).keys() == {'active-file'} and recovery.files(older / 'files').keys() == {'1'}
         assert backup_inventory.load(older, manifest)[1]['public', 'workspaces'] == 1
         with psycopg.connect(dsn) as conn:
             assert conn.execute('select count(*) from workspaces').fetchone()[0] == 2
@@ -1005,7 +1037,7 @@ def test_older_backup_uses_dump_snapshot_and_migrates_before_switch(tmp_path, mo
                     '--file=' + str(archive))
         manifest_path = missing_rows / 'manifest.json'
         manifest = json.loads(manifest_path.read_bytes())
-        manifest['hashes']['database.dump'] = recovery.digest(archive)
+        manifest['hashes']['database.dump'] = digest(archive)
         manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
         with psycopg.connect(dsn) as conn:
             active_oid = conn.execute('select oid from pg_database where datname = current_database()').fetchone()[0]
@@ -1015,6 +1047,20 @@ def test_older_backup_uses_dump_snapshot_and_migrates_before_switch(tmp_path, mo
         with psycopg.connect(dsn) as conn:
             assert conn.execute('select oid from pg_database where datname = current_database()').fetchone()[0] == active_oid
         assert {path.name for path in storage.glob('previous-files-*')} == {'previous-files-123456abcdef'}
+        assert not (secrets_root / restore_switch.JOURNAL).exists()
+
+        # a file of this version that would throw rows of the backup away stops, says so in one fixed sentence, and the live database stays
+        leaves = migrations / '20200301000000_leaves.sql'
+        leaves.write_text("""do $$ begin if exists (select from workspaces) then
+            raise exception 'the table % still holds rows: nothing was changed', 'workspaces'; end if; end $$;""")
+        with monkeypatch.context() as patch:
+            patch.setattr(backup_inventory, 'known_versions', lambda: [*installed, '20200301000000'])
+            with pytest.raises(messages.BackupRefusal) as caught:
+                run_maintenance(dsn, storage, secrets_root, backup_root, ['restore', 'older'], patch)
+            assert str(caught.value) == messages.BACKUP_ROWS
+        leaves.unlink()
+        with psycopg.connect(dsn) as conn:
+            assert conn.execute('select oid from pg_database where datname = current_database()').fetchone()[0] == active_oid
         assert not (secrets_root / restore_switch.JOURNAL).exists()
 
         with monkeypatch.context() as patch:

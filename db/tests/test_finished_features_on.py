@@ -3,7 +3,7 @@ import uuid
 
 import psycopg
 
-FINISHED = ('connections', 'chat_approvals', 'agent_web_search', 'agent_page_reading', 'soft_delete')
+FINISHED = ('connections', 'agent_web_search', 'agent_page_reading', 'soft_delete')
 
 
 def test_every_finished_feature_is_on_and_an_operator_can_still_stop_it(app_stack):

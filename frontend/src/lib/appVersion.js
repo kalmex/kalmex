@@ -1,30 +1,10 @@
-// Which app is this, and may it still talk to the server? (backend services/app_version.py)
-// The app names itself as "<platform>/<version>": the web app from its build settings
-// (VITE_KALMEX_APP_PLATFORM, default "web"; VITE_KALMEX_APP_VERSION, set by the deploy), a phone app
-// wrapper by putting { platform: 'ios' | 'android', version: '1.4.2' } on window.KalmexApp before the
-// page starts. The check is GET /app/version-check, answered before sign-in. Fails open: no answer, a
-// broken answer or an app without a version never blocks anyone; only a clear "update_required" does.
+// May this page still talk to the server? (backend services/app_version.py)
+// The page names itself as "web/<version>", its version from the build (VITE_KALMEX_APP_VERSION). The check is
+// GET /app/version-check, answered before sign-in. Fails open: no answer, a broken answer or a page without a version
+// never blocks anyone; only a clear "update_required" does.
 
-export const PLATFORMS = ['ios', 'android', 'web']
-export const APP_HEADER = 'X-Kalmex-App'
-
-function env() {
-  try { return import.meta.env || {} } catch { return {} }
-}
-
-// -> { platform, version } ; version '' when unknown (then no check is made).
-export function currentApp(source = globalThis, buildEnv = env()) {
-  const native = source && source.KalmexApp
-  if (native && PLATFORMS.includes(String(native.platform || '').toLowerCase()) && native.version) {
-    return { platform: String(native.platform).toLowerCase(), version: String(native.version).trim() }
-  }
-  const platform = String(buildEnv.VITE_KALMEX_APP_PLATFORM || 'web').toLowerCase()
-  return { platform: PLATFORMS.includes(platform) ? platform : 'web', version: String(buildEnv.VITE_KALMEX_APP_VERSION || '').trim() }
-}
-
-export function appHeader(app) {
-  return app && app.version ? `${app.platform}/${app.version}` : ''
-}
+/** The version of this build; '' when it has none (then no check is made). */
+export const appVersion = (env = import.meta.env || {}) => String(env.VITE_KALMEX_APP_VERSION || '').trim()
 
 // The server's answer -> what the app should do: 'update' (show the please-update screen) or 'go'.
 export function decide(answer) {
@@ -34,29 +14,24 @@ export function decide(answer) {
 }
 
 // Ask the server. fetcher(url, opts) is fetch; base is the backend's address. Never throws.
-export async function checkAppVersion({ fetcher, base, app = currentApp(), lang = '', timeoutMs = 8000 }) {
-  if (!app || !app.version || typeof fetcher !== 'function') return null
-  const url = `${base}/app/version-check?platform=${encodeURIComponent(app.platform)}&version=${encodeURIComponent(app.version)}`
-    + (lang ? `&lang=${encodeURIComponent(lang)}` : '')
-  const ctrl = typeof AbortController === 'function' ? new AbortController() : null
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null
+export async function checkAppVersion({ fetcher, base, version, timeoutMs = 8000 }) {
+  if (!version) return null
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
   try {
-    const res = await fetcher(url, { headers: { [APP_HEADER]: appHeader(app), Accept: 'application/json' }, signal: ctrl?.signal })
-    if (!res) return null
-    if (res.status === 426 || res.ok) {
-      const body = await res.json()
-      return body && typeof body === 'object' ? { ...body, platform: body.platform || app.platform, version: body.version || app.version } : null
-    }
-    return null
+    const res = await fetcher(`${base}/app/version-check?platform=web&version=${encodeURIComponent(version)}`,
+      { headers: { 'X-Kalmex-App': `web/${version}`, Accept: 'application/json' }, signal: ctrl.signal })
+    if (res.status !== 426 && !res.ok) return null
+    const body = await res.json()
+    return body && typeof body === 'object' ? { ...body, version: body.version || version } : null
   } catch {
     return null
   } finally {
-    if (timer) clearTimeout(timer)
+    clearTimeout(timer)
   }
 }
 
-// Independent of the API version gate. Only the web bundle and its sibling
-// manifest participate, so deploying either server first is harmless.
+// A newer page is out (hud/WebUpdate.jsx): only the page's files and version.json beside them take part, not the server.
 export const webBuild = typeof __WEB_BUILD__ === 'undefined' ? '' : __WEB_BUILD__
 
 /** The build that is out now and what is new in it: { id, news }, or null. */

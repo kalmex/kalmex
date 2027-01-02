@@ -4,13 +4,11 @@
 // translation file (zone.<zone>) in the person's own language.
 //
 //   REGIONS[code]            { locale, currency, timeZone }   the country's main zone (kept for formats)
-//   ZONES[code]              every zone of the country, the main one first
 //   regionFor(code)          the region settings of a country code (unknown codes: the default country)
 //   guessCountry(hints)      the person's country from the browser: time zone first, then language
 //   countryZones(code)       the zones to choose from in a country (one per different clock, east to west)
 //   mainZone(code)           the one a country starts with: where most of it lives, never just the easternmost
 //   resolvePlace(country, zone)  a saved country and zone as { country, zone }: old spellings and folded zones mapped
-//   zoneLabel(zone, ...)     a zone in plain words: "New York (Eastern)"
 //   currencyOf(code)         the currency a country defaults to when this table knows it, else ''
 
 // Every country (ISO 3166) with its time zones (IANA) from the tz database (zone.tab, 2026a+), listing one
@@ -457,10 +455,6 @@ const COUNTRIES = Object.freeze({
 
 /** The region settings per country: its locale, currency and main time zone. */
 export const REGIONS = Object.freeze(Object.fromEntries(Object.entries(COUNTRIES).map(([k, v]) => [k, { locale: v.locale, currency: v.currency, timeZone: v.timeZone }])))
-/** Every zone of a country, the main one first. */
-export const ZONES = Object.freeze(Object.fromEntries(Object.entries(COUNTRIES).map(([k, v]) => [k, v.zones])))
-
-export const COUNTRY_CODES = Object.freeze(Object.keys(REGIONS))
 export const DEFAULT_COUNTRY = 'US'
 
 // Generated from IANA tzdata 2026b Link records and zone.tab. For older browser spellings,
@@ -661,23 +655,6 @@ export function pickerZone(zone) {
 
 export function resolvePlace(country, zone) {
   return { country: country || '', zone: usableZone(zone) ? zone : mainZone(country) }
-}
-
-/** A zone in plain words: "New York (Eastern)" (city from the translation file, then the zone's own regional name
- *  in the person's language, Intl); the city alone when the regional name only repeats it. */
-export function zoneLabel(zone, { lang = 'en', city = '', describe = true } = {}) {
-  if (!describe && city) return city
-  let generic = ''
-  try {
-    const part = new Intl.DateTimeFormat(lang, { timeZone: zone, timeZoneName: 'longGeneric' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')
-    generic = part ? part.value : ''
-  } catch { /* old browser: the city only */ }
-  generic = generic.replace(/\s*\([^)]*\)/g, '')   // no brackets inside the brackets
-  if (/^en/i.test(lang)) generic = generic.replace(/ Time$/, '')
-  if (/^he/i.test(lang) && city) generic = generic.replace(/^שעון /, '')   // the line already says "time"
-  if (!city) return generic || zoneCity(zone)
-  if (!generic || generic === city || generic.includes(city) || city.includes(generic)) return city
-  return `${city} (${generic})`
 }
 
 /** Suggest a place only when the browser resolves an actual zone. */

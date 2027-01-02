@@ -24,7 +24,6 @@ from db.tests.live_lines import Line, db, event, lines, newest_note
 from db.tests.test_request_record import team  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
-REPORT: dict = {}
 
 
 @pytest.fixture(scope='module')
@@ -67,10 +66,10 @@ def test_case4_a_member_hears_nothing_of_the_owners_private_work_not_even_a_rhyt
         wakes = b_line.wakes - b_wakes
     b_types = bl.types()
     b_beats, a_beats = _beats(bl, b_ready), _beats(al, a_ready)
-    REPORT['case4'] = {'owner_events': 100, 'seconds': round(time.monotonic() - began, 1),
+    case4 = {'owner_events': 100, 'seconds': round(time.monotonic() - began, 1),
                        'member_frames': b_types, 'member_keepalive_s': b_beats, 'member_notes_reads': reads_during,
                        'member_wakes': wakes, 'owner_frames_notes': len(al.notes()), 'owner_keepalive_s': a_beats}
-    print(f'\n[live L2 case 4] {json.dumps(REPORT["case4"])}')
+    print(f'\n[live L2 case 4] {json.dumps(case4)}')
     assert b_after == b_before                         # no note was written for him
     # ready, a keepalive at 15, 30 and 45 s (and at 60 s when it comes just before the window's end), then again
     assert b_types[0] == 'ready' and b_types[-1] == 'again' and set(b_types[1:-1]) == {'keepalive'}, b_types
@@ -113,7 +112,6 @@ def test_case6_a_wrong_business_is_403_before_the_first_byte_and_a_cursor_gives_
         with lines(Line(t['here'], b, ws, after=mine[0][0])) as (line,):
             assert line.wait_for(lambda x: len(x.notes()) >= 1 or 'reset' in x.types(), 5)
             assert all(f['seq'] <= b_newest for f in line.notes())
-    REPORT['case6'] = {'wrong_business': 403, 'another_persons_cursor': 'reset to own newest, no note of the other'}
 
 
 # ------------------------------------------------------------------ the watcher's function and the service key
@@ -160,10 +158,3 @@ def test_the_line_reads_with_the_persons_own_client_only():
     assert re.findall(r"service_scope\('([^']*)'\)", watcher) == ['job:live_marks']
     assert re.findall(r"\.rpc\('([^']*)'", watcher) == ['kalmex_live_marks']
     assert '.table(' not in re.sub(r'"""[\s\S]*?"""', '', watcher)
-
-
-def test_zz_report():
-    import os
-    if os.getenv('KALMEX_WRITE_EVIDENCE') == '1' and REPORT:
-        out = ROOT / 'docs' / 'evidence' / 'live' / 'rights.json'
-        out.write_text(json.dumps(REPORT, indent=2) + '\n', encoding='utf-8', newline='\n')

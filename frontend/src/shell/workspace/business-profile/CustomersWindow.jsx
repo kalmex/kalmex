@@ -46,7 +46,7 @@ function RemoveCustomer({ row, onRemoved, onError, disabled, onBusy }) {
     }
   }
   return <span data-remove-customer="">
-    <IconButton icon="trash" vanish={false} label={t('customers.delete.open')} disabled={disabled || busy}
+    <IconButton icon="trash" label={t('customers.delete.open')} disabled={disabled || busy}
       onClick={() => setAsking(true)} data-testid="customer-delete" />
     {asking && <Dialog id="customer-delete" title={t('customers.delete.title', { name: row.name })} onClose={() => setAsking(false)}>
       <Stack>
@@ -282,7 +282,7 @@ function OneCustomer({ id, kinds, settingsView, onSaved, canChange, onBack, onCl
               {!fresh && <RemoveCustomer row={row} disabled={busy} onBusy={setBusy} onRemoved={onBack}
                 onError={e => { setGone(e?.code === 'customer_missing'); setProblem(refusalOf(t, e, 'customers.error.delete')) }} />}
               <QuietButton disabled={busy} onClick={exit.back || exit.close}>{t('customers.cancel')}</QuietButton>
-              <Button type="submit" variant="main" vanish={false} disabled={busy || !dirty}>{t('customers.save')}</Button>
+              <Button type="submit" variant="main" disabled={busy || !dirty}>{t('customers.save')}</Button>
             </Actions>
           ) : null}
         </form>

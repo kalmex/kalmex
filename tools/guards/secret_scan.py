@@ -515,13 +515,15 @@ def assignment_lines(path, text):
         yield line
 
 
-def tracked_files():
-    try:
+def source_files():
+    """Every file of the source: what git knows of, and in an unpacked archive, which has no git, every file that is there."""
+    if (ROOT / '.git').exists():
         out = subprocess.run(['git', '-C', str(ROOT), 'ls-files', '-co', '--exclude-standard', '-z'],
                              capture_output=True, check=True).stdout.decode('utf-8')
-        return [n for n in out.split('\0') if n and not set(Path(n).parts) & SKIP_DIRS]
-    except Exception:
-        return []
+        names = [n for n in out.split('\0') if n]
+    else:
+        names = [p.relative_to(ROOT).as_posix() for p in sorted(ROOT.rglob('*')) if p.is_file()]
+    return [n for n in names if not set(Path(n).parts) & SKIP_DIRS]
 
 
 def allowlist():
@@ -603,7 +605,7 @@ def run_gitleaks(exe, history: bool):
             findings.append('gitleaks git: leaks found in history\n' + _report(r.stdout + r.stderr)[-2000:])
         return findings, 'gitleaks git (whole branch history)'
     with tempfile.TemporaryDirectory() as tmp:
-        for rel in tracked_files():
+        for rel in source_files():
             src = ROOT / rel
             if src.is_file():
                 dst = Path(tmp) / rel
@@ -622,7 +624,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('--history', action='store_true')
     a = ap.parse_args(argv)
-    files = tracked_files()
+    files = source_files()
+    if not files:
+        print(f'ERROR: secret scan found no file to read in {ROOT}: this is a failure, not a pass.', file=sys.stderr)
+        return 2
     exe, problem = gitleaks_bin()
     required = a.history or os.getenv('KALMEX_REQUIRE_GITLEAKS') == '1'
     if not exe and (required or os.getenv('KALMEX_GITLEAKS')):

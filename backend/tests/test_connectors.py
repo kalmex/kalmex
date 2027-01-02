@@ -57,22 +57,16 @@ def test_the_stand_in_address_is_honoured_only_on_this_machine(monkeypatch):
     assert google.endpoints() == google.REAL
 
 
-def test_states_have_sentences_in_english_and_hebrew_and_never_say_empty():
-    from services.connectors.chat import asked_services, sentence
+def test_states_have_sentences_and_never_say_empty():
+    from services.connectors.chat import sentence
     item = {'provider': 'google', 'label': 'Sales mailbox', 'kind': 'needs_reconnect', 'reason': 'revoked_or_expired'}
-    en, he = sentence(item, 'en', 'mail'), sentence(item, 'he', 'mail')
-    assert 'needs reconnecting' in en and 'Sales mailbox' in en and 'your mail' in en
-    assert 'חיבור מחדש' in he and 'Sales mailbox' in he
-    down = sentence({**item, 'kind': 'unavailable'}, 'en', 'mail')
-    assert 'does not mean it is empty' in down
-    assert asked_services('Do I have new emails?') == ['mail']
-    assert asked_services('יש לי מיילים חדשים?') == ['mail']
-    assert asked_services("What's on my calendar tomorrow?") == ['calendar']
-    assert asked_services('Hello there') == []
+    lost = sentence(item, 'mail')
+    assert 'needs reconnecting' in lost and 'Sales mailbox' in lost and 'your mail' in lost
+    assert 'does not mean it is empty' in sentence({**item, 'kind': 'unavailable'}, 'mail')
 
 
 def test_a_code_a_state_and_google_tokens_never_stay_in_a_log_line():
-    from voice_worker.log_security import redact
+    from services.log_redaction import redact
     line = '127.0.0.1:5 - "GET /connections/oauth/return?code=4/0AbCdEfGhIjKlMnOpQrStUvWxYz&scope=email&state=w.abc HTTP/1.1" 303'
     out = redact(line)
     assert '4/0Ab' not in out and 'w.abc' not in out and 'code=[REDACTED]' in out and 'state=[REDACTED]' in out
@@ -196,17 +190,10 @@ def test_a_problem_is_said_without_reconnect_and_a_partial_read_says_it_is_not_c
     from services.connectors.chat import sentence
     for reason in ('rate_limited', 'api_disabled', 'blocked_by_admin', 'app_refused', 'provider_refused',
                    'storage_unavailable', 'provider_unavailable'):
-        for lang in ('en', 'he'):
-            text = sentence({'provider': 'google', 'label': 'Sales mailbox', 'kind': 'unavailable', 'reason': reason},
-                            lang, 'mail')
-            assert 'Sales mailbox' in text
-            if lang == 'en':
-                assert 'does not mean it is empty' in text and 'Reconnect it' not in text, text
-            else:
-                assert 'זה לא אומר שאין בו כלום' in text and 'אפשר לחבר מחדש' not in text, text
-    part = sentence({'provider': 'google', 'label': 'Sales mailbox', 'kind': 'partial', 'read': 8, 'asked': 10}, 'en', 'mail')
+        text = sentence({'provider': 'google', 'label': 'Sales mailbox', 'kind': 'unavailable', 'reason': reason}, 'mail')
+        assert 'Sales mailbox' in text and 'does not mean it is empty' in text and 'Reconnect it' not in text, text
+    part = sentence({'provider': 'google', 'label': 'Sales mailbox', 'kind': 'partial', 'read': 8, 'asked': 10}, 'mail')
     assert '8 of 10 messages' in part and '2 could not be read' in part and 'not complete' in part
-    assert 'מתוך 10' in sentence({'provider': 'google', 'label': 'X', 'kind': 'partial', 'read': 8, 'asked': 10}, 'he', 'mail')
 
 
 def test_connection_tokens_are_redacted_by_shape_and_a_bounded_recent_set_not_a_growing_list(monkeypatch):
@@ -216,18 +203,18 @@ def test_connection_tokens_are_redacted_by_shape_and_a_bounded_recent_set_not_a_
     import time
     from collections import OrderedDict
     from services import vault
-    from voice_worker import log_security as logs
+    from services import log_redaction as logs
     monkeypatch.setattr(vault, '_recent', OrderedDict())
     monkeypatch.setattr(vault, '_patterns', {})
     monkeypatch.setattr(logs, '_recent', OrderedDict())
     monkeypatch.setattr(logs, '_recent_pattern', {'re': None, 'dirty': False})
-    known_before = vault.known_count()
+    known_before = sum(map(len, vault._known.values()))
     first = 'ya29.a0' + secrets.token_urlsafe(96)
     vault._remember('ws', first, 'conn:00000000-0000-4000-8000-000000000001:access')
     for i in range(20000):
         vault._remember('ws', 'ya29.a0' + secrets.token_urlsafe(96), f'conn:{i}:access')
-    assert vault.recent_count() == vault.RECENT_TOKENS and logs.recent_count() == logs.RECENT_TOKENS
-    assert vault.known_count() == known_before            # connection tokens never join the lasting list
+    assert len(vault._recent) == vault.RECENT_TOKENS and len(logs._recent) == logs.RECENT_TOKENS
+    assert sum(map(len, vault._known.values())) == known_before            # connection tokens never join the lasting list
     newest = 'ya29.a0' + secrets.token_urlsafe(96)
     shapeless = 'zz-' + secrets.token_urlsafe(40)          # a provider without a known token shape
     t0 = time.perf_counter()
@@ -266,6 +253,7 @@ def test_google_tool_failure_uses_status_without_provider_body(monkeypatch, capl
     provider_detail = 'private stand-in provider detail'
     status = []
     monkeypatch.setattr(use.store, 'set_status', lambda *args: status.append(args))
+    monkeypatch.setattr(use.store, 'row', lambda *args: None)
     box = google_tools.GoogleRequest(SimpleNamespace(workspace_id='work'), {
         'id': 'account', 'provider': 'google', 'label': 'Mailbox', 'services': ['mail'],
     }, 'mail')
@@ -296,6 +284,7 @@ def test_a_google_refusal_never_carries_the_access_token(monkeypatch, caplog, co
     token = 'ya29.' + secrets.token_urlsafe(60)
     status = []
     monkeypatch.setattr(use.store, 'set_status', lambda *args: status.append(args))
+    monkeypatch.setattr(use.store, 'row', lambda *args: None)
     # a missing permission is recorded as the service's lost scopes, never as a status
     monkeypatch.setattr(use.store, 'scope_lost', lambda *args: status.append(args))
     monkeypatch.setattr(use.store, 'version_of', lambda ws, cid, access: 3 if access == token else None)
@@ -315,37 +304,21 @@ def test_a_google_refusal_never_carries_the_access_token(monkeypatch, caplog, co
         async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
             return await box.checked(client, 'GET', 'https://gmail.test/messages', 'reading the mail')
 
-    with use.collect() as notices, pytest.raises(ConnectorError) as caught:
+    with pytest.raises(ConnectorError) as caught:
         asyncio.run(run())
     assert seen == [f'Bearer {token}'] and caught.value.info.reason == reason
-    written = ' '.join([str(caught.value), repr(caught.value.info), repr(notices), repr(status), caplog.text])
-    assert status and notices and token not in written and token[5:25] not in written
-
-
-def test_google_rows_follow_the_askers_role_and_connection():
-    from services.agent.kinds import default_modes
-    from services.brain import abilities
-
-    inputs = {'modes': default_modes(), 'absent': ['read_email', 'search_email', 'get_free_busy', 'get_calendar',
-                                                  'add_calendar_block'], 'flags': {}, 'paused': False}
-    for key in ('read_email', 'calendar_read', 'calendar_block'):
-        member = abilities.row(abilities.derive({**inputs, 'owner': False}), key)
-        assert (member['status'], member['reason_code']) == ('switched_off', 'owner_only')
-        fresh = abilities.row(abilities.derive({**inputs, 'owner': True}), key)
-        assert (fresh['status'], fresh['connection']) == ('needs_connection', 'google')
-        live = abilities.row(abilities.derive({**inputs, 'owner': True, 'absent': []}), key)
-        assert live['status'] == 'yes'
+    written = ' '.join([str(caught.value), repr(caught.value.info), repr(status), caplog.text])
+    assert status and token not in written and token[5:25] not in written
 
 
 def test_private_google_access_uses_the_work_person_even_in_owner_context(monkeypatch):
     from services.agent.connectors import ToolContext
     from services.connectors import google_tools
-    from services.stated_facts import provider
-    from services import supabase_client
+    from services import supabase_client, tenancy
     from services.tenancy import workspace_context
 
     monkeypatch.setattr(supabase_client, 'get_supabase', lambda: object())
-    monkeypatch.setattr(provider, '_member_role', lambda _, ws, person: 'owner' if (ws, person) == ('ws', 'a') else None)
+    monkeypatch.setattr(tenancy, 'member_role', lambda _, ws, person: 'owner' if (ws, person) == ('ws', 'a') else None)
     monkeypatch.setattr(google_tools.flow, 'flag_on', lambda ws: True)
     monkeypatch.setattr(google_tools.use, 'holds', lambda ws, provider, service: service == 'mail')
     with workspace_context('ws', 'owner', 'a'):

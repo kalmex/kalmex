@@ -30,7 +30,6 @@ def run_author(job: dict) -> str | None:
         return str(job.get('author_id') or '') or None
     if spec is None or job.get('author_id'):
         # a routine of the server that a person's token wrote would run with the server's reach
-        from services.agent.work_read import WORDS
         from services.background.worker import PermanentFailure
-        raise PermanentFailure(WORDS['work_access_lost'])
+        raise PermanentFailure('This work stopped because access to the business or chat could not be confirmed.')
     return None

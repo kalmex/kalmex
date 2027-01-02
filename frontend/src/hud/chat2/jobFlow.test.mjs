@@ -1,5 +1,4 @@
-// The steps of a running job are read one at a time: what changes while a read is out is read once more after it, never beside it
-// (26 Dec 2026: a report's screen asked the same address twice at once).
+// The steps of a running job are read one at a time: what changes while a read is out is read once more after it, never beside it.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement } from 'react'

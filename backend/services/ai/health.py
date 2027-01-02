@@ -1,7 +1,6 @@
 """What the last real call, or the free key check, said about a business's key, per provider.
 
-One home: the table ai_provider_health (migrations 20261215220000 and 20261215250000), one row per business and provider: the
-last word (`ok` with its time, `rejected`, `no_credit`, `not_allowed`, `unreachable`), deleted only when the key changes (`clear`). `note` writes it from an error kind of services/ai/errors.py or
+One home: the table ai_provider_health, one row per business and provider: the last word (`ok` with its time, `rejected`, `no_credit`, `not_allowed`, `unreachable`), deleted only when the key changes (`clear`). `note` writes it from an error kind of services/ai/errors.py or
 from the free check's status; `read` gives {provider: state} for services/ai/state.py. Recording never breaks the call it
 follows: a database that cannot be reached leaves the old row, and the next call writes again."""
 from __future__ import annotations

@@ -7,15 +7,8 @@ _WORDS: dict | None = None
 
 
 def words(key: str, **values) -> str:
-    """A sentence of services/brain/data/en.json by its dotted key (the chat.* keys are nested)."""
+    """A sentence of services/brain/data/en.json by its key."""
     global _WORDS
     if _WORDS is None:
         _WORDS = json.loads((DATA / 'en.json').read_text(encoding='utf-8'))
-    node = _WORDS
-    for part in key.split('.'):
-        node = node.get(part) if isinstance(node, dict) else None
-    if not isinstance(node, str):
-        node = _WORDS.get(key)
-    if not isinstance(node, str):
-        raise KeyError(key)
-    return node.format(**values) if values else node
+    return _WORDS[key].format(**values) if values else _WORDS[key]

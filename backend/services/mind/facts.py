@@ -10,7 +10,8 @@ import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from services.stated_facts import forget as forget_mod, keep, provider, store, terms
+from services import db_retry
+from services.stated_facts import forget as forget_mod, keep, store, terms
 
 # what the AI names -> scope, category, subject prefix, rule kind of the store
 KINDS = {'business': ('business', 'other', '', None),
@@ -32,7 +33,7 @@ def kind_of(row: dict) -> str:
 
 def read(client, workspace_id: str, person_id: str, today) -> list[dict]:
     """The facts in force this person may see, newest first (blocking)."""
-    viewer = provider._viewer(client, str(workspace_id), str(person_id))
+    viewer = store.viewer(client, str(workspace_id), str(person_id))
     rows = [r for r in store.read(client, viewer, statuses=('active',)) if store.timing(r, today) != 'ended']
     return sorted(rows, key=lambda r: str(r.get('stated_at') or ''), reverse=True)
 
@@ -108,15 +109,16 @@ def quoted(rows: list[dict], text: str) -> list[str]:
 async def link(client, workspace_id: str, request_id: str, ids: list[str]) -> None:
     """Note that this exchange holds these facts, so forgetting one finds it. For what has no answer that says so."""
     if ids:
-        await forget_mod.change(client, 'kalmex_mind_used', {'p_user': str(workspace_id), 'p_request': str(request_id),
-                                                             'p_facts': ids})
+        with db_retry.repeatable():         # noted once, however often it is asked
+            await forget_mod.change(client, 'kalmex_mind_used', {'p_user': str(workspace_id), 'p_request': str(request_id),
+                                                                 'p_facts': ids})
 
 
 async def erased(client, workspace_id: str, person_id: str, rows: list[dict], ids: list[str]) -> list[str]:
     """The values of those of these facts that were deleted for good while the answer was being written."""
     if not ids:
         return []
-    viewer = await asyncio.to_thread(provider._viewer, client, str(workspace_id), str(person_id))
+    viewer = await asyncio.to_thread(store.viewer, client, str(workspace_id), str(person_id))
     there = set()
     for start in range(0, len(ids), store.MAX_READ_IDS):
         batch = ids[start:start + store.MAX_READ_IDS]
@@ -174,7 +176,7 @@ async def save(client, workspace_id: str, person_id: str, turn: str, content: di
         return client.rpc('kalmex_fact_remember_v2', {'p_user': str(workspace_id), 'p_turn': str(turn),
                                                       'p_facts': [fact]}).execute().data
 
-    viewer = provider._viewer(client, str(workspace_id), str(person_id))
+    viewer = store.viewer(client, str(workspace_id), str(person_id))
     rows = list(await asyncio.to_thread(store.read, client, viewer, statuses=('active',)))
     got = await asyncio.to_thread(write, content.get('replaces'))
     row = got[0] if got else {}
@@ -196,6 +198,20 @@ async def restore(client, workspace_id: str, person_id: str, ids: list[str]) -> 
             return False
         raise
     return True
+
+
+async def changed(client, workspace_id: str, person_id: str, ids: list[str]) -> bool:
+    """Whether one of these facts, no longer in force itself, is in force with other words: somebody corrected it."""
+    viewer = await asyncio.to_thread(store.viewer, client, str(workspace_id), str(person_id))
+    todo, seen = list(ids), set(ids)
+    while todo:
+        batch, todo = todo[:store.MAX_READ_IDS], todo[store.MAX_READ_IDS:]
+        rows = await asyncio.to_thread(store.by_ids, client, viewer, batch)
+        if any(r['status'] == 'active' for r in rows):
+            return True
+        later = [str(r['replaced_by_id']) for r in rows if r.get('replaced_by_id') and str(r['replaced_by_id']) not in seen]
+        todo, seen = todo + later, seen | set(later)
+    return False
 
 
 async def forget(client, workspace_id: str, person_id: str, ids: list[str], request_id: str | None) -> int:

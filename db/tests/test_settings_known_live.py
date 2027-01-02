@@ -1,6 +1,6 @@
 """Who sees which connected account, proved live: a real database, PostgREST, the real routes and the
-Google stand-in. For an owner, an admin, a member and a person of two businesses: the window's route, `look`, the
-abilities block (in a request and in background work), the system check, and the bytes the model reads.
+Google stand-in. For an owner, an admin, a member and a person of two businesses: the window's route and its read, the
+accounts the model is told of (in a request and in background work), the system check, and the keys window.
 
 The rule: an owner sees every account; an admin the accounts they connected themselves; everyone else none. The reason
 anybody sees less is always the one fixed answer `owner_only`, whether or not an account exists. Nothing here uses a
@@ -18,7 +18,6 @@ from db.tests import connections_helpers as h
 from db.tests.test_connections import closed_network, google, new_business  # noqa: F401 - fixtures
 
 SENTENCE = 'Only an owner sees which accounts are connected.'
-ITEMS = {'connections.accounts': 'list', 'connections.keys': 'list'}
 PLANTED_ERROR = 'PLANTED-ERROR-TEXT-8472'
 PLANTED_KEY = 'sk-planted-value-for-live-8472'
 
@@ -47,25 +46,19 @@ class In:
         auth._principal.reset(self.t)
 
 
-def looked(person, ws, item):
-    from services.registry import look
-    from services.supabase_client import get_supabase
-    with In(person, ws):
-        got = look.run({'item': item, 'op': ITEMS[item]}, look.Context(client=get_supabase(), workspace_id=ws))
-        return json.loads(got.content), got.content
+def accounts(person, ws):
+    """The one read of the connected accounts, as this person's request makes it: (rows, their text)."""
+    from services.registry import reads
+    with In(person, ws) as who:
+        rows = reads.connections_accounts(None, ws, who=who)
+    return rows, json.dumps(rows, default=str)
 
 
 def accounts_block(person, ws, *, request=True):
-    """What the model reads of the connected accounts (the `<connected_accounts>` block), in a request or in work."""
+    """What the model reads of the connected accounts, in a request or in work."""
     from services.brain import abilities
-    abilities.CACHE._values.clear()
-    if request:
-        with In(person, ws):
-            rows = asyncio.run(abilities.build(ws, person.user_id))
-    else:
-        with h.as_job(ws, author=person.user_id):
-            rows = asyncio.run(abilities.build(ws, person.user_id, chat=False))
-    return rows.accounts
+    with In(person, ws) if request else h.as_job(ws, author=person.user_id):
+        return asyncio.run(abilities.build(ws, person.user_id)).accounts
 
 
 def role(s, ws, person, value):
@@ -92,7 +85,6 @@ def world(app_stack, google):
     owner, ws = new_business(s, google, 'Settings live A')
     admin, member, two = s.sign_up(), s.sign_up(), s.sign_up()
     ws_two = s.new_workspace(two, 'Settings live B')
-    h.enable(s, ws_two)
     for person, value in ((admin, 'admin'), (member, 'member'), (two, 'member')):
         role(s, ws, person, value)
     emails = {name: f'{name}-{uuid.uuid4().hex[:6]}@example.test' for name in ('main', 'old', 'adm')}
@@ -126,18 +118,17 @@ def test_the_owner_sees_every_account_and_the_one_that_needs_reconnecting(world)
     window = s.call('GET', '/connections', owner.token, ws).json()
     assert {c['account_name'] for c in window['connections']} == set(w['emails'].values())
     assert window['reason'] is None
-    body, raw = looked(owner, ws, 'connections.accounts')
-    assert body['recorded'] and len(body['rows']) == 3 and 'only' not in body
-    assert not [t for t in w['tokens'] + [PLANTED_ERROR, PLANTED_KEY, w['ids']['main']] if t in raw]
+    rows, raw = accounts(owner, ws)
+    assert len(rows) == 3 and not [t for t in w['tokens'] + [PLANTED_KEY] if t in raw]
     for request in (True, False):
         block = accounts_block(owner, ws, request=request)
+        assert not [t for t in w['tokens'] + [PLANTED_ERROR, PLANTED_KEY, w['ids']['main']] if t in json.dumps(block)]
         assert sorted(block['mail']) == sorted([w['emails']['main'], w['emails']['adm']])
         assert block['needs_reconnecting'] == {'mail': [w['emails']['old']]}          # Both are named
         assert 'not_shown' not in block
     line, _ = check_line(s, owner, ws)
     assert line['state'] == 'failed' and line['providers'] == ['google'] and 'code' not in line
     assert line['reasons'] == ['revoked_or_expired']
-    assert s.call('GET', '/metrics/connections.connected', owner.token, ws).json()['value'] == 2
 
 
 def test_an_admin_sees_and_may_change_only_the_account_they_connected(world):
@@ -146,11 +137,13 @@ def test_an_admin_sees_and_may_change_only_the_account_they_connected(world):
     window = s.call('GET', '/connections', admin.token, ws).json()
     assert [c['account_name'] for c in window['connections']] == [w['emails']['adm']]
     assert window['reason'] == 'owner_only' and window['can_change'] is True
-    body, raw = looked(admin, ws, 'connections.accounts')
-    assert [r['label'] for r in body['rows']] == [w['emails']['adm']] and body['only'] == 'yours'
-    assert not [x for x in secrets_of(w, own=(w['emails']['adm'],)) if x in raw]
+    rows, raw = accounts(admin, ws)
+    assert [r['account_name'] for r in rows] == [w['emails']['adm']]
+    # the provider's own web address stands in the scopes of the one account that is theirs
+    assert not [x for x in secrets_of(w, own=(w['emails']['adm'], 'googleapis')) if x in raw]
     for request in (True, False):
         block = accounts_block(admin, ws, request=request)
+        assert not [x for x in secrets_of(w, own=(w['emails']['adm'],)) if x in json.dumps(block)]
         assert block['mail'] == [w['emails']['adm']] and block['not_shown'] == SENTENCE and 'needs_reconnecting' not in block
     line, text = check_line(s, admin, ws)
     assert line == {'key': 'connections', 'state': 'failed', 'action': 'connections', 'words': 'Connections', 'code': 'owner_look'}
@@ -177,11 +170,9 @@ def test_a_member_and_a_person_of_two_businesses_get_one_fixed_answer_and_no_byt
     window = s.call('GET', '/connections', person.token, ws)
     assert window.status_code == 200 and window.json()['connections'] == [] and window.json()['reason'] == 'owner_only'
     assert not [x for x in secrets_of(w) if x in window.text]
-    for item in ITEMS:
-        body, raw = looked(person, ws, item)
-        assert not [x for x in secrets_of(w) if x in raw and x != PLANTED_KEY], (item, raw)
-    body, _ = looked(person, ws, 'connections.accounts')
-    assert body['recorded'] is False and body['why'] == 'owner_only'
+    assert accounts(person, ws)[0] == []
+    keys = s.call('GET', '/workspace/connections', person.token, ws)
+    assert keys.status_code == 200 and not [x for x in secrets_of(w) if x in keys.text]
     for request in (True, False):
         block = accounts_block(person, ws, request=request)
         assert block == {'not_shown': SENTENCE}
@@ -189,7 +180,6 @@ def test_a_member_and_a_person_of_two_businesses_get_one_fixed_answer_and_no_byt
     line, text = check_line(s, person, ws)
     assert line == {'key': 'connections', 'state': 'failed', 'action': 'connections', 'words': 'Connections', 'code': 'owner_look'}
     assert not [x for x in secrets_of(w) if x in text] and 'google' not in json.dumps(line)
-    assert s.call('GET', '/metrics/connections.connected', person.token, ws).json()['state'] == 'not_available'
     assert s.call('POST', f"/connections/{w['ids']['main']}/check", person.token, ws).status_code == 404
 
 
@@ -200,10 +190,9 @@ def test_the_answer_is_the_same_when_no_account_exists(world, app_stack, google)
     role(s, ws, member, 'member')
     empty = s.call('GET', '/connections', member.token, ws).json()
     assert empty['connections'] == [] and empty['reason'] == 'owner_only'
-    assert looked(member, ws, 'connections.accounts')[0]['why'] == 'owner_only'
     assert accounts_block(member, ws) == {'not_shown': SENTENCE}
-    # the owner of a business with nothing connected hears "nothing recorded", which is true
-    assert looked(owner, ws, 'connections.accounts')[0]['why'] == 'none'
+    # the owner of a business with nothing connected is told of nothing hidden, which is true
+    assert accounts(owner, ws)[0] == [] and accounts_block(owner, ws) == {}
     assert s.call('GET', '/connections', owner.token, ws).json()['reason'] is None
 
 
@@ -211,19 +200,17 @@ def test_a_person_of_two_businesses_is_an_owner_only_where_they_own(world):
     w = world
     s, two = w['s'], w['two']
     assert s.call('GET', '/connections', two.token, w['ws_two']).json()['reason'] is None
-    body, _ = looked(two, w['ws_two'], 'connections.accounts')
-    assert body['why'] == 'none'                      # theirs, with nothing connected
-    assert accounts_block(two, w['ws_two']) == {}
+    assert accounts_block(two, w['ws_two']) == {}                      # theirs, with nothing connected
 
 
-def test_keys_are_named_as_the_keys_window_names_them_and_show_no_value(world):
+def test_the_keys_window_shows_which_keys_are_set_and_never_a_value(world):
     w = world
-    for person in (w['owner'], w['member']):
-        body, raw = looked(person, w['ws'], 'connections.keys')
-        names = {r['name']: r for r in body['rows']}
-        assert set(names) == {'Anthropic', 'Tavily (web search)'} and names['Anthropic']['window'] is True
-        assert names['Tavily (web search)']['window'] is False
-        assert PLANTED_KEY not in raw and 'tavily-planted-' + '4455' not in raw and '_API_KEY' not in raw
+    for person, may in ((w['owner'], True), (w['member'], False)):
+        got = w['s'].call('GET', '/workspace/connections', person.token, w['ws'])
+        assert got.status_code == 200 and got.json()['can_change'] is may
+        assert {k['name'] for k in got.json()['connections'] if k['secret'] and k['set']} == {'ANTHROPIC_API_KEY', 'TAVILY_API_KEY'}
+        assert not [k for k in got.json()['connections'] if k['secret'] and 'value' in k]
+        assert PLANTED_KEY not in got.text and 'tavily-planted-' + '4455' not in got.text
 
 
 def test_a_role_change_takes_effect_on_the_next_read_in_a_request_and_in_work(world):
@@ -232,9 +219,9 @@ def test_a_role_change_takes_effect_on_the_next_read_in_a_request_and_in_work(wo
     try:
         role(s, ws, member, 'owner')
         role(s, ws, owner, 'member')
-        assert looked(owner, ws, 'connections.accounts')[0]['why'] == 'owner_only'
+        assert accounts(owner, ws)[0] == []
         assert accounts_block(owner, ws) == {'not_shown': SENTENCE} == accounts_block(owner, ws, request=False)
-        assert len(looked(member, ws, 'connections.accounts')[0]['rows']) == 3
+        assert len(accounts(member, ws)[0]) == 3
         assert 'not_shown' not in accounts_block(member, ws, request=False)
     finally:
         role(s, ws, owner, 'owner')

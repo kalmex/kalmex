@@ -1,11 +1,9 @@
-"""The business's structured postal address (Settings > Business profile, 2 Nov 2026).
+"""The business's structured postal address (Settings > Business profile).
 
-1. migration: a business saved with one address line (and a city) before 20261102120000 keeps it, as the
-   street (and the city, and its country); a business without one gets no address; the old line stays;
-2. round trip: through the real backend, PUT /workspace/settings with an address stores the fixed keys,
+1. round trip: through the real backend, PUT /workspace/settings with an address stores the fixed keys,
    writes the one-line copy into the business basics, reads back the same; gentle checks (city and country
    only once anything is filled in, no postal-code format, unknown keys refused); an empty address clears;
-3. isolation and row rules: from business B (its owner) and as a MEMBER of A, read or change A's address
+2. isolation and row rules: from business B (its owner) and as a MEMBER of A, read or change A's address
    through the API, PostgREST (naming A, naming B, naming none) and SQL as the signed-in role: 0 successes,
    A's address unchanged and its marker in no answer. An ADMIN of A may change it.
 """
@@ -19,38 +17,10 @@ import httpx
 import psycopg
 import pytest
 
-from db import migrate
 
 HTTP = httpx.Client(timeout=30)
-BEFORE = '20261029120100'            # the last migration before the structured address
-
-
-def quiet(*_):
-    pass
-
-
 # ------------------------------------------------------------------ 1. migration of an old address
 
-@pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_1_an_old_single_line_address_becomes_the_street(new_db):
-    _, dsn = new_db
-    migrate.apply_release(dsn, shim=True, log=quiet, until=BEFORE)
-    with psycopg.connect(dsn, autocommit=True) as c:
-        old = c.execute("insert into public.workspaces(name) values ('Old Address') returning id").fetchone()[0]
-        city_only = c.execute("insert into public.workspaces(name) values ('City Only') returning id").fetchone()[0]
-        none = c.execute("insert into public.workspaces(name) values ('No Address') returning id").fetchone()[0]
-        c.execute("insert into public.workspace_settings(user_id, country, business) values (%s, 'US', %s)",
-                  (old, json.dumps({'address': '  12 Harbor Road, Suite 4  ', 'city': 'Boston', 'phone': '555'})))
-        c.execute("insert into public.workspace_settings(user_id, business) values (%s, %s)", (city_only, json.dumps({'city': 'Haifa'})))
-        c.execute("insert into public.workspace_settings(user_id, business) values (%s, %s)", (none, json.dumps({'phone': '1'})))
-    migrate.apply_release(dsn, shim=True, log=quiet)
-    with psycopg.connect(dsn) as c:
-        get = lambda ws: c.execute('select address, business from public.workspace_settings where user_id = %s', (ws,)).fetchone()
-        address, business = get(old)
-        assert address == {'street': '12 Harbor Road, Suite 4', 'city': 'Boston', 'country': 'US'}
-        assert business['address'] == '  12 Harbor Road, Suite 4  ', 'the old line stays where it was'
-        assert get(city_only)[0] == {'city': 'Haifa'}
-        assert get(none)[0] is None
     # a row an older release writes after the migration (one line, no address) is read the same way by the
     # backend: backend/tests/test_addresses.py, test_an_old_single_line_is_the_street
 
@@ -94,9 +64,9 @@ def stored(world):
         return c.execute('select address, business from public.workspace_settings where user_id = %s', (world['wa'],)).fetchone()
 
 
-# ------------------------------------------------------------------ 2. round trip
+# ------------------------------------------------------------------ 1. round trip
 
-def test_2_the_address_round_trips_with_its_one_line_copy(world):
+def test_1_the_address_round_trips_with_its_one_line_copy(world):
     s, a, wa, marker = world['s'], world['a'], world['wa'], world['marker']
     got = s.call('GET', '/workspace/settings', a.token, wa).json()['settings']
     assert got['address'] == {'street': f'{marker} 1 Main Street', 'unit': 'Apt 4', 'city': 'Springfield', 'region': 'IL',
@@ -133,10 +103,10 @@ def test_2b_gentle_checks_and_clearing(world):
     assert got['address'] == {} and 'address' not in got['business']
 
 
-# ------------------------------------------------------------------ 3. isolation and row rules
+# ------------------------------------------------------------------ 2. isolation and row rules
 
 @pytest.mark.isolation
-def test_3_b_and_a_member_reach_none_of_a_address(world):
+def test_2_b_and_a_member_reach_none_of_a_address(world):
     s, a, b, wa, wb, member, marker = world['s'], world['a'], world['b'], world['wa'], world['wb'], world['member'], world['marker']
     before = stored(world)
     counts = [0, 0]

@@ -77,16 +77,14 @@ def test_one_mail_that_can_not_be_read_costs_only_itself(monkeypatch):
     async def opened(self):
         self.token = 't'
         return self
-    told = []
     monkeypatch.setattr(gmail.tools.GoogleRequest, 'open', opened)
     monkeypatch.setattr(use, 'worked', lambda *a: None)
-    monkeypatch.setattr(use, 'partial', lambda row, **k: told.append(k))
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
             return await gmail._search_box(client, SimpleNamespace(workspace_id='w'), ROW, 'in:inbox', 10, asyncio.Semaphore(3))
     got = asyncio.run(run())
-    assert sorted(m['subject'] for m in got) == ['Good', 'Good too'] and got.failed == 1 and told[0]['read'] == 2
+    assert sorted(m['subject'] for m in got) == ['Good', 'Good too'] and (got.asked, got.failed) == (3, 1)
 
 
 @pytest.mark.parametrize('charset', ['windows-1251', 'windows-1255', 'iso-8859-2', 'windows-1254', 'gb18030', 'big5', 'euc-kr', 'shift_jis', 'koi8-r'])

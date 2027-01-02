@@ -7,8 +7,8 @@ specialist or the build (job) that caused it.
 
 Inside a request the feature defaults to the route and the specialist to "conversation"; inside a background
 job the feature defaults to the job's kind and the build to the job.
-`optional` says whether the work pauses at the spending cap (services/usage/policy.py decides when no one
-said): a person's own request never pauses, background work does unless its kind is in NEVER_PAUSE.
+`optional` says whether the work pauses at the spending cap when no one
+said: a person's own request never pauses, background work does unless its job is `essential`.
 """
 from __future__ import annotations
 
@@ -49,7 +49,6 @@ def _person_tag() -> str:
 
 def resolve() -> dict:
     """The tags of a call made now: explicit ones first, then what the running code is."""
-    from services.usage.policy import never_pauses
     tags = explicit()
     feature, specialist, build, optional = (tags.get('feature'), tags.get('specialist'), tags.get('build'),
                                             tags.get('optional'))
@@ -70,12 +69,12 @@ def resolve() -> dict:
         feature = feature or str(job.get('kind') or 'job')
         build = build or f"job:{job.get('id')}"
         if optional is None:
-            optional = not bool(job.get('essential')) and not never_pauses(feature)
+            optional = not bool(job.get('essential'))
     elif route:
         feature = feature or f'request:{route}'
         specialist = specialist or 'conversation'
         # a person's own request, outside a turn, a receipt or a job: the charge is theirs to read, nobody else's
-        # (the ledger's read rule, 20261114100000); never the business's shared work
+        # (the ledger's read rule); never the business's shared work
         build = build or _person_tag()
         if optional is None:
             optional = False            # a person is waiting for this answer

@@ -1,14 +1,12 @@
 """No live providers: explicit checks, failures and authorization."""
 import asyncio
 import os
-import sys
-from pathlib import Path
 import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from routers import self_host
-from services.auth import AuthGate, ROUTE_RULES, ROLE_RULES
+from services.auth import AuthGate, route_rule
 
 
 @pytest.mark.parametrize('provider', ['anthropic', 'openai', 'google'])
@@ -32,8 +30,7 @@ def test_network_timeout_is_redacted():
 
 
 def test_not_public_and_owner_only():
-    assert ROUTE_RULES['POST /self-host/check-key']['kind'] == 'workspace'
-    assert ROLE_RULES['POST /self-host/check-key'] == 'owner'
+    assert route_rule('POST', '/self-host/check-key') == {'kind': 'workspace', 'role': 'owner'}
     app = FastAPI()
     app.include_router(self_host.router)
     app.add_middleware(AuthGate)

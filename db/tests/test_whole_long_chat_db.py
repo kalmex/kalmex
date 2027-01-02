@@ -1,7 +1,6 @@
 """Database checks for the guarded long-chat history reader."""
 import statistics
 import time
-import uuid
 
 import psycopg
 import pytest
@@ -72,107 +71,49 @@ def test_400_requests_read_in_order_from_database(team):
         print(f"400 requests through DbRecord and PostgREST, median {median:.2f} ms, n={len(timings)}")
         assert median <= 150
 
-def saved_summary(conn, chat, seq, notes, quote):
-    """The summary an earlier version of Kalmex saved for this chat up to `seq`, as its row holds it."""
-    conn.execute("""
-        update public.kalmex_chat_directory set summary = %s, summary_status = 'ready', summary_upto_seq = %s,
-          summary_figures = jsonb_build_array(jsonb_build_object('seq', %s::bigint, 'quote', %s::text)),
-          summary_model = 'test', summarized_at = now()
-        where id = %s
-    """, (f"{notes}\n{quote} [#{seq}]", seq, seq, quote, chat))
-
-
-def forget_request(conn, team, chat, rid):
-    """A forget that hides this request from the model, begun and not yet done."""
-    forget = uuid.uuid4()
-    conn.execute("""
-        insert into kalmex_private.forgets (id, user_id, person_id, roots, facts, first_stated_at)
-        values (%s, %s, %s, '{}', '{}', now())
-    """, (forget, team["ws"], team["owner"].user_id))
-    conn.execute("""
-        insert into kalmex_private.model_hidden (forget_id, user_id, conversation_id, reader_id, reader, rule)
-        values (%s, %s, %s, %s, 'request', 'R1')
-    """, (forget, team["ws"], chat, rid))
-    return forget
-
 
 def finished_exchange(conn, team, chat, message):
-    rid, begun = begin(conn, team["owner"], team["ws"], chat, message)
+    rid, _ = begin(conn, team["owner"], team["ws"], chat, message)
     with as_person(conn, team["owner"], team["ws"]):
         call(conn, "kalmex_request_answer", team["ws"], rid, {"kind": "answer", "text": "Saved"})
-    return rid, begun["seq"]
+    return rid
 
 
-def test_forget_ends_a_summary_in_flight(team):
-    stack, workspace, owner = team["s"], team["ws"], team["owner"]
-    chat = new_chat(stack, owner, workspace)
-    with db(stack) as conn:
-        first, seq = finished_exchange(conn, team, chat, "The wedding cake is 450")
-        conn.execute("update public.kalmex_chat_directory set summary_ticket = %s, summary_pending_upto = %s, "
-                     "summary_expires_at = now() + interval '10 minutes' where id = %s", (uuid.uuid4(), seq, chat))
-        with as_person(conn, owner, workspace):
-            assert call(conn, "kalmex_chat_context", workspace, chat)["summarizing"] is True
-        conn.execute("update kalmex_private.forgets set state='done' where id=%s",
-                     (forget_request(conn, team, chat, first),))
-        with as_person(conn, owner, workspace):
-            context = call(conn, "kalmex_chat_context", workspace, chat)
-            assert context.get("summary") is None and context["summarizing"] is False
-        assert conn.execute("select summary_ticket, summary_pending_upto from public.kalmex_chat_directory where id=%s",
-                            (chat,)).fetchone() == (None, None)
-
-
-def test_saved_summary_is_shared_read_only_and_hidden_atomically_on_forget(team):
+def test_how_full_a_chat_is_only_its_readers_are_told(team):
     stack, workspace, owner, member = (team[k] for k in ("s", "ws", "owner", "member"))
     chat = new_chat(stack, owner, workspace)
+    context = lambda conn: call(conn, "kalmex_chat_context", workspace, chat)                    # noqa: E731
+    full = {"used_tokens": 1200, "budget_tokens": 60000, "percent": 2}
     with db(stack) as conn:
-        rid, seq = finished_exchange(conn, team, chat, "The wedding cake is 450")
-        saved_summary(conn, chat, seq, "Cake discussed", "The wedding cake is 450")
+        rid, _ = begin(conn, owner, workspace, chat, "The wedding cake is 450")
+        with as_person(conn, owner, workspace):
+            assert context(conn) == {}
+            call(conn, "kalmex_request_answer", workspace, rid, {"kind": "answer", "text": "Saved", "routing": {"context": full}})
+            assert context(conn) == full
         with pytest.raises(psycopg.errors.InsufficientPrivilege), as_person(conn, member, workspace):
-            call(conn, "kalmex_chat_context", workspace, chat)
+            context(conn)
         with as_person(conn, owner, workspace):
             call(conn, "kalmex_chat_share", workspace, chat, True)
         with as_person(conn, member, workspace):
-            context = call(conn, "kalmex_chat_context", workspace, chat)
-            assert context["summarized_upto_seq"] == seq and "450" in context["summary"]
-        conn.execute(
-            "insert into public.kalmex_feature_flags (key, enabled, everyone, description) "
-            "values ('chat_trash', true, true, 'Local summary test') "
-            "on conflict (key) do update set enabled=true, everyone=true"
-        )
+            assert context(conn) == full
         with as_person(conn, owner, workspace):
             assert call(conn, "kalmex_chat_trash", workspace, chat)["outcome"] == "trashed"
         for viewer in (owner, member):
             with pytest.raises(psycopg.errors.InsufficientPrivilege), as_person(conn, viewer, workspace):
-                call(conn, "kalmex_chat_context", workspace, chat)
-        with as_person(conn, owner, workspace):
-            assert call(conn, "kalmex_chat_restore", workspace, chat)["outcome"] == "restored"
-        forget = forget_request(conn, team, chat, rid)
-        with conn.transaction():
-            conn.execute("update kalmex_private.forgets set state='done' where id=%s", (forget,))
-            with as_person(conn, member, workspace):
-                context = call(conn, "kalmex_chat_context", workspace, chat)
-                assert "summary" not in context and "figures" not in context
-        assert conn.execute(
-            "select summary_upto_seq, summary_figures from public.kalmex_chat_directory where id=%s", (chat,)
-        ).fetchone() == (None, None)
+                context(conn)
 
 
-def test_correcting_saved_fact_clears_summary_without_rewriting_origins(team):
+def test_a_corrected_fact_leaves_the_persons_own_message_as_it_was(team):
     stack, workspace, owner = (team[k] for k in ("s", "ws", "owner"))
     chat = new_chat(stack, owner, workspace)
     with db(stack) as conn:
-        rid, seq = finished_exchange(conn, team, chat, "Wedding cake is 450")
+        rid = finished_exchange(conn, team, chat, "Wedding cake is 450")
         with as_person(conn, owner, workspace):
             fact = call(conn, "kalmex_fact_remember", workspace, rid, [
                 {"scope": "business", "subject": "wedding.cake", "label": "Wedding cake",
                  "value": "450", "quote": "Wedding cake is 450"},
             ])[0]["id"]
-        saved_summary(conn, chat, seq, "Cake discussed", "Wedding cake is 450")
-        with as_person(conn, owner, workspace):
-            assert "450" in call(conn, "kalmex_chat_context", workspace, chat)["summary"]
             call(conn, "kalmex_fact_correct", workspace, fact, "475", None, None)
-            context = call(conn, "kalmex_chat_context", workspace, chat)
-            assert "summary" not in context and "figures" not in context
             assert not read_page(conn, workspace, chat, 0)["rows"], "Kalmex reads the correction, not the replaced words"
         assert conn.execute("select message from public.kalmex_requests where id = %s", (rid,)).fetchone()[0] == \
             "Wedding cake is 450", "the person's own message stands"

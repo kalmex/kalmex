@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timezone
 from email import policy
 from email.parser import BytesParser
+from email.utils import parseaddr
 from zoneinfo import ZoneInfo
 
 from fastapi import Request
@@ -74,9 +75,29 @@ def normalise(m: dict, owner: str) -> dict:
     return m
 
 
+def looked_at(m: dict) -> str:
+    """What Gmail found when a mail came in: here everybody is who they say, unless the mail that is planted says something else in `arrived` ('' when Gmail writes nothing)."""
+    if 'arrived' in m:
+        return m['arrived'] or ''
+    address = parseaddr(m['from'])[1]
+    domain = address.rpartition('@')[2]
+    return (f'mx.google.com;\r\n       dkim=pass header.i=@{domain} header.s=s1 header.b=Ab3dE;\r\n       spf=pass (google.com: domain of {address} designates 192.0.2.7 as permitted sender) smtp.mailfrom={address};'
+            f'\r\n       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from={domain}')
+
+
+def came_in(m: dict) -> list:
+    """The headers Gmail puts on top of a mail from outside, in the order it writes them (backend/tests/test_mail_arrived.py). None on one that was written here."""
+    if {'SENT', 'DRAFT'} & set(m['labels']):
+        return []
+    top = looked_at(m)
+    return [{'name': name, 'value': value} for name, value in (
+        ('Received', 'by 2002:adf:f882:0:b0:3a4:d0c1:d603 with SMTP id u2csp479991wrp; Thu, 31 Dec 2026 18:23:07 -0800 (PST)'), ('ARC-Authentication-Results', top and 'i=1; ' + top),
+        ('Received', 'from mail.standin.example (mail.standin.example. [192.0.2.7])\r\n        by mx.google.com with ESMTPS id 5b1f17b1804b1; Thu, 31 Dec 2026 18:23:07 -0800 (PST)'), ('Authentication-Results', top)) if value]
+
+
 def render(m: dict) -> dict:
     """A message as the API answers it (format=full)."""
-    headers = [{'name': 'From', 'value': m['from']}, {'name': 'To', 'value': m['to']},
+    headers = [*came_in(m), {'name': 'From', 'value': m['from']}, {'name': 'To', 'value': m['to']},
                {'name': 'Subject', 'value': m['subject']}, {'name': 'Message-ID', 'value': m['message_id']},
                {'name': 'Date', 'value': datetime.fromtimestamp(m['date'], timezone.utc)
                 .strftime('%a, %d %b %Y %H:%M:%S +0000')}]

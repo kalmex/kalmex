@@ -57,5 +57,6 @@ def test_a_pending_forget_cannot_remove_a_new_preference(world):
     say(w, chat(w), changed['quote'], [('remember', changed)], 'Updated.')
     current, = active(w)
     assert current[0] != old[0] and current[1] == changed['value']
-    assert decide(w, card['action_id'], 'approve').json()['state'] == 'done'
+    got = decide(w, card['action_id'], 'approve').json()
+    assert got['state'] == 'failed' and 'nothing was forgotten' in got['result']['text']      # it says so, and never tells it as forgotten
     assert active(w) == [current]

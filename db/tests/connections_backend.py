@@ -37,7 +37,7 @@ def main(argv=None) -> int:
         store.complete = paused
     import uvicorn
     print(f'[connections backend] starting on 127.0.0.1:{a.port}', flush=True)
-    uvicorn.run('main:app', host='127.0.0.1', port=a.port, log_level='info', ws='websockets')
+    uvicorn.run('main:app', host='127.0.0.1', port=a.port, log_level='info')
     return 0
 
 

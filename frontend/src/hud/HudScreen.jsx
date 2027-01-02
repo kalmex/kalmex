@@ -2,8 +2,8 @@
 // buttons) and in chat mode (/chat: the docked orb and the conversation). The command deck is a place of its own
 // (/deck, shell/deck/DeckScreen.jsx), opened from the Overview panel.
 // The logic lives beside this file:
-//   activity.js        what Kalmex is doing (orb, status bar, waves and thinking indicator read it)
-//   chat2/             the one chat screen on the agent runtime (ChatScreen.jsx, useChatRuntime.js)
+//   activity.js        what Kalmex is doing (orb, status bar and thinking indicator read it)
+//   chat2/             the chat (ChatScreen.jsx, useChatRuntime.js)
 //   orb/               the gold ring, the particle core, the status bar
 //   HudLamp, HudCorner: the lamp and corner controls
 // Colors are kit settings (--k-hud-*); every other window and center on this screen is a kit part.
@@ -26,7 +26,6 @@ import { readOrbScreen } from '../lib/orbScreen.js'
 import { config } from '../shell/config.js'
 import { c, a } from './tokens.js'
 import { useActivity, setActivity, resetActivity, pillState } from './activity.js'
-import { FRONT_DESIGN_DEFAULTS } from './orb/frontDesign.js'
 import KalmexOrb from './orb/KalmexOrb.jsx'
 import OrbCore from './orb/OrbCore.jsx'
 import { useOrbPhase } from './orb/useOrbPhase.js'
@@ -36,7 +35,6 @@ import OrbStatusBar from './orb/OrbStatusBar.jsx'
 import HudLamp, { ICON } from './HudLamp.jsx'
 import HudCorner, { HudTopCorner } from './HudCorner.jsx'
 import ThinkingIndicator from './ThinkingIndicator.jsx'
-// the one chat screen: the approved design, fed only by the agent runtime; no switch
 import { ChatScreen } from './chat2/ChatScreen.jsx'
 import { useChatRuntime } from './chat2/useChatRuntime.js'
 import { columnRows } from './chat2/requestState.js'
@@ -84,17 +82,11 @@ const onReduce = (fn) => {
   return () => m.removeEventListener('change', fn)
 }
 
-// The orb ring docks to the upper corner in chat mode (the original's CHAT_T); in a right-to-left
+// The orb ring docks to the upper corner in chat mode; in a right-to-left
 // language it docks to the mirrored corner. The dock is hud.css's (--hud-orb-dock-*), which the chat's panel also
 // reads to keep under the ring on a narrow screen.
 const CHAT_T = 'translate(var(--hud-orb-dock-x), var(--hud-orb-dock-y)) scale(var(--hud-orb-dock-scale))'
 const CHAT_T_RTL = 'translate(calc(-1 * var(--hud-orb-dock-x)), var(--hud-orb-dock-y)) scale(var(--hud-orb-dock-scale))'
-
-// the waves follow the orb's own design values (the shipped look)
-const WAVE_KEYS = ['waveThickness', 'waveGlow', 'shaderStrength', 'waveDefinition', 'waveAmplitude', 'waveSpread',
-  'waveSparkleDensity', 'waveSparkleBrightness', 'waveDustAmount', 'waveDustSize', 'waveDustDistance', 'waveDustSpeed',
-  'waveIdleSpeed', 'waveListeningSpeed', 'waveSpeakingSpeed']
-const WAVE_DESIGN = Object.fromEntries(WAVE_KEYS.map((k) => [k, FRONT_DESIGN_DEFAULTS[k]]))
 
 function readPref(key, fallback) { try { const v = localStorage.getItem(key); return v == null ? fallback : v === '1' } catch { return fallback } }
 function writePref(key, on) { try { localStorage.setItem(key, on ? '1' : '0') } catch { /* private mode */ } }
@@ -102,7 +94,7 @@ function writePref(key, on) { try { localStorage.setItem(key, on ? '1' : '0') } 
 export default function HudScreen({ chat = false }) {
   const { t, i18n } = useTranslation()
   const { auth, user } = useAuth()
-  const { workspace, formats, backend, settings: settingsClient } = useWorkspace()
+  const { workspace, formats, backend } = useWorkspace()
   const { toast } = useKalmex()
   useArrivalNotice()
   const rtl = i18n.dir(i18n.language) === 'rtl'
@@ -120,10 +112,6 @@ export default function HudScreen({ chat = false }) {
   const orbState = activity.state
   const chatOpen = !!chat
 
-  // Retire the former display preference on browsers returning from an earlier build.
-  useEffect(() => {
-    try { localStorage.removeItem('kalmex.hud.theme') } catch { /* storage unavailable */ }
-  }, [])
   const [wavesOn, setWavesOn] = useState(() => readPref('kalmex.hud.waves', true))
   const [flowOn, setFlowOn] = useFlowSwitch()            // the steps of an answer under the orb (hud/flow)
   const toggleWaves = () => setWavesOn(v => { writePref('kalmex.hud.waves', !v); return !v })
@@ -179,7 +167,7 @@ export default function HudScreen({ chat = false }) {
   const [seenCheck, setSeenCheck] = useState(readSeen)
   const check = aiState && aiState.check ? aiState.check : null
   const checkNews = !!check && (check.phase === 'running' || unseen(check, seenCheck))
-  const openCheck = useCallback(() => { askToShowResult(); markSeen(check); setSeenCheck(String(check && check.id)); open('models') }, [check, open])   // eslint-disable-line react-hooks/exhaustive-deps
+  const openCheck = useCallback(() => { askToShowResult(); markSeen(check); setSeenCheck(String(check && check.id)); open('models') }, [check, open])
   const wasChecking = useRef(false)
   useEffect(() => {
     const now = !!check && check.phase === 'running'
@@ -195,7 +183,7 @@ export default function HudScreen({ chat = false }) {
     : aiKey ? { state: aiState.state, text: t(aiKey), action: aiState.can_add_key ? t(aiState.state === 'no_key' ? 'hud.ai.line.button' : 'hud.ai.line.look') : null, onAction: () => open('models') } : null
   const closeChat = useCallback(() => navigate('/'), [navigate])
   const connectionsFlag = useFlag('connections')
-  // Copy chat: the person's lines and Kalmex's words (its first line when work started, and each answer) in order
+  // Copy chat: the person's lines and Kalmex's words in order
   // The words come from the chat as it is now: after a fact was forgotten the chat reads itself again from zero, and a
   // copy made before that is over could still hold the fact, so it waits (a few seconds) until the chat is current.
   const latest = useRef(rt)
@@ -207,7 +195,7 @@ export default function HudScreen({ chat = false }) {
     for (const row of columnRows(latest.current.state).filter(r => !r.late)) {
       const req = row.request
       if ((req.message || '').trim()) lines.push(`${t('hud.chat.exportYou')}: ${req.message.trim()}`)
-      for (const said of [req.ack, req.answer && req.answer.text]) if ((said || '').trim()) lines.push(`${t('app.name')}: ${said.trim()}`)
+      if ((req.answer?.text || '').trim()) lines.push(`${t('app.name')}: ${req.answer.text.trim()}`)
     }
     const text = lines.join('\n\n')
     try { await navigator.clipboard.writeText(text || t('hud.chat.exportEmpty')); setExportMsg(t('hud.chatMenu.copied')) }
@@ -234,9 +222,9 @@ export default function HudScreen({ chat = false }) {
   // Restore the idle state when leaving the HUD.
   useEffect(() => () => resetActivity(), [])
 
-  // test and dev builds can drive the orb states from the console or a test (never in production)
+  // the browser tests drive the orb's states (never in a build for people)
   useEffect(() => {
-    if (!config.testLanguages) return undefined
+    if (!config.testBuild) return undefined
     window.__kalmexHud = { setActivity, resetActivity }
     return () => { delete window.__kalmexHud }
   }, [])
@@ -265,7 +253,7 @@ export default function HudScreen({ chat = false }) {
             ? `radial-gradient(ellipse at center, ${c('ground-center')}, ${c('ground-edge')})`
             : `radial-gradient(ellipse 95% 88% at 50% 42%, ${c('ground-center')} 0%, ${c('ground-mid')} 38%, ${c('ground-deep')} 72%, ${c('ground-edge')} 100%)`,
       }} />
-      {wavesOn && <StageBackground visualState={orbState} orb={readOrbScreen} design={WAVE_DESIGN} />}
+      {wavesOn && <StageBackground orb={readOrbScreen} />}
       {/* LIGHT-CAST - the core throws cyan light onto the ground, tracking the docked orb in chat */}
       {chatOpen && (
         <div aria-hidden="true" style={{
@@ -288,8 +276,7 @@ export default function HudScreen({ chat = false }) {
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           zIndex: 15, pointerEvents: 'none',
         }}>
-          <KalmexOrb state={orbPhase.phase} ticks={orbPhase.ticks} lit={orbPhase.lit} word={chatOpen ? ringWord(t, orbPhase) : undefined}
-            wordIsData={!!orbPhase.step} />
+          <KalmexOrb state={orbPhase.phase} word={chatOpen ? ringWord(t, orbPhase) : undefined} />
         </div>
       </div>
 
@@ -314,9 +301,7 @@ export default function HudScreen({ chat = false }) {
         {/* a notice stands here in the chat: between the chat (or the lamp) and the corner, over no words and no button */}
         {chatOpen ? <div className="hud-notice-place" data-k-notice-place="" /> : null}
 
-        <HudTopCorner
-          onLogout={() => auth.signOut()}
-          saveLanguage={(code) => settingsClient.savePreferences({ language: code })} />
+        <HudTopCorner onLogout={() => auth.signOut()} />
       </div>
 
       <HudCorner
@@ -336,7 +321,7 @@ export default function HudScreen({ chat = false }) {
       {pillState(activity, chatOpen) && <ThinkingIndicator />}
 
       {/* Chat mode */}
-      {chatOpen && <ChatScreen connectionView={connectionView} settingsWindow={people} formats={formats} runtime={rt}
+      {chatOpen && <ChatScreen connectionView={connectionView} settingsWindow={people} runtime={rt}
         onConnections={connectionsFlag.on ? () => open('connections') : null} backend={backend} workspaceRole={workspace?.role} onClose={closeChat}
         onHistory={() => open('/history')} onModels={() => open('models')} onWork={() => open('work:waiting')} orbRight
         flowOn={flowOn && !entrance} onFlowClose={() => setFlowOn(false)} />}

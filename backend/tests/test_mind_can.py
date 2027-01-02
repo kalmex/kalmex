@@ -4,12 +4,16 @@ import pytest
 from services.brain import abilities
 from services.mind import can, tools
 
-ALL = {'owner': True, 'modes': {}, 'absent': [], 'flags': {'agent_web_search': True, 'agent_page_reading': True}, 'paused': False}
-GOOGLE = ['search_email', 'read_email', 'send_email', 'get_calendar', 'get_free_busy', 'add_calendar_block']
+ALL = {'owner': True, 'modes': {}, 'paused': False, 'missing': set(), 'searches': True}
+GOOGLE = {'mail', 'drafts', 'calendar'}
+
+
+def rows_of(**more):
+    return abilities.Rows({'key': key, **abilities._state(key, **{**ALL, **more})} for key in abilities.ABILITIES)
 
 
 def told(searches=True, draws=True, own_computer=False, **more):
-    return can.told(abilities.derive({**ALL, **more}), searches=searches, draws=draws, own_computer=own_computer)
+    return can.told(rows_of(**more), searches=searches, draws=draws, own_computer=own_computer)
 
 
 # which tools of the loop do what the list says. A new tool gets a line in can.json and its name here, or stands among QUIET.
@@ -24,8 +28,12 @@ def test_every_tool_is_named_once_and_nothing_is_promised_that_no_tool_does():
     assert [item['key'] for item in can.LIST['can']] == list(dict.fromkeys(item['key'] for item in can.LIST['can']))
     assert {item['key'] for item in can.LIST['can']} == set(DOES)
     assert sorted([tool for names in DOES.values() for tool in names] + list(QUIET)) == sorted(tools.TOOLS)
-    of = {item['of'] for item in can.LIST['can'] if 'of' in item}
-    assert of <= {r['key'] for r in abilities.derive(ALL)} and set(can.CONNECT) == of & {'read_email', 'send_email', 'calendar_read'}
+    needs = {item['key']: item.get('of', '').split() for item in can.LIST['can']}
+    of = {key for some in needs.values() for key in some}
+    assert of <= set(abilities.ABILITIES) and set(can.CONNECT) == of & {'read_email', 'send_email', 'calendar_read'}
+    for key, names in DOES.items():                         # what a switch stops is told as switched off
+        held = {tools.KIND[name] for name in names} & {'read', 'draft'}
+        assert held <= {abilities.ABILITIES[one][0] for one in needs[key]}, key
 
 
 def test_with_everything_connected_all_of_it_works_now():
@@ -35,18 +43,29 @@ def test_with_everything_connected_all_of_it_works_now():
 
 
 def test_a_mailbox_that_is_not_connected_is_offered_and_not_claimed():
-    got = told(absent=GOOGLE)
+    got = told(missing=GOOGLE)
     assert {x['connect'] for x in got['after_connecting_in_Connections']} == {'Gmail', 'Google Calendar'}
     assert not any('mailbox' in line or 'calendar' in line for line in got['can_do_now'] if 'customers' not in line)
     assert not any('mail' in line or 'calendar' in line for line in got['to_try_now']) and len(got['to_try_now']) >= 3
 
 
-@pytest.mark.parametrize('more, why', [({'searches': False}, 'key of OpenAI or Anthropic'), ({'draws': False}, 'key of OpenAI or Google'), ({'absent': ['web_search'], 'flags': {}}, 'not available here'),
-                                       ({'modes': {'send': 'off'}}, 'switched off in What Kalmex may do'), ({'owner': False}, 'only the owner')])
+@pytest.mark.parametrize('more, why', [({'searches': False}, 'key of OpenAI or Anthropic'), ({'draws': False}, 'key of OpenAI or Google'), ({'off': True}, 'not available here'),
+                                       ({'modes': {'send': 'off'}}, 'switched off in What Kalmex may do'), ({'owner': False}, 'only the owner'),
+                                       ({'modes': {'read': 'off'}}, 'switched off in What Kalmex may do'),
+                                       ({'modes': {'draft': 'off'}, 'missing': GOOGLE}, 'switched off in What Kalmex may do')])
 def test_what_is_switched_off_here_is_said_with_its_reason(more, why):
-    got = told(**more)
+    if more.pop('off', False):                              # the operator took the search off
+        got = can.told(rows_of(searches=False), searches=True, draws=True, own_computer=False)
+    else:
+        got = told(**more)
     assert any(why in x['why'] for x in got['not_available'])
     assert not {x['does'] for x in got['not_available']} & set(got['can_do_now'])
+
+
+def test_with_reading_or_drafting_off_nothing_to_try_needs_it():
+    for kind, left in (('read', ['write', 'document', 'picture', 'memory', 'sums', 'record']), ('draft', ['mail', 'calendar', 'web', 'tasks', 'memory', 'sums', 'weather', 'record'])):
+        tries = told(modes={kind: 'off'})['to_try_now']
+        assert tries == [item['try'] for item in can.LIST['can'] if item['key'] in left], kind
 
 
 def test_a_model_on_their_own_computer_is_said_only_where_it_can_be():
@@ -62,7 +81,7 @@ def test_the_words_are_a_business_owners():
 def test_asked_what_it_can_do_three_things_to_try_stand_under_the_answer(monkeypatch):
     import asyncio
     from services.mind.context import Ctx
-    rows = abilities.Rows(abilities.derive({**ALL, 'absent': GOOGLE}))
+    rows = rows_of(missing=GOOGLE)
     rows.accounts = {'mail': ['me@example.com']}
 
     async def build(ws, person, **how):

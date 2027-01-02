@@ -1,28 +1,13 @@
-"""NO UNDEFINED NAMES - a static sweep of every service and router.
+"""Every name a service or a router reads is defined somewhere.
 
-WHY THIS EXISTS. Twice in one night a name that doesn't exist shipped to the owner's live server:
+`python -m py_compile` checks the syntax only: a name that exists nowhere compiles, and fails when its line runs. Many places here
+catch broadly on purpose (one missing figure must not stop a job), so such a NameError would look like "no data".
 
-  · `log_activity(..., title=)` - the argument isn't called that. The TypeError was swallowed by an
-    `except`, so the Kalmex inbox surfaced nothing for eleven days and looked healthy.
-  · `LOOP_KEY` used in one service after a cleanup deleted the line that defined it. The
-    NameError was swallowed the same way, so "Good morning, Kalmex" quietly answered with something
-    else entirely on the first morning that mattered.
+The check walks the syntax tree of each module. For each name that is read it asks whether anything could have defined it: an
+assignment, an import, a function or class, a parameter, a loop or comprehension variable, `as`, global, nonlocal or a builtin.
 
-Both compile fine. `python -m py_compile` only checks SYNTAX - it is perfectly happy with a name
-that will explode the moment the line runs. And this codebase catches broadly on purpose (a loop
-must not die because one number is missing), which means a NameError looks exactly like "no data".
-That combination is the single most expensive failure mode here: silent, invisible, and it only
-shows up in front of him.
-
-WHAT IT DOES. Walks every module's syntax tree and, for each name being READ, asks whether anything
-could have defined it: a module-level assignment, an import, a function/class, a parameter, a local
-assignment anywhere in the enclosing scopes, a comprehension variable, an except-as, a with-as, a
-global/nonlocal declaration, or a builtin. If nothing could have, it is reported.
-
-DELIBERATELY CONSERVATIVE - a guard that cries wolf is one people learn to ignore. It resolves names
-against ALL enclosing scopes without caring about order (so a name assigned later in a function is
-accepted), and it skips attributes entirely. It catches the class that actually bit: a name no scope
-defines at all.
+It is careful on purpose, so that a finding is always worth a look: names are resolved against all enclosing scopes whatever the
+order, and attributes are left out.
 """
 import ast
 import builtins

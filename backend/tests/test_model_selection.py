@@ -4,19 +4,16 @@ the one database read returns (kalmex_model_choice_inputs), as plain values.
 
   order     chat, then person, then business, then Kalmex's recommendation; a candidate that cannot run is skipped
             and named (dropped)
-  members   the allowance is read when the request runs; no allowance row is only the business default;
-            owners and admins are not limited
+  members   only the business default; owners and admins are not limited
   keys      a model of a provider without a key never runs and is never offered for a write
   writes    the same checks as the reader: kind, can do, can run, allowed
-  look      `look settings.models` answers with the model the request runs on
+  chat      the model of a chat is read for that chat
   keys      every kind of work has its `models.<kind>` key
   one path  no reader of the old inputs
 """
 from __future__ import annotations
 
-from tests import request_model_fixture
 import ast
-import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,7 +29,7 @@ ANSWERING = [SONNET, HAIKU, OPUS]
 
 
 def inputs(**kw) -> dict:
-    base = {'role': 'owner', 'chat_author': True, 'chat': None, 'person': None, 'business': None, 'allowance': None,
+    base = {'role': 'owner', 'chat_author': True, 'chat': None, 'person': None, 'business': None,
             'keys': ['ANTHROPIC_API_KEY'], 'listed': [], 'lists': [], 'answer_models': ANSWERING}
     base.update(kw)
     return base
@@ -81,19 +78,9 @@ def test_no_key_for_any_provider_means_no_model():
 
 # ------------------------------------------------------------------ members (5.3)
 
-@pytest.mark.parametrize('allowance,want', [
-    (None, SONNET),                                                     # no rule set: only the business default
-    ({'mode': 'only_default', 'models': []}, SONNET),
-    ({'mode': 'any', 'models': []}, HAIKU),
-    ({'mode': 'list', 'models': [OPUS]}, SONNET),
-    ({'mode': 'list', 'models': [HAIKU]}, HAIKU),
-    ({'mode': 'default_or_cheaper', 'models': []}, SONNET),             # no measured cost of a reply: never cheaper
-])
-def test_a_members_pick_runs_only_when_allowed(allowance, want):
-    got = decide(role='member', chat=HAIKU, allowance=allowance)
-    assert got.model == want
-    if want != HAIKU:
-        assert got.dropped[0] == ('chat', HAIKU, 'not_allowed')
+def test_a_members_pick_runs_only_when_the_business_gives_it():
+    got = decide(role='member', chat=HAIKU)
+    assert got.model == SONNET and got.dropped[0] == ('chat', HAIKU, 'not_allowed')
 
 
 def test_owners_and_admins_are_not_limited_and_the_business_default_is_always_allowed():
@@ -174,246 +161,129 @@ class Client:
         return R()
 
 
-def test_look_settings_models_answers_with_the_model_the_request_runs_on():
-    """"which model answers this chat?" reads the same resolve the request runs, for this chat."""
-    from services.registry import look
-    client = Client(inputs(chat=HAIKU), moves=[{'level': 'person', 'kind': 'conversation', 'model': 'claude-opus-4-6',
-                                                'provider': 'anthropic', 'moved_at': '2026-11-28T09:00:00+00:00'}])
-    looked = look.run({'item': 'settings.models', 'op': 'one'}, look.Context(client=client, workspace_id='ws-1',
-                                                                             chat='chat-1'))
-    body = json.loads(looked.content)
-    assert not looked.is_error and body['row']['models'][0]['model'] == HAIKU
-    assert body['row']['models'][0]['layer'] == 'chat' and body['row']['models'][0]['label'] == 'Claude Haiku 5.5'
+def test_the_model_of_a_chat_is_read_for_that_chat():
+    client = Client(inputs(chat=HAIKU))
+    got = selection.resolve('conversation', client=client, workspace='ws-1', chat='chat-1')
+    assert (got.model, got.layer) == (HAIKU, 'chat')
     assert client.calls[0][0] == 'kalmex_model_choice_inputs' and client.calls[0][1]['p_chat'] == 'chat-1'
-    # the configurable kinds read live: "which model runs my jobs?" answers as well
-    assert [m['kind'] for m in body['row']['models']] == ['conversation', 'jobs', 'search']
-    # "Did a model of mine move?" reads the mover's notices through the same item
-    assert body['row']['moved'] == [{'kind': 'conversation', 'level': 'person', 'model': 'claude-opus-4-6',
-                                     'label': 'Claude Opus 4.6', 'provider': 'anthropic',
-                                     'moved_at': '2026-11-28T09:00:00+00:00'}]
-
-
-def test_g7_every_kind_of_work_has_its_key():
-    from services.registry import guard
-    reg = guard.load()
-    assert guard.g7(reg) == []
-    del reg['settings']['keys']['models.conversation']
-    assert any('G7 models.conversation' in p for p in guard.g7(reg))
-    assert any('G7 models.teleport' in p for p in guard.g7(guard.load(),
-                                                           wanted=guard.setting_keys_wanted() | {'models.teleport'}))
-    reg = guard.load()
-    reg['settings']['keys']['models.conversation']['reader'] = 'services/ai/selection.py:no_such_reader'
-    assert any('G7 models.conversation: its reader' in p for p in guard.g7(reg))
 
 
 # ------------------------------------------------------------------ one path
 
 def test_one_path_no_old_input_of_the_conversations_model():
     """No reader of KALMEX_CONVERSATION_MODEL in the product, no `model` in the send body, no model in the role's
-    config, no fixed conversation model in the brain's table."""
+    config."""
     product = [p for d in ('services', 'routers', 'scripts') for p in (BACKEND / d).rglob('*.py')]
     assert not [p for p in product if 'KALMEX_CONVERSATION_MODEL' in p.read_text(encoding='utf-8')]
     from routers import brain_v2
     assert 'model' not in brain_v2.NewRequest.model_fields
-    table = json.loads((BACKEND / 'services' / 'brain' / 'data' / 'models.json').read_text(encoding='utf-8'))
-    assert 'model' not in table['conversation'] and 'effort' not in table['conversation']
     src = (BACKEND / 'services' / 'mind' / 'talk.py').read_text(encoding='utf-8')
     assert not re.search(r'self\.chosen\b', src)
     assert "selection.resolve('conversation'" in src and 'self.brain.choice.model' in src
 
 
-# A candidate's permission is checked by the resolver and both records. SQL and MemoryRecord
-# verify the stored facts and leave prices and personal-pick equality with the Kalmex
-# recommendation (when no business default is set) to the resolver.
 @dataclass(frozen=True)
-class AllowanceCase:
+class Case:
+    """Which model `role` gets for background work: `candidate` from `layer` when `permitted`."""
     name: str
     role: str
     layer: str
-    mode: str | None
     candidate: str
     default: str | None
     drop: str | None
     permitted: bool
-    listed: bool = False
-    prices: tuple[int | None, int | None] | None = None
-    matches_unset_reference: bool = False
     stored_pick: bool = True
-    also_listed: tuple[str, ...] = ()
-    other_prices: tuple[tuple[str, int], ...] = ()
-    availability_checked_in_resolver: bool = False
 
-    @property
-    def rule(self):
-        return None if self.mode is None else {
-            'mode': self.mode,
-            'models': ([*self.also_listed, self.candidate] if self.listed else list(self.also_listed))
-            if self.mode == 'list' else [],
-        }
-
-    @property
-    def keys(self):
-        return ['ANTHROPIC_API_KEY'] + (['GOOGLE_API_KEY'] if self.drop in ('paused', 'not_listed') else [])
-
-    @property
-    def dropped(self):
-        return ([{'layer': 'business', 'model': self.default, 'reason': self.drop}] if self.drop else [])
-
-    @property
-    def record_permitted(self):
-        if self.prices is not None:
-            return True
-        return (self.permitted or self.availability_checked_in_resolver) and not self.matches_unset_reference
-
-    def choice(self, monkeypatch):
-        cat = catalog.default()
-        if self.prices is not None:
-            prices = dict(self.other_prices) | dict(zip((self.candidate, self.default), self.prices))
-            monkeypatch.setattr(cat, 'typical_cost', lambda model, kind, on=None: prices.get(model))
-        values = {'business': self.default, 'allowance': self.rule, 'role': self.role, 'keys': self.keys}
+    def choice(self):
+        values = {'business': self.default, 'role': self.role,
+                  'keys': ['ANTHROPIC_API_KEY'] + (['GOOGLE_API_KEY'] if self.drop in ('paused', 'not_listed') else [])}
         if self.layer in ('chat', 'person') and self.stored_pick:
             values[self.layer] = self.candidate
         if self.drop == 'not_listed':
             values['listed'] = ['google']
         paused = frozenset({self.default}) if self.drop == 'paused' else frozenset()
-        return selection.decide('jobs', inputs(**values), cat=cat, paused=paused)
+        return selection.decide('jobs', inputs(**values), paused=paused)
 
 
 CASES = [
-    AllowanceCase('no-rule', 'member', 'kalmex', None, OPUS, ARGON, 'no_key', True),
-    AllowanceCase('only-default', 'member', 'kalmex', 'only_default', OPUS, ARGON, 'no_key', True),
-    AllowanceCase('any', 'member', 'kalmex', 'any', OPUS, ARGON, 'no_key', True),
-    AllowanceCase('list-includes', 'member', 'kalmex', 'list', OPUS, ARGON, 'no_key', True, listed=True),
-    AllowanceCase('list-excludes', 'member', 'kalmex', 'list', OPUS, ARGON, 'no_key', False),
-    AllowanceCase('cheapest-listed', 'member', 'allowance', 'list', HAIKU, ARGON, 'no_key', True, listed=True,
-                  also_listed=(SONNET, ARGON)),
-    AllowanceCase('unavailable-listed-alternate', 'member', 'allowance', 'list', ARGON, ARGON, 'no_key', False,
-                  listed=True, availability_checked_in_resolver=True),
-    AllowanceCase('unlisted-alternate', 'member', 'allowance', 'list', HAIKU, ARGON, 'no_key', False),
-    AllowanceCase('cheapest-before-pause-retry', 'member', 'allowance', 'list', HAIKU, ARGON, 'paused', True,
-                  listed=True),
-    AllowanceCase('cheaper-alternate', 'member', 'allowance', 'default_or_cheaper', HAIKU, ARGON, 'no_key', True,
-                  prices=(1, 2), other_prices=((OPUS, 3), (SONNET, 2))),
-    AllowanceCase('removed-allowance', 'member', 'allowance', None, HAIKU, ARGON, 'no_key', False),
-    AllowanceCase('cheaper', 'member', 'kalmex', 'default_or_cheaper', OPUS, ARGON, 'no_key', True, prices=(2, 3)),
-    AllowanceCase('dearer', 'member', 'kalmex', 'default_or_cheaper', OPUS, ARGON, 'no_key', False, prices=(3, 2)),
-    AllowanceCase('unknown', 'member', 'kalmex', 'default_or_cheaper', OPUS, ARGON, 'no_key', False, prices=(2, None)),
-    AllowanceCase('paused-list', 'member', 'kalmex', 'list', OPUS, ARGON, 'paused', False),
-    AllowanceCase('paused-only-default', 'member', 'kalmex', 'only_default', OPUS, ARGON, 'paused', False),
-    AllowanceCase('not-listed-only-default', 'member', 'kalmex', 'only_default', OPUS, ARGON, 'not_listed', False),
-    AllowanceCase('not-listed-list-permits-recommendation', 'member', 'allowance', 'list', OPUS, ARGON,
-                  'not_listed', True, listed=True),
-    AllowanceCase('not-listed-any-permits-recommendation', 'member', 'allowance', 'any', OPUS, ARGON,
-                  'not_listed', True),
-    AllowanceCase('live-default', 'member', 'kalmex', 'only_default', OPUS, SONNET, None, False),
-    AllowanceCase('no-default', 'member', 'kalmex', 'list', OPUS, None, None, True),
-    AllowanceCase('owner', 'owner', 'kalmex', 'list', OPUS, ARGON, 'no_key', True),
-    AllowanceCase('admin', 'admin', 'kalmex', 'list', OPUS, ARGON, 'no_key', True),
-    AllowanceCase('chat-includes', 'member', 'chat', 'list', OPUS, SONNET, None, True, listed=True),
-    AllowanceCase('chat-excludes', 'member', 'chat', 'list', OPUS, SONNET, None, False),
-    AllowanceCase('person-only-default', 'member', 'person', 'only_default', OPUS, SONNET, None, False),
-    AllowanceCase('person-any', 'member', 'person', 'any', OPUS, SONNET, None, True),
-    AllowanceCase('chat-matches-default-no-rule', 'member', 'chat', None, SONNET, SONNET, None, True),
-    AllowanceCase('chat-matches-default-only-default', 'member', 'chat', 'only_default', SONNET, SONNET, None, True),
-    AllowanceCase('chat-matches-default-list', 'member', 'chat', 'list', SONNET, SONNET, None, True),
-    AllowanceCase('person-matches-default-no-rule', 'member', 'person', None, SONNET, SONNET, None, True),
-    AllowanceCase('person-matches-default-only-default', 'member', 'person', 'only_default', SONNET, SONNET, None, True),
-    AllowanceCase('person-matches-default-list', 'member', 'person', 'list', SONNET, SONNET, None, True),
-    AllowanceCase('chat-missing-setting', 'member', 'chat', None, SONNET, SONNET, None, False, stored_pick=False),
-    AllowanceCase('person-missing-setting', 'member', 'person', 'list', SONNET, SONNET, None, False, stored_pick=False),
-    AllowanceCase('chat-matches-recommendation', 'member', 'chat', None, OPUS, None, None, True,
-                  matches_unset_reference=True),
-    AllowanceCase('person-matches-recommendation', 'member', 'person', 'list', OPUS, None, None, True,
-                  matches_unset_reference=True),
-    AllowanceCase('business', 'member', 'business', 'list', SONNET, SONNET, None, True),
+    Case('default-without-a-key', 'member', 'kalmex', OPUS, ARGON, 'no_key', True),
+    Case('another-model-without-a-key', 'member', 'kalmex', HAIKU, ARGON, 'no_key', False),
+    Case('default-paused', 'member', 'kalmex', OPUS, ARGON, 'paused', False),
+    Case('default-not-listed', 'member', 'kalmex', OPUS, ARGON, 'not_listed', False),
+    Case('live-default', 'member', 'kalmex', OPUS, SONNET, None, False),
+    Case('no-default', 'member', 'kalmex', OPUS, None, None, True),
+    Case('owner', 'owner', 'kalmex', OPUS, ARGON, 'no_key', True),
+    Case('admin', 'admin', 'kalmex', OPUS, ARGON, 'no_key', True),
+    Case('chat-pick-of-another-model', 'member', 'chat', OPUS, SONNET, None, False),
+    Case('own-pick-of-another-model', 'member', 'person', OPUS, SONNET, None, False),
+    Case('chat-matches-default', 'member', 'chat', SONNET, SONNET, None, True),
+    Case('person-matches-default', 'member', 'person', SONNET, SONNET, None, True),
+    Case('chat-missing-setting', 'member', 'chat', SONNET, SONNET, None, False, stored_pick=False),
+    Case('person-missing-setting', 'member', 'person', SONNET, SONNET, None, False, stored_pick=False),
+    Case('chat-matches-recommendation', 'member', 'chat', OPUS, None, None, True),
+    Case('person-matches-recommendation', 'member', 'person', OPUS, None, None, True),
+    Case('business', 'member', 'business', SONNET, SONNET, None, True),
 ]
 
 
 @pytest.mark.parametrize('case', CASES, ids=lambda c: c.name)
-def test_fallback_allowance_cases(case, monkeypatch):
-    from tests.memory_record import MemoryRecord
-
-    choice = case.choice(monkeypatch)
+def test_what_each_person_runs(case):
+    choice = case.choice()
     assert ((choice.model, choice.layer) == (case.candidate, case.layer)) == case.permitted
     if case.drop:
         assert ('business', case.default, case.drop) in choice.dropped
-    record = MemoryRecord()
-    person = str(record.author_id)
-    record.roles[person] = case.role
-    record.key_names = set(case.keys)
-    if case.rule is not None:
-        record.model_allowance['jobs'] = case.rule
-    record.set_model('business', 'jobs', case.default)
-    if case.layer in ('chat', 'person') and case.stored_pick:
-        record.set_model(case.layer, 'jobs', case.candidate)
-    assert record.work_model_allowed(person, 'jobs', case.candidate, case.layer, case.dropped) == case.record_permitted
 
 
-@pytest.mark.parametrize(('rule', 'use_fixed'), [
-    (None, False),
-    ({'mode': 'only_default'}, False),
-    ({'mode': 'list', 'models': [SONNET]}, False),
-    ({'mode': 'any'}, True),
-])
-def test_short_work_checks_the_fixed_search_against_the_members_allowance(rule, use_fixed):
-    from services.brain import estimate
-
-    facts = inputs(role='member', allowance=rule)
-    work = request_model_fixture.for_work(lambda kind: selection.decide(kind, facts), work_kind='quick')
-    fixed = estimate.search_route('quick')['model']
-    assert work['search']['model'] == (fixed if use_fixed else SONNET)
-    assert work['search']['effort'] == 'low'
-
-
-def test_fallback_allowance_writes_use_the_configured_default(monkeypatch):
+def test_an_effort_is_sent_only_where_the_model_offers_it():
     cat = catalog.default()
-    prices = {OPUS: 3, ARGON: 2}
-    monkeypatch.setattr(cat, 'typical_cost', lambda model, kind, on=None: prices.get(model))
-    i = inputs(role='member', business=ARGON, allowance={'mode': 'default_or_cheaper'})
-    assert selection.refusal('jobs', OPUS, 'person', i, cat=cat) == 'not_allowed'
-    assert OPUS not in selection.choosable('jobs', 'chat', i, cat=cat)
-    prices[ARGON] = 4
-    assert selection.refusal('jobs', OPUS, 'person', i, cat=cat) is None
-    assert OPUS in selection.choosable('jobs', 'chat', i, cat=cat)
+    left_out = 0
+    for model, entry in catalog.data()['models'].items():
+        for kind in ('conversation', 'jobs', 'search'):
+            got, offered = selection.effort(model, kind), cat.entry(model).get('efforts') or ()
+            assert got is None or got in offered, (model, kind)
+            left_out += got is None and not offered
+    assert left_out, 'the catalogue has a model without effort levels'
+
+
+def test_a_write_uses_the_configured_default():
+    i = inputs(role='member', business=ARGON)
+    assert selection.refusal('jobs', OPUS, 'person', i) == 'not_allowed'
+    assert OPUS not in selection.choosable('jobs', 'chat', i)
 
 
 # A public entry point must be reviewed here, even when it omits a return annotation.
 PUBLIC_SELECTION_PATHS = {
-    'decide': 'test_fallback_allowance_cases',
-    'resolve': 'test_fallback_allowance_skip_mark',
-    'handover': 'test_m1_a_handover_from_the_business_default_keeps_the_members_allowance',
+    'decide': 'test_what_each_person_runs',
+    'resolve': 'test_a_paused_default_is_tried_when_nothing_else_is_allowed',
+    'handover': 'test_a_handover_gives_a_member_no_other_model',
     'current': 'test_search_outside_work',
-    'refusal': 'test_fallback_allowance_writes_use_the_configured_default',
-    'choosable': 'test_fallback_allowance_writes_use_the_configured_default',
-    'given': 'test_fallback_allowance_cases',
-    'allowed': 'test_fallback_allowance_cases',
-    'recommendation': 'test_fallback_allowance_cases',
+    'refusal': 'test_a_write_uses_the_configured_default',
+    'choosable': 'test_a_write_uses_the_configured_default',
+    'given': 'test_what_each_person_runs',
+    'allowed': 'test_what_each_person_runs',
+    'recommendation': 'test_what_each_person_runs',
     'candidates': 'test_resolve_reads_once_with_the_candidates_of_the_kind',
     'read_inputs': 'the one database read',
     'with_last_words': 'what each company last said of its key, beside that read',
     'why_not': 'availability check',
     'effort': 'catalogue effort lookup',
     'same_class': 'handover class check',
-    'describe': 'display only',
     'Choice.chosen': 'routing provenance',
     'Choice.dropped_list': 'routing reasons',
     'Inputs.of': 'decodes the database read',
     'Inputs.limited': 'role predicate',
     'with_refusals': 'words the reason of a skipped model',
-    'following': 'the model of the person\'s own replies, which their allowance already lets them run (test_mind_research.py)',
+    'following': 'the model of the person\'s own replies, which they may run (test_mind_research.py)',
 }
 
 
-def test_fallback_allowance_public_pick_paths():
+def test_every_public_way_to_a_model_is_listed():
     tree = ast.parse((BACKEND / 'services/ai/selection.py').read_text(encoding='utf-8'))
     functions = ast.FunctionDef, ast.AsyncFunctionDef
     public = {node.name for node in tree.body if isinstance(node, functions) and not node.name.startswith('_')}
     public.update(f'{cls.name}.{node.name}' for cls in tree.body if isinstance(cls, ast.ClassDef)
                   for node in cls.body if isinstance(node, functions) and not node.name.startswith('_'))
     assert public == set(PUBLIC_SELECTION_PATHS)
-    alternate = {'_cheapest_allowed': 'cheapest-listed'}
-    assert {node.name for node in tree.body if isinstance(node, functions) and node.name in alternate} == set(alternate)
-    assert set(alternate.values()) <= {case.name for case in CASES}
 
 
 # Path and expression, including the expected number of calls in that file.
@@ -427,7 +297,6 @@ PICK_CALLS = {
     ('services/ai/model_view.py', 'selection.refusal'): (1, 'settings display'),
     ('services/ai/model_view.py', 'cat.recommended'): (1, 'display of unwired kinds'),
     ('services/agent/source_transcription.py', 'catalog.source_transcription_models'): (1, 'the low-cost picture reader of each company'),
-    ('services/registry/reads.py', 'selection.resolve'): (1, 'setting read through the resolver'),
     ('services/ai/local_models.py', 'selection.Choice'): (2, 'the person\'s own model on this computer (with Everything on, for planning and work too)'),
     ('services/web_search.py', 'catalog.recommended'): (1, 'the order in which the companies of the held keys are asked to search'),
     ('services/web_search.py', 'selection.handover'): (1, 'a search at the next company after the first refused'),
@@ -444,7 +313,7 @@ PICK_CALLS = {
 def model_pick_calls():
     from collections import Counter
 
-    picks = {'recommended', 'decide', 'resolve', 'handover', 'recommendation', 'current', 'Choice', 'for_work',
+    picks = {'recommended', 'decide', 'resolve', 'handover', 'recommendation', 'current', 'Choice',
              'refusal', 'choosable'}
     calls = Counter()
     paths = (p for folder in BACKEND.iterdir() if folder.is_dir() and folder.name not in ('tests', 'scripts')
@@ -470,9 +339,6 @@ def model_pick_calls():
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 expr = node.func
-            elif isinstance(node, ast.Attribute) and node.attr == 'for_work':
-                # asyncio.to_thread takes the picker itself, rather than calling it here.
-                expr = node
             else:
                 continue
             if isinstance(expr, ast.Attribute):
@@ -493,22 +359,19 @@ PROVIDER_MODEL_BOUNDARIES = {
     ('services/ai/local_check.py', 'request_of', 'Request', 'model'): 'checks the selected local model',
     ('services/agent/source_transcription.py', 'read_twice.read_with', 'router.run',
      'model'): 'the low-cost picture reader of a company whose key works',
-    ('services/ai/conformance.py', '_req', 'types.Request', 'model'): 'provider conformance probe',
     ('services/ai/local_models.py', 'complete', 'complete', 'request'): 'local adapter transport',
     ('services/ai/local_models.py', 'stream', 'client.stream_events', 'sent'): 'the person\'s own model, streamed for the conversation and the check',
     ('services/ai/local_models.py', 'test', 'types.Request', 'kalmex_id(wire_name(model))'): 'manager setup probe',
     ('services/ai/router.py', 'run', 'complete', 'request'): 'hosted transport for an upstream choice',
     ('services/ai/router.py', 'run', 'types.Request', 'route.model'): 'builds the hosted request from the supplied choice',
     ('services/mind/loop.py', 'think', 'Request', 'brain.choice.model'): 'the resolved choice, or the model that took over',
-    ('services/mind/loop.py', 'stream', 'client.stream_events', 'request'): 'streams that request',
+    ('services/mind/loop.py', '_stream', 'client.stream_events', 'request'): 'streams that request',
     ('services/mind/jobs.py', '_report', 'Request', 'model'): 'the last sentence of a report, on the model that wrote it',
     ('services/mind/research.py', 'request', 'Request', 'model'): 'a report, on the resolved model of the job',
     ('services/mind/ask_web.py', 'request', 'Request', 'name'): 'a question for the web, on the resolved model of the conversation',
     ('services/mind/context.py', 'summary_request', 'Request', 'model'): 'shortens a long chat on the model that answered it',
     ('services/web_search.py', 'search', 'router.run', 'choice.model'): 'resolved search or approved reservation',
     ('services/ai/key_trial.py', 'run', 'router.run', 'model'): 'the smallest call that tests a saved key, on the cheapest ready model of that provider',
-    ('tools/measure_search.py', 'run', 'Request', 'model'): 'the measuring run names the model it measures',
-    ('tools/measure_search.py', 'run', 'complete', 'request'): 'the measuring run, started by hand only',
 }
 # the search adapters of Anthropic, OpenAI and Google each make their one call through `search`
 BOUNDARY_COUNTS = {('services/web_search.py', 'search', 'router.run', 'choice.model'): 3}
@@ -523,7 +386,7 @@ def provider_model_boundaries():
     transport = {f'{module}.{function}'
                  for module in (ai, f'{ai}.client')
                  for function in ('complete', 'stream', 'stream_events')}
-    routers = {f'{ai}.router.run', f'{ai}.compat.complete'}
+    routers = {f'{ai}.router.run'}
     boundaries = Counter()
 
     def scan(path, relative):
@@ -568,15 +431,13 @@ def provider_model_boundaries():
     return boundaries
 
 
-def test_fallback_allowance_backend_pick_sites():
+def test_every_place_that_picks_a_model_is_listed():
     assert model_pick_calls() == {site: count for site, (count, _) in PICK_CALLS.items()}
     assert provider_model_boundaries() == {k: BOUNDARY_COUNTS.get(k, 1) for k in PROVIDER_MODEL_BOUNDARIES}
 
 
-@pytest.mark.parametrize('mode', ['list', 'only_default'])
-def test_fallback_allowance_skip_mark(mode):
-    rule = {'mode': mode, 'models': []}
-    values = inputs(role='member', business=HAIKU, allowance=rule)
+def test_a_paused_default_is_tried_when_nothing_else_is_allowed():
+    values = inputs(role='member', business=HAIKU)
     without_paused = selection.decide('conversation', values, paused=frozenset({HAIKU}))
     assert without_paused.model is None
     assert ('kalmex', SONNET, 'not_allowed') in without_paused.dropped

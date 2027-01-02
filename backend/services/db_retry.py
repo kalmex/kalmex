@@ -1,8 +1,7 @@
 """The one rule for a slow database: no answer in time is not a refusal.
 
-Why it failed: the program treated "no answer from the database in time" as "refused". A read was not asked again, a
-write that may have landed was taken as lost, and the work ended as failed. The first repair then let how long one may
-wait leak to whoever called: a click waited as long as a work engine would.
+"No answer in time" read as "refused" would lose work: a read is not asked again, and a write that may have landed counts as
+lost. And how long one may wait depends on who asks: a click must not wait as long as a job does.
 
 The rule lives here, in the transport under every database client (the person's, the service key's and the job's):
 `http_client()` builds the one httpx client they all share, and `RetryTransport` is the only place that asks again.
@@ -11,16 +10,18 @@ The rule lives here, in the transport under every database client (the person's,
     or 504. A read is a GET or HEAD, or a call of a database function the database itself marks stable or immutable
     (`db_read_functions.json`, generated from the migrated database by db/tools/read_functions.py: never written by hand).
   - A write is asked again only inside `repeatable()`: its caller says that the write names its own id, so asking twice
-    writes once (the work functions, the chat's ledger calls, the record's writes with their ids). One that never left
+    writes once (the ledger calls of the chat, the record's writes with their ids). One that never left
     (connection refused, no connection in the pool) is asked again whatever it is: nothing was sent.
-  - A refusal is only what the database said: an answer with a status below 500 (a PostgREST error with its code) is
-    never asked again, whoever asked.
+  - A statement that the busy database ended itself (GAVE_UP: its time was over, a lock, a deadlock) comes as a 500 with
+    its code. Nothing of it was kept, and a patient caller asks again: a read, and a write inside `repeatable()`.
+  - Any other answer is a refusal, what the database said (a PostgREST error with its code): never asked again, whoever
+    asked.
   - How long one may wait is decided by the caller's kind, named at the one entry that starts it (`caller(kind)`):
         request  a web request: one end for all its database calls together (REQUEST_SECONDS, set once by the auth gate)
         page     a page read of a web request: a shorter one (PAGE_SECONDS)
         writer   the answer writer of a chat (WRITER_SECONDS): asked again until its end
-        engine   only the work engine's own loop is patient (PATIENCE_SECONDS): a work whose database is away keeps its
-                 checkpoint and goes on when it is back
+        patient  work that waits rather than is lost (PATIENCE_SECONDS), such as the settlement of a paid call: a database
+                 that is away is asked again until it is back
         short    a call with no kind (SHORT_SECONDS)
     An entry replaces what an outer one set (a task started by a request is not held to the request's end); a block
     inside another never lengthens it (`within`). A call made on the event loop's own thread is never patient: the loop
@@ -51,6 +52,7 @@ RETRIES = 3                                   # a read of an ordinary caller is 
 BACKOFF = (0.25, 0.5, 1.0)                    # seconds before the 1st, 2nd and 3rd ask again
 PATIENT_BACKOFF = (0.5, 1.0, 2.0, 4.0, 5.0)   # the pauses of a patient caller; the last one repeats
 AWAY_STATUS = (502, 503, 504)                 # the gateway's own "no answer" pages
+GAVE_UP = ('57014', '55P03', '40P01', '40001')     # its time was over, a lock was not free, a deadlock, "changed, retry"
 ASK_SECONDS = 20.0                            # one ask's read limit (the clients' timeout)
 SHORT_SECONDS = 4.0                           # a call with no kind
 PAGE_SECONDS = 10.0                           # a page read of a web request
@@ -69,11 +71,11 @@ def _patience() -> float:
         return 300.0
 
 
-PATIENCE_SECONDS = _patience()                # how long a work waits for its database before it stands down
+PATIENCE_SECONDS = _patience()                # how long patient work waits for the database before it gives up
 
 SECONDS = {'short': SHORT_SECONDS, 'page': PAGE_SECONDS, 'request': REQUEST_SECONDS, 'writer': WRITER_SECONDS,
-           'engine': PATIENCE_SECONDS}
-_PATIENT_KINDS = ('writer', 'engine')         # asked again until the end, not for a count
+           'patient': PATIENCE_SECONDS}
+_PATIENT_KINDS = ('writer', 'patient')        # asked again until the end, not for a count
 
 # the request never left: asking again cannot write twice, for any method
 _NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
@@ -82,13 +84,10 @@ _END: contextvars.ContextVar[float | None] = contextvars.ContextVar('kalmex_db_e
 _KIND: contextvars.ContextVar[str] = contextvars.ContextVar('kalmex_db_kind', default='short')
 _REPEATABLE: contextvars.ContextVar['Asked | None'] = contextvars.ContextVar('kalmex_db_repeatable', default=None)
 
-_stats = {'again': 0, 'gave_up': 0}
-_stats_lock = threading.Lock()
-
 
 class Asked:
     """What happened to one repeatable write: `lost` is True once an ask of it ended without an answer (it may have
-    landed). A refusal that follows such an ask is checked by reading (WorkDb): the row may already hold our value."""
+    landed). A refusal that follows such an ask can mean that the row already holds our value."""
 
     def __init__(self):
         self.lost = False
@@ -98,8 +97,8 @@ class Asked:
 @contextlib.contextmanager
 def caller(kind: str, seconds: float | None = None):
     """The one entry of a caller kind (see the module's list): what the calls inside may wait is decided by `kind`, and
-    its end is `seconds` (the kind's own when none is given) from now for all of them together. A long-lived caller (the
-    engine's loop, a chat's writer) has no end for the whole: each of its calls has its own, by its kind. It replaces
+    its end is `seconds` (the kind's own when none is given) from now for all of them together. A long-lived caller (a
+    settlement, a chat's writer) has no end for the whole: each of its calls has its own, by its kind. It replaces
     what an outer entry set."""
     if kind not in SECONDS:
         raise ValueError(f'unknown caller kind {kind!r}')
@@ -138,9 +137,9 @@ def within(seconds: float):
 
 @contextlib.contextmanager
 def patient(seconds: float | None = None):
-    """The work engine's own loop (and what it calls): asked again until `seconds` (the work's patience) have passed,
+    """Work that waits rather than is lost: its calls are asked again until `seconds` have passed,
     not for a count. Never past an end an outer `within` set."""
-    t1 = _KIND.set('engine')
+    t1 = _KIND.set('patient')
     try:
         with within(PATIENCE_SECONDS if seconds is None else seconds):
             yield
@@ -195,16 +194,6 @@ def is_away(exc: BaseException | None) -> bool:
     return type(exc).__name__ == 'WriteNotLanded'
 
 
-def stats() -> dict:
-    with _stats_lock:
-        return dict(_stats)
-
-
-def _count(name: str) -> None:
-    with _stats_lock:
-        _stats[name] += 1
-
-
 def _pause(n: int, k: str) -> float:
     table = PATIENT_BACKOFF if k in _PATIENT_KINDS else BACKOFF
     base = table[min(n, len(table) - 1)]
@@ -246,14 +235,12 @@ def ask(send, *, read: bool, away=lambda result: False, close=lambda result: Non
             if error is None:
                 return result                          # the gateway's page, as it was
             if n:
-                _count('gave_up')
                 logger.warning('the database did not answer after %d more asks (%s)', n, type(error).__name__)
             raise error
         if error is None:
             close(result)
         if scope is not None and lost:
             scope.lost = True
-        _count('again')
         logger.info('a database call is asked again (%s, ask %d)', type(error).__name__ if error else 'a gateway page', n + 2)
         time.sleep(pause)
         n += 1
@@ -293,12 +280,12 @@ class _Lines:
     """How many database calls of this process are under way at once, over all its clients together.
 
     The data API opens one database session per call under way, up to its pool, and each session holds its own copy of
-    the plans of our functions. Opening the home screen asked for ten at once: on a small database computer (14 Dec:
+    the plans of our functions. Opening the home screen asked for ten at once: on a small database computer (measured:
     426 MB) that pushed the memory to disk and every call then waited 10 to 60 seconds. A call takes milliseconds, so a
     short line is served faster than ten at once. `KALMEX_DB_LINES` sets another number for a larger computer.
 
-    A call whose answer did not come in time is over for us, not for the database: its session goes on with it. Measured
-    14 Dec: while the memory of the sessions came back from the disk, every ask again woke one more of them, up to all ten,
+    A call whose answer did not come in time is over for us, not for the database: its session goes on with it.
+    While the memory of the sessions came back from the disk, every ask again woke one more of them, up to all ten,
     for a minute and more. So the line of such a call stays taken for `LOST_SECONDS`; one line always stays in use."""
 
     def __init__(self):
@@ -349,6 +336,15 @@ class _Lines:
 _lines = _Lines()
 
 
+def _gave_up(response: httpx.Response, read: bool) -> bool:
+    if response.status_code != 500 or not (read or _REPEATABLE.get()) or kind() not in _PATIENT_KINDS:
+        return False
+    try:
+        return json.loads(response.read()).get('code') in GAVE_UP
+    except (ValueError, AttributeError):             # a page, not the data API's answer
+        return False
+
+
 class RetryTransport(httpx.BaseTransport):
     """The rule, as a transport: every database client sends through it."""
 
@@ -356,7 +352,7 @@ class RetryTransport(httpx.BaseTransport):
         self._inner = inner
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        base = dict(request.extensions.get('timeout') or {})
+        base, read = dict(request.extensions.get('timeout') or {}), _is_read(request)
 
         def send():
             with _lines.one(request):
@@ -366,9 +362,9 @@ class RetryTransport(httpx.BaseTransport):
                     limit = max(MIN_ASK_SECONDS, left)
                     request.extensions['timeout'] = {**base, 'read': min(base.get('read') or limit, limit),
                                                      'write': min(base.get('write') or limit, limit)}
-                return self._inner.handle_request(request)
-        return ask(send, read=_is_read(request), away=lambda response: response.status_code in AWAY_STATUS,
-                   close=lambda response: response.close())
+                response = self._inner.handle_request(request)
+                return response, response.status_code in AWAY_STATUS or _gave_up(response, read)
+        return ask(send, read=read, away=lambda got: got[1], close=lambda got: got[0].close())[0]
 
     def close(self) -> None:
         self._inner.close()

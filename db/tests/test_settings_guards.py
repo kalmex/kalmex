@@ -1,32 +1,11 @@
-"""The generated guards of the settings and key vault functions are current.
+"""No public database function a person may call is without its check of the business."""
 
-Part 2 of db/tools/function_guards.py guards every function the settings migration creates. Rebuilt from a database
-built up to that migration, it must equal the file in the repository (like part 1 in test_workspace_row_rules.py).
-"""
-import pytest
-
-
-
-
-@pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_function_guards_part_2_is_current(new_db):
-    from db import migrate
-    from db.tools import function_guards
-    part = function_guards.PARTS[1]
-    _, dsn = new_db
-    migrate.apply_release(dsn, shim=True, log=lambda *_: None, until=part.until)
-    assert function_guards.build(dsn, part) == part.out.read_text(encoding='utf-8'), \
-        'rerun: python -m db.tools.function_guards --part 2 --dsn <a database built up to ' + part.until + '>'
-
-
-def test_every_function_of_a_later_part_is_guarded_or_server_only(new_db):
-    """A function created after part 1 without its own part would slip through unguarded."""
+def test_every_function_is_guarded_or_server_only(new_db):
     import psycopg
     from db import migrate
     from db.tools import function_guards
     _, dsn = new_db
     migrate.apply_release(dsn, shim=True, log=lambda *_: None)
-    covered = set().union(*(p.functions() for p in function_guards.PARTS[1:]))
     with psycopg.connect(dsn) as c:
         rows = c.execute("""
             select p.proname, p.prosrc, has_function_privilege('authenticated', p.oid, 'execute')
@@ -44,5 +23,4 @@ def test_every_function_of_a_later_part_is_guarded_or_server_only(new_db):
             continue
         if member and 'kalmex_private.require_workspace_access' not in src:
             problems.append(f'{name}: callable by a person without a workspace guard')
-    print(f'\n[guards] later parts cover {sorted(covered)}')
     assert not problems, problems

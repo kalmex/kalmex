@@ -120,16 +120,13 @@ PROVIDERS = ('google', 'apple')
 
 class Stack:
     def __init__(self, db_port: int, db_name: str, autoconfirm: bool = True, access_minutes: int = 60,
-                 providers: tuple = (), leaked_check: bool = True, hooks: bool = True, token_hook: bool = False,
+                 providers: tuple = (), leaked_check: bool = True, hooks: bool = True,
                  redirect_pattern: str = r'^http://(127\.0\.0\.1|localhost)(:\d+)?(/.*)?$'):
         import jwt
         self.jwt = jwt
         self.providers = tuple(p for p in providers if p in PROVIDERS)
         self.leaked_check, self.hooks, self.redirect_pattern = leaked_check, hooks, redirect_pattern
-        # the auth service's hooks, as a deployment has them (the password count modes):
-        # hooks = the password and two-step verification hooks (Team, Enterprise, self-hosted GoTrue);
-        # token_hook = the custom access token hook (every plan), run on every token made for a new session
-        self.token_hook = token_hook
+        # hooks = the auth service's password and two-step verification hooks
         self.db_port, self.db_name = db_port, db_name
         self.secret = secrets.token_urlsafe(48)
         self.rest_port = _free_port()
@@ -315,19 +312,6 @@ class Stack:
                     'user': user}
 
         def new_session(c, uid, request: Request | None = None, method: str = 'password'):
-            if stack.token_hook:
-                found = c.execute("select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
-                                  "where n.nspname = 'kalmex_private' and p.proname = 'sign_in_token_hook'").fetchone()
-                if found:
-                    with c.transaction():
-                        c.execute('set local role supabase_auth_admin')
-                        out = c.execute('select kalmex_private.sign_in_token_hook(%s::jsonb)', (json.dumps(
-                            {'user_id': str(uid), 'claims': {'sub': str(uid)}, 'authentication_method': method}),)
-                                        ).fetchone()[0]
-                    if isinstance(out, dict) and out.get('error'):
-                        e = out['error']
-                        code = int(e.get('http_code') or 400)
-                        return error(code, 'over_request_rate_limit' if code == 429 else 'hook_error', e.get('message') or '')
             sid = str(uuid.uuid4())
             ua = (request.headers.get('user-agent') if request is not None else '') or ''
             ip = client_ip(request) if request is not None else '127.0.0.1'

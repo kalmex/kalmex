@@ -1,13 +1,12 @@
-"""The one model catalogue: which
-provider serves a model, what it supports, what it costs, what Kalmex measured on it, what the owner rates, which kinds
-of work it can do, whether it is light or heavy and whether it is ready for a kind.
+"""The one model catalogue: which provider serves a model, what it supports, what it costs, what Kalmex measured on it,
+which kinds of work it can do, whether it is light or heavy and whether it is ready for a kind.
 
-Three files with three writers and this one reader (nothing else opens them):
-  models.json             provider facts      the price check and the daily provider list
-  catalogue/measured.json Kalmex's figures    the measurement runs only (record_measure; the speed probe today)
-  catalogue/ratings.json  the owner's ratings from the weekly model review
+Three files, changed by hand, and this one reader (nothing else opens them):
+  models.json             provider facts and prices
+  catalogue/measured.json Kalmex's figures, after a measurement run
+  catalogue/ratings.json  what Kalmex recommends for each kind of work
 and two data files of rules: catalogue/kinds.json (the kinds of work, their needs and bars) and catalogue/rules.json
-(the light and heavy line, the kinds' version rule, the closed list of tags).
+(the light and heavy line, the warnings, the pauses).
 
 Class, kinds and readiness are computed on every read from figures, never typed and never from an id or a label
 (renaming every id and label gives the same answers)."""
@@ -50,10 +49,6 @@ class ModelInfo:
     # the `thinking` types the model accepts (Anthropic: adaptive, between_tools, disabled); None: not listed, no local
     # check. The client refuses any other type before sending
     thinking_types: tuple | None = None
-
-
-def providers() -> tuple:
-    return tuple(data()['providers'])
 
 
 def provider_config(provider: str) -> Mapping[str, Any]:
@@ -128,13 +123,17 @@ def tokens_per_second(model: str) -> float:
     return float(config.get('output_tokens_per_second') or DEFAULT_TOKENS_PER_SECOND)
 
 
+def writing_seconds(model: str, max_output_tokens: int) -> float:
+    """How long the whole output limit takes at the planned speed, with a margin: thinking, words and tool calls together."""
+    return ATTEMPT_MARGIN * max(0, int(max_output_tokens or 0)) / tokens_per_second(model)
+
+
 def attempt_seconds(model: str, max_output_tokens: int, thinking_timeout: float | None = None) -> float:
     """The time limit of one attempt when the request sets none: the thinking limit plus the
     whole output limit at the planned speed with a margin, never under 180 s. Claude Opus 5.5 writes about
     71 tokens a second, so a 16,000-token answer gets 458 s and a 128,000-token one about 47 minutes;
     silence is still given up much sooner (idle_timeout while writing, thinking_timeout before)."""
-    writing = ATTEMPT_MARGIN * max(0, int(max_output_tokens or 0)) / tokens_per_second(model)
-    return max(MIN_ATTEMPT_SECONDS, (thinking_timeout or 120.0) + writing)
+    return max(MIN_ATTEMPT_SECONDS, (thinking_timeout or 120.0) + writing_seconds(model, max_output_tokens))
 
 
 def prices(model: str, *, input_tokens: int = 0, on: date | None = None) -> Mapping[str, float] | None:
@@ -182,10 +181,6 @@ def cost(model: str, usage: Usage, *, on: date | None = None) -> float | None:
     return _usd(price, provider_config(data()['models'][model]['provider'])['cache_write_multiplier'], usage)
 
 
-def launch_proposal() -> Mapping[str, Any]:
-    return data()['launch_proposal']
-
-
 def source_transcription_models() -> Mapping[str, str]:
     """What copies the print of a picture: the cheapest model of each company that reads pictures, in the order they are asked."""
     return data()['source_transcription_models']
@@ -193,7 +188,6 @@ def source_transcription_models() -> Mapping[str, str]:
 
 # ------------------------------------------------------------------ the catalogue
 
-CLASSES = ('light', 'heavy')
 # what the catalogue computes and a file never holds: a typed value would be a second home of a computed fact
 COMPUTED = ('class', 'light', 'heavy', 'kinds', 'ready', 'readiness')
 
@@ -318,9 +312,6 @@ class Catalogue:
                 return 'lacks:context_tokens'
         return None
 
-    def kinds_of(self, model: str) -> tuple:
-        return tuple(k for k in self.kinds() if self.cannot(model, k) is None)
-
     def kinds_shown(self, ability_rows) -> tuple:
         """The kinds this deployment shows, by the rule of 'what can you do': every ability row a kind
         names exists and has none of rules.json kind_hidden_statuses. `ability_rows`: services.brain.abilities.derive's
@@ -398,23 +389,6 @@ class Catalogue:
     def ready_for(self, model: str, kind: str, on: date | None = None) -> bool:
         return self.readiness(model, kind, on).ready
 
-    def chat_models(self) -> tuple:
-        """The models a chat may run on: the ones of a paid provider that are current or still supported for chat, have prices, can do the
-        conversation's needs (tools, streaming, context: `cannot`) and, for Anthropic, a first-token figure
-        (`chat_first_token`; the other providers run on the writer's own deadline). This is the one rule: the begin
-        trip's list (kalmex_private.front_settings), the owner's model menu and the database list all follow it. A model that
-        is not in models.json is never in it."""
-        out = []
-        for model, entry in self.models.items():
-            supported = entry.get('status') == 'current' or (entry.get('status') == 'legacy' and entry.get('legacy_chat'))
-            if (not supported or self.free(model) or not entry.get('prices')
-                    or self.cannot(model, 'conversation') is not None):
-                continue
-            if entry['provider'] == 'anthropic' and not entry.get('chat_first_token'):
-                continue
-            out.append(model)
-        return tuple(out)
-
     def rated(self, kind: str, provider: str | None = None) -> tuple:
         """The same list as `recommended` (the one rated order), for the readiness and the table of this file."""
         per = (self.ratings.get('recommended') or {}).get(kind) or {}
@@ -439,10 +413,9 @@ class Catalogue:
     # -------------------------------------------------------------- typical cost
     def typical_usage(self, kind: str) -> tuple[Usage | None, bool]:
         """(the token mix of one unit of this kind, provisional). Replies: the mean mix per reply of the newest
-        measurements of the kind that recorded one (several on that day: their mean). Jobs: one think item of the
-        planner's estimate (services/brain/estimate.json tokens): its first call writes the prefix to the cache and
-        writes one round, its closing call reads the prefix, sends the round it added and writes the closing output;
-        provisional while the estimate is. None: no mix known yet."""
+        measurements of the kind that recorded one (several on that day: their mean). Jobs: the measured
+        estimate of a job (services/brain/estimate.json tokens): its first call writes the prefix to the cache and
+        writes one round, its closing call reads the prefix, sends the round it added and writes the closing output. None: no mix known yet."""
         source = self.kind(kind).get('typical_usage')
         if source == 'measured':
             mixes = [(f['measured_on'], f['token_mix']) for per in (self.measured_doc.get('models') or {}).values()
@@ -460,15 +433,14 @@ class Catalogue:
                          cache_write_long_tokens=n['cache_write_long']), False
         if source == 'estimate_search':
             from services.brain import estimate
-            route = estimate.search_route()
-            return Usage(input_tokens=route['max_added_per_call'], output_tokens=route['max_output']), True
+            one = estimate.data()['search']
+            return Usage(input_tokens=one['added'], output_tokens=one['output']), True
         if source == 'estimate_think_item':
             from services.brain import estimate
-            est = estimate.data()
-            t = est['tokens']
+            t = estimate.data()['tokens']
             prefix, per_round, closing = int(t['prefix']), int(t['output_per_round']), int(t['closing_output'])
             return Usage(input_tokens=2 * prefix + per_round, output_tokens=per_round + closing,
-                         cache_read_tokens=prefix, cache_write_tokens=prefix), bool(est.get('provisional', False))
+                         cache_read_tokens=prefix, cache_write_tokens=prefix), False
         return None, False
 
     def typical_cost(self, model: str, kind: str, on: date | None = None) -> float | None:
@@ -528,7 +500,7 @@ class Catalogue:
             out.append({'code': 'slower_job', 'level': 'warning', 'ratio': round(ref_writes / writes, 1)})
         figures = self.measured(candidate, kind)
         ready = self.readiness(candidate, kind, on)
-        if spec.get('measured_by') and not figures and not ready.ready:
+        if spec.get('measured') and not figures and not ready.ready:
             out.append({'code': 'not_tested', 'level': 'warning'})
         if figures and str(ready.reason or '').startswith('under_bar:'):
             right, total = RIGHT_OF_TOTAL.get(ready.reason.split(':', 1)[1], lambda m: (None, None))(figures)
@@ -548,8 +520,6 @@ class Catalogue:
                                 'unit': unit})
         if cheaper:
             out.append(cheaper)
-        if self.best_at(candidate) is None:
-            out.append({'code': 'not_rated', 'level': 'note'})
         return out
 
     def switching_cost(self, candidate: str, chat: Mapping | None, on: date | None = None) -> float | None:
@@ -571,86 +541,13 @@ class Catalogue:
         extra = int(tokens) * (new['input'] * write - old.get('cache_read', old['input'])) / 1_000_000
         return round(extra, 6) if extra > 0 else None
 
-    # -------------------------------------------------------------- the owner's ratings
-    def best_at(self, model: str) -> tuple | None:
-        """The owner's tags for the model; None: 'Not rated yet'."""
-        tags = (self.ratings.get('best_at') or {}).get(str(model))
-        return tuple(tags) if tags else None
-
+    # -------------------------------------------------------------- what Kalmex recommends
     def recommended(self, kind: str, provider: str | None = None) -> tuple:
         """Kalmex's recommendation for the kind, in order: for one provider, or every provider in the catalogue's
         provider order."""
         per = (self.ratings.get('recommended') or {}).get(kind) or {}
         order = [provider] if provider else list(self.providers)
         return tuple(m for p in order for m in per.get(p, ()))
-
-    # -------------------------------------------------------------- consistency of the five files
-    def problems(self) -> list[str]:
-        """Every place the files disagree with each other (empty: consistent)."""
-        out = []
-        kinds = set(self.kinds())
-
-        def typed(where: str, node: Any) -> None:
-            if isinstance(node, Mapping):
-                for k, v in node.items():
-                    if k in COMPUTED:
-                        out.append(f'{where}: {k!r} is typed; class, kinds and readiness are computed, never written')
-                    typed(f'{where}.{k}', v)
-            elif isinstance(node, list):
-                for v in node:
-                    typed(where, v)
-        typed('models.json models', self.models)
-        typed('models.json providers', self.providers)
-        typed('measured.json', self.measured_doc.get('models') or {})
-        typed('ratings.json', {k: v for k, v in self.ratings.items() if k != 'about'})
-        for kind, spec in self.kinds_doc['kinds'].items():
-            if spec.get('quick_select') not in (None, *CLASSES):
-                out.append(f'kinds.json {kind}: quick_select {spec.get("quick_select")!r} is not light, heavy or null')
-            for bar in spec.get('ready_needs') or ():
-                if bar not in (spec.get('bars') or {}) or bar not in BAR_VALUES:
-                    out.append(f'kinds.json {kind}: readiness needs the bar {bar!r}, which it does not define')
-            for bar, limit in (spec.get('bars') or {}).items():
-                if set(limit) - {'at_least', 'at_most'} or not limit:
-                    out.append(f'kinds.json {kind}: bar {bar!r} is neither at_least nor at_most')
-        for model, per in (self.measured_doc.get('models') or {}).items():
-            if self.entry(model) is None:
-                out.append(f'measured.json: {model!r} is not a model of models.json')
-            for kind, figures in per.items():
-                if kind not in kinds:
-                    out.append(f'measured.json {model}: {kind!r} is not a kind of work')
-                if figures.get('fake'):
-                    out.append(f'measured.json {model} {kind}: a fake run is never a measure')
-                if not figures.get('measured_on') or not figures.get('evidence'):
-                    out.append(f'measured.json {model} {kind}: no measured_on date or evidence')
-        for kind in (self.rules.get('ready_by_rating') or {}).get('kinds') or ():
-            if kind not in kinds:
-                out.append(f'rules.json ready_by_rating: {kind!r} is not a kind of work')
-        tags = set(self.rules['best_at_tags'])
-        for model, given in (self.ratings.get('best_at') or {}).items():
-            if self.entry(model) is None:
-                out.append(f'ratings.json best_at: {model!r} is not a model of models.json')
-            for tag in set(given or ()) - tags:
-                out.append(f'ratings.json best_at {model}: {tag!r} is not one of rules.json best_at_tags')
-        for kind, per in (self.ratings.get('recommended') or {}).items():
-            if kind not in kinds:
-                out.append(f'ratings.json recommended: {kind!r} is not a kind of work')
-            for provider, models in per.items():
-                for model in models:
-                    if self.provider_of(model) != provider or self.entry(model) is None:
-                        out.append(f'ratings.json recommended {kind}: {model!r} is not a model of {provider}')
-        for kind, per in (self.ratings.get('tried') or {}).items():
-            if kind not in kinds:
-                out.append(f'ratings.json tried: {kind!r} is not a kind of work')
-            for provider, row in per.items():
-                if provider not in self.providers:
-                    out.append(f'ratings.json tried {kind}: {provider!r} is not a provider')
-                if row.get('tried') and not (row.get('date') and row.get('evidence')):
-                    out.append(f'ratings.json tried {kind} {provider}: a switch that is on names its date and evidence')
-        for plan, offered in (self.ratings.get('plans') or {}).items():
-            for model in (offered or {}).get('offered', ()):
-                if self.entry(model) is None:
-                    out.append(f'ratings.json plans {plan}: {model!r} is not a model of models.json')
-        return out
 
 
 @lru_cache(maxsize=1)
@@ -662,105 +559,9 @@ def entry(model: str) -> Mapping[str, Any] | None:
     return default().entry(model)
 
 
-def chat_models() -> tuple:
-    return default().chat_models()
-
-
 def kind(name: str) -> Mapping[str, Any]:
     return default().kind(name)
 
 
-def kinds_of(model: str) -> tuple:
-    return default().kinds_of(model)
-
-
-def cannot(model: str, kind_name: str) -> str | None:
-    return default().cannot(model, kind_name)
-
-
-def kinds_shown(ability_rows) -> tuple:
-    return default().kinds_shown(ability_rows)
-
-
-def class_of(model: str, on: date | None = None) -> str | None:
-    return default().class_of(model, on)
-
-
-def readiness(model: str, kind_name: str, on: date | None = None) -> Readiness:
-    return default().readiness(model, kind_name, on)
-
-
-def ready_for(model: str, kind_name: str, on: date | None = None) -> bool:
-    return default().ready_for(model, kind_name, on)
-
-
-def typical_cost(model: str, kind_name: str, on: date | None = None) -> float | None:
-    return default().typical_cost(model, kind_name, on)
-
-
-def speed(model: str, kind_name: str) -> Mapping[str, Any] | None:
-    return default().speed(model, kind_name)
-
-
-def warnings(kind_name: str, candidate: str, reference: str | None = None, *, chat: Mapping | None = None,
-             listed: Mapping | None = None, on: date | None = None) -> list[dict]:
-    return default().warnings(kind_name, candidate, reference, chat=chat, listed=listed, on=on)
-
-
-def measured(model: str, kind_name: str) -> Mapping[str, Any] | None:
-    return default().measured(model, kind_name)
-
-
-def best_at(model: str) -> tuple | None:
-    return default().best_at(model)
-
-
 def recommended(kind_name: str, provider: str | None = None) -> tuple:
     return default().recommended(kind_name, provider)
-
-
-def bars(kind_name: str) -> dict:
-    """The kind's bars as plain numbers ({bar: limit}); the speed probe holds the conversation's by this read."""
-    return {bar: next(iter(limit.values())) for bar, limit in (kind(kind_name).get('bars') or {}).items()}
-
-
-# the facts about a run itself, never kept from an earlier run
-RUN_KEYS = ('measured_on', 'effort', 'evidence', 'probe_version', 'prompt_sha256', 'phases', 'partial', 'kept_from')
-
-
-def _empty(value: Any) -> bool:
-    return value is None or (isinstance(value, Mapping) and all(v is None for v in value.values()))
-
-
-def record_measure(model: str, kind_name: str, figures: Mapping[str, Any], *, root: Path | None = None) -> Path:
-    """The one write of catalogue/measured.json, for the measurement runs only (the speed probe after a paid run):
-    the figures of one model and kind replace the earlier ones. A figure this run did not measure (a run of the
-    first-word phase only has no decision) keeps the earlier run's value at the same effort, and `kept_from` names
-    that run's date and evidence for it; at another effort nothing is kept. A fake run, a run without a date or
-    evidence, a model outside models.json or a kind that does not exist is refused."""
-    if figures.get('fake'):
-        raise ValueError('a fake run is never a measure')
-    if not figures.get('measured_on') or not figures.get('evidence'):
-        raise ValueError('a measure names its date and its evidence')
-    cat = default() if root is None else Catalogue.load(root)
-    if cat.entry(model) is None:
-        raise NotConfiguredError('this model is not in the catalog', model=model)
-    cat.kind(kind_name)
-    doc = _catalogue_file('measured', root)
-    per = doc.setdefault('models', {}).setdefault(str(model), {})
-    old, new = per.get(kind_name) or {}, {k: v for k, v in figures.items() if k != 'kept_from'}
-    if old and old.get('effort') == new.get('effort'):
-        kept = {}
-        for key, value in old.items():
-            if key not in RUN_KEYS and not _empty(value) and _empty(new.get(key)):
-                new[key] = value
-                kept[key] = (old.get('kept_from') or {}).get(key) or {'measured_on': old.get('measured_on'),
-                                                                       'evidence': old.get('evidence')}
-        if kept:
-            new['kept_from'] = kept
-    per[kind_name] = new
-    path = (root or CATALOGUE) / 'measured.json'
-    path.write_text(json.dumps(doc, indent=2) + '\n', encoding='utf-8', newline='\n')
-    if root is None:
-        default.cache_clear()
-    return path

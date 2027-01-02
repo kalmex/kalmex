@@ -8,15 +8,8 @@ from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 
-# requests per minute: the whole business, and one person in it
-PLANS = {
-    'core':     {'business': 600,  'person': 300},    # self-hosted Core 0 and the default
-    'starter':  {'business': 300,  'person': 150},
-    'growth':   {'business': 1200, 'person': 400},
-    'scale':    {'business': 3000, 'person': 600},
-}
+LIMITS = {'business': 600, 'person': 300}      # requests per minute: the whole business, and one person in it
 WINDOW_SECONDS = 60
-OFF_FLAG = 'rate_limits_off'
 
 
 @dataclass(frozen=True)
@@ -31,26 +24,14 @@ def enabled() -> bool:
     return os.getenv('KALMEX_RATE_LIMITS', '1') != '0'
 
 
-def plan_of(workspace_id: str) -> str:
-    """The business's plan (billing will store it per business; until then one setting)."""
-    name = (os.getenv('KALMEX_RATE_PLAN') or 'core').strip().lower()
-    return name if name in PLANS else 'core'
-
-
-def limits(workspace_id: str) -> dict:
-    out = dict(PLANS[plan_of(workspace_id)])
-    for scope in ('business', 'person'):
+def limits() -> dict:
+    """KALMEX_RATE_BUSINESS_RPM and KALMEX_RATE_PERSON_RPM set other numbers."""
+    out = dict(LIMITS)
+    for scope in out:
         raw = os.getenv(f'KALMEX_RATE_{scope.upper()}_RPM')
         if raw and raw.isdigit() and int(raw) > 0:
             out[scope] = int(raw)
     return out
-
-
-def _switched_off(workspace_id: str) -> bool:
-    """The kill switch, read only for a request about to be refused (so an ordinary request never makes
-    the flags refresh); in a thread, because the flags' very first read may wait for its copy."""
-    from services.feature_flags import flag_on
-    return flag_on(OFF_FLAG, workspace_id)
 
 
 def _hit(access_token: str, workspace_id: str) -> dict:
@@ -71,18 +52,13 @@ async def check(who) -> Verdict:
             raise ValueError('Invalid workspace counter result')
     except Exception as exc:
         logger.warning('rate counter unavailable (%s)', type(exc).__name__)
-        blocked = business_fallback(who, limits(who.workspace_id))
+        blocked = business_fallback(who, limits())
         return Verdict(blocked, 'counter', 60 if blocked else 0)
     recovered(who.workspace_id)
-    lim = limits(who.workspace_id)
+    lim = limits()
     retry = int(counts.get('resets_in') or WINDOW_SECONDS)
     scope = ('business' if int(counts.get('business') or 0) > lim['business']
              else 'person' if int(counts.get('person') or 0) > lim['person'] else '')
     if not scope:
         return Verdict(False, '', 0, counts)
-    try:
-        if await asyncio.to_thread(_switched_off, who.workspace_id):
-            return Verdict(False, '', 0, counts)
-    except Exception:  # noqa: BLE001 - flag_on never raises; if it ever did, the limits hold
-        pass
     return Verdict(True, scope, retry, counts)

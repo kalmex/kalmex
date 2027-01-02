@@ -1,5 +1,5 @@
-// Connect Google on an own server. Google lets only registered apps read mail, so whoever runs Kalmex registers theirs. The owner on
-// 27 Dec, in front of five links without an answer to "Internal or External?": one link, then every press, step by step. Google's quick
+// Connect Google on an own server. Google lets only registered apps read mail, so whoever runs Kalmex registers theirs: one link,
+// then every press, step by step. Google's quick
 // setup for personal use makes project, services and client on one page, without publishing and without a warning, and lets in only the
 // account that made it. So every account brings its own (`another`), kept sealed with its own access (backend connectors/google.py).
 // The backend says the return address (`setup.redirect`), so nobody has to work it out.
@@ -9,7 +9,7 @@ import { Button, Data, DocumentLink, Field, Guide, GuideCopy, GuideStep, Hint, Q
 import { Problems } from '../ui/pieces.jsx'
 import { refusal, refusalOf } from '../backend/refusal.js'
 
-// Read on Google's own pages, 27 Dec 2026: support.google.com/cloud/answer/15544987 (the setup) and developers.google.com/workspace/
+// Google's own pages: support.google.com/cloud/answer/15544987 (the setup) and developers.google.com/workspace/
 // guides/workspace-cli (`apis=ws` switches the Workspace services on). Through Google's account chooser first: the console opens with
 // whichever account was used last. The client is a web application: a desktop one can not be given more permissions later.
 export const GOOGLE = `https://accounts.google.com/AccountChooser?continue=${encodeURIComponent('https://console.cloud.google.com/auth/overview/personal?apis=ws')}`
@@ -66,7 +66,7 @@ export function GoogleSetup({ setup, another, onSave, onAway }) {
         </Guide>
         {problem ? <Problems items={[problem]} /> : null}
         <WindowFoot away={<QuietButton disabled={busy} onClick={onAway}>{t('ws.conn.setup.away')}</QuietButton>}>
-          <Button variant="main" type="submit" vanish={false} disabled={!ready || busy} aria-busy={busy ? 'true' : undefined}>
+          <Button variant="main" type="submit" disabled={!ready || busy} aria-busy={busy ? 'true' : undefined}>
             {busy ? t('ws.conn.opening') : t('ws.conn.setup.title')}</Button>
         </WindowFoot>
       </Stack>

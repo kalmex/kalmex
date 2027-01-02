@@ -1,4 +1,4 @@
-"""Feedback item 23: deleting a business (owner only), restoring it (owner only, 30 days), and the
+"""Deleting a business (owner only), restoring it (owner only, 30 days), and the
 sign-up business made once.
 
 Every check is a refusal or an invisibility: a member and an admin cannot delete; an owner of another
@@ -99,7 +99,7 @@ def test_delete_hides_the_business_for_everyone_and_restore_brings_it_back(world
         assert c.execute('select count(*) from public.kalmex_chat_sessions where user_id = %s', (ws,)).fetchone()[0] == before, 'nothing is erased'
         assert c.execute('select deleted_at is not null from public.workspaces where id = %s', (ws,)).fetchone()[0]
         kinds = c.execute("select count(*) from public.workspace_access_events where workspace_id = %s and kind = 'removed'", (ws,)).fetchone()[0]
-        assert kinds >= 3, 'every member is told to close their sockets'
+        assert kinds >= 3, 'every member is told, so their live lines close'
     # the owner sees it in the deleted list; a member and another owner do not
     r = s.call('GET', '/workspaces/deleted', owner.token)
     assert [w['name'] for w in r.json()['workspaces']] == ['Deletable']

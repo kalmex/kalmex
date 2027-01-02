@@ -3,13 +3,13 @@
 Anthropic answers are recorded live; OpenAI and Google answers are mocked from their documented shapes.
 The live run (tools/measure/ai_provider_check.py) repeats this against the real providers whose keys exist.
 """
-from services.ai.sealed import open_for_test
+from services.ai.sealed import open_tree
 import json
 
 import pytest
 
 from services import ai
-from services.ai import conformance
+from tests import ai_conformance as conformance
 from _ai_fakes import MODELS, Capture, answer, call, prior_tool_call, run
 
 PROVIDERS = tuple(MODELS)
@@ -40,7 +40,7 @@ def test_thirty_of_thirty_and_every_tool_call_argument_parses():
             passed += not conformance.check(kind, resp, request, events)
             calls += list(resp.tool_calls) + [e.tool_call for e in events if e.type == 'tool_call']
     assert passed == 30
-    assert calls and all(isinstance(c.arguments, dict) and open_for_test(c.arguments.get('city')) == 'Paris' for c in calls)
+    assert calls and all(isinstance(c.arguments, dict) and open_tree(c.arguments.get('city')) == 'Paris' for c in calls)
 
 
 def body(provider, kind_name):
@@ -142,7 +142,7 @@ def test_history_from_another_provider_is_rendered_without_its_native_content(pr
                 assert 'skip_thought_signature_validator' in text and call_id not in text
             else:
                 assert call_id in text
-        assert '21' in open_for_test(resp.text)
+        assert '21' in open_tree(resp.text)
 
 
 def test_unsupported_features_are_refused_before_any_call():

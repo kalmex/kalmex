@@ -19,7 +19,7 @@ confirms factors there, and a session that did its second step carries aal2 in i
   sessions nobody     a sign-in made outside the web app (straight against the sign-in service with a
   claims              stolen password, say) never names a device: the alert job finds such sessions two
                       minutes after they began and sends the same alert.
-  kill switch         the feature flag new_device_alerts_off (per business or everyone) stops the e-mails.
+  off                 KALMEX_SIGN_IN_ALERTS=0 stops the e-mails.
 """
 from __future__ import annotations
 
@@ -35,7 +35,6 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 
-ALERTS_OFF_FLAG = 'new_device_alerts_off'
 RECOVERY_CODES = 10
 _CODE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'    # no 0/o, 1/l/i: read aloud and typed without mistakes
 
@@ -126,13 +125,8 @@ def device_label(user_agent: str | None) -> str:
 
 # ------------------------------------------------------------------ alert e-mails
 
-def _alerts_on(workspace_id: str | None) -> bool:
-    if os.getenv('KALMEX_SIGN_IN_ALERTS', '1') == '0':
-        return False
-    if not workspace_id:
-        return True
-    from services.feature_flags import flag_on
-    return not flag_on(ALERTS_OFF_FLAG, workspace_id)
+def _alerts_on() -> bool:
+    return os.getenv('KALMEX_SIGN_IN_ALERTS', '1') != '0'
 
 
 def not_me_link(code: str) -> str:
@@ -324,7 +318,7 @@ def check_unclaimed_once(settle_seconds: int | None = None) -> int:
     queued = 0
     for row in rows:
         device = row.get('device_key')
-        on = _alerts_on(row.get('workspace_id') if device else None)
+        on = _alerts_on()
         if on:      # at most one alert per (account, client, network) in 24 hours; a new client or network always alerts
             on = alert_allowed(lambda name, params: db.rpc(name, params).execute().data, row['person_id'],
                                f'device:{device}' if device else 'ua:' + str(row.get('user_agent') or ''), row.get('ip'))

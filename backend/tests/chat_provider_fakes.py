@@ -16,7 +16,7 @@ The provider rules it enforces (the Claude API reference
   `type`, or with an effort above `high`;
 - a missing `output_config.effort` means `high` (the default); adaptive thinking above effort `low` puts a thinking
   block first; at effort `low` the recorded real shapes decide (a thinking block on 10 of 171 calls), so a block
-  comes only from the script or the shapes mode;
+  comes only from the script;
 - an omitted `thinking` field means adaptive thinking on Sonnet 5.5, Haiku 5.5 and Opus 5.5 (thinking is on by
   default there: the reference, "Migrating to Claude Haiku 5.5" and Sonnet 5.5 breaking change 1), so a body that
   forgets `thinking` gets a thinking block first; a forced tool choice skips it;
@@ -32,9 +32,7 @@ The provider rules it enforces (the Claude API reference
 Every answer is scripted by a function of the call (whether tool results came back, the tools offered, the call's
 number), so a test says what the model does as behaviour, never as text matched on the person's words. The replies
 are the real model's shapes: the default reply is plain text with stop `end_turn`; an act
-is one flat tool block whose `say` holds the words; `shaped(script)` lays a script's replies into the recorded shapes
-of tests/data/front_shapes.json (notes before an act, thinking blocks, an act ending `end_turn`) at their recorded
-rates; no fake may be one that always returns a tool or never writes notes.
+is one flat tool block whose `say` holds the words; no fake may be one that always returns a tool or never writes notes.
 
 Nothing here reaches a network: the transport is httpx.MockTransport, handed to the code under test as its HTTP client
 (`FrontFake.client()`). No key is real.
@@ -47,7 +45,6 @@ import json
 import threading
 import time
 import uuid
-from pathlib import Path
 
 import httpx
 
@@ -250,25 +247,6 @@ def _value_ends(raw: str) -> list[int]:
     return ends
 
 
-def keyed(block: dict, body: dict) -> dict:
-    """A scripted block as the model writes it: a test's ordinal placeholders inside
-    references ("{{c1}}") become the ids of the request it was sent, in order of first appearance (tests/figure_ids)."""
-    from tests import figure_ids
-    sent = json.dumps(body, ensure_ascii=False)
-    if block.get('type') == 'text':
-        new = figure_ids.refs(block['text'], sent)
-        if block.get('cut') == len(block['text']):
-            block['cut'] = len(new)
-        block['text'] = new
-    elif block.get('type') == 'tool_use':
-        full = block.get('cut') == len(block['raw'])
-        block['raw'] = figure_ids.refs(block['raw'], sent)
-        block['args'] = json.loads(figure_ids.refs(json.dumps(block['args']), sent))
-        if full:
-            block['cut'] = len(block['raw'])
-    return block
-
-
 class FrontFake:
     """The conversation model's provider. `script(call) -> list of blocks` (tool(), text(), thinking(), outcome());
     or an int HTTP status for an error answer; or 'hang' (never answers). `first_token`: seconds before the first
@@ -338,7 +316,7 @@ class FrontFake:
             kind = {429: 'rate_limit_error', 529: 'overloaded_error', 500: 'api_error'}.get(answer, 'api_error')
             return httpx.Response(answer, json={'type': 'error', 'error': {'type': kind, 'message': 'fake'}},
                                   headers={'request-id': 'req_fake'})
-        answer = [keyed(dict(b), call['body']) for b in answer]
+        answer = [dict(b) for b in answer]
         th = call['thinking'] or {}
         forced = call['tool_choice'] in ('any', 'tool')
         omitted = 'thinking' not in call['body'] and call['model'] in ADAPTIVE_BY_DEFAULT
@@ -456,120 +434,9 @@ class FrontFake:
 
 # ------------------------------------------------------------------ the recorded shapes
 
-SHAPES_FILE = Path(__file__).resolve().with_name('data') / 'front_shapes.json'
 NOTE_SENTENCE = 'Checking the list first.'
-
-
-def shapes(setting: str = 'adaptive') -> dict:
-    """The recorded shapes of one thinking setting of the fixed model (tests/data/front_shapes.json)."""
-    return json.loads(SHAPES_FILE.read_text(encoding='utf-8'))['settings'][setting]
-
-
-def _category(row: dict) -> str:
-    """A recorded call's category: `answer` (text, no tool) or the name of its first tool."""
-    return row['tools'][0] if row['tools'] else 'answer'
-
-
-class _Rotation:
-    """The recorded rows of one category, handed out in a fixed smooth rotation so that every run of n calls follows
-    the recorded counts as closely as n allows (no randomness: a test reads the same shapes every time)."""
-
-    def __init__(self, rows: list[dict]):
-        self.rows, self.weight = rows, [r['count'] for r in rows]
-        self.current = [0] * len(rows)
-        self.total = sum(self.weight)
-
-    def next(self) -> dict:
-        for i, w in enumerate(self.weight):
-            self.current[i] += w
-        best = max(range(len(self.rows)), key=lambda i: self.current[i])
-        self.current[best] -= self.total
-        return self.rows[best]
 
 
 def note(sentences: int) -> str:
     """A note of the model's (words beside a tool) of `sentences` sentences."""
     return ' '.join([NOTE_SENTENCE] * max(1, int(sentences)))
-
-
-def shaped(script, setting: str = 'adaptive'):
-    """`script` with each one-block reply laid into a recorded shape of `setting` (tests/data/front_shapes.json): the
-    thinking block and the notes before an act (with their recorded sentence counts), an act ending with stop
-    `end_turn`, a thinking block before a text answer, at their recorded rates per category (answer, each act, each
-    lookup; first calls apart from calls after a lookup round). A reply of more than one block, an error status or
-    'hang' is passed as it is."""
-    data = shapes(setting)
-    rotations: dict = {}
-    for phase in ('first_calls', 'later_calls'):
-        groups: dict = {}
-        for row in data[phase]:
-            groups.setdefault(_category(row), []).append(row)
-        for cat, rows in groups.items():
-            rotations[(phase, cat)] = _Rotation(rows)
-    lock = threading.Lock()
-
-    def wrapped(call):
-        got = script(call)
-        if not isinstance(got, list) or len(got) != 1 or got[0]['type'] not in ('text', 'tool_use'):
-            return got
-        main = dict(got[0])
-        cat = main['name'] if main['type'] == 'tool_use' else 'answer'
-        rotation = rotations.get(('later_calls' if call['tool_results'] else 'first_calls', cat))
-        if rotation is None:
-            return got
-        with lock:
-            row = rotation.next()
-        out = []
-        for b in row['blocks'][:-1]:
-            if b[0] == 'thinking':
-                out.append(thinking(0.0, 'Weighing the reply.'))
-            elif b[0] == 'text':
-                out.append(text(note(b[1] if len(b) > 1 else 1)))
-        if main['type'] == 'tool_use' and row['stop'] == 'end_turn' and main.get('cut') is None:
-            main.update(cut=len(main['raw']), then='end_turn')
-        return out + [main]
-    wrapped.setting = setting
-    return wrapped
-
-
-# ------------------------------------------------------------------ a model for the probe's own run against this fake
-
-PROBE_LOOKUPS = {'calculate': ('calculate', {'expression': '17 * 2340 / 100'}),
-                 'look': ('look', {'item': 'work.items', 'op': 'one', 'of': '1'})}
-PROBE_ACTS = {'ask': {'title': 'Who is it for?', 'fields': [{'key': 'recipient', 'label': 'Recipient', 'kind': 'person',
-                                                             'required': True}], 'say': 'Who should it go to?'},
-              'cannot': {'ability_key': 'make_picture', 'say': 'Kalmex cannot make pictures yet. It is planned.'},
-              'control': {'action': 'stop', 'target': 1, 'say': 'Stopped item 1.'},
-              'delegate': {'say': 'Kalmex will look into it in the background.', 'mode': 'think', 'title': 'Prices',
-                           'brief': 'Think about prices', 'acts': []}}
-PROBE_ANSWER = 'Here it is. ' + 'More words follow here. ' * 6
-
-
-def _asked(body: dict) -> str:
-    """The person's newest words in a request: the last user text that is not a context or outside block (a lookup
-    round's second call ends with tool results, so the words sit one user turn earlier)."""
-    for m in reversed(body.get('messages') or []):
-        if m.get('role') != 'user':
-            continue
-        words = newest_words({'messages': [m]})
-        if words:
-            return words
-    return ''
-
-
-def probe_model(rows: list[dict]):
-    """A well-behaved model for the speed probe's scripted requests (`speed_probe.scripted()`), in the real model's
-    shapes: the row's expected outcome (plain text for an answer, the act's flat tool otherwise), a lookup first where
-    the row names one, then plain text. Behaviour chosen by the request's row, never by matching the person's words."""
-    by_words = {r['words']: r for r in rows}
-
-    def script(call):
-        case = by_words.get(_asked(call['body']))
-        expect = case['expect'] if case else 'answer'
-        if case and case.get('lookup') and not call['tool_results']:
-            name, args = PROBE_LOOKUPS[case['lookup'] if isinstance(case['lookup'], str) else 'calculate']
-            return [tool(name, args)]
-        if expect == 'answer' or call['tool_results']:
-            return [text(PROBE_ANSWER.strip())]
-        return [act(expect, **PROBE_ACTS[expect])]
-    return script

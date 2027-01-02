@@ -43,9 +43,9 @@ function triggerFor(page, id) {
 
 const pickers = [
   { id: "short", initial: "One", down: "Two", up: "One", first: "One", last: "Three", next: "search", previous: "[data-before]" },
-  { id: "search", down: "One", up: "Five", first: "One", last: "Five", next: "roll", previous: '[data-picker="short"] > button' },
-  { id: "roll", initial: "Two", down: "Three", up: "Two", first: "One", last: "Three", next: "popover", previous: '[data-picker="search"] > button' },
-  { id: "popover", initial: "One", down: "Two", up: "One", first: "One", last: "Three", next: "fold", previous: '[data-picker="roll"] > button' },
+  { id: "search", down: "One", up: "Five", first: "One", last: "Five", next: "chosen", previous: '[data-picker="short"] > button' },
+  { id: "chosen", initial: "Two", down: "Three", up: "Two", first: "One", last: "Three", next: "popover", previous: '[data-picker="search"] > button' },
+  { id: "popover", initial: "One", down: "Two", up: "One", first: "One", last: "Three", next: "fold", previous: '[data-picker="chosen"] > button' },
   { id: "fold", initial: "One", down: "Two", up: "One", first: "One", last: "Three" },
 ];
 
@@ -122,21 +122,12 @@ for (const [width, height] of sizes) for (const reducedMotion of motions) {
         await open("Enter");
         if (id === "search") await page.keyboard.press("ArrowDown");
         await page.keyboard.press("End");
-        if (id === "roll") {
-          await page.keyboard.press("Tab");
-          await focusIs(panel.locator('[data-roll="later"]'), "Tab reaches the rolling list's Later action");
-        }
         await page.keyboard.press("Tab");
         await focusIs(next ? triggerFor(page, next) : page.locator(staticFold), "Tab leaves the list in document order");
 
         if (previous) {
           await open("Space");
-          if (initial && id !== "roll") await page.keyboard.press("Home");
-          if (id === "roll") {
-            await page.keyboard.press("Home");
-            await page.keyboard.press("Shift+Tab");
-            await focusIs(panel.locator('[data-roll="earlier"]'), "Shift+Tab reaches the rolling list's Earlier action");
-          }
+          if (initial) await page.keyboard.press("Home");
           await page.keyboard.press("Shift+Tab");
           await focusIs(page.locator(previous), "Shift+Tab leaves the list in document order");
         } else {
@@ -160,7 +151,7 @@ for (const [width, height] of sizes) for (const reducedMotion of motions) {
 const pointerCases = [
   { id: "short", row: "One", down: "Two" },
   { id: "search", row: "Two", search: true },
-  { id: "roll", row: "Two", down: "Three" },
+  { id: "chosen", row: "Two", down: "Three" },
   { id: "popover", row: "One", down: "Two", touchPanel: true },
 ];
 

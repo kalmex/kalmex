@@ -17,7 +17,7 @@ import { useWorkspace } from './WorkspaceProvider.jsx'
 import { Problems } from '../ui/pieces.jsx'
 import { refusalOf } from '../backend/refusal.js'
 import { OUTCOME_WORDS } from '../../lib/chatOutcome.js'
-import { createFactsClient, viewsFor, chipOf, datesOf, originOf, reasonKey, groupByPerson, modeKey } from './factsClient.js'
+import { createFactsClient, viewsFor, chipOf, datesOf, originOf, reasonKey, groupByPerson } from './factsClient.js'
 import { formatDate, formatDateTime } from '../../lib/format.js'
 import { factText, includesPhrase } from '../../lib/factText.js'
 import { usePlaceState } from '../places/Places.jsx'
@@ -129,7 +129,7 @@ export function FactsView({ client, business, role, onBack, onClose }) {
       <Window id="facts" title={t('ws.facts.title', { name: business })} short={t('ws.biz.facts')} onBack={onBack} onClose={onClose}>
         {receipt && <DoneLight>{receipt}</DoneLight>}
         <Note>{t('ws.facts.intro')}</Note>
-        {data && modeKey(data.mode) ? <Hint>{t(modeKey(data.mode))}</Hint> : null}
+        {data ? <Hint>{t('ws.facts.kept')}</Hint> : null}
         <FormRow label={t('ws.facts.views')}>
           <Choice label={t('ws.facts.views')} value={view} data-testid="facts-view"
             options={views.map((v) => ({ value: v, label: t(`ws.facts.view.${v}`) }))}

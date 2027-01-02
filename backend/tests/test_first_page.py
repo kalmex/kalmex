@@ -1,4 +1,4 @@
-"""The first page of an own installation (seen in use, 27 Dec 2026: "how do i get to first page?"): without any account it makes the first."""
+"""The first page of an own installation ("how do i get to first page?"): without any account it makes the first."""
 import asyncio
 
 import pytest

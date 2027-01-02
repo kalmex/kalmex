@@ -3,9 +3,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createFormats, localesFor } from './i18n/format.js'
-import { regionFor, guessCountry, COUNTRY_CODES } from './workspace/regions.js'
+import { regionFor, guessCountry, REGIONS } from './workspace/regions.js'
 import { safeNext, loginPathFor } from './routes/returnTo.js'
-import { toAuthError, AUTH_ERRORS } from './auth/authErrors.js'
+import { toAuthError } from './auth/authErrors.js'
 import { workspaceShape } from './workspace/workspaceClient.js'
 import { pseudoLong, pseudoRtl, isMarked, mapCatalog } from './i18n/pseudo.js'
 import { pillState } from '../hud/activity.js'
@@ -29,14 +29,14 @@ test('dates, numbers and money follow the country: US, Germany, Israel (3 of 3)'
   }
 })
 
-test('the words around dates keep the person\'s language; numbers keep the country', () => {
+test('the words around dates are English; numbers keep the country', () => {
   assert.deepEqual(localesFor('en', 'DE'), { region: regionFor('DE'), numbers: 'de-DE', words: 'en-DE' })
   assert.equal(localesFor('en-XA', 'DE').words, 'en')
   assert.equal(createFormats({ language: 'en', country: 'DE', countryCodes: ['DE'] }).countryName('DE'), 'Germany')
 })
 
 test('every country offered has a locale, a currency and a time zone that Intl knows', () => {
-  for (const code of COUNTRY_CODES) {
+  for (const code of Object.keys(REGIONS)) {
     const r = regionFor(code)
     assert.ok(Intl.NumberFormat.supportedLocalesOf([r.locale]).length, r.locale)
     assert.doesNotThrow(() => new Intl.NumberFormat(r.locale, { style: 'currency', currency: r.currency }))
@@ -80,10 +80,9 @@ test('sign-in errors become plain codes, each with a sentence in the translation
   assert.equal(toAuthError({ name: 'AuthSessionMissingError', message: 'x' }).code, 'session_missing')
   assert.equal(toAuthError(new Error('???')).code, 'unknown')
   assert.equal(toAuthError(null), null)
-  for (const code of AUTH_ERRORS) assert.match(code, /^[a-z_]+$/)
 })
 
-test('the open business carries the country and language given at sign-up', () => {
+test('the open business carries the country given at sign-up', () => {
   const user = { id: 'u1', email: 'dana@example.com', created_at: '2026-10-22T10:00:00Z',
     user_metadata: { full_name: 'Dana Levi', business_name: 'Levi Studio', country: 'DE', language: 'en' } }
   const ws = workspaceShape({ id: 'w1', name: 'Levi Studio', role: 'owner' }, user)

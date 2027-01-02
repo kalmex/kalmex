@@ -29,17 +29,16 @@ test('every call goes to /history through the shell backend client', async () =>
   await api.resume()
   await api.outcome('t1')
   await api.messagesPage('t1', 'cursor')
-  await api.threadResults('t1')
   await api.shareThread('t1', true)
   await api.listResults()
   await api.openResult('r1')
   await api.shareResult('r1', false)
   assert.deepEqual(backend.calls.map((c) => c.path), [
     '/history/threads?scope=mine&offset=0&limit=20', '/history/resume', '/history/threads/t1',
-    '/history/threads/t1/messages?before=cursor&limit=25', '/history/threads/t1/results', '/history/threads/t1/share',
+    '/history/threads/t1/messages?before=cursor&limit=25', '/history/threads/t1/share',
     '/history/results?scope=all&offset=0&limit=20', '/history/results/r1', '/history/results/r1/share',
   ])
-  assert.equal(JSON.parse(backend.calls[5].init.body).shared, true)
+  assert.equal(JSON.parse(backend.calls[4].init.body).shared, true)
   // the client itself names the person and the business: the API never sets either
   for (const c of backend.calls) assert.ok(!JSON.stringify(c.init || {}).match(/Authorization|X-Kalmex-Workspace/i))
 })

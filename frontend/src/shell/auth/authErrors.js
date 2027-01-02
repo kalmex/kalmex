@@ -1,13 +1,6 @@
 // What went wrong, in the app's own words. The sign-in service answers with its own codes; screens only
 // ever see one of these, and each has a sentence in the translation file (auth.error.<code>).
 
-export const AUTH_ERRORS = Object.freeze([
-  'wrong_password', 'email_not_confirmed', 'link_expired', 'offline', 'service_down', 'weak_password',
-  'invalid_email', 'rate_limited', 'mail_limited', 'mail_failed', 'session_missing', 'not_configured', 'unknown',
-  // Two-step sign-in, passkeys, Google and Apple, leaked passwords
-  'wrong_code', 'code_expired', 'code_locked', 'passkey_failed', 'two_step_needed', 'leaked_password', 'provider_failed'
-])
-
 const BY_CODE = {
   invalid_credentials: 'wrong_password',
   invalid_grant: 'wrong_password',

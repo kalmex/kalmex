@@ -33,14 +33,14 @@ test('the table: every state answers every event, every held state can end both 
     for (const [event, [next, action]] of Object.entries(rows)) {
       assert.ok(EVENTS.includes(event), `${state} x ${event}: an event of the alphabet`)
       assert.ok(Object.keys(LIFE).includes(next), `${state} x ${event}: a state`)
-      assert.ok(['post', 'confirm', 'later', 'watch', 'refused', 'spent', 'dead', 'forget', 'fresh', 'none'].includes(action), action)
+      assert.ok(['post', 'confirm', 'later', 'watch', 'refused', 'spent', 'forget', 'fresh', 'none'].includes(action), action)
     }
   }
   for (const state of HELD) {
     const ends = Object.values(LIFE[state]).map(([next]) => next)
     assert.ok(ends.includes('removed') && ends.includes('failed'), `${state} can end both ways`)
     for (const answer of ANSWERS) assert.ok(LIFE[state][answer], `${state} has a row for the answer ${answer}`)
-    for (const event of ['due', 'settled', 'progress', 'spent', 'dead', 'remove']) assert.ok(LIFE[state][event], `${state} x ${event}`)
+    for (const event of ['due', 'settled', 'progress', 'spent', 'remove']) assert.ok(LIFE[state][event], `${state} x ${event}`)
     assert.equal(LIFE[state].retry, undefined, 'Retry only for a failed item')
   }
   assert.deepEqual(LIFE.failed.retry, ['waiting', 'fresh'])
@@ -50,21 +50,18 @@ test('the table: every state answers every event, every held state can end both 
   const out = { status: 'waiting', posts: BUDGET.posts, spentMs: 0, mark: 0 }
   assert.equal(advance(out, 'due', { now: 0 }).action, 'spent')
   assert.equal(advance({ ...out, posts: 0, spentMs: BUDGET.lifeMs }, 'due', { now: 0 }).action, 'spent')
-  assert.equal(advance({ ...out, posts: 0, confirmed: true, takeovers: BUDGET.takeovers }, 'due', { now: 0 }).action, 'dead')
   assert.equal(advance({ ...out, posts: 0 }, 'due', { now: 0 }).action, 'post')
-  // a take-over counts whatever the item's state was when it came
-  for (const status of HELD) {
-    assert.equal(advance({ status, confirmed: true, takeovers: 0, mark: 0 }, 'started', { now: 0 }).item.takeovers, 1, status)
-  }
+  // a message the server has is watched, never posted again
+  assert.equal(advance({ ...out, status: 'sent', posts: 1, confirmed: true }, 'due', { now: 0 }).action, 'watch')
   // Retry: a fresh budget
-  const again = advance({ status: 'failed', posts: 9, spentMs: 9, takeovers: 2, confirmed: true, streak: 4, reason: 'no_reply' }, 'retry', { now: 5 }).item
-  assert.deepEqual([again.status, again.posts, again.spentMs, again.takeovers, again.confirmed, again.streak, again.reason],
-    ['waiting', 0, 0, 0, false, 0, undefined])
+  const again = advance({ status: 'failed', posts: 9, spentMs: 9, confirmed: true, streak: 4, reason: 'no_reply' }, 'retry', { now: 5 }).item
+  assert.deepEqual([again.status, again.posts, again.spentMs, again.confirmed, again.streak, again.reason],
+    ['waiting', 0, 0, false, 0, undefined])
 })
 
 // ------------------------------------------------------------------ 2. the walk
 
-const WALK = Object.freeze({ ...BUDGET, posts: 2, takeovers: 1, lifeMs: 40000, postMs: 10000, retryAfterMaxMs: 20000 })
+const WALK = Object.freeze({ ...BUDGET, posts: 2, lifeMs: 40000, postMs: 10000, retryAfterMaxMs: 20000 })
 const STEP_MS = 20000                      // the time words take to come
 const MESSAGE = 'Find the solar tenders'
 
@@ -92,7 +89,7 @@ const BOUND = WALK.posts + 1 + 2 + Math.ceil(WALK.lifeMs / STEP_MS) + 1
 const DEPTH = BOUND + 3                    // beyond the budget
 // Retry starts a fresh budget: the walk checks the fresh budget after a Retry, and walks what follows from the starts
 // `retried` and `retriedShown` (a failed message, Retry pressed), so one budget is walked per sequence
-const failedSeed = { id: 'q-kept', message: MESSAGE, status: 'failed', reason: 'unreachable', confirmed: true, posts: 2, takeovers: 1 }
+const failedSeed = { id: 'q-kept', message: MESSAGE, status: 'failed', reason: 'unreachable', confirmed: true, posts: 2 }
 
 const STARTS = {
   fresh: { seed: null, shown: false },
@@ -214,7 +211,7 @@ async function play(w, symbol) {
     w.outbox.resend(w.id)
     await clock.settle()
     const fresh = itemOf(w)
-    assert.ok(fresh && HELD.includes(fresh.status) && fresh.posts <= 1 && fresh.takeovers === 0 && !fresh.reason,
+    assert.ok(fresh && HELD.includes(fresh.status) && fresh.posts <= 1 && !fresh.reason,
       'Retry starts a fresh budget')
     w.retriedHere = true                     // what follows is walked from the starts `retried` and `retriedShown`
     return true
@@ -292,7 +289,7 @@ async function walk(start, stats) {
     // when the budget will refuse the next post, every answer finds no post and ends the same way: walk one of them
     // and after another tab saw the end, every answer is the route's "it ended"
     const refused = item && HELD.includes(item.status) &&
-      (w.otherEnded || item.posts >= WALK.posts || (item.confirmed && item.takeovers >= WALK.takeovers))
+      (w.otherEnded || item.posts >= WALK.posts)
     let children = 0
     let oneAnswer = false
     for (const symbol of ALPHABET) {
@@ -322,7 +319,7 @@ test('the walk: every sequence of every answer and event ends within the budget,
   }
   const all = Object.values(totals).reduce((n, s) => n + s.sequences, 0)
   console.log(`[outbox walk] alphabet ${ALPHABET.length} symbols, budget ${WALK.posts} posts / ${WALK.lifeMs} ms / ` +
-    `${WALK.takeovers} take-over, bound ${BOUND}, depth ${DEPTH}: ${all} sequences walked ` +
+    `bound ${BOUND}, depth ${DEPTH}: ${all} sequences walked ` +
     Object.entries(totals).map(([k, s]) => `${k} ${s.sequences} (${s.leaves} ended, deepest ${s.deepest})`).join(', '))
 })
 
@@ -378,9 +375,8 @@ test('the real budget: every answer and every pair of answers, for ever, ends wi
 // ------------------------------------------------------------------ 4. time counts in every held state
 
 test('the time budget counts a sent item too: words every 10 s for longer than BUDGET.lifeMs end it', () => {
-  // a budget that counted only `waiting` time would pass every test above: in the walk, nudges end a
-  // `sent` item by its posts before its time runs out. Here words keep coming every 10 s, so the item is never nudged
-  // and never posted again: only its time can end it, and it must, within BUDGET.lifeMs of the time it is held.
+  // Words keep coming every 10 s and a sent item is never posted again: only its time can end it, and it must, within
+  // BUDGET.lifeMs of the time it is held.
   let now = 0
   let item = { id: 'q1', status: 'waiting', posts: 0, spentMs: 0, mark: 0 }
   ;({ item } = advance(item, 'due', { now }))

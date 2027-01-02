@@ -92,7 +92,7 @@ def test_typed_stop_is_scoped_and_keeps_the_words(world, searching):
 
 def test_stop_during_findings_replays_each_part_once(world, searching):
     from services import ai
-    from services.ai.sealed import open_for_test
+    from services.ai.sealed import open_text
     from services.mind import talk
     cid, rid, release = searching
     number = sql(world, 'select seq from public.kalmex_requests where id = %s', rid)[0][0]
@@ -110,6 +110,6 @@ def test_stop_during_findings_replays_each_part_once(world, searching):
     say(world, cid, 'Leave it', [('stop_answer', {'id': str(number)})], 'Stopped.')
     assert state(world, cid)['requests'][rid]['answer']['text'] == 'First'
     say(world, cid, 'What did we check?', 'Two shops.')
-    replay = [open_for_test(p.text) for m in world['ai'].asked[-1].messages if m.role == 'assistant'
+    replay = [open_text(p.text) for m in world['ai'].asked[-1].messages if m.role == 'assistant'
               for p in m.parts if isinstance(p, ai.Text)]
     assert replay[:2] == [INTRO, 'First']

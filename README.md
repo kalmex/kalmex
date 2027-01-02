@@ -8,7 +8,7 @@ Ruben spent seven months learning AI by building Apex, a private assistant. Core
 
 ## Where most of the work went
 
-- **Reliability.** Kalmex asks before it sends, changes or deletes something. Three exceptions: longer work you ask for yourself starts at once when it may cost up to 1 USD; a fact you tell it is saved at once, with Undo; and tasks, calendar entries and saved facts go without a question once you press **Always do this without asking**. About 10,000 automated tests are included.
+- **Reliability.** Kalmex asks before it sends, changes or deletes something. Three exceptions: longer work you ask for yourself starts at once when it may cost up to 1 USD; a fact you tell it is saved at once, with Undo; and tasks, calendar entries and saved facts go without a question once you press **Always do this without asking**. More than 7,000 automated tests are included.
 - **Interface.** Mail, calendar, tasks, customers and files all work from one chat. When Kalmex writes an email, the draft opens in the chat and you can edit it there before you send it. While Kalmex works, each step appears beside the chat: what the AI was given, the tools it used, the web pages it read, the model, the time and the cost. Click a step to see its details. You learn how an AI system works, and you can check where an answer came from before you trust it.
 - **Setup.** After the installation there is one setup page, where you choose the AI: Anthropic, OpenAI, Google or a model on your own computer. You can change it later. You type normal sentences, no commands.
 
@@ -39,6 +39,7 @@ Core 0 is not a finished hosted product. You install it with Docker. There is no
 - Making pictures needs a key of OpenAI or Google.
 - Mail and calendar need your own Google app, a one-time setup. Kalmex shows every step.
 - The small models that run on your own computer work, but they are not as capable as the large ones.
+- The Command deck shows three empty charts marked Lite. They are for the hosted version and do nothing here. The link beside them opens kalmex.ai.
 
 [Install Kalmex](#run-kalmex-on-your-own-computer).
 
@@ -169,7 +170,7 @@ services:
     mem_limit: 2g
 ```
 
-(The deploy, resources, limits, memory form works too.) Start with `docker compose up -d` as before. Be generous: a limit that is too low does not slow a service down, it kills it the moment a busy moment (a large upload, an index build, a long chat) crosses the line, and Docker then reports exit code 137. Check `docker stats` under real use first and leave at least 30 percent room above the highest value you saw. The web service only serves finished files and needs very little; it is rarely worth limiting. The `kalmex` commands read `compose.yaml` only: after `kalmex up`, `restore` or `upgrade`, run `docker compose up -d` once so that your override file counts again.
+(The deploy, resources, limits, memory form works too.) Start with `docker compose up -d` as before. Be generous: a limit that is too low does not slow a service down, it kills it the moment a busy moment (a large upload, an index build, a long chat) crosses the line, and Docker then reports exit code 137. Check `docker stats` under real use first and leave at least 30 percent room above the highest value you saw. The web service only serves finished files and needs very little; it is rarely worth limiting. The `kalmex` commands read the file too. Up to v0.1.1 they left it out: after an upgrade from there, run `docker compose up -d` once in the new folder so that it counts.
 
 ### Where your information goes
 
@@ -179,7 +180,6 @@ services:
 | Local sign-in | Accounts, passwords handled by the local sign-in service, business records and saved chats | No confirmation email on the default installation. Security notices are sent only through a mail server or mail service you set (see above). |
 | AI | Encrypted provider keys and usage records | Key checks contact the provider. With each message the AI you chose gets the message, this chat, your business's name and settings, your saved facts, the names of the customers this chat names, what waits for your yes, and what Kalmex looks up to answer. The step **What Kalmex was given** beside each answer shows which facts and names went along. A local model runs here, but a cloud fallback or search can still contact an outside service. |
 | Connections | Encrypted account access and connection state. For the Command deck: who wrote, the subject and the first words of the unanswered mails of the last 14 days, and the calendar entries of today and tomorrow. They go when the account is disconnected or its access ends, and after 14 days. For a task put in a calendar: which account holds its entry, and the name, day and hour Kalmex wrote in it | Google receives authorization and selected service requests. Search providers receive search terms. A configured mail provider receives outgoing mail. |
-| Exchange rates | The converted amounts and a half-day cache of rates | When an amount must be shown or worked out in another currency, Kalmex fetches public daily rates from open.er-api.com, with api.frankfurter.dev as a fallback, and for the shekel from the Bank of Israel. The request holds only the currency code (for example USD); no business or personal data is sent. |
 | Web pages | What was read stays with the answer that used it | When you ask about a page, Kalmex fetches it from this computer, without cookies or an account. That site sees your internet address, as with any visit. The text then goes to the AI you chose. |
 | Weather | Your city setting and the forecast shown in chat | When you ask for weather or search for a city, Open-Meteo (api.open-meteo.com and geocoding-api.open-meteo.com) receives the city name, then the coordinates it returned and the temperature unit. No account or message text is sent. |
 | Backups | Local backup folder | Only copies you choose to send elsewhere. |
@@ -188,7 +188,7 @@ services:
 
 Google lets only registered apps read mail, so an installation of your own needs an app of your own. Open **Connections** and press **Gmail** or **Google Calendar**: the page **Connect Google** has one link to Google and then says every press, step by step.
 
-It uses Google's [quick setup for personal use](https://support.google.com/cloud/answer/15544987): the project, the services, the client ID and the client secret on one page, with nothing to publish and no warning. Such an app lets in only the Google account that made it, so **Add account** leads through the same steps for the next account. Each account keeps its own app.
+It uses Google's [quick setup for personal use](https://support.google.com/cloud/answer/15544987): the project, the services, the client ID and the client secret on one page, with nothing to publish and no warning. Such an app lets in only the Google account that made it, so **Add Google account** leads through the same steps for the next account. Each account keeps its own app.
 
 If you have an app with the audience **External** already, paste its values, for every account the same ones. While such an app stays in Testing, Google ends the sign-in after 7 days (see below).
 
@@ -200,6 +200,10 @@ For one app shared by every business of the installation, write both into `.env`
 GOOGLE_OAUTH_CLIENT_ID=
 GOOGLE_OAUTH_CLIENT_SECRET=
 ```
+
+If **Connections** says later that a service is switched off in your Google project, search in Google Cloud for Gmail API and Google Calendar API, press **Enable** on each, then **Check now** in Kalmex.
+
+If it says that Google refused the app of an account, look at your client in Google Cloud: its secret may have been renewed, or the client deleted. Values in `.env` you correct there; then run `docker compose up -d` and press **Check now**. Values you pasted into the page stay with the account they were used for, so **Check now** asks with the old ones again: press **Add Google account** instead, paste the client ID and the new secret, and choose the same Google account. It stays one account in Kalmex. With a new client, add the account once more in both cases.
 
 #### Make the Google sign-in last
 
@@ -241,7 +245,7 @@ sh ./kalmex reset-password
 sh ./kalmex upgrade --source ../kalmex-next-release
 ```
 
-Backup stops every writer, snapshots the database and file storage, includes the keys needed to decrypt the vault, verifies hashes, creates a second verified local copy, and restarts services. Files are saved under `backups/`, excluded from Git. Keep this folder on a private encrypted disk and copy verified snapshots off the machine. To choose another location, set `KALMEX_BACKUP_DIR` in `.env` to an absolute path. Each command works on the installation of the folder it is run in.
+Backup stops every writer, snapshots the database and file storage, includes the keys needed to decrypt the vault, verifies hashes, creates a second verified local copy, and restarts services. Files are saved under `backups/`, excluded from Git. Keep this folder on a private encrypted disk and copy verified snapshots off the machine, each whole folder with everything in it. The files of your chats stand there under numbers. `manifest.json` holds the names under which Kalmex keeps them; the names you gave them are in the database. To choose another location, set `KALMEX_BACKUP_DIR` in `.env` to an absolute path. Each command works on the installation of the folder it is run in.
 
 Restore first backs up the current installation. It checks file checksums, then compares the schemas, tables, row counts and migration versions against the backup's inventory in a staging database. It applies missing installed migrations to an older backup before the switch. If the backup has a later migration head, install that release first. Backups made without a database inventory require a fresh backup from the original installation. The inventory and checksums detect accidental corruption. A person who can change the backup folder can rewrite both, so restore only backups you control.
 
@@ -251,6 +255,6 @@ To restore into a separate installation, follow [the second-folder steps](AGENTS
 
 Kalmex does not look for new versions by itself. New releases appear on the release page you downloaded this one from, with notes on what changed.
 
-Upgrade first takes a verified backup, then builds and pulls the next release and applies its migrations. Put the next release in a separate folder and pass that folder to `--source`. The command copies `.env` into the new folder and writes the installation's name and backup folder there, so the new folder goes on as the same installation. From then on use the new folder. It does not copy files you added: before the upgrade, copy your own tools with their `.env` from `backend/custom_tools/`, and a `compose.override.yaml` if you have one, into the new folder. A failed backup blocks the upgrade. A failed maintenance operation leaves services stopped. Keep the data volumes. Use `docker compose stop` to stop the installation.
+From v0.1.0, let background jobs finish before you upgrade ([why, and how to see them](docs/self-host/RECOVERY.md#back-to-first)). Upgrade first takes a verified backup, then builds and pulls the next release and applies its migrations. Put the next release in a separate folder and pass that folder to `--source`. The command copies `.env` into the new folder and writes the installation's name and backup folder there, so the new folder goes on as the same installation. From then on use the new folder. After an upgrade from v0.1.0 or v0.1.1 press F5 once on each Kalmex address you open in the browser: it may still hold the old page. If the upgrade stops, or you want the version before back, see [After an upgrade](docs/self-host/RECOVERY.md#after-an-upgrade). The images of the version before stay on the disk, about 0.6 GB, so that you can go back. `docker images` lists them; when you no longer need them, remove them by name with `docker image rm`. The command does not copy files you added: before the upgrade, copy your own tools with their `.env` from `backend/custom_tools/`, and a `compose.override.yaml` if you have one, into the new folder. A failed backup blocks the upgrade. A failed maintenance operation leaves services stopped. Keep the data volumes. Use `docker compose stop` to stop the installation.
 
 For install timing, privacy and recovery checks, see [the clean-machine checklist](docs/self-host/CLEAN-MACHINE.md).

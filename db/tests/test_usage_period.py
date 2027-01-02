@@ -176,32 +176,28 @@ def test_usage_period_permissions_and_sums(app_stack):
         assert {row['id'] for row in s.call('GET', '/usage/all', owner.token).json()['businesses']} == {a}
 
 def test_all_usage_requires_second_step(app_stack):
-    import psycopg
-
+    from db.tests import account_helpers
     from db.tests.test_usage_isolation import rest
 
     owner, workspace = app_stack.owner_with_workspace('Usage second step')
-    with psycopg.connect(app_stack.stack.dsn(), autocommit=True) as db:
-        db.execute("insert into public.kalmex_feature_flags (key, description) "
-                   "values ('two_step_required', 'Usage test') on conflict do nothing")
-        db.execute("insert into public.kalmex_flag_workspaces (flag_key, workspace_id, is_on) "
-                   "values ('two_step_required', %s, true)", (workspace,))
-    args = {'p_period': 'this_month', 'p_start': None, 'p_end': None}
-    for header in (None, workspace):
-        response = rest(app_stack, 'POST', 'rpc/kalmex_usage_account_total', owner.token, header, json=args)
-        assert response.status_code == 403, response.text
-    blocked = app_stack.call('GET', '/usage/all', owner.token)
-    assert blocked.status_code == 403
-    assert blocked.json()['detail'] == 'usage_total_second_step_setup'
+    account_helpers.set_flag(app_stack, 'two_step_required')
+    try:
+        args = {'p_period': 'this_month', 'p_start': None, 'p_end': None}
+        for header in (None, workspace):
+            response = rest(app_stack, 'POST', 'rpc/kalmex_usage_account_total', owner.token, header, json=args)
+            assert response.status_code == 403, response.text
+        blocked = app_stack.call('GET', '/usage/all', owner.token)
+        assert blocked.status_code == 403
+        assert blocked.json()['detail'] == 'usage_total_second_step_setup'
 
-    from db.tests import account_helpers
-
-    account_helpers.enroll_totp(app_stack, owner)
-    assert app_stack.call('GET', '/usage/all', owner.token).status_code == 200
-    password_only = account_helpers.log_in(app_stack, owner.email)
-    blocked = app_stack.call('GET', '/usage/all', password_only.token)
-    assert blocked.status_code == 403
-    assert blocked.json()['detail'] == 'usage_total_second_step'
+        account_helpers.enroll_totp(app_stack, owner)
+        assert app_stack.call('GET', '/usage/all', owner.token).status_code == 200
+        password_only = account_helpers.log_in(app_stack, owner.email)
+        blocked = app_stack.call('GET', '/usage/all', password_only.token)
+        assert blocked.status_code == 403
+        assert blocked.json()['detail'] == 'usage_total_second_step'
+    finally:
+        account_helpers.clear_flag(app_stack, 'two_step_required')
 
 
 def test_period_ledger_query_plan(app_stack, capsys):
@@ -241,3 +237,31 @@ def test_period_ledger_query_plan(app_stack, capsys):
                     print('\n'.join(text for (text,) in rows))
         finally:
             db.execute('delete from public.kalmex_usage_ledger where user_id = %s', (workspace,))
+
+
+@pytest.mark.parametrize('zone', ['America/New_York', 'Asia/Jerusalem'])
+@pytest.mark.parametrize('day', [1, 2])
+def test_usage_period_day_boundaries(app_stack, zone, day):
+    from datetime import datetime, timedelta
+    from uuid import uuid4
+    from zoneinfo import ZoneInfo
+
+    import psycopg
+
+    s = app_stack
+    owner, ws = s.owner_with_workspace('Ledger midnight')
+    start = datetime(2026, 11, day, tzinfo=ZoneInfo(zone))
+    end = start + timedelta(days=1)
+    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
+        c.execute('insert into workspace_settings(user_id,timezone) values(%s,%s) '
+                  'on conflict(user_id) do update set timezone=excluded.timezone', (ws, zone))
+        for instant, cost in ((start-timedelta(seconds=1), 1), (start, 2),
+                              (end-timedelta(seconds=1), 4), (end, 8)):
+            c.execute("insert into kalmex_usage_ledger(id,user_id,provider,feature,build,status,basis,"
+                      "estimate_usd,cost_usd,reserved_at,settled_at) "
+                      "values(%s,%s,'test','ledger','test','settled','measured',10,%s,%s,%s)",
+                      (uuid4(), ws, cost, instant, instant))
+    date = start.date().isoformat()
+    response = s.call('GET', f'/usage/period?period=custom&start={date}&end={date}', owner.token, ws)
+    assert response.status_code == 200, response.text
+    assert response.json()['spent_usd'] == 6, response.text

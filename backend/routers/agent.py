@@ -1,5 +1,4 @@
-"""The agent runtime's own routes: its settings (a mode per kind of action, the one pause switch, the
-suggestions from its track record) and the Facts window.
+"""The agent runtime's own routes: its settings (a mode per kind of action, the one pause switch) and the Facts window.
 
 Every route is a workspace route with the person's own token as its database credential (the row rules decide);
 changing a mode or the pause needs the owner or admin role (ROLE_RULES), and the database refuses it too.
@@ -29,10 +28,7 @@ async def settings(user=Depends(current_user)):
     from services.agent import autonomy
     client = get_supabase()
 
-    def read():
-        s = autonomy.settings(client, user)
-        return {**s, 'kinds': _catalog(), 'suggestions': autonomy.suggestions(client, user, s['modes'])}
-    return await asyncio.to_thread(read)
+    return {**await asyncio.to_thread(autonomy.settings, client, user), 'kinds': _catalog()}
 
 
 class Mode(BaseModel):

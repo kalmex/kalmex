@@ -423,7 +423,7 @@ test('from a chat: Add to calendar opens the window of the task it made, and wit
   const made = task('t1', 'Order sheets', 28, '10:00')
   const frames = [received(1, 'q1', 'Remind me to order sheets'),
     ev(2, 'receipt.recorded', 'q1', { receipt_id: 'r1', kind: 'record', summary: 'Order sheets, Monday 28 Dec.', told: { state: 'done', outcome: 'done', task_id: 't1', due_day: '2026-12-28' } }),
-    ev(3, 'answer.committed', 'q1', { kind: 'result', text: 'Saved.', text_chars: 6, written_by: 'conversation', notes: [], links: [], outputs: [] })]
+    ev(3, 'answer.committed', 'q1', { kind: 'answer', text: 'Saved.', text_chars: 6, written_by: 'conversation', notes: [], links: [], outputs: [] })]
   for (const size of [computer, { ...phone, phone: true }]) {
     for await (const { page, show } of browserSession(size, problems)) {
       for (const calendar of ['off', 'connect']) {

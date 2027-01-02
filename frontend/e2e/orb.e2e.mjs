@@ -82,7 +82,7 @@ test('the orb shows standby and reading, docks in chat, and keeps a steady frame
   if (!realGraphics) {
     info.annotations.push({ type: 'limit', description: `software WebGL at ${results.idle.fps} fps: cloud size and frame rate judged in Chrome; real Safari needs a Mac or an iPhone` })
   } else {
-    // the cloud: small and dense at rest, wide awake (the original's 0.58 -> 1.5 ball radius)
+    // the cloud: small and dense at rest, wide awake (0.58 -> 1.5 ball radius)
     expect(results.thinking.r90).toBeGreaterThan(results.idle.r90 * 1.5)
     expect(results['idle-again'].r90).toBeLessThan(results.thinking.r90 * 0.7)
     // steady: no state drops below 40 frames a second on this computer

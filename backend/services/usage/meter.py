@@ -2,8 +2,7 @@
 usage ledger, whichever code makes it.
 
 `install()` (called once by main.py and worker.py) wraps httpx's own transports, so every client of every
-module is covered without changing a call site: the shared adapters (services/ai), the older conversation
-and tool paths, embeddings, speech, images, research, video. For each POST to a priced endpoint of a known
+module is covered without changing a call site: answers, pictures and web searches. For each POST to a priced endpoint of a known
 provider host:
 
   1. the request body gives the model and its output limit; the reservation is an upper bound (the prompt
@@ -31,7 +30,6 @@ import re
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
-from urllib.parse import parse_qs
 
 import httpx
 
@@ -41,19 +39,14 @@ logger = logging.getLogger(__name__)
 
 PROVIDER_HOSTS = {
     'api.anthropic.com': 'anthropic', 'api.openai.com': 'openai', 'generativelanguage.googleapis.com': 'google',
-    'api.deepgram.com': 'deepgram', 'api.eu.deepgram.com': 'deepgram', 'api.elevenlabs.io': 'elevenlabs', 'api.perplexity.ai': 'perplexity',
-    'queue.fal.run': 'fal',
-    'api.tavily.com': 'tavily',
+    'api.perplexity.ai': 'perplexity', 'api.tavily.com': 'tavily',
 }
 PRICED = {
     'anthropic': ('/v1/messages',),
-    'openai': ('/v1/responses', '/v1/chat/completions', '/v1/embeddings', '/v1/images', '/v1/audio'),
-    'google': ('/interactions', ':generateContent', ':streamGenerateContent', ':embedContent', ':batchEmbedContents'),
-    'deepgram': ('/v1/listen', '/v1/speak'),
-    'elevenlabs': ('/v1/text-to-speech', '/v1/speech-to-text', '/v1/sound-generation'),
-    'perplexity': ('/chat/completions', '/search'),
+    'openai': ('/v1/responses', '/v1/chat/completions', '/v1/images'),
+    'google': ('/interactions', ':generateContent', ':streamGenerateContent'),
+    'perplexity': ('/search',),
     'tavily': ('/search',),
-    'fal': ('/fal-ai/',),
 }
 NOT_PRICED = ('/count_tokens', '/v1/models')
 _installed = {'done': False}
@@ -117,7 +110,6 @@ class Call:
     def __init__(self, provider: str, request: httpx.Request):
         self.provider = provider
         self.path = request.url.path
-        self.query = parse_qs(request.url.query.decode() if isinstance(request.url.query, bytes) else str(request.url.query))
         try:
             self.raw = bytes(request.content or b'')
         except httpx.RequestNotRead:
@@ -150,15 +142,6 @@ class Call:
                 return str(self.body.get('model') or '')
             seg = self.path.split('/models/')[-1]
             return seg.split(':')[0]
-        if self.provider == 'deepgram':
-            model = (self.query.get('model') or ['nova-3' if '/v1/listen' in self.path else 'aura-2'])[0]
-            if '/v1/speak' in self.path:       # aura-2-thalia-en: the voice of the aura-2 model
-                return 'aura-2' if model.startswith('aura-2') else 'aura-1' if model.startswith('aura') else model
-            return model.replace('-general', '')
-        if self.provider == 'elevenlabs':
-            return str(self.body.get('model_id') or ('scribe_v2' if 'speech-to-text' in self.path else 'eleven_multilingual_v2'))
-        if self.provider == 'fal':
-            return self.path.strip('/').rsplit('/', 1)[0] if self.path.count('/') > 2 else self.path.strip('/')
         return str(self.body.get('model') or '')
 
     def output_limit(self) -> int:
@@ -173,16 +156,14 @@ class Call:
         except Exception:
             pass
         given = prices.defaults()['output_tokens']
-        return int(given.get(self.provider, given['other']))
+        return int(given[self.provider])
 
     def tool_allowance(self) -> float:
         calls = 0
         for tool in self.body.get('tools') or []:
-            if not isinstance(tool, dict):        # not a tool the provider runs (spend.server_tools reads it so too)
+            if not isinstance(tool, dict):        # not a tool the provider runs
                 continue
             kind = str(tool.get('type') or tool.get('name') or '')
-            if kind == 'google_maps' and self.provider == 'google':
-                return prices.tool_cost('google:search_grounding', prices.defaults()['searches_per_tool'])
             if 'web_search' in kind or 'google_search' in kind:
                 calls += int(tool.get('max_uses') or self.body.get('max_tool_calls')
                              or prices.defaults()['searches_per_tool'])
@@ -190,6 +171,8 @@ class Call:
                 calls += int(prices.defaults()['searches_per_tool'])
         rate = {'anthropic': 'anthropic:web_search', 'openai': 'openai:web_search',
                 'google': 'google:search_grounding'}.get(self.provider)
+        if rate and calls and 'tokens' in prices.tool(rate) and prices.model_rates(self.model):      # what the searches bring is read, and billed
+            return prices.search_cost(self.model, calls)
         return prices.tool_cost(rate, calls) if rate and calls else 0.0
 
     def picture_expected(self) -> tuple[float, float] | None:
@@ -215,45 +198,22 @@ class Call:
 
     def estimates(self) -> tuple[float, float]:
         """(upper bound, input-size estimate) in dollars."""
-        size = len(self.raw)
         if expected := self.picture_expected():
             return expected
         if self.path == '/search' and self.provider in ('perplexity', 'tavily'):
-            # Published per-request PAYG ceilings, checked 2026-10-29: prices.json meter_defaults.
+            # the published pay-as-you-go ceiling of one request: prices.json meter_defaults
             _credits, cost = prices.search_request(self.provider, self.body.get('search_depth'))
             return cost, cost
-        if self.provider in ('anthropic', 'openai', 'google', 'perplexity'):
-            from services.brain.spend import cache_lifetime
-            cache = cache_lifetime(self.body)       # the one reading of a cache mark, the work gate's too
-            bound = token_bound(self.raw)
-            upper_in, upper_out = prices.upper_rates(self.provider, self.model, bound, cache)
-            guess = token_guess(self.raw)
-            rates = prices.model_rates(self.model, guess) or prices.unpriced_rates()
-            upper = bound * upper_in + self.output_limit() * upper_out + self.tool_allowance()
-            if '/v1/images' in self.path:           # a picture model nobody priced
-                upper += float(prices.provider('openai')['image_estimate_usd']) * int(self.body.get('n') or 1)
-            return upper, guess * rates['input'] / 1e6
-        audio = prices.defaults()['audio']          # 32 kbit/s as the slowest audio
-        if self.provider == 'deepgram':
-            if '/v1/speak' in self.path:
-                cost, _ = prices.characters_cost('deepgram', self.model, len(str(self.body.get('text') or '')))
-                return cost, cost
-            seconds = (max(audio['least_seconds'], size / audio['bytes_per_second']) if size
-                       else audio['unknown_seconds'])
-            cost, _ = prices.audio_cost('deepgram', self.model, seconds=seconds)
-            return cost, cost
-        if self.provider == 'elevenlabs':
-            if 'text-to-speech' in self.path:
-                cost, _ = prices.characters_cost('elevenlabs', self.model, len(str(self.body.get('text') or '')))
-                return cost, cost
-            seconds = max(audio['least_seconds'], size / audio['bytes_per_second'])
-            cost, _ = prices.audio_cost('elevenlabs', self.model, seconds=seconds)
-            return cost, cost
-        if self.provider == 'fal':
-            seconds = float(self.body.get('duration') or prices.defaults()['video']['seconds'])
-            cost, _ = prices.video_cost(self.model, seconds, bool(self.body.get('generate_audio')))
-            return cost, cost
-        return float(prices.defaults()['other_call_usd']), 0.0
+        from services.brain.spend import cache_lifetime
+        cache = cache_lifetime(self.body)
+        bound = token_bound(self.raw)
+        upper_in, upper_out = prices.upper_rates(self.provider, self.model, bound, cache)
+        guess = token_guess(self.raw)
+        rates = prices.model_rates(self.model, guess) or prices.unpriced_rates()
+        upper = bound * upper_in + self.output_limit() * upper_out + self.tool_allowance()
+        if '/v1/images' in self.path:           # a picture model nobody priced
+            upper += float(prices.provider('openai')['image_estimate_usd']) * int(self.body.get('n') or 1)
+        return upper, guess * rates['input'] / 1e6
 
     # ---------------------------------------------------------------- what came back
     def take(self, obj):
@@ -290,7 +250,7 @@ class Call:
                         self.usage[k] = v
                     elif isinstance(v, dict):
                         self.usage.setdefault(k, {}).update(v)
-        elif p in ('openai', 'perplexity'):
+        elif p == 'openai':
             if obj.get('type') in ('response.completed', 'response.incomplete'):
                 obj, self.finished = obj.get('response') or {}, True
             if obj.get('type', '').endswith('.delta'):
@@ -311,8 +271,6 @@ class Call:
                 if prices.picture_rates(self.model):
                     self.usage['by_kind'] = {side: {str(m.get('modality')): int(m.get('tokens') or 0) for m in usage.get(f'{side}_tokens_by_modality') or []
                                                     if isinstance(m, dict)} for side in ('input', 'output')}
-                self.maps_queries = sum(int(row['count']) for row in usage.get('grounding_tool_count') or []
-                                        if row.get('type') == 'google_maps')
                 self.finished = True
                 self.request_ref = obj.get('id') or ''
             if isinstance(obj.get('usageMetadata'), dict):
@@ -326,17 +284,6 @@ class Call:
                     self.billable.add(json.dumps(part['functionCall'], ensure_ascii=False))
             if cands and cands[0].get('finishReason'):
                 self.finished = True
-        elif p == 'deepgram':
-            meta = obj.get('metadata') or {}
-            if meta.get('duration') is not None:
-                self.usage = {'seconds': float(meta['duration'])}
-                self.request_ref = meta.get('request_id') or ''
-                self.finished = True
-        elif p == 'elevenlabs':
-            self.finished = True
-        elif p == 'fal':
-            self.request_ref = obj.get('request_id') or ''
-            self.finished = True
 
     def feed(self, chunk: bytes):
         """Bytes of a streamed answer as they pass to the caller (decoded copy, server-sent events)."""
@@ -381,50 +328,20 @@ class Call:
                 return self.fallback('no input numbers in the answer')
             return self._tokens(total_in, out, cache_read, cache_write, long_writes, units,
                                 prices.tool_cost('anthropic:web_search', searches))
-        if p in ('openai', 'perplexity') and u:
+        if p == 'openai' and u:
             total_in = int(u.get('input_tokens') or u.get('prompt_tokens') or 0)
             out = int(u.get('output_tokens') or u.get('completion_tokens') or 0)
             cached = int((u.get('input_tokens_details') or u.get('prompt_tokens_details') or {}).get('cached_tokens') or 0)
             units = {'input_tokens': total_in, 'output_tokens': out, 'cache_read_tokens': cached}
-            if p == 'perplexity':
-                reported = (u.get('cost') or {}).get('total_cost') if isinstance(u.get('cost'), dict) else None
-                if reported is not None:
-                    return float(reported), 'measured', units, 'the cost the answer reported'
-                return prices.fallback_token_cost(total_in, out), 'estimated', units, 'no cost in the answer; fallback rate'
             searches = int(getattr(self, 'web_calls', 0) or 0)
             units['web_searches'] = searches
-            if '/v1/embeddings' in self.path:
-                rate = (prices.provider('openai').get('embeddings_per_million') or {}).get(self.model)
-                if rate is not None:
-                    return total_in * rate / 1e6, 'measured', units, ''
             return self._tokens(total_in, out, cached, 0, 0, units, prices.tool_cost('openai:web_search', searches))
         if p == 'google' and u:
             total_in = int(u.get('promptTokenCount') or 0)
             out = int(u.get('candidatesTokenCount') or 0) + int(u.get('thoughtsTokenCount') or 0)
             cached = int(u.get('cachedContentTokenCount') or 0)
             units = {'input_tokens': total_in, 'output_tokens': out, 'cache_read_tokens': cached}
-            if 'embed' in self.path.lower():
-                rate = (prices.provider('google').get('embeddings_per_million') or {}).get(self.model, 0.2)
-                return total_in * rate / 1e6, 'measured', units, ''
             return self._tokens(total_in, out, cached, 0, 0, units, 0.0, finished=self.finished)
-        if p == 'deepgram':
-            if '/v1/speak' in self.path:
-                chars = len(str(self.body.get('text') or ''))
-                cost, exact = prices.characters_cost('deepgram', self.model, chars)
-                return cost, 'measured' if exact else 'estimated', {'characters': chars}, ''
-            if u.get('seconds') is not None:
-                cost, exact = prices.audio_cost('deepgram', self.model, seconds=u['seconds'])
-                return cost, 'measured' if exact else 'estimated', {'seconds': u['seconds']}, \
-                    '' if exact else 'the page lists this model only per hour'
-            return self.fallback('no duration in the answer')
-        if p == 'elevenlabs' and 'text-to-speech' in self.path:
-            chars = len(str(self.body.get('text') or ''))
-            cost, exact = prices.characters_cost('elevenlabs', self.model, chars)
-            return cost, 'measured' if exact else 'estimated', {'characters': chars}, ''
-        if p == 'fal':
-            seconds = float(self.body.get('duration') or 10)
-            cost, exact = prices.video_cost(self.model, seconds, bool(self.body.get('generate_audio')))
-            return cost, 'estimated', {'video_seconds': seconds}, 'video is billed when it is made; charged as requested'
         return self.fallback('no usage numbers in the answer')
 
     def _tokens(self, total_in, out, cache_read, cache_write, long_writes, units, tools, finished=True):
@@ -451,8 +368,8 @@ class Call:
         return cost, 'measured', {'input_tokens': total_in, 'output_tokens': text_out + image_out, 'picture_tokens': image_out, 'pictures': 1}, ''
 
     def model_call(self):
-        return (self.provider in ('anthropic', 'openai', 'google') and 'embed' not in self.path.lower()
-                and '/v1/images' not in self.path and prices.model_rates(self.model) is not None)
+        return (self.provider in ('anthropic', 'openai', 'google') and '/v1/images' not in self.path
+                and prices.model_rates(self.model) is not None)
 
     def model_cost(self):
         from services.usage.ended import Progress, ended_cost
@@ -464,9 +381,6 @@ class Call:
             searches = (self.usage.get('server_tool_use') or {}).get('web_search_requests')
             units['web_searches'] = int(searches or getattr(self, 'web_calls', 0))
             cost += prices.tool_cost(self.provider + ':web_search', units['web_searches'])
-        if hasattr(self, 'maps_queries'):
-            units['maps_searches'] = self.maps_queries
-            cost += prices.tool_cost('google:search_grounding', self.maps_queries)
         return cost, basis, units, '' if basis == 'measured' else 'incomplete usage'
 
     def fallback(self, reason: str) -> tuple[float, str, dict, str]:

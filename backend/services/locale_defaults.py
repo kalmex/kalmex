@@ -2,15 +2,12 @@
 currencies.
 
 Every other module asks the active workspace (services/workspace_settings.py) and formats through
-services/locale_format.py. The hard-code sweep (tools/guards/locale_scan.py) allows a time zone name
-or a currency code or sign only here and in test files.
+services/locale_format.py. A time zone name and a currency code or sign stand only here and in test files.
 
-    from services.locale_defaults import DEFAULTS, PRESETS, CURRENCIES
+    from services.locale_defaults import DEFAULTS, CURRENCIES
 
 DEFAULTS     what a new workspace starts with until an owner or admin chooses (UTC, US dollars,
              English): neutral on purpose, so no business silently inherits another country.
-PRESETS      one-click starting points for the settings screen. A preset only fills the settings
-             once; the workspace owns them afterwards.
 CURRENCIES   per currency: its sign, how many decimals it shows, its spoken names, and other ways
              people write it (parsing "350 NIS" or "350 shekels" as an amount in that currency).
 """
@@ -22,14 +19,12 @@ from importlib.resources import files
 DEFAULTS = {
     'timezone': 'UTC',
     'currency': 'USD',
-    'report_currency': None,          # None = the same as currency
     'language': 'en',
     'country': None,
     'week_start': 'monday',
 }
 
-# Product-owned country choices, seeded from the previous settings service's ISO list.
-# Extending this list is a product decision.
+# The countries a business can choose (ISO 3166).
 COUNTRY_CODES = frozenset((
     'AD', 'AE', 'AF', 'AG', 'AI', 'AL', 'AM', 'AO', 'AQ', 'AR', 'AS', 'AT', 'AU', 'AW', 'AX',
     'AZ', 'BA', 'BB', 'BD', 'BE', 'BF', 'BG', 'BH', 'BI', 'BJ', 'BL', 'BM', 'BN', 'BO', 'BQ',
@@ -105,32 +100,17 @@ def zone_belongs_to_country(zone: str, country: str) -> bool:
     return links.get(zone, zone) in by_country.get(country, ())
 
 
-# Languages the interface and the formatting helpers speak, with their month and weekday names (Monday
-# first) and the phrase for a city's time. Right to left is decided by the language.
-LANGUAGES = {
-    'en': {'name': 'English', 'native': 'English', 'dir': 'ltr', 'speech': 'en-US', 'time_word': '{city} time',
-           'months': ('January', 'February', 'March', 'April', 'May', 'June')
+# The languages of the interface.
+LANGUAGES = ('en',)
+
+# The month and weekday names (Monday first) of a date that is written into a person's own text, by the language of the text.
+DATE_NAMES = {
+    'en': {'months': ('January', 'February', 'March', 'April', 'May', 'June')
                      + ('July', 'August', 'September', 'October', 'November', 'December'),
            'weekdays': ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')},
-    'he': {'name': 'Hebrew', 'native': 'עברית', 'dir': 'rtl', 'speech': 'he-IL', 'time_word': 'שעון {city}',
-           'months': ('ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני')
+    'he': {'months': ('ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני')
                      + ('יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'),
            'weekdays': ('יום שני', 'יום שלישי', 'יום רביעי', 'יום חמישי', 'יום שישי', 'שבת', 'יום ראשון')},
-}
-
-PRESETS = {
-    'IL': {'label': 'Israel', 'country': 'IL', 'timezone': 'Asia/Jerusalem', 'currency': 'ILS',
-           'language': 'he'},
-    'US-NY': {'label': 'United States (New York)', 'country': 'US', 'timezone': 'America/New_York',
-              'currency': 'USD', 'language': 'en'},
-    'US-LA': {'label': 'United States (Los Angeles)', 'country': 'US', 'timezone': 'America/Los_Angeles',
-              'currency': 'USD', 'language': 'en'},
-    'GB': {'label': 'United Kingdom', 'country': 'GB', 'timezone': 'Europe/London', 'currency': 'GBP',
-           'language': 'en'},
-    'DE': {'label': 'Germany', 'country': 'DE', 'timezone': 'Europe/Berlin', 'currency': 'EUR',
-           'language': 'en'},
-    'UTC': {'label': 'Neutral (UTC, US dollars)', 'country': None, 'timezone': 'UTC', 'currency': 'USD',
-            'language': 'en'},
 }
 
 CURRENCIES = {
@@ -172,19 +152,6 @@ def money_tokens() -> tuple[list, list]:
 # A sign that several currencies share ($) belongs to the first currency listed for it here.
 SIGN_OWNER = {'$': 'USD', '₪': 'ILS', '€': 'EUR', '£': 'GBP', '¥': 'JPY'}
 
-# Official representative rates for bookkeeping (payments converted on their own date).
-# Market feeds for display conversion between any two currencies (cached for half a day).
-MARKET_FEEDS = (
-    'https://open.er-api.com/v6/latest/{base}',
-    'https://api.frankfurter.dev/v1/latest?base={base}',
-)
-# Plausible ranges of units per US dollar, so a broken feed cannot price a currency absurdly.
-PLAUSIBLE_PER_USD = {'ILS': (2.0, 6.0), 'EUR': (0.5, 1.5), 'GBP': (0.4, 1.3), 'JPY': (50.0, 300.0),
-                     'CAD': (0.9, 2.0), 'AUD': (1.0, 2.5), 'CHF': (0.5, 1.5)}
-# Last-resort units per US dollar when every feed is down; always labelled as a fixed rate.
-FALLBACK_PER_USD = {'USD': 1.0, 'ILS': 3.65, 'EUR': 0.93, 'GBP': 0.79, 'JPY': 150.0, 'CAD': 1.37,
-                    'AUD': 1.52, 'CHF': 0.88}
-
 
 # Country names for prompts and labels ("a bakery in the United States"); other codes are shown as is.
 COUNTRIES = {
@@ -223,10 +190,6 @@ KNOWN_CURRENCIES = frozenset((
 def currency(code: str | None) -> dict:
     c = str(code or '').upper()
     return CURRENCIES.get(c, {'sign': c, 'decimals': CURRENCY_DECIMALS.get(c, 2), 'names': {}, 'aliases': (c,)})
-
-
-def preset(name: str | None) -> dict | None:
-    return PRESETS.get(str(name or ''))
 
 
 # AI providers, hosting and the tools Kalmex runs on bill in US dollars: their costs are counted in this

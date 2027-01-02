@@ -6,15 +6,13 @@ import { createWaves, knownSoftwareRenderer } from "../src/js/background.js";
 
 const canvasWith = (gl) => ({ getContext: () => gl, ownerDocument: { documentElement: {} } });
 
-test("no WebGL: a controller that does nothing", () => {
-  const w = createWaves(canvasWith(null));
-  assert.equal(w.ok, false);
-  assert.doesNotThrow(() => { w.set({ voiceActive: true }); w.pause(); w.resume(); w.refresh(); w.destroy(); });
+test("no WebGL: no waves", () => {
+  assert.equal(createWaves(canvasWith(null)), null);
 });
 
 test("a lost context: no throw, no waves", () => {
   const lost = { isContextLost: () => true, createShader() { throw new Error("must not be called"); } };
-  assert.equal(createWaves(canvasWith(lost)).ok, false);
+  assert.equal(createWaves(canvasWith(lost)), null);
 });
 
 test("a context lost while starting (createShader gives nothing): no throw, no waves", () => {
@@ -24,7 +22,7 @@ test("a context lost while starting (createShader gives nothing): no throw, no w
     createShader: () => null,
     shaderSource: (sh) => { calls.push("shaderSource"); if (!sh) throw new TypeError("Argument 1 must be a WebGLShader"); }
   };
-  assert.equal(createWaves(canvasWith(gl)).ok, false);
+  assert.equal(createWaves(canvasWith(gl)), null);
   assert.deepEqual(calls, []);
 });
 
@@ -46,13 +44,13 @@ test("a stopped background gives its WebGL context back once its canvas has left
   try {
     const make = () => ({ getContext: () => gl, ownerDocument: doc, isConnected: true, width: 0, height: 0 });
     const kept = make();
-    createWaves(kept).destroy();                       // still on the page (started again): keeps its context
+    createWaves(kept)();                       // still on the page (started again): keeps its context
     await new Promise((r) => setTimeout(r, 5));
     assert.deepEqual(lost, []);
     const gone = make();
-    const w = createWaves(gone);
+    const stop = createWaves(gone);
     gone.isConnected = false;                          // taken off the page
-    w.destroy();
+    stop();
     await new Promise((r) => setTimeout(r, 5));
     assert.deepEqual(lost, ["WEBGL_lose_context"]);
   } finally {
@@ -72,14 +70,12 @@ test("software renderer uses the no-waves fallback and remembers the result", ()
   const make = () => ({ style: {}, ownerDocument: doc, getContext: () => { contexts++; return gl; } });
   const first = make();
   assert.equal(knownSoftwareRenderer(doc), null);
-  const waves = createWaves(first);
-  assert.equal(waves.ok, false);
+  assert.equal(createWaves(first), null);
   assert.equal(knownSoftwareRenderer(doc), true);
   assert.equal(first.style.visibility, "hidden");
   assert.equal(lost, 1);
-  assert.doesNotThrow(() => { waves.set({ gold: true }); waves.refresh(); waves.pause(); waves.resume(); waves.destroy(); });
   const second = make();
-  assert.equal(createWaves(second).ok, false);
+  assert.equal(createWaves(second), null);
   assert.equal(second.style.visibility, "hidden");
   assert.equal(contexts, 1);
 });

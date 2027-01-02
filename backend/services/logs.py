@@ -49,7 +49,7 @@ _configured = {'done': False}
 # ------------------------------------------------------------------ what every line carries
 
 def clean(text) -> str:
-    from voice_worker.log_security import redact
+    from services.log_redaction import redact
     return LOCAL_PATH.sub('[path]', EMAIL.sub('[email]', redact(text)))
 
 
@@ -217,42 +217,8 @@ def log_dir() -> Path | None:
 
 ID_IN_PATH = re.compile(r'/(?:[0-9a-fA-F-]{8,}|\d+)(?=/|$)')
 
-# handlers of other features that configure() keeps: the in-process error ring and the EU copy of the
-# logs (services/log_store.py)
-KEEP_HANDLERS = ('_Ring', 'EuLogStore')
-
-
-class EuCopyFormatter(logging.Formatter):
-    """The line of the EU copy (kalmex_service_logs.message): the message as before, then the business,
-    person and request or job id, so one search of that table also answers what one business did:
-    message like '%workspace=<id>%' and at > now() - interval '1 hour'."""
-
-    def __init__(self):
-        super().__init__('%(message)s')
-
-    def format(self, record: logging.LogRecord) -> str:
-        text = clean(super().format(record))
-        try:
-            fields = getattr(record, 'kalmex_context', None) or context_fields()
-            tail = ' '.join(f'{k}={v}' for k, v in fields.items() if v)
-        except Exception:
-            tail = ''
-        return f'{text} [{tail}]' if tail else text
-
-
-def keep_eu_copy():
-    """Switch on the EU copy of the logs (when KALMEX_LOG_STORE is on) with the same business, person
-    and request id as the JSON lines. Called by main.py and worker.py after configure()."""
-    try:
-        from services import log_store
-        handler = log_store.install()
-    except Exception:
-        return None
-    if handler is not None and not getattr(handler, '_kalmex_context', False):
-        handler.addFilter(_ContextFilter())
-        handler.setFormatter(EuCopyFormatter())
-        handler._kalmex_context = True
-    return handler
+# a handler of another part that configure() keeps: the in-process error ring
+KEEP_HANDLERS = ('_Ring',)
 
 
 def configure(process: str = 'web', level: int = logging.INFO, *, force: bool = False):

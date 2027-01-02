@@ -1,9 +1,7 @@
 // node src/lib/useBeforeDefine.test.mjs - a value read ABOVE its own `const` kills the page on load.
 //
-// 2026-09-18: the chat's file read `liveSpeaking` six lines above `const [liveSpeaking, ...] = useState()`.
-// The build passes (it is legal syntax), every unit guard passes (none of them mounts the page),
-// and the browser throws "Cannot access 'liveSpeaking' before initialization" on the first render:
-// the crash screen, for every visitor. This guard reads every source file with the real parser and
+// The build passes (it is legal syntax), and the browser throws "Cannot access 'x' before initialization" on the first
+// render: the crash screen, for every visitor. This guard reads every source file with the real parser and
 // fails on any `const` / `let` that is READ earlier in the SAME function body than it is declared.
 // A read inside a nested function (a callback, an effect) is fine - it runs later - and is skipped.
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -41,10 +39,10 @@ export function findEarlyReads(code, name = 'file') {
 let pass = 0, fail = 0
 const check = (l, c, extra = '') => { if (c) { pass++; console.log('PASS', l) } else { fail++; console.log('FAIL', l, extra) } }
 
-// the guard can see the fault (the exact shape of the 2026-09-18 crash) and stays quiet on the legal shapes
-const bad = `function Chat(){ const r = useRef(false); r.current = liveSpeaking; const [liveSpeaking, set] = useState(false); return null }`
+// the guard sees the fault and stays quiet on the legal shapes
+const bad = `function Chat(){ const r = useRef(false); r.current = busy; const [busy, set] = useState(false); return null }`
 const ok = `function Chat(){ const go = () => later; useEffect(() => { use(later) }, []); const later = 1; const [a] = useState(0); const b = a + 1; return b }`
-check('it sees a value read above its own const in the same function body', findEarlyReads(bad).some((f) => f.name === 'liveSpeaking'))
+check('it sees a value read above its own const in the same function body', findEarlyReads(bad).some((f) => f.name === 'busy'))
 check('a read inside a callback or an effect is not a fault (it runs later)', findEarlyReads(ok).length === 0)
 
 const files = []

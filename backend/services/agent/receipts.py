@@ -8,7 +8,7 @@ its result or says it failed. Receipts are records of tool outcomes, never reply
 What every receipt states, written once, where the receipt is written (`seal`, called by both stores):
 
   detail.outcome      sent, done, waiting, failed or unknown: for an outward action, the word the connection read
-                      from the provider's answer (services/agent/connectors.py `outcome_of`), never a better one
+                      from the provider's answer, never a better one
   detail.allowed_by   who allowed it: the approval (its id and who approved), the "always" rule (its id and its
                       words) or the person's own request (the turn, or the background work it started)
   the cost            no field: the usage ledger's own rows, tagged `turn:<turn id>` for a chat turn's AI calls,
@@ -17,9 +17,8 @@ What every receipt states, written once, where the receipt is written (`seal`, c
 
 The outcome is the one truth, and `told` is the one function that reads it: of a saved receipt, of an approval card,
 or of both together. Every reader goes through it (the approval card of services/chat_approvals.py `view`, the
-receipts card and the Action log through services/agent/store.py `receipt_view`, the next turn's model through
-`summary_for_model`) and every writer derives the stored status from the outcome (`column`, used by `seal` and
-`acted`), so nothing says "failed" for what is not known and nothing says "done" for what the provider only took:
+Action log of services/registry/reads.py) and every writer derives the stored status from the outcome (`column`, used by
+`seal`), so nothing says "failed" for what is not known and nothing says "done" for what the provider only took:
 
   sent, done   the only two that say done
   waiting      handed over, the provider has not said it happened ("Waiting for the provider")
@@ -28,11 +27,7 @@ receipts card and the Action log through services/agent/store.py `receipt_view`,
                came back are all this, never "failed"
   failed       the provider said it failed, or it never started (refused, rejected, expired, not connected)
 
-"May this action have happened?" has one answer too, `happened`, asked of what `told` reads: confirmed (sent or
-done), unconfirmed (unknown, handed over, or still in flight under a turn that is working) or not at all. Everything
-that must never do an action a second time by itself asks it and nothing else: what a turn that failed writes down
-and carries into its Retry, the repeat guard (`unconfirmed_before`) and the
-action's receipt. A chat action's receipt that still says "running"
+A chat action's receipt that still says "running"
 while no turn is working on it (its turn failed, stopped or lost its process) is told as unknown: nothing says
 "Running" for ever.
 
@@ -46,25 +41,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from contextlib import nullcontext
 from dataclasses import dataclass
 
 from services.agent import kinds as kinds_mod
-from services.agent.connectors import OUTCOMES, ActResult
-from services.agent.tools import BY_NAME
-
-FAILED = ('failed', 'not_available', 'blocked', 'paused', 'already')
-# why a part failed, as a code the screens say in the interface's own language (chat.receipt.reason.<code>); the
-# free text of the reason stays in the detail for the record
-CANNOT = ('not_connected', 'not_supported', 'needs_the_owner', 'not_allowed', 'other')
-RULES = (
-    ('switched off', 'switched_off'),
-    ('did not answer in time', 'timeout'), ('already in the background', 'already_running'),
-    ('missing ', 'missing_details'), ('recipient not in', 'unknown_recipient'),
-    ('clash', 'clash'), ('may have happened', 'uncertain'), ('already proposed or done', 'already'),
-    ('not connected', 'not_connected'), ('no connection', 'not_connected'), ('not a known tool', 'service_error'),
-)
-
 
 WAITING = ('waiting_approval', 'running', 'paused', 'asked')
 SAID_DONE = ('sent', 'done')                   # the only outcomes that say done
@@ -76,21 +55,15 @@ UNKNOWN_ERRORS = ('not_confirmed', 'action_timeout')   # approval error codes th
 # a receipt left "running" by a turn that no longer works on it: what the provider did was never written down
 LEFT_RUNNING = 'the reply that started this stopped before its result was saved'
 
+# what an action came to, as the provider's own answer shows it; nothing later turns `unknown` into `done`
+OUTCOMES = ('sent', 'done', 'waiting', 'failed', 'unknown')
+
 
 def action_hash(tool: str, content: dict) -> str:
     """The one name of "exactly this action": the tool and its content. Kept on every receipt that holds both
     (`seal`), so an earlier receipt of the same action is found by it however long the thread is."""
     raw = json.dumps({'tool': tool, 'content': content}, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(raw.encode('utf-8')).hexdigest()
-
-
-def hash_of(receipt: dict) -> str | None:
-    """The action hash of a saved receipt (its row or its view), worked out from what it holds: a receipt
-    written before the hash was kept is read the same way."""
-    detail = receipt.get('detail') if isinstance(receipt, dict) and isinstance(receipt.get('detail'), dict) else None
-    if not detail or not detail.get('tool') or not isinstance(detail.get('content'), dict):
-        return None
-    return action_hash(str(detail['tool']), detail['content'])
 
 
 def by_approval(approval_id, person_id=None, state: str = 'approved') -> dict:
@@ -175,7 +148,7 @@ def _handed_over(kind, status, detail: dict) -> bool:
 
 
 def in_flight(receipt: dict) -> bool:
-    """A chat action's receipt opened before the provider was asked (services/agent/gate.py `_started`) and not
+    """A chat action's receipt opened before the provider was asked and not
     closed since: no answer is on it. Only the turn that opened it can close it; background work is not this (its
     once-only record speaks for it), and neither is a card (its own state speaks for it)."""
     detail = receipt.get('detail') if isinstance(receipt.get('detail'), dict) else {}
@@ -236,23 +209,6 @@ def told(receipt: dict | None = None, approval: dict | None = None, turn: str | 
     code = 'uncertain' if outcome == 'unknown' else 'waiting_provider' if state == 'waiting' else \
         str(detail.get('reason_code') or '')
     return Told(outcome, state, code)
-
-
-def happened(t: Told) -> str:
-    """The one answer to "may this action have happened?", of what `told` read:
-
-      'confirmed'    it happened: the provider, or Kalmex's own work, said so (sent, done)
-      'unconfirmed'  it may have happened and nothing says it did: unknown, handed over to the provider and not
-                     confirmed yet, or in flight right now (a job that was started, an action under a working turn,
-                     an approved card whose action is running)
-      ''             it did not: failed, refused, or still waiting for the person (a card not approved yet)
-
-    Anything but '' is never done again by itself; only 'confirmed' is ever said as done."""
-    if t.outcome in SAID_DONE:
-        return 'confirmed'
-    if t.outcome == 'unknown' or (t.outcome == 'waiting' and t.state in ('waiting', 'running', 'approved')):
-        return 'unconfirmed'
-    return ''
 
 
 def left_running(view: dict) -> dict | None:
@@ -330,7 +286,7 @@ def seal(entry: dict, *, turn_id=None, job_id=None, approval_id=None, person_id=
             allowed = dict(NOBODY)                 # it never started (refused, paused, not available)
     detail['outcome'], detail['allowed_by'] = outcome, allowed
     if detail.get('tool') and isinstance(detail.get('content'), dict):
-        # the name of exactly this action: the repeat guard finds an earlier receipt of it by this, in one read
+        # the name of exactly this action: an earlier receipt of it is found by this
         detail['content_hash'] = action_hash(str(detail['tool']), detail['content'])
     out['status'], out['detail'] = status, detail
     return out
@@ -344,184 +300,15 @@ def stated(receipt: dict, approval: dict | None = None, turn: str | None = None)
                                            else dict(NOT_RECORDED))
 
 
-def cost_tags(receipt_id=None, turn_id=None, job_id=None, *, request_id=None, work_item_id=None) -> dict:
+def cost_tags(receipt_id=None, turn_id=None, job_id=None) -> dict:
     """The usage ledger tags (its `build` column) under which a receipt's cost is found: what the action itself
     spent, the AI calls of the turn it belongs to, the background work it belongs to. Summed by
     services/usage/ledger.py `cost_by_tag`. Only tags that are written are named: inside background work every
-    charge carries the job's tag (`carry_out`), so a job's receipt names `job` alone. A receipt of a work item of the
-    conversation names its request's tag alone: every paid call of the work is tagged turn:<request_id>
-    (the handle job's tag is never written)."""
-    if work_item_id and request_id:
-        return {'receipt': None, 'turn': f'turn:{request_id}', 'job': None}
+    charge carries the job's tag, so a job's receipt names `job` alone."""
     if job_id:
         return {'receipt': None, 'turn': None, 'job': f'job:{job_id}'}
     return {'receipt': f'receipt:{receipt_id}' if receipt_id else None,
             'turn': f'turn:{turn_id}' if turn_id else None, 'job': None}
-
-
-async def carry_out(conn, tool: str, content: dict, key: str, ctx, *, receipt_id=None) -> ActResult:
-    """The one way an outward action is carried out: through the business's connection, and what it spends is
-    tagged with its receipt (in background work the job's own tag stays). The answer is read as a typed result; a
-    connection that answers with anything else has stated no outcome (unknown)."""
-    from services.usage.tags import usage_tag
-    tagged = usage_tag(build=f'receipt:{receipt_id}') if receipt_id and not ctx.job_id else nullcontext()
-    with tagged:
-        got = await conn.act(tool, content, key, ctx)
-    return ActResult.read(got)
-
-
-def acted(result: ActResult) -> tuple[str, dict]:
-    """(status, extra detail) of an outward action that was carried out, from its typed result: the status is the
-    outcome's own (`column`), so only sent or done is done, and waiting is handed over, not done."""
-    extra = {'receipt': result.answer, 'outcome': result.outcome}
-    if result.outcome == 'unknown':
-        extra = {**extra, 'reason': UNCONFIRMED, 'reason_code': 'uncertain'}
-    elif result.outcome == 'failed':
-        said = result.answer.get('error') or result.answer.get('reason') or result.answer.get('status') or ''
-        extra = {**extra, 'reason': ('the provider answered that it failed' + (f': {said}' if said else ''))[:300]}
-    return column(result.outcome), extra
-
-
-def refused(exc: BaseException) -> bool:
-    """Whether the connection itself said the action did not happen (not connected, the service answered with an
-    error). Anything else raised once the provider was asked (no answer in time, a dropped line, a cancelled turn)
-    says nothing about what the provider did."""
-    from services.agent.connectors import NotConnected, ToolFailed
-    return isinstance(exc, (NotConnected, ToolFailed))
-
-
-def no_answer(exc: BaseException) -> dict:
-    """The extra detail of an action whose answer never came back after the provider was asked: unknown."""
-    why = (str(exc).strip() or type(exc).__name__)[:200]
-    return {'outcome': 'unknown', 'reason_code': 'uncertain', 'reason': f'{UNCONFIRMED} (no answer: {why})'[:300]}
-
-
-def reason_code(o) -> str:
-    """The code of an outcome's reason (never empty for a part that did not happen)."""
-    if o.status == 'limit':
-        why = str(o.detail.get('why') or '')
-        return why if why in CANNOT else 'other'
-    if o.detail.get('reason_code'):
-        return str(o.detail['reason_code'])
-    if o.status == 'paused':
-        return 'paused'
-    if o.status == 'already':
-        return 'already'
-    reason = str(o.detail.get('reason') or '').lower()
-    for words, code in RULES:
-        if words in reason:
-            return code
-    if o.status == 'not_available':
-        return 'not_connected'
-    return 'service_error'
-
-
-def read_entry(reads):
-    sources = [{'tool': name, 'source': BY_NAME[name].source if name in BY_NAME else name, 'args': args}
-               for name, args in reads]
-    return {'kind': 'read', 'status': 'done', 'action': 'Read',
-            'summary': ', '.join(dict.fromkeys(s['source'] for s in sources)), 'detail': {'sources': sources}}
-
-
-def build(outcomes: list, *, scope: str) -> list[dict]:
-    """[{key, entry, approval_id, job_id}] for the outcomes of one turn or one run."""
-    out: list[dict] = []
-    reads = [o for o in outcomes if o.kind == 'read' and o.status == 'done']
-    if reads:
-        out.append({'key': f'{scope}:read', 'entry': read_entry(
-            [(o.tool, o.detail.get('args', {})) for o in reads])})
-    drafts: dict[str, list] = {}
-    for o in outcomes:
-        spec = BY_NAME.get(o.tool)
-        label = spec.label if spec else o.tool
-        if o.kind == 'read' and o.status == 'done':
-            continue
-        # deferred: what became of it has its own outcome; worked_out: a sum (services/agent/calculator.py), no receipt
-        if o.status in ('planned', 'superseded', 'deferred', 'worked_out'):
-            continue
-        if o.kind == 'draft' and o.status == 'done':
-            drafts.setdefault(o.tool, []).append(o)
-            continue
-        if o.status == 'limit':
-            out.append({'key': f'{scope}:{o.call_id}', 'entry': {
-                'kind': 'answer', 'status': 'not_available', 'action': 'Could not do', 'part': o.summary,
-                'summary': o.detail.get('reason', ''), 'detail': {'way_forward': o.detail.get('way_forward', ''),
-                                                                  'tool': o.tool, 'reason_code': reason_code(o)}}})
-            continue
-        if o.status == 'waiting_approval' and o.approval_id:
-            out.append({'key': f'approval:{o.approval_id}', 'approval_id': o.approval_id, 'entry': {
-                'kind': o.kind, 'status': 'waiting_approval', 'action': label, 'summary': o.summary,
-                'detail': {'tool': o.tool, 'content': o.detail.get('content', {}), 'why': o.detail.get('why', ''),
-                           **({'earlier': o.detail['earlier']} if o.detail.get('earlier') else {})}}})
-            continue
-        if o.status == 'running' and o.job_id:
-            out.append({'key': f'job:{o.job_id}', 'job_id': o.job_id, 'entry': {
-                'kind': 'background', 'status': 'running', 'action': label, 'summary': o.summary,
-                'detail': {'task': o.detail.get('task', ''), 'tool': o.tool}}})
-            continue
-        # running: an outward action handed over that the provider has not confirmed (its outcome is waiting)
-        status = o.status if o.status in ('done', 'failed', 'not_available', 'blocked', 'paused', 'running') \
-            else 'blocked'
-        detail = {'tool': o.tool, **{k: v for k, v in o.detail.items() if k in (
-            'reason', 'content', 'recipients', 'source', 'receipt', 'previous', 'outcome', 'allowed_by', 'earlier')}}
-        if o.status == 'already':
-            detail['reason'] = 'exactly this was already proposed or done; not repeated'
-        if status not in ('done', 'running'):
-            detail['reason_code'] = reason_code(o)
-        out.append({'key': f'{scope}:{o.call_id}', 'approval_id': o.approval_id, 'entry': {
-            'kind': o.kind, 'status': status, 'action': label, 'summary': o.summary if o.kind != 'read' else
-            (o.detail.get('source') or label), 'detail': detail}})
-    for tool, items in drafts.items():
-        spec = BY_NAME.get(tool)
-        made = []
-        for o in items:
-            made.append({k: v for k, v in o.detail.items() if k in ('id', 'ids', 'link', 'url', 'version', 'args')})
-        names = []
-        for m in made:
-            name = m.get('id') or m.get('link') or m.get('url') or ''
-            if m.get('version'):
-                name = f"{name} (version {m['version']})"
-            if name:
-                names.append(str(name))
-        out.append({'key': f'{scope}:draft:{tool}', 'entry': {
-            'kind': 'draft', 'status': 'done', 'action': spec.label if spec else tool,
-            'summary': ', '.join(names) or str(len(items)), 'detail': {'tool': tool, 'count': len(items), 'items': made}}})
-    return out
-
-
-def record(store, items: list[dict], *, turn_id=None, job_id=None, each: bool = False) -> list[dict]:
-    """Write the receipts. `each`: every one is tried even when one is refused (a turn that failed writes down
-    what it did; one refused write must not leave the others open), and the first refusal is raised at the end."""
-    saved, refused = [], None
-    for item in items:
-        try:
-            saved.append(store.receipt(item['key'], item['entry'], turn_id=turn_id,
-                                       job_id=item.get('job_id') or job_id, approval_id=item.get('approval_id')))
-        except Exception as exc:  # noqa: BLE001
-            if not each:
-                raise
-            refused = refused or exc
-    if refused is not None:
-        raise refused
-    return saved
-
-
-def summary_for_model(receipts: list[dict], limit: int = 12) -> list[dict]:
-    """What was done earlier in this thread, for the next turn's context (so "did you send it?" is answered from the
-    records, not from memory): the newest `limit` receipts, oldest first. Each line carries the outcome as `told`
-    reads it; one that is not known says so, and one the provider has not confirmed yet says that."""
-    out = []
-    for r in receipts[-limit:]:
-        t = told(r)
-        line = {'action': r.get('action'), 'status': t.state, 'outcome': display_end(t.outcome, t.state)[0], 'what': r.get('summary'),
-                'part': r.get('part') or None}
-        if t.outcome == 'unknown':
-            line['note'] = ('Not confirmed: it may have happened. Never say it was done or that it failed; say it '
-                            'is not confirmed and ask the person to check before it is asked again.')
-        elif t.state == 'waiting':
-            line['note'] = 'Handed over; the provider has not confirmed it yet. Never say it was done.'
-        out.append(line)
-    return out
 
 
 def display_end(outcome, state):

@@ -1,5 +1,4 @@
-"""A loop over all businesses asks the database once for their settings, not once for each (14 Dec: 188 reads a minute
-on the test site with nobody on it)."""
+"""A loop over all businesses asks the database once for their settings, not once for each."""
 import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -49,7 +48,7 @@ def db(monkeypatch):
 def test_the_dispatcher_runs_every_schedule_of_the_registry():
     assert {s.key: s.every or s.window for s in Dispatcher().schedules} == {
         'recovery_expiry': 3600, 'chat_memory': 60, 'chat_erase': 3600, 'ai_model_lists': (3, 24),
-        'connection_health': 900, 'outbox_release': 60}
+        'connection_health': 900}
 
 
 def test_many_settings_are_one_read_for_a_hundred_and_the_same_answer_as_one_by_one(db):

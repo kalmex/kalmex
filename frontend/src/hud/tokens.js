@@ -1,22 +1,19 @@
 // The HUD's colors are kit settings: packages/kalmex-ui/src/tokens.css, section "HUD", all named --k-hud-*.
-// They are derived from the kit's two lights (--k-cyan, --k-gold), so changing one kit setting recolors
+// Most are mixes of the kit's two lights (--k-cyan, --k-gold), so changing one kit setting recolors
 // the HUD with the rest of the app. HUD code never writes a color: it names a setting.
 //
 //   c('cyan')            var(--k-hud-cyan)
-//   a('cyan', 0.2)       the same setting at 20% (for the original's "#22d3ee33" style suffixes)
+//   a('cyan', 0.2)       the same setting at 20%
 //   readColor('cyan')    the resolved color for canvas and WebGL, re-read when settings change
 
 /** A HUD color setting. */
 export const c = (name) => `var(--k-hud-${name})`
 
-/** A HUD color setting with transparency (0..1). Hex suffixes in the original (33, 66, aa...) map exactly. */
+/** A HUD color setting with transparency (0..1). */
 export const a = (name, alpha) => `color-mix(in srgb, var(--k-hud-${name}) ${Math.round(alpha * 10000) / 100}%, transparent)`
 
-/** Hex suffix of the original ("33" = 0x33 / 255) to an alpha. */
-export const hx = (suffix) => parseInt(suffix, 16) / 255
-
-/** A HUD color setting with a two-digit hex alpha suffix, the way the original wrote `${GOLD}33`. */
-export const ah = (name, suffix) => a(name, hx(suffix))
+/** The same with the transparency as two hex digits ("33" = 0x33 / 255). */
+export const ah = (name, suffix) => a(name, parseInt(suffix, 16) / 255)
 
 let probe = null
 /** The resolved color of a setting as { r, g, b, a } (0..255, alpha 0..1), for canvas and WebGL drawing. */

@@ -10,7 +10,7 @@ def test_edge_counter_fails_closed(monkeypatch):
     def broken(*args):
         raise OSError('counter down')
     monkeypatch.setattr(rates, 'edge_hit', broken)
-    for kind in ('public', 'account', 'admin', 'callback'):
+    for kind in ('public', 'account', 'admin'):
         assert asyncio.run(rates.edge_limited(kind, 'test'))
 
 
@@ -30,7 +30,7 @@ def test_business_fallback_has_person_business_and_time_bounds():
 
 def signin_client(address):
     # a public route counted by the gate's public bucket (the password route counts its own tries
-    # in security_rates.SIGN_IN, so these edge tests use another public pre-sign-in route, the token check)
+    # in security_rates.SIGN_IN, so these edge tests use another public route)
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from services.auth import AuthGate
@@ -38,7 +38,7 @@ def signin_client(address):
     app = FastAPI()
     app.add_middleware(AuthGate)
 
-    @app.post('/auth/verify')
+    @app.post('/account/not-me')
     def signin():
         return {'served': True}
 
@@ -55,7 +55,7 @@ def test_edge_address_keys_requests_to_one_client(monkeypatch):
     monkeypatch.setattr(rates, 'monotonic', lambda: 60)
     monkeypatch.setattr(rates, '_edge_counts', OrderedDict())
     with signin_client('10.0.0.5') as client:
-        statuses = [client.post('/auth/verify', headers={
+        statuses = [client.post('/account/not-me', headers={
             'X-Forwarded-For': f'2001:db8::{index:x}', 'X-Real-IP': '1.1.1.10',
         }).status_code for index in range(200)]
     assert statuses == [200] * 60 + [429] * 140
@@ -80,7 +80,7 @@ def test_full_edge_table_still_serves_new_signin_visitor(monkeypatch):
     rates.local_hit(oldest, 60, counts=rates._edge_counts)
     next_oldest = next(iter(rates._edge_counts))
     with signin_client('1.1.1.10') as client:
-        assert client.post('/auth/verify').json() == {'served': True}
+        assert client.post('/account/not-me').json() == {'served': True}
     assert len(rates._edge_counts) == 10000
 
 
@@ -96,19 +96,6 @@ def test_ipv6_rate_keys_share_a_prefix():
     assert client_ip(first) == '2001:db8:1::1'
     assert rates.edge_identity(first) == rates.edge_identity(second) == '2001:db8:1::/64'
     assert rates.edge_identity({'client': ('::ffff:192.0.2.1', 99)}) == '192.0.2.1'
-
-
-@pytest.mark.parametrize('setting', [None, '', '0', 'yes'])
-def test_railway_requires_proxy_confirmation(setting, monkeypatch):
-    monkeypatch.setenv('RAILWAY_ENVIRONMENT_NAME', 'staging')
-    if setting is None:
-        monkeypatch.delenv('KALMEX_TRUST_PROXY', raising=False)
-    else:
-        monkeypatch.setenv('KALMEX_TRUST_PROXY', setting)
-    with pytest.raises(RuntimeError, match='KALMEX_TRUST_PROXY'):
-        rates.require_proxy_configuration()
-    monkeypatch.setenv('KALMEX_TRUST_PROXY', '1')
-    rates.require_proxy_configuration()
 
 
 def test_geo_and_rate_limits_use_the_same_address(monkeypatch):
@@ -241,7 +228,7 @@ def test_signin_policy_has_prefix_total_and_retry_after():
 
 
 def test_a_silent_database_at_the_gate_is_an_answer_the_screen_can_read(monkeypatch):
-    """Seen on 14 Dec: the sign-in check waited for a silent database and the request ended with no answer at all; the home
+    """The sign-in check waited for a silent database and the request ended with no answer at all; the home
     stood empty. Now it is a 503 with Retry-After, and another fault is still raised as it was."""
     import httpx
     from services.auth import AuthGate

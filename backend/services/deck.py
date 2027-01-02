@@ -11,6 +11,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from services import deck_reads as reads, workspace_settings
+from services.agent import kinds
 from services.private_account_access import serves
 
 logger = logging.getLogger(__name__)
@@ -65,7 +66,7 @@ def _tasks(client, ws: str, zone: ZoneInfo) -> dict:
 def _waiting(client, ws: str, person: str) -> dict:
     """The list of the work corner and the chat (the registry's one read of it), counted."""
     from services.registry.reads import open_items
-    got = open_items(client, ws, 'screen')
+    got = open_items(client, ws)
     kinds = []
     if got['rows']:
         tools = {str(r['id']): r['tool'] for r in client.table('kalmex_chat_approvals').select('id,tool:payload->>tool')
@@ -228,13 +229,21 @@ def _number(key: str, values: dict | None, **said) -> dict:
     return {'key': key, **said, **{k: values[k] if values and said['state'] == 'ok' else None for k in EMPTY[key]}}
 
 
-async def _own(client, ws: str, who, zone: ZoneInfo) -> tuple:
+def _modes(client, ws: str) -> dict:
+    from services.registry.reads import settings_permissions
+    return settings_permissions(client, ws)['row']['modes']
+
+
+async def _own(client, ws: str, who, zone: ZoneInfo) -> tuple | None:
     """What an owner's accounts hold: (the mailboxes, what is said of them, their mails that wait), (the calendars). The
-    number and the list both come from here, so what one of them can not read the other one can not either."""
-    later, sent, accounts = await asyncio.gather(
+    number and the list both come from here, so what one of them can not read the other one can not either. None: reading is
+    switched off in What Kalmex may do, so nobody looks at them."""
+    later, sent, accounts, modes = await asyncio.gather(
         _part('later', _later, client, ws, who.person_id), _part('the sent mails', _sent, client, ws, who.person_id),
-        _part('the accounts', _accounts, client, ws))
-    if accounts is None:
+        _part('the accounts', _accounts, client, ws), _part('what Kalmex may do', _modes, client, ws))
+    if modes and modes['read'] == kinds.OFF:
+        return None
+    if accounts is None or modes is None:
         return ([], NOT_READ, []), None
     reads.refresh(client, ws, who.person_id, *accounts, zone)
     boxes, calendars = (_held(*accounts, s, zone) for s in ('mail', 'calendar'))
@@ -250,7 +259,7 @@ async def _today(client, ws: str, who) -> dict:
         _part('tasks', _tasks, client, ws, zone), _part('waiting', _waiting, client, ws, who.person_id),
         _part('the cost', _cost, client, ws), *([_own(client, ws, who, zone)] if owner else []))
     numbers, line, at = [], tasks['day'] if tasks else [], reads.now()
-    if owner:
+    if owner and own[0]:
         (boxes, said, mails), calendars = own[0]
         unread = [row['unread'] for _, state, row in boxes if state == 'ok']
         numbers.append(_number('mails', {
@@ -267,10 +276,14 @@ async def _today(client, ws: str, who) -> dict:
 
 
 async def _listed(client, ws: str, who) -> dict:
+    none = {'state': 'not_yours', 'rows': [], 'more': False, 'incomplete': [], 'as_of': None}
     if not serves(who.role):
-        return {'state': 'not_yours', 'rows': [], 'more': False, 'incomplete': [], 'as_of': None}
+        return none
     zone = await asyncio.to_thread(zone_of, ws)
-    asked, ((boxes, said, rows), _) = await asyncio.gather(_part('the drafts', _drafts, client, ws, who.person_id), _own(client, ws, who, zone))
+    asked, own = await asyncio.gather(_part('the drafts', _drafts, client, ws, who.person_id), _own(client, ws, who, zone))
+    if own is None:
+        return none
+    (boxes, said, rows), _ = own
     shown = rows[:ROWS] if said['state'] == 'ok' else []
 
     def draft(r):

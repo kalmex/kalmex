@@ -1,6 +1,6 @@
 """The customers of a business: the one service every reader and writer uses.
 
-The Customers window routes, the `search_crm` tool, the names the planner matches and the `save_customer` act all go
+The Customers window, the tools of the chat (find, save) and the names a mail or a task is matched with all go
 through the functions here, with the caller's own client (the person's token: the row rules of kalmex_customers decide
 who sees and who changes). Finding is done by the database: the text parts (name, company, email) on the generated
 column `search_text`, the phone on the generated column `phone_digits`. Nothing in the text a person types reaches the
@@ -24,7 +24,7 @@ from services import phones, workspace_settings
 TABLE = 'kalmex_customers'
 PAGE = 50                 # rows of one page of the list
 TOOL_ROWS = 10            # rows a search gives the chat
-NAME_ROWS = 100           # names the planner may match a request against
+NAME_ROWS = 100           # names a word of a request is matched with
 WORDS = 6                 # words of a search that count
 MAX_WORD = 60
 NET = 800                 # length of the pattern that looks for called names: about sixty words, 0.1 s with 10,000 customers
@@ -213,10 +213,21 @@ def find(client, workspace_id: str, query: str, limit: int = TOOL_ROWS) -> dict:
 
 
 def names(client, workspace_id: str, limit: int = NAME_ROWS) -> list[str]:
-    """Only the names, for matching a request against (the planner), at most `limit`."""
+    """Only the names, for matching the words of a request with, at most `limit`."""
     rows = (client.table(TABLE).select('name').eq('user_id', str(workspace_id)).order('name').order('id')
             .limit(limit).execute().data or [])
     return [r['name'] for r in rows]
+
+
+def addresses(client, workspace_id: str) -> list[tuple[str, str]]:
+    """(name, address) of every customer who has one, the whole list and nothing else of them: to find whom a name means."""
+    rows = []
+    while True:
+        page = (client.table(TABLE).select('name,email', count='exact').eq('user_id', str(workspace_id)).neq('email', '')
+                .order('id').range(len(rows), len(rows) + 999).execute())
+        rows += page.data or []
+        if not page.data or len(rows) >= (page.count or 0):
+            return [(r['name'], r['email']) for r in rows if r['email']]
 
 
 def _net(words) -> str:
@@ -314,7 +325,7 @@ def checked(client, workspace_id: str, fields: dict) -> tuple[dict, dict]:
     return good, wrong
 
 
-def add(client, workspace_id: str, fields: dict, *, force: bool = False, approver: str | None = None, claim=None) -> dict:
+def add(client, workspace_id: str, fields: dict, *, force: bool = False, approver: str | None = None) -> dict:
     """Add a customer. With the same phone number or email already held, nothing is written and the answer names that
     customer ({'added': False, 'existing': row}) unless `force` (the person pressed Add anyway)."""
     row = _stored(client, workspace_id, fields)
@@ -325,8 +336,6 @@ def add(client, workspace_id: str, fields: dict, *, force: bool = False, approve
         if found:
             return {'added': False, 'existing': found}
     try:
-        if claim:
-            row['write_claim'] = claim
         made = client.table(TABLE).insert({'user_id': str(workspace_id), **row}).execute().data or []
     except APIError as exc:
         raise _refused(exc) from None
@@ -340,7 +349,7 @@ def holds(client, workspace_id: str, row: dict, fields: dict) -> bool:
     return all((row.get(k) or '') == (v or '') for k, v in _stored(client, workspace_id, fields, partial=True).items())
 
 
-def change(client, workspace_id: str, customer_id: str, fields: dict, version: str | None, *, claim=None) -> dict:
+def change(client, workspace_id: str, customer_id: str, fields: dict, version: str | None) -> dict:
     """Change a customer, only if it still stands at `version` (its updated_at as the caller read it)."""
     row = _stored(client, workspace_id, fields, partial=True)
     current = get(client, workspace_id, customer_id)
@@ -348,8 +357,6 @@ def change(client, workspace_id: str, customer_id: str, fields: dict, version: s
         raise Changed(customer_id)
     if not row:
         return current
-    if claim:
-        row['write_claim'] = claim
     request = client.table(TABLE).update(row).eq('user_id', str(workspace_id)).eq('id', str(customer_id))
     if version is not None:
         request = request.eq('updated_at', str(version))

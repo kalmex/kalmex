@@ -244,7 +244,7 @@ def test_this_processs_words_reach_a_caught_up_connection_while_a_database_read_
             await asyncio.wait_for(got_text.wait(), 1.0)
             sent_at = time.monotonic()
             await asyncio.to_thread(record.held.wait, 2)
-            record.outcome(rid, {'outcome': 'answer', 'answer': {'text': words.strip()}})
+            record.answer(rid, {'kind': 'answer', 'text': words.strip()})
             live.end()                                  # the writer commits while the read is still held
             record.hold.set()
             stream.live_end(rid)

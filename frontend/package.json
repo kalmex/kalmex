@@ -4,12 +4,6 @@
   "license": "FSL-1.1-ALv2",
   "version": "0.0.0",
   "type": "module",
-  "imports": {
-    "#test-locales": {
-      "browser": "./src/shell/i18n/browserLocales.js",
-      "default": "./src/shell/i18n/pseudo.js"
-    }
-  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -23,8 +17,7 @@
     "auth:local": "node scripts/local-auth.mjs",
     "test:shell": "node src/shell/shell.test.mjs && node src/shell/workspace/regions.test.mjs && node src/shell/account/account.test.mjs && node src/shell/auth/auth.test.mjs && node src/shell/backend/backend.test.mjs && node src/shell/i18n/catalog.test.mjs && node src/hud/tokens.test.mjs",
     "test:e2e": "node scripts/e2e.mjs",
-    "check:colors": "node scripts/check-colors.mjs",
-    "hud:tokens": "node scripts/derive-hud-tokens.mjs"
+    "check:colors": "node scripts/check-colors.mjs"
   },
   "dependencies": {
     "@fontsource/heebo": "5.3.0",
@@ -49,13 +42,10 @@
     "@eslint/js": "10.0.1",
     "@playwright/test": "^1.56.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "autoprefixer": "^10.4.20",
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.15.1",
-    "postcss": "^8.4.49",
     "react-test-renderer": "18.3.1",
-    "tailwindcss": "^3.4.17",
     "vite": "^6.0.5"
   }
 }

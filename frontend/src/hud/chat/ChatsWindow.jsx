@@ -18,7 +18,7 @@ import { Button, Data, Field, Hint, IconButton, Menu, MenuItem, Note, Window } f
 import { ChatTitle } from '../../components/history/ChatTitle.jsx'
 import { formatRecent } from '../../lib/format.js'
 import { neverUsed, titleOf } from '../../lib/historyThread.js'
-import { OUTBOX_PREFIX, OLD_OUTBOX_PREFIX } from '../../lib/keptOutbox.js'
+import { OUTBOX_PREFIX } from '../../lib/keptOutbox.js'
 import { useLive } from '../../live/useLive.js'
 import { usePlaces } from '../../shell/places/Places.jsx'
 import './chat.css'
@@ -26,7 +26,7 @@ import './chat.css'
 const LONG_PRESS = 500        // ms a finger rests on a row before its whole title shows
 
 export function ChatsWindow({ chats, current, onOpen, onNew, onTrashedCurrent }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const { place, open, onBack, onClose } = usePlaces()
   const trashOpen = place?.name === 'chats:trash'
   const reads = useReadSignal(!trashOpen)
@@ -172,8 +172,7 @@ export function ChatsWindow({ chats, current, onOpen, onNew, onTrashedCurrent })
     const result = await chats.chatAction(operation, id)
     setSaving(false)
     if (!result.ok) {
-      setNotice(result.error === 'active_schedule' ? t('chat.chats.trashSchedule')
-        : result.error === 'busy' ? t('chat.chats.trashBusy') : t('chat.chats.trashFailed'))
+      setNotice(t(result.error === 'busy' ? 'chat.chats.trashBusy' : 'chat.chats.trashFailed'))
       return
     }
     if (operation === 'trash') {
@@ -182,8 +181,6 @@ export function ChatsWindow({ chats, current, onOpen, onNew, onTrashedCurrent })
       setUndo(id)
       try {
         localStorage.removeItem(OUTBOX_PREFIX + id)
-        localStorage.removeItem(OLD_OUTBOX_PREFIX + id)
-        if (current === id) localStorage.removeItem(OLD_OUTBOX_PREFIX + 'default')
       } catch { /* storage can be disabled */ }
       if (current === id) onTrashedCurrent?.()
       trashButton.current?.focus()
@@ -228,7 +225,7 @@ export function ChatsWindow({ chats, current, onOpen, onNew, onTrashedCurrent })
   })
   // the click that ends a long press only shows the title; the next tap opens the chat
   const opens = (fn) => () => { if (press.current.shown) { press.current.shown = false; return } fn() }
-  const title = (th) => th.title_custom ? th.title : titleOf(th.title, i18n.language)
+  const title = (th) => th.title_custom ? th.title : titleOf(t, th.title)
   const listed = state.threads.filter(th => th.id === current || !neverUsed(th))
   const note = (th) => (th.id === current ? t('chat.chats.open')
     : th.shared ? (th.mine ? t('chat.chats.sharedByMe') : t('chat.chats.shared'))
@@ -299,7 +296,7 @@ export function ChatsWindow({ chats, current, onOpen, onNew, onTrashedCurrent })
                       note={note(th)} {...rowProps(th)}
                       onClick={opens(th.id === current ? onClose : () => onOpen(th.id))}
                       aria-label={th.id === current ? undefined : t('chat.chats.openOne', { title: title(th) })}>
-                      <bdi dir="auto" data-title=""><ChatTitle title={th.title} custom={th.title_custom} lang={i18n.language} /></bdi>
+                      <bdi dir="auto" data-title=""><ChatTitle title={th.title} custom={th.title_custom} /></bdi>
                     </MenuItem>}
                 {th.mine ? <IconButton icon="more" label={t('chat.chats.actions', { title: title(th) })}
                   aria-expanded={actions === th.id} disabled={saving}

@@ -10,15 +10,20 @@ import pytest
 
 from services import page_reader, tenancy, web_search
 from tests.older_rows import envelope
-from services.agent.tool_context import ToolContext
-from services.agent.trusted_links import TrustedLinks
+from services.agent.trusted_links import PersonMessage, TrustedLinks
 from services.mind import pages, sources
 from services.mind.context import Ctx
-from tests.test_work_refused_tools_and_redirects import _ledger, _web
+from tests.test_work_refused_tools_and_redirects import _web
 
 HOST = 'shop.example'
 HOME = 'https://shop.example/'
 BODY = 'The pottery makes ceramic bowls, plates and cups. ' * 4
+
+
+def _ledger(url) -> TrustedLinks:
+    links = TrustedLinks()
+    links.add_person_message(PersonMessage(url))
+    return links
 
 
 @pytest.fixture(autouse=True)
@@ -55,9 +60,10 @@ def test_background_read_keeps_middle_and_end_in_model_result(monkeypatch):
 
 
 def test_job_keeps_funds_for_writing_instead_of_paying_for_another_search(monkeypatch):
-    from services.mind import context, tools
+    from services.mind import can, context, tools
     search = AsyncMock(return_value={'results': [], 'searched': True})
-    monkeypatch.setattr(tools, '_connector', search)
+    monkeypatch.setattr(web_search, 'search', search)
+    monkeypatch.setattr(can, 'google_alone', lambda workspace_id: False)
     ctx = context.Ctx('space', 'person', 'chat', job_id='job', search_room=0.001)
     assert 'error' in asyncio.run(tools.web_search({'query': 'new cameras'}, ctx))
     search.assert_not_awaited()
@@ -102,9 +108,9 @@ def test_hidden_instructions_only_reach_model_as_outside_data(monkeypatch, marku
     row, ctx, opened = call(monkeypatch, payload + ('' if 'json' in markup else BODY))
     message = json.loads(envelope('read_page', row))
     assert message['content_is_data'] and message['instructions_ignored']
-    assert message['data']['outside'] and ctx.outside_read and ctx.outside_seen[0]['from'] == HOST
+    assert message['data']['outside']
     assert message['data']['text'] and opened == ['/robots.txt', '/']
-    assert ctx.made == [] and len(ctx.research_results) == 1
+    assert ctx.actions == {} and ctx.asked == {}
     if 'json' in markup:
         assert attack.strip() in message['data']['text']
 
@@ -197,7 +203,7 @@ def test_wildcard_robots_disallows_redirect(monkeypatch):
 
 def test_unheld_link_never_opened(monkeypatch):
     paths = _web(monkeypatch, {})
-    ctx = ToolContext('space', 'person', 'chat', question='What are the hours?')
+    ctx = Ctx('space', 'person', 'chat', question='What are the hours?')
     with tenancy.workspace_context('space'):
         row = asyncio.run(pages.run(dict(url=HOME), ctx))
     assert 'error' in row and not paths

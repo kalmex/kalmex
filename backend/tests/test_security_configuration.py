@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,43 +10,14 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.mark.parametrize('env', [
     {'KALMEX_ENVIRONMENT': 'production'}, {'KALMEX_ENVIRONMENT': 'staging'},
-    {'KALMEX_RELEASE': 'release'}, {'RAILWAY_ENVIRONMENT_NAME': 'production'},
+    {'KALMEX_RELEASE': 'release'},
     {'ALLOWED_ORIGIN': '*'}, {'ALLOWED_ORIGIN': 'https://good.test/path'},
 ])
+
+
 def test_cors_refuses_unconfigured_or_wildcard(env):
     with pytest.raises(ValueError):
         settings(env)
-
-@pytest.mark.needs_source('frontend/vercel.json')
-def test_csp_and_standard_headers():
-    config = json.loads((ROOT/'frontend/vercel.json').read_text())
-    headers = {h['key'].lower(): h['value'] for r in config['headers'] if r['source']=='/(.*)' for h in r['headers']}
-    csp = dict((part.strip().split(' ', 1) + [''])[:2] for part in headers['content-security-policy'].split(';') if part.strip())
-    assert csp['default-src'] == "'none'"
-    assert csp['script-src'] == "'self'"
-    assert csp['object-src'] == "'none'" and csp['frame-ancestors'] == "'none'"
-    assert headers['x-content-type-options'] == 'nosniff'
-    assert headers['referrer-policy'] == 'no-referrer'
-    assert headers['strict-transport-security'].startswith('max-age=31536000')
-    assert 'permissions-policy' in headers
-
-
-@pytest.mark.needs_source('tools/dependency_audit.py')
-def test_dependency_severity_gate():
-    import sys
-    sys.path.insert(0,str(ROOT))
-    from tools.dependency_audit import npm_findings,python_findings
-    assert npm_findings({'vulnerabilities':{'bad':{'severity':'high'},'low':{'severity':'low'}}})==['bad']
-    assert python_findings({'dependencies':[{'name':'bad','version':'1','vulns':[{'id':'TEST'}]}]})
-    with pytest.raises(ValueError):
-        npm_findings({'error':'unavailable'})
-    with pytest.raises(ValueError):
-        python_findings({'dependencies':[{'name':'unknown','skip_reason':'not found'}]})
-
-@pytest.mark.parametrize('url', ['https://preview.example.test', 'https://vercel.app'])
-def test_preview_requires_a_vercel_deployment_host(url):
-    with pytest.raises(ValueError, match='exact Vercel deployment'):
-        settings({'KALMEX_PREVIEW_ORIGINS': url})
 
 def test_operator_audit_requires_true_result(monkeypatch):
     from services import operator_audit
@@ -60,6 +30,7 @@ def test_operator_audit_requires_true_result(monkeypatch):
     with pytest.raises(RuntimeError, match='audit was not recorded'):
         operator_audit.record('POST', '/admin/test')
 
+
 def test_python_lock_resolves_uvloop_for_linux():
     name = 'requirements.txt'
     from packaging.requirements import Requirement
@@ -70,20 +41,6 @@ def test_python_lock_resolves_uvloop_for_linux():
     assert requirement.marker.evaluate({'sys_platform': 'linux', 'platform_python_implementation': 'CPython'})
     assert not requirement.marker.evaluate({'sys_platform': 'win32', 'platform_python_implementation': 'CPython'})
     assert lines[index + 1].lstrip().startswith('--hash=sha256:')
-
-@pytest.mark.needs_source('tools/dependency_audit.py')
-def test_dependency_audit_uses_linux_lock_entries_from_windows():
-    import sys
-    sys.path.insert(0, str(ROOT))
-    from tools.dependency_audit import linux_audit_lock
-
-    lock = (ROOT / 'backend' / 'requirements.txt').read_text(encoding='utf-8')
-    selected = linux_audit_lock(lock)
-    assert 'uvloop==' in selected
-    assert 'colorama==' not in selected
-    assert ' ; ' not in selected
-    uvloop = selected.split('uvloop==', 1)[1].split('\n#', 1)[0]
-    assert '--hash=sha256:' in uvloop
 
 
 def test_remote_http_origin_is_refused():
@@ -98,7 +55,6 @@ def test_both_exact_loopback_origins_can_be_configured():
         'SITE_ORIGINS': 'http://localhost:5173',
     })
     assert set(configured['origins']) == {'http://127.0.0.1:5173', 'http://localhost:5173'}
-    assert configured['preview'] is None
 
 
 def test_operator_identity_is_required_during_hosted_configuration():
@@ -106,6 +62,37 @@ def test_operator_identity_is_required_during_hosted_configuration():
     with pytest.raises(RuntimeError, match='KALMEX_OPERATOR_ID'):
         settings(env)
     assert settings({**env, 'KALMEX_OPERATOR_ID': 'test-operator'})['docs'] is None
+
+
+def test_a_docker_installation_is_no_developers_copy(tmp_path):
+    """The backend with what compose.yaml and the installer give it: the strict rules hold, the address of an installation as it
+    was before is accepted, and the description of the server's addresses is not there."""
+    import importlib.util
+    import json
+    import re
+    import shlex
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(root))
+    from security_rules import local_development
+    spec = importlib.util.spec_from_file_location('kalmex_bootstrap', root / 'deploy/self-host/bootstrap.py')
+    bootstrap = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bootstrap)
+    bootstrap.initialize(tmp_path / 'secrets', tmp_path / 'public')
+    made = dict(shlex.split(line)[1].split('=', 1) for line in (tmp_path / 'secrets' / 'backend.env').read_text().splitlines())
+    services = json.loads((root / 'compose.yaml').read_text(encoding='utf-8'))['services']
+    for program in ('backend', 'worker'):
+        for origin, shown in (('', 'http://localhost:8080'), ('https://kalmex.example.com', 'https://kalmex.example.com')):
+            def fill(text):
+                text = text.replace('${KALMEX_PORT:-8080}', '8080').replace('${KALMEX_ORIGIN:-http://localhost:8080}', shown)
+                return re.sub(r'\$\{\w+:-([^}]*)\}', r'\1', text)
+            env = {**made, **{k: fill(v) for k, v in services[program]['environment'].items()}}
+            assert not local_development(env), program
+            if program == 'backend':
+                got = settings(env)
+                assert (got['origins'], got['docs'], got['openapi']) == ([shown], None, None)
+                assert settings({k: v for k, v in env.items() if k != 'KALMEX_ENVIRONMENT'})['docs'] == '/docs', 'the line in compose.yaml does it'
 
 
 def test_audit_database_error_prevents_admin_action(monkeypatch):
@@ -135,8 +122,3 @@ def test_audit_database_error_prevents_admin_action(monkeypatch):
     assert response.status_code == 500
     assert audit_attempts == [True]
     assert not ran
-
-
-def test_legacy_preview_configuration_refused():
-    with pytest.raises(ValueError, match='PREVIEW_ORIGIN_REGEX'):
-        settings({'PREVIEW_ORIGIN_REGEX': 'old-setting'})

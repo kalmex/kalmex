@@ -20,9 +20,8 @@ import uuid
 import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
-from psycopg.types.json import Jsonb
 
-from backend.services.backup_integrity import digest, files, path_in, verify
+from backend.services.backup_integrity import files, path_in, verify
 from db.cluster import find_bin, EXE
 from tools.recovery.wal_file import sync_file, sync_directory, publish
 
@@ -87,10 +86,14 @@ def schema_signature(c):
     return c.execute("select coalesce(string_agg(version,',' order by version),'') from supabase_migrations.schema_migrations").fetchone()[0]
 
 
-def object_belongs(name, workspace):
-    # Matches the layouts in the storage policies, never a substring of another business id.
-    parts = name.split('/')
-    return parts[0] == workspace or (len(parts) >= 3 and parts[0] in ('sources', 'email-images') and parts[1] == workspace)
+def stored_files(manifest):
+    """{a file's name in the file store: (its name under files/ in the backup, its checksum)}. In the backup the files carry numbers: a person
+    copies it away, and Windows takes no path of more than 260 letters. Up to v0.1.1 they carried their own names there."""
+    kept = {name.removeprefix('files/'): seen for name, seen in manifest['hashes'].items() if name.startswith('files/')}
+    names = manifest.get('files', {name: name for name in kept})
+    if names.keys() != kept.keys() or len(set(names.values())) != len(names):
+        raise ValueError('backup integrity check failed')
+    return {name: (number, kept[number]) for number, name in names.items()}
 
 
 def create(dsn, source_files, destination, outside, *, maintenance=False, object_path=None, extra_files=None,
@@ -125,8 +128,11 @@ def create(dsn, source_files, destination, outside, *, maintenance=False, object
         objects = [r[0] for r in c.execute('select to_jsonb(o) from storage.objects o')]
         (rowdir / 'storage.objects.json').write_text(json.dumps(objects), encoding='utf-8')
         before = files(source_files, ignore=ignore)
-        shutil.copytree(source_files, destination / 'files', ignore=ignore)
-        if files(source_files, ignore=ignore) != before or files(destination / 'files') != before:
+        manifest['files'] = {str(number): name for number, name in enumerate(before, 1)}
+        (destination / 'files').mkdir()
+        for number, name in manifest['files'].items():
+            shutil.copy2(source_files / name, destination / 'files' / number)
+        if files(source_files, ignore=ignore) != before or files(destination / 'files') != {n: before[name] for n, name in manifest['files'].items()}:
             raise ValueError('file storage changed during backup')
         # Storage metadata and bytes must agree. Unreferenced files are still backed up in full.
         for row in objects:
@@ -206,9 +212,14 @@ def full_restore(dsn, folder, target_files, *, incident_at=None, owners=False):
             pg('pg_restore', dsn, '--single-transaction', '--exit-on-error', *(() if owners else ('--no-owner',)),
                *(('--use-list=' + str(selection),) if selection else ()),
                '--dbname=' + conninfo_to_dict(dsn)['dbname'], folder / 'database.dump')
-    shutil.copytree(folder / 'files', target_files)
+    stored = stored_files(m)
+    target_files.mkdir(parents=True)
+    for name, (number, _) in stored.items():
+        place = path_in(target_files, name)
+        place.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(folder / 'files' / number, place)
     sync_tree(target_files)
-    if files(target_files) != files(folder / 'files'):
+    if files(target_files) != {name: seen for name, (_, seen) in stored.items()}:
         raise ValueError('restored files differ')
     elapsed = time.monotonic() - start
     incident = incident_at or datetime.now(timezone.utc)
@@ -217,131 +228,12 @@ def full_restore(dsn, folder, target_files, *, incident_at=None, owners=False):
             'rto_pass': elapsed <= RTO_SECONDS, 'rpo_pass': loss <= RPO_SECONDS}
 
 
-def validate_foreign_keys(c):
-    """Recheck every FK after offline replica-mode loading, including references from other businesses."""
-    for child, parent, cols, refs, match in c.execute("""
-      select f.conrelid::regclass::text,f.confrelid::regclass::text,
-        array(select a.attname from unnest(f.conkey) with ordinality k(num,n)
-          join pg_attribute a on a.attrelid=f.conrelid and a.attnum=k.num order by k.n),
-        array(select a.attname from unnest(f.confkey) with ordinality k(num,n)
-          join pg_attribute a on a.attrelid=f.confrelid and a.attnum=k.num order by k.n),f.confmatchtype
-      from pg_constraint f where f.contype='f'""").fetchall():
-        child = child if '.' in child else 'public.' + child
-        parent = parent if '.' in parent else 'public.' + parent
-        nonnull = sql.SQL(' and ').join(sql.SQL('c.{} is not null').format(sql.Identifier(k)) for k in cols)
-        equality = sql.SQL(' and ').join(sql.SQL('p.{}=c.{}').format(sql.Identifier(v), sql.Identifier(k)) for k, v in zip(cols, refs))
-        query = sql.SQL('select exists(select 1 from {} c where {} and not exists(select 1 from {} p where {}))').format(
-            ident(child), nonnull, ident(parent), equality)
-        if c.execute(query).fetchone()[0]:
-            raise ValueError('restore would break a foreign key')
-        if match == 'f':
-            anynull = sql.SQL(' or ').join(sql.SQL('c.{} is null').format(sql.Identifier(k)) for k in cols)
-            anyvalue = sql.SQL(' or ').join(sql.SQL('c.{} is not null').format(sql.Identifier(k)) for k in cols)
-            if c.execute(sql.SQL('select exists(select 1 from {} c where ({}) and ({}))').format(
-                    ident(child), anynull, anyvalue)).fetchone()[0]:
-                raise ValueError('restore would break a full-match foreign key')
-
-
-def insert_rows(c, table, rows):
-    if not rows:
-        return
-    cols = [r[0] for r in c.execute('select attname from pg_attribute where attrelid=%s::regclass '
-                                  "and attnum>0 and not attisdropped and attgenerated='' order by attnum", (table,))]
-    columns = sql.SQL(',').join(map(sql.Identifier, cols))
-    c.execute(sql.SQL('insert into {} ({}) overriding system value select {} from jsonb_populate_recordset(null::{},%s)').format(
-        ident(table), columns, columns, ident(table)), (Jsonb(rows),))
-
-
-def workspace_restore(dsn, folder, target_files, workspace, *, maintenance=False, before_backup=None):
-    if not maintenance or before_backup is None:
-        raise ValueError('maintenance and a verified pre-restore backup are required')
-    before_manifest = verify(before_backup)
-    start = time.monotonic()
-    workspace = str(uuid.UUID(workspace))
-    folder, target_files = Path(folder).resolve(), Path(target_files).resolve()
-    m = verify(folder)
-    if (datetime.now(timezone.utc) - datetime.fromisoformat(before_manifest['captured_at'])).total_seconds() > RPO_SECONDS:
-        raise ValueError('pre-restore backup is too old')
-    if not target_files.is_dir():
-        raise ValueError('file storage root is required')
-    old_files = files(target_files)
-    changed_files = {}
-    try:
-        with psycopg.connect(dsn) as c:
-            c.execute('set transaction isolation level serializable')
-            scopes = catalog(c)
-            if scopes != m['scopes'] or schema_signature(c) != m['schema']:
-                raise ValueError('backup schema differs; migrate a scratch restore first')
-            # Lock all scoped tables: never race the application or another restore.
-            c.execute(sql.SQL('lock table {} in access exclusive mode').format(sql.SQL(',').join(map(ident, scopes))))
-            c.execute('lock table storage.objects in access exclusive mode')
-            payload = {}
-            for table, column in scopes.items():
-                rows = json.loads(path_in(folder, 'rows/' + table + '.json').read_text(encoding='utf-8'))
-                payload[table] = [r for r in rows if str(r.get(column)) == workspace]
-            if len(payload['public.workspaces']) != 1:
-                raise ValueError('business is absent from backup')
-            # Refuse a mistaken pre-backup from another instance or stale file tree.
-            if before_manifest['schema'] != schema_signature(c) or files(Path(before_backup) / 'files') != old_files:
-                raise ValueError('pre-restore backup does not match current storage')
-            for table in scopes:
-                current = [r[0] for r in c.execute(sql.SQL('select to_jsonb(t) from {} t').format(ident(table)))]
-                saved = json.loads(path_in(before_backup, 'rows/' + table + '.json').read_text(encoding='utf-8'))
-                if sorted(map(lambda r: json.dumps(r, sort_keys=True), current)) != sorted(map(lambda r: json.dumps(r, sort_keys=True), saved)):
-                    raise ValueError('database changed after pre-restore backup')
-            current_objects = [r[0] for r in c.execute('select to_jsonb(o) from storage.objects o')]
-            archived_objects = json.loads((folder / 'rows/storage.objects.json').read_text())
-            known_workspaces = {str(r[0]) for r in c.execute('select id from public.workspaces')}
-            known_workspaces.update(str(r['id']) for r in json.loads((folder / 'rows/public.workspaces.json').read_text()))
-            if any(not any(object_belongs(r['name'], ws) for ws in known_workspaces)
-                   for r in current_objects + archived_objects):
-                raise ValueError('unscoped legacy files require an ownership map before a business restore')
-            old_objects = [r for r in current_objects if object_belongs(r['name'], workspace)]
-            new_objects = [r for r in archived_objects if object_belongs(r['name'], workspace)]
-            c.execute("set local session_replication_role='replica'")
-            for table, column in scopes.items():
-                c.execute(sql.SQL('delete from {} where {}=%s').format(ident(table), sql.Identifier(column)), (workspace,))
-            for table, rows in payload.items():
-                insert_rows(c, table, rows)
-            for row in old_objects:
-                c.execute('delete from storage.objects where id=%s', (row['id'],))
-            insert_rows(c, 'storage.objects', new_objects)
-            validate_foreign_keys(c)
-            owners = c.execute("select count(*) from public.workspace_members where workspace_id=%s and role='owner'", (workspace,)).fetchone()[0]
-            if not owners:
-                raise ValueError('restored business must have an owner')
-            wanted = {f"{r['bucket_id']}/{r['name']}" for r in new_objects}
-            for name in wanted | {f"{r['bucket_id']}/{r['name']}" for r in old_objects}:
-                p = path_in(target_files, name)
-                changed_files[name] = p.read_bytes() if p.exists() else None
-                if name in wanted:
-                    p.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(path_in(folder / 'files', name), p)
-                    sync_file(p)
-                elif p.exists():
-                    p.unlink()
-                sync_directory(p.parent)
-            # Identity sequences stay at today's value. They must never be rewound for one business.
-    except BaseException:
-        for name, data in changed_files.items():
-            p = path_in(target_files, name)
-            if data is None:
-                p.unlink(missing_ok=True)
-            else:
-                p.write_bytes(data)
-        raise
-    elapsed = time.monotonic() - start
-    return {'seconds': round(elapsed, 3), 'tables': len(payload), 'rto_pass': elapsed <= RTO_SECONDS}
-
-
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('action', choices=['backup', 'verify', 'restore', 'restore-workspace'])
+    p.add_argument('action', choices=['backup', 'verify', 'restore'])
     p.add_argument('--backup', required=True, type=Path)
     p.add_argument('--files', type=Path)
     p.add_argument('--outside', type=Path)
-    p.add_argument('--workspace')
-    p.add_argument('--before-backup', type=Path)
     p.add_argument('--maintenance', action='store_true')
     a = p.parse_args(argv)
     try:
@@ -351,11 +243,8 @@ def main(argv=None):
             result = {'verified': True}
         elif a.action == 'backup':
             result = create(dsn, a.files, a.backup, a.outside, maintenance=a.maintenance)
-        elif a.action == 'restore':
-            result = full_restore(dsn, a.backup, a.files)
         else:
-            result = workspace_restore(dsn, a.backup, a.files, a.workspace,
-                                       maintenance=a.maintenance, before_backup=a.before_backup)
+            result = full_restore(dsn, a.backup, a.files)
         print(json.dumps(result))
         return 1 if result.get('rpo_pass') is False or result.get('rto_pass') is False else 0
     except Exception as exc:

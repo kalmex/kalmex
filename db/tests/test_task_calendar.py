@@ -23,7 +23,6 @@ DAY, NEXT = '2027-03-10', '2027-03-11'
 @pytest.fixture(scope='module')
 def world(app_stack, google, request):  # noqa: F811
     w = make_world(app_stack, request)
-    support.h.enable(app_stack, w['ws'])
     w['g'], w['email'] = google, 'tasks@example.test'
     support.h.account(google, w['email'])
     done, _ = support.h.connect(app_stack, w['owner'], w['ws'], google, 'Calendar', ['calendar'], w['email'])
@@ -80,7 +79,8 @@ def follower(w, task=None):
     from services import task_calendar
     with db(w) as c:
         if task:
-            c.execute('update kalmex_task_entries set next_try = now() where task_id = %s', (task['id'],))
+            # the longest due goes first: one look takes twenty, and entries of earlier tests come due again
+            c.execute("update kalmex_task_entries set next_try = now() - interval '1 year' where task_id = %s", (task['id'],))
         else:
             c.execute("update kalmex_task_entries set next_try = now() where next_try between now() and now() + interval '5 seconds'")
     due = asyncio.run(task_calendar.follow_due())
@@ -97,7 +97,6 @@ def member(w, app_stack, role='member'):
 def business(w, app_stack, *accounts):
     """An owner with a business and calendars of their own."""
     owner, ws = app_stack.owner_with_workspace()
-    support.h.enable(app_stack, ws)
     who = dict(person=owner, ws=ws)
     for email in accounts:
         connect(w, app_stack, email, **who)
@@ -460,19 +459,15 @@ def test_a_deleted_task_takes_its_entry_along(world, task):
     assert got['calendar'] == {'state': 'off'} and events(world) == [] and held(world, task) is None
 
 
-@pytest.mark.parametrize('how', ['pause', 'older pause', 'switched off'])
+@pytest.mark.parametrize('how', ['pause', 'switched off'])
 def test_paused_or_switched_off_nothing_goes_to_google(world, task, how):
     on(world, task)
 
     def switch(held):
         if how == 'pause':
             assert api(world, 'POST', '/agent/pause' if held else '/agent/resume').status_code == 200
-        elif how == 'switched off':
-            assert api(world, 'PUT', '/agent/settings/modes/record', json={'mode': 'off' if held else 'ask'}).status_code == 200
         else:
-            with db(world) as c:
-                c.execute('insert into user_settings (user_id, autonomy_paused) values (%s, %s) on conflict (user_id) do update '
-                          'set autonomy_paused = excluded.autonomy_paused', (world['ws'], held))
+            assert api(world, 'PUT', '/agent/settings/modes/record', json={'mode': 'off' if held else 'ask'}).status_code == 200
     word = 'not_allowed' if how == 'switched off' else 'held'
     switch(True)
     try:

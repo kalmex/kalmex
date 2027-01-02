@@ -11,7 +11,6 @@
     "SVC", "SYP", "SZL", "THB", "TJS", "TMT", "TND", "TOP", "TRY", "TTD", "TWD", "TZS", "UAH", "UGX", "UYU", "UZS", "VES",
     "VND", "VUV", "WST", "XAF", "XCD", "XOF", "XPF", "YER", "ZAR", "ZMW", "ZWL"
   ],
-  "other_codes": ["BTC", "USDT"],
   "after_only": ["ALL", "TOP", "CUP", "MOP", "BAM", "PEN", "SOS", "TRY", "MAD", "GEL", "NAD", "LAK", "AMD", "ERN", "SHP", "PHP", "BOB"],
   "signs": {
     "R$": "BRL", "HK$": "HKD", "NZ$": "NZD", "S$": "SGD", "MX$": "MXN", "NT$": "TWD", "RD$": "DOP", "J$": "JMD", "TT$": "TTD",

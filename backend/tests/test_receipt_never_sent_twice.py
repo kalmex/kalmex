@@ -1,197 +1,40 @@
-"""An action that may have happened is never sent again by itself.
+"""An action that may have happened never says "Running" for ever, and its card and its receipt say one word.
 
-If "may it have happened" were decided in several places, each with its own idea of it, an action could slip
-through the gap between them and go out twice, or stay "Running" for ever. This file holds such inputs and their
-tests:
-
-  one answer        `receipts.happened` (of what `told` read) is the one answer to "may it have happened": what a
-                    failed turn writes down and carries into its Retry, the repeat guard and the cards all ask it
   never running     a chat action's receipt still "running" while no turn works on it reads unknown, and is closed
                     as unknown when the stopped turn is released
-  the database      the repeat guard asks for the earlier receipts of exactly this action, however long the thread;
-                    the receipts card and the next turn's model get the newest receipts, not the oldest
+  the hash          every receipt that holds an action keeps the name of exactly that action
   the ledger's tags a route shows a charge's tag only to a caller who can read what it names
-  the rest          a job's retry whose check of the earlier attempt fails is unknown; the card's time limit before
-                    the provider was asked says failed on the card and on the receipt; the English words of every error code
+  the rest          the card's time limit before the provider was asked says failed, after it not confirmed; the English
+                    words of every error code
 """
 from __future__ import annotations
 
 import asyncio
-import uuid
 
-import httpx
 import pytest
 
 from services import chat_approvals
 from services.agent import receipts
-from services.agent.gate import content_hash, unconfirmed_before
-from services.agent.receipts import Told
+from services.agent.gate import content_hash
 from services.agent.store import ChatRecords, receipt_view
-from tests.test_receipt_truth import CONTENT, RUTH, Ledger, World
-from tests.test_receipt_told_to_person import Hangs, install
+from services.mind import actions
+from tests.approved_action import Ledger, World
 from tests.older_rows import by_rule
 
-DOOR = {'to': [RUTH], 'subject': 'Cabinet door', 'text': 'Hi Ruth, Ido comes to fix the door.'}   # what send() sends
+DOOR = {'to': ['ruth.bendavid@example.com'], 'subject': 'Cabinet door', 'text': 'Hi Ruth, Ido comes to fix the door.'}
 DIGEST = content_hash('send_email', DOOR)
 
 
 @pytest.fixture
-def world():
-    w = World()
-    yield w
-    w.close()
+def world(monkeypatch):
+    return World(monkeypatch)
 
 
-@pytest.fixture
-def always(monkeypatch):
-    from tests.agent_fakes import reads_declared_own
-    reads_declared_own(monkeypatch, 'search_crm')     # Ruth's address is looked up in the CRM; the subject is receipts
-    w = World(modes={'record': 'auto', 'send': 'auto'}, known=(RUTH,))   # Ruth: written to before, approved
-    yield w
-    w.close()
-
-
-# ------------------------------------------------------------------ the one answer
-
-@pytest.mark.parametrize('said,answer', [
-    (Told('sent', 'done'), 'confirmed'), (Told('done', 'done'), 'confirmed'),
-    (Told('unknown', 'unknown'), 'unconfirmed'),
-    (Told('waiting', 'waiting'), 'unconfirmed'),            # handed over, the provider has not confirmed it
-    (Told('waiting', 'running'), 'unconfirmed'),            # in flight under a turn that is working
-    (Told('waiting', 'approved'), 'unconfirmed'),           # an approved card whose action is running
-    (Told('waiting', 'waiting_approval'), ''), (Told('waiting', 'pending'), ''), (Told('waiting', 'paused'), ''),
-    (Told('waiting', 'asked'), ''),
-    (Told('failed', 'failed'), ''), (Told('failed', 'rejected'), ''), (Told('failed', 'expired'), ''),
-    (Told('failed', 'blocked'), ''), (Told('failed', 'not_available'), ''),
-])
-def test_may_it_have_happened_has_one_answer(said, answer):
-    assert receipts.happened(said) == answer
-
-
-def card(state, **more):
-    return {'id': 'a-' + state, 'kind': 'agent.send_email', 'state': state, 'details': {'content_hash': 'h-' + state},
-            **more}
-
-
-def test_the_repeat_guard_reads_each_earlier_receipt_through_the_one_reader():
-    """A guard that read the stored outcome would be wrong: what a receipt tells can differ
-    from the word stored on it, and the guard goes by what it tells."""
-    base = {'id': 'r1', 'turn_id': None, 'job_id': None, 'approval_id': None, 'outcome_key': 'turn:t:c1',
-            'action': 'Send an e-mail', 'kind': 'record', 'summary': 'To Ruth', 'created_at': '', 'updated_at': ''}
-    # written before outcomes existed: done, nothing stated. Told as unknown, so not repeated by itself
-    old = receipt_view({**base, 'status': 'done', 'detail': {'tool': 'send_email', 'content': DOOR}})
-    assert unconfirmed_before([old])[DIGEST]['outcome'] == 'unknown'
-    # a card that was approved and whose result never came back: the receipt still says it waits, the card
-    # says unknown, and the card is what it tells
-    waits = {**base, 'approval_id': 'a1', 'status': 'waiting_approval', 'detail': {
-        'tool': 'send_email', 'content': DOOR, 'outcome': 'waiting',
-        'allowed_by': receipts.by_approval('a1', state='waiting')}}
-    assert unconfirmed_before([receipt_view(waits, {'id': 'a1', 'state': 'pending'})]) == {}
-    assert unconfirmed_before([receipt_view(waits, {'id': 'a1', 'state': 'unknown'})])[DIGEST]['receipt_id'] == 'r1'
-    # and one that says sent since ends it
-    sent = receipt_view({**base, 'id': 'r2', 'status': 'done', 'detail': {
-        'tool': 'send_email', 'content': DOOR, 'outcome': 'sent', 'allowed_by': by_rule('send')}})
-    assert unconfirmed_before([old, sent]) == {}
-
-
-# ------------------------------------------------------------------ the turn fails after an unknown send
-
-
-def left_running(w, turn_status=None):
-    """The receipt `gate._started` writes before an "always" send, and the provider has the send; the process
-    died before the end of the turn (`turn_status` None: its row is gone too)."""
-    old_turn = str(uuid.uuid4())
-    if turn_status:
-        # the receipt was opened while its turn was the working one (the database takes it only then), and the turn
-        # ended after that
-        w.store.turns[old_turn] = {'id': old_turn, 'message': 'Tell Ruth', 'reply': '', 'status': 'working',
-                                   'metrics': {}, 'created_at': '2026-10-29T05:00:00+00:00'}
-        w.store.order.append(old_turn)
-    key = f'turn:{old_turn}:c1'
-    w.fake.actions.append({'tool': 'send_email', 'key': key, 'content': DOOR,
-                           'receipt': {'id': 'm0', 'status': 'sent'}, 'workspace': w.ws, 'tags': {}})
-    w.store.receipt(key, {'kind': 'record', 'status': 'running', 'action': 'Send an e-mail', 'summary': 'To Ruth',
-                          'detail': {'tool': 'send_email', 'content': DOOR, 'allowed_by': by_rule('send')}},
-                    turn_id=old_turn)
-    if turn_status:
-        w.store.turns[old_turn]['status'] = turn_status
-    return key
-
-
-@pytest.mark.parametrize('turn_status', [None, 'failed'])
-def test_w2_a_receipt_left_running_by_a_dead_process_reads_unknown_and_is_not_sent_again(always, turn_status):
-    """The view must not say running while the model reads waiting with no
-    note, and the same request must not send it a second time."""
-    key = left_running(always, turn_status)
-    (view,) = always.store.receipts()
-    assert (view['status'], view['outcome'], view.get('left_running')) == ('unknown', 'unknown', True)
-    (line,) = receipts.summary_for_model(always.store.receipts())
-    assert (line['status'], line['outcome']) == ('unknown', 'unknown') and 'Not confirmed' in line['note']
-    assert receipts.close_left_running(always.store, always.store.left_running()) == 1
-    assert always.fake.count('send_email') == 1
-    row = always.store.receipts_by_key[key]
-    assert row['status'] == 'failed' and row['detail']['outcome'] == 'unknown'
-    assert row['detail']['reason_code'] == 'uncertain' and receipts.LEFT_RUNNING in row['detail']['reason']
-    assert row['detail']['allowed_by']['by'] == 'rule' and row['detail']['content'] == DOOR
-    assert 'left_running' not in always.store.receipts()[0]
-
-
-def test_an_action_in_flight_under_a_working_turn_says_running_and_still_stops_a_second_send(always):
-    left_running(always, 'working')
-    (view,) = always.store.receipts()
-    assert (view['status'], view['outcome'], view.get('turn_state')) == ('running', 'waiting', 'working')
-    assert always.store.left_running() == []
-    assert receipts.close_left_running(always.store, always.store.receipts()) == 0
-    assert unconfirmed_before(always.store.same_action('send_email', DOOR))[DIGEST]['outcome'] == 'waiting'
-
-
-def test_closing_what_a_stopped_turn_left_running_touches_nothing_else(always):
-    key = left_running(always, 'failed')
-    done = always.store.receipt('turn:t:c9', {'kind': 'record', 'status': 'done', 'action': 'Send', 'summary': 'x',
-                                              'detail': {'tool': 'send_email', 'content': {'to': ['a']},
-                                                         'outcome': 'sent', 'allowed_by': by_rule('send')}})
-    always.card('create_task', CONTENT['create_task'])
-    assert [v['key'] for v in always.store.left_running()] == [key]
-    assert receipts.close_left_running(always.store, always.store.left_running()) == 1
-    assert always.store.left_running() == [] and always.store.receipts_by_key['turn:t:c9'] == done
-    assert sorted(v['status'] for v in always.store.receipts()) == ['done', 'unknown', 'waiting_approval']
-    # a view that does not say who allowed it is nothing this code wrote: left as it is, still read unknown
-    assert receipts.left_running({'kind': 'record', 'detail': {'tool': 'send_email'}}) is None
-
-
-# ------------------------------------------------------------------ a long thread
-
-@pytest.mark.parametrize('position', [0, 205])
-def test_the_same_action_is_found_whether_or_not_it_is_on_the_receipts_page(position):
-    rows = [stored(i) for i in range(206)]
-    rows[position] = unknown_send(position)
-    store = ChatRecords(Table(rows), 'ws', 'owner', 'c1')
-    page = store.receipts()
-    assert len(page) == 200 and any(row['kind'] == 'record' for row in page) == (position >= 6)
-    action = unconfirmed_before(store.same_action('send_email', DOOR))
-    assert action[DIGEST]['outcome'] == 'unknown'
-
-
-def test_the_next_turns_model_gets_the_newest_receipts_each_with_what_it_must_not_say():
-    """The 12 newest, never the 12 oldest, and a waiting action always with its note."""
-    def row(i, status, **detail):
-        return receipt_view({'id': f'r{i}', 'kind': 'record', 'status': status, 'action': 'Send', 'summary': f'n{i}',
-                             'detail': {'tool': 'send_email', 'allowed_by': by_rule('send'), **detail}})
-    rows = [row(i, 'done', outcome='sent') for i in range(20)]
-    rows += [row(20, 'running', outcome='waiting', receipt={'status': 'queued'}),
-             row(21, 'failed', outcome='unknown', reason_code='uncertain')]
-    lines = receipts.summary_for_model(rows)
-    assert [x['what'] for x in lines] == [f'n{i}' for i in range(10, 22)], 'the newest twelve, oldest first'
-    waiting, unknown = lines[-2], lines[-1]
-    assert (waiting['status'], waiting['outcome']) == ('waiting', 'waiting')
-    assert 'Never say it was done' in waiting['note'] and 'not confirmed it yet' in waiting['note']
-    assert 'Not confirmed' in unknown['note'] and 'Never say it was done or that it failed' in unknown['note']
-    assert all('note' not in x for x in lines[:-2]), 'a confirmed action carries no warning'
-
+# ------------------------------------------------------------------ a receipt that a stopped turn left running
 
 class Table:
     """The receipts table behind `ChatRecords`: `rows` is what the database holds for the thread, oldest first; the
-    queries are answered as PostgREST would (order, limit, range), and each is kept."""
+    queries are answered as PostgREST would, and each is kept. A written receipt takes the place of its key's row."""
 
     def __init__(self, rows, turns=()):
         self.rows, self.turns, self.asked = list(rows), list(turns), []
@@ -199,10 +42,16 @@ class Table:
     def table(self, name):
         return _Asked(self, name)
 
+    def rpc(self, name, params):
+        assert name == 'kalmex_agent_receipt_record' and params['p_job'] is None and params['p_approval'] is None
+        at = next(i for i, r in enumerate(self.rows) if r['outcome_key'] == params['p_key'])
+        self.rows[at] = {**self.rows[at], **params['p_entry']}
+        return type('Call', (), {'execute': lambda _: type('Out', (), {'data': self.rows[at]})()})()
+
 
 class _Asked:
     def __init__(self, db, name):
-        self.db, self.name, self.q = db, name, {'table': name, 'eq': {}, 'order': [], 'or': None, 'is': {}}
+        self.db, self.name, self.q = db, name, {'table': name, 'eq': {}, 'is': {}}
 
     def select(self, fields):
         self.q['select'] = fields
@@ -220,20 +69,10 @@ class _Asked:
         self.q['in'] = (column, list(values))
         return self
 
-    def or_(self, text):
-        self.q['or'] = text
-        return self
-
-    def order(self, column, desc=False):
-        self.q['order'].append((column, desc))
+    def order(self, column):
         return self
 
     def limit(self, n):
-        self.q['limit'] = n
-        return self
-
-    def range(self, start, end):
-        self.q['range'] = (start, end)
         return self
 
     def execute(self):
@@ -241,126 +80,74 @@ class _Asked:
         if self.name == 'kalmex_chat_turns':
             found = [t for t in self.db.turns if t['id'] in self.q['in'][1]]
         else:
-            found = [r for r in self.db.rows if all(r.get(k) == v for k, v in self.q['eq'].items()
-                                                    if k in ('status',))]
-            if self.q['or']:
-                digest = self.q['or'].split('detail->>content_hash.eq.')[1].split(',')[0]
-                tool = self.q['or'].split('detail->>tool.eq.')[1].rstrip(')')
-                found = [r for r in found if r['detail'].get('content_hash') == digest
-                         or ('content_hash' not in r['detail'] and r['detail'].get('tool') == tool)]
-            if self.q['order'] and self.q['order'][0][1]:
-                found = list(reversed(found))
-            if 'range' in self.q:
-                found = found[self.q['range'][0]:self.q['range'][1] + 1]
-            if 'limit' in self.q:
-                found = found[:self.q['limit']]
+            found = [r for r in self.db.rows if r['status'] == self.q['eq']['status'] and all(r[k] is None for k in self.q['is'])]
 
         class Out:
             data = found
         return Out()
 
 
-def stored(i, status='done', kind='read', **detail):
-    entry = receipts.seal({'kind': kind, 'status': status, 'action': 'x', 'summary': f'n{i}', 'detail': detail})
-    return {'id': f'r{i}', 'conversation_id': 'c1', 'turn_id': None, 'job_id': None, 'approval_id': None,
-            'outcome_key': f'k{i}', 'part': '', 'action': 'x', 'kind': kind, 'status': entry['status'],
-            'summary': f'n{i}', 'detail': entry['detail'], 'created_at': f'2026-11-13T10:{i // 60:02d}:{i % 60:02d}',
-            'updated_at': ''}
+def flying(i, turn_id):
+    """The receipt written before an action that ran by itself: the provider was asked, its answer is not on it."""
+    return {'id': f'r{i}', 'conversation_id': 'c1', 'turn_id': turn_id, 'job_id': None, 'approval_id': None, 'outcome_key': f'k{i}',
+            'part': '', 'action': 'Send an e-mail', 'kind': 'record', 'status': 'running', 'summary': 'To Ruth', 'created_at': '', 'updated_at': '',
+            'detail': {'tool': 'send_email', 'content': DOOR, 'outcome': 'waiting', 'allowed_by': by_rule('send'), 'content_hash': DIGEST}}
 
 
-def unknown_send(i, content=DOOR):
-    return stored(i, 'failed', 'record', tool='send_email', content=content, allowed_by=by_rule('send'),
-                  **receipts.no_answer(httpx.ReadTimeout('x')))
-
-
-def test_the_database_store_reads_the_newest_receipts_of_a_thread():
-    db = Table([stored(i) for i in range(260)])
-    shown = ChatRecords(db, 'ws', 'owner', 'c1').receipts()
-    assert [r['id'] for r in shown] == [f'r{i}' for i in range(60, 260)], 'the newest 200, oldest first'
-    (q,) = db.asked
-    assert q['order'] == [('created_at', True), ('id', True)] and q['limit'] == 200
-    assert q['eq'] == {'user_id': 'ws', 'conversation_id': 'c1'}
-
-
-def test_the_repeat_guard_asks_the_database_for_exactly_this_action_however_long_the_thread():
-    from services.agent import store as store_mod
-    other = {**DOOR, 'subject': 'Another door'}
-    rows = [stored(i) for i in range(300)]
-    rows.insert(3, unknown_send(900))                        # far back: older than every page of the thread
-    rows.insert(4, unknown_send(901, other))                 # the same tool, another action
-    db = Table(rows)
-    same = ChatRecords(db, 'ws', 'owner', 'c1').same_action('send_email', DOOR)
-    assert [r['id'] for r in same] == ['r900'] and unconfirmed_before(same)[DIGEST]['receipt_id'] == 'r900'
-    (q,) = db.asked
-    assert q['eq'] == {'user_id': 'ws', 'conversation_id': 'c1'}, 'this thread of this business only'
-    assert q['or'] == (f'detail->>content_hash.eq.{DIGEST},'
-                       'and(detail->>content_hash.is.null,detail->>tool.eq.send_email)')
-    assert q['order'] == [('created_at', True), ('id', True)]
-    # a receipt written before the hash was kept is found by its tool and compared here
-    legacy = unknown_send(902)
-    del legacy['detail']['content_hash']
-    not_it = unknown_send(903, other)
-    del not_it['detail']['content_hash']
-    same = ChatRecords(Table([legacy, not_it]), 'ws', 'owner', 'c1').same_action('send_email', DOOR)
-    assert [r['id'] for r in same] == ['r902']
-    # more receipts of this action than one page holds: read back until one says whether it may have happened
-    failed = dict(tool='send_email', content=DOOR, outcome='failed', reason='the service answered with an error',
-                  allowed_by=by_rule('send'))
-    many = [unknown_send(1)] + [stored(i, 'failed', 'record', **failed) for i in range(2, store_mod.SAME_ACTION_PAGE + 40)]
-    db = Table(many)
-    same = ChatRecords(db, 'ws', 'owner', 'c1').same_action('send_email', DOOR)
-    assert len(db.asked) == 2 and same[0]['id'] == 'r1' and len(same) == len(many)
-    assert unconfirmed_before(same)[DIGEST]['receipt_id'] == 'r1', 'a later failure settles nothing'
-    # the newest one that may have happened decides: the pages behind it are not read
-    db = Table(many + [stored(999, 'done', 'record', tool='send_email', content=DOOR, outcome='sent',
-                              allowed_by=by_rule('send'))])
-    same = ChatRecords(db, 'ws', 'owner', 'c1').same_action('send_email', DOOR)
-    assert len(db.asked) == 1 and unconfirmed_before(same) == {}
-
-
-def test_the_database_store_tells_an_action_in_flight_by_the_state_of_its_turn(monkeypatch):
+def test_an_action_in_flight_is_told_by_the_state_of_its_turn_and_a_dead_one_is_closed_as_unknown(monkeypatch):
     """The one stale-turn rule (services/chat_history.py `turn_state`, what offers Retry) decides."""
+    from datetime import datetime, timezone
+
     from services import chat_history
-    flying = {**stored(1, 'failed', 'record', tool='send_email', content=DOOR, outcome='failed',
-                       allowed_by=by_rule('send')), 'status': 'running', 'turn_id': 't-live'}
-    flying['detail'] = {'tool': 'send_email', 'content': DOOR, 'outcome': 'waiting',
-                        'allowed_by': by_rule('send'), 'content_hash': DIGEST}
-    dead = {**flying, 'id': 'r2', 'outcome_key': 'k2', 'turn_id': 't-dead'}
-    gone = {**flying, 'id': 'r3', 'outcome_key': 'k3', 'turn_id': 't-gone'}
     now = 1_800_000_000.0
     monkeypatch.setattr(chat_history.time, 'time', lambda: now)
 
-    def at(seconds_ago):
-        from datetime import datetime, timezone
-        return datetime.fromtimestamp(now - seconds_ago, timezone.utc).isoformat()
-    turns = [{'id': 't-live', 'status': 'working', 'created_at': at(20), 'started_at': None, 'partial_at': None},
-             {'id': 't-dead', 'status': 'working', 'created_at': at(chat_history.STALE_SECONDS + 5),
-              'started_at': None, 'partial_at': None}]
-    db = Table([flying, dead, gone], turns)
+    def turn(tid, status, seconds_ago):
+        return {'id': tid, 'status': status, 'created_at': datetime.fromtimestamp(now - seconds_ago, timezone.utc).isoformat(),
+                'started_at': None, 'partial_at': None}
+    done = {**flying(5, None), 'status': 'done', 'detail': {'tool': 'send_email', 'outcome': 'sent', 'allowed_by': by_rule('send')}}
+    waiting = {**flying(6, None), 'status': 'waiting_approval', 'approval_id': 'a1'}
+    db = Table([flying(1, 't-live'), flying(2, 't-dead'), flying(3, 't-gone'), flying(4, 't-failed'), done, waiting],
+               [turn('t-live', 'working', 20), turn('t-dead', 'working', chat_history.STALE_SECONDS + 5), turn('t-failed', 'failed', 20)])
     store = ChatRecords(db, 'ws', 'owner', 'c1')
-    shown = store.receipts()
-    assert [(r['status'], r['outcome']) for r in shown] == [('running', 'waiting'), ('unknown', 'unknown'),
-                                                            ('unknown', 'unknown')]
-    assert [r.get('left_running') for r in shown] == [None, True, True] and shown[0]['turn_state'] == 'working'
-    asked = [q for q in db.asked if q['table'] == 'kalmex_chat_turns']
-    assert asked[0]['in'] == ('id', ['t-dead', 't-gone', 't-live']) and asked[0]['eq']['conversation_id'] == 'c1'
-    assert [v['id'] for v in store.left_running()] == ['r2', 'r3']
-    left = [q for q in db.asked if q['table'] == 'kalmex_agent_receipts'][-1]
-    assert left['eq']['status'] == 'running' and left['is'] == {'job_id': 'null', 'approval_id': 'null'}
-    # a thread with nothing in flight asks nothing about turns
-    quiet = Table([stored(i) for i in range(5)])
-    ChatRecords(quiet, 'ws', 'owner', 'c1').receipts()
+    left = store.left_running()
+    assert [v['id'] for v in left] == ['r2', 'r3', 'r4'], 'the one whose turn works is in flight, not left'
+    assert all((v['status'], v['outcome'], v['left_running']) == ('unknown', 'unknown', True) for v in left)
+    asked, turns = db.asked
+    assert asked['eq'] == {'user_id': 'ws', 'conversation_id': 'c1', 'status': 'running'}
+    assert asked['is'] == {'job_id': 'null', 'approval_id': 'null'}
+    assert turns['in'] == ('id', ['t-dead', 't-failed', 't-gone', 't-live']) and turns['eq']['conversation_id'] == 'c1'
+
+    assert receipts.close_left_running(store, left) == 3
+    for row in db.rows[1:4]:
+        assert row['status'] == 'failed' and row['detail']['outcome'] == 'unknown' and row['detail']['reason_code'] == 'uncertain'
+        assert receipts.LEFT_RUNNING in row['detail']['reason'] and row['detail']['content'] == DOOR
+        assert row['detail']['allowed_by']['by'] == 'rule'
+        view = receipt_view(row)
+        assert view['outcome'] == 'unknown' and 'left_running' not in view
+    assert db.rows[0] == flying(1, 't-live') and db.rows[4:] == [done, waiting], 'nothing else is touched'
+    assert store.left_running() == []
+
+
+def test_a_thread_with_nothing_in_flight_asks_nothing_about_turns():
+    quiet = Table([])
+    assert ChatRecords(quiet, 'ws', 'owner', 'c1').left_running() == []
     assert [q['table'] for q in quiet.asked] == ['kalmex_agent_receipts']
+
+
+def test_only_a_view_that_was_left_running_and_says_who_allowed_it_is_closed():
+    working = receipt_view(flying(1, 't1'), None, 'working')
+    assert (working['status'], working['outcome'], working['turn_state']) == ('running', 'waiting', 'working')
+    assert receipts.close_left_running(ChatRecords(None, 'ws', 'owner', 'c1'), [working]) == 0
+    # a view that does not say who allowed it is nothing this code wrote: left as it is, still read unknown
+    assert receipts.left_running({'kind': 'record', 'detail': {'tool': 'send_email'}}) is None
 
 
 def test_every_receipt_that_holds_an_action_keeps_its_hash():
     sealed = receipts.seal({'kind': 'record', 'status': 'waiting_approval', 'detail': {'tool': 'send_email',
                                                                                      'content': DOOR}})
     assert sealed['detail']['content_hash'] == DIGEST == receipts.action_hash('send_email', DOOR)
-    assert receipts.hash_of(sealed) == DIGEST
-    assert receipts.hash_of({'detail': {'tool': 'send_email', 'content': DOOR}}) == DIGEST, 'an older receipt'
     assert 'content_hash' not in receipts.seal({'kind': 'read', 'status': 'done', 'detail': {}})['detail']
-    assert receipts.hash_of({'detail': {'tool': 'send_email'}}) is None and receipts.hash_of({}) is None
 
 
 # ------------------------------------------------------------------ the ledger's tags
@@ -387,11 +174,11 @@ def test_a_ledger_row_shows_its_tag_only_to_a_caller_who_can_read_what_it_names(
 
 
 class UsageDb:
-    """What the usage routes read with the caller's own client: the ledger's rows of the business, and, under the
+    """What the usage route reads with the caller's own client: the ledger's rows of the business, and, under the
     row rules of this caller, the turns, receipts and jobs they can read (`readable`: their ids)."""
 
-    def __init__(self, rows, readable=(), estimate=None):
-        self.rows, self.readable, self.estimate, self.asked = rows, {str(x) for x in readable}, estimate, []
+    def __init__(self, rows, readable=()):
+        self.rows, self.readable = rows, {str(x) for x in readable}
 
     def table(self, name):
         return _UsageQuery(self, name)
@@ -425,15 +212,13 @@ class _UsageQuery:
         return self
 
     def execute(self):
-        self.db.asked.append(self.name)
         if self.name == 'kalmex_usage_ledger':
             found = [r for r in self.db.rows if all(r.get(k) == v for k, v in self.eqs.items())]
             if self.window:
                 found = found[self.window[0]:self.window[1] + 1]
         else:
             wanted = self.ids if self.ids is not None else [str(self.eqs.get('id'))]
-            found = [{'id': ref, 'conversation_id': 'c', 'context': {'estimate': self.db.estimate}} for ref in wanted
-                     if ref in self.db.readable]
+            found = [{'id': ref, 'conversation_id': 'c'} for ref in wanted if ref in self.db.readable]
         if self.most:
             found = found[:self.most]
 
@@ -452,80 +237,59 @@ CHARGES = [{'id': 'l1', 'user_id': 'ws', 'build': 'turn:t1', 'cost_usd': '0.02',
 
 
 def as_person(monkeypatch, readable):
-    """The two routes that show charges, called as a person whose row rules let `readable` through (a work
+    """The route that shows charges, called as a person whose row rules let `readable` through (a work
     item's cost is its ledger rows through work.items)."""
     from routers import usage as routes
-    book = UsageDb(CHARGES, readable=readable, estimate={'usd': 0.1})
+    book = UsageDb(CHARGES, readable=readable)
     monkeypatch.setattr(routes, 'get_supabase', lambda: book)
-    return (asyncio.run(routes.ledger_rows(limit=30, offset=0, user_id='ws')),
-            asyncio.run(routes.receipt('l1', user_id='ws')))
+    return asyncio.run(routes.ledger_rows(limit=30, offset=0, user_id='ws'))
 
 
-def test_a_member_reads_no_tag_of_the_owners_private_turns_from_the_usage_routes(monkeypatch):
-    """Tags through `GET /usage/ledger` and `/usage/receipts/{id}` (the row rules themselves are in the
+def test_a_member_reads_no_tag_of_the_owners_private_turns_from_the_usage_route(monkeypatch):
+    """Tags through `GET /usage/ledger` (the row rules themselves are in the
     database test). A member must not read every tag."""
-    page, one = as_person(monkeypatch, [])
+    page = as_person(monkeypatch, [])
     assert [r['build'] for r in page['charges']] == ['', '', ''] and page['next_offset'] is None
     assert [r['cost_usd'] for r in page['charges']] == ['0.02', '0.05', '0.01'], 'the rows themselves stay'
-    assert one['charges'][0]['build'] == '' and one['total_usd'] == 0.02
 
 
-def test_the_owner_reads_the_tags_of_their_own_turns_and_jobs_from_the_usage_routes(monkeypatch):
-    page, one = as_person(monkeypatch, ['t1', 'j1'])
+def test_the_owner_reads_the_tags_of_their_own_turns_and_jobs_from_the_usage_route(monkeypatch):
+    page = as_person(monkeypatch, ['t1', 'j1'])
     assert [r['build'] for r in page['charges']] == ['turn:t1', 'job:j1', '']
-    assert one['charges'][0]['build'] == 'turn:t1'
 
 
 def test_a_shared_turn_is_shown_and_a_private_job_is_not(monkeypatch):
-    page, _ = as_person(monkeypatch, ['t1'])
+    page = as_person(monkeypatch, ['t1'])
     assert [r['build'] for r in page['charges']] == ['turn:t1', '', '']
 
 
-# ------------------------------------------------------------------ one word for one action, on the card and on its receipt
+# ------------------------------------------------------------------ one word for one action
 
-def run_card(world, monkeypatch, limit=0.4):
-    """The card's action through `chat_approvals.execute`, stopped at its time limit; (the card, its receipt)."""
-    aid = world.card('create_task', CONTENT['create_task'])
-    row = world.store.approvals_by_id[aid]
-    monkeypatch.setattr(chat_approvals, 'RUN_TIMEOUT', limit)
-
-    def finish(client, name, params):
-        assert name == 'kalmex_chat_approval_finish'
-        row.update(status='done' if params['p_ok'] else 'failed', error=params['p_error'],
-                   result=params['p_result'])
-        return dict(row)
-    monkeypatch.setattr(chat_approvals, '_rpc', finish)
-    final = asyncio.run(chat_approvals.execute(None, world.ws, dict(row, status='approved'), 'claim', 'owner'))
-    return chat_approvals.view(final, 'owner'), world.receipt_of(aid)
+async def hangs():
+    await asyncio.sleep(30)
 
 
-def test_the_cards_time_limit_before_the_provider_was_asked_says_failed_on_the_card_and_the_receipt(world, monkeypatch):
-    """The receipt said "Failed" and the card "Not confirmed" for one action on one screen."""
-    from services.agent import autonomy
-
-    async def never(*_):
-        await asyncio.sleep(30)
-    monkeypatch.setattr(autonomy, 'is_paused', never)
-    shown, receipt = run_card(world, monkeypatch)
-    assert world.fake.count('create_task') == 0
-    assert (shown['state'], shown['action_outcome'], shown['error_code']) == ('failed', 'failed', 'action_not_started')
-    assert (receipt['status'], receipt['outcome']) == ('failed', 'failed')
-    assert shown['error'] == chat_approvals.ACTION_ERRORS['action_not_started']
+def test_the_cards_time_limit_after_the_provider_took_it_says_not_confirmed(world, monkeypatch):
+    monkeypatch.setattr(chat_approvals, 'RUN_TIMEOUT', 0.4)
+    world.provider.said['add_calendar_block'] = hangs
+    card, _ = world.approve('add_calendar_block')
+    assert len(world.provider.asked) == 1
+    assert (card['state'], card['action_outcome'], card['error_code']) == ('unknown', 'unknown', 'action_timeout')
+    assert actions.state_of(world.row) == 'unsure'
 
 
-def test_the_cards_time_limit_after_the_provider_took_it_says_not_confirmed_on_both(world, monkeypatch):
-    install(world, Hangs)
-    shown, receipt = run_card(world, monkeypatch)
-    assert world.fake.count('create_task') == 1
-    assert (shown['state'], shown['action_outcome'], shown['error_code']) == ('unknown', 'unknown', 'action_timeout')
-    assert (receipt['status'], receipt['outcome']) == ('unknown', 'unknown')
+def test_the_cards_time_limit_of_an_action_no_provider_is_asked_for_says_failed(world, monkeypatch):
+    monkeypatch.setattr(chat_approvals, 'RUN_TIMEOUT', 0.2)
+    monkeypatch.setitem(actions.OWN, 'create_task', lambda ctx, content, key: hangs())
+    card, _ = world.approve('create_task', {'title': 'Call the supplier'})
+    assert (card['state'], card['action_outcome'], card['error_code']) == ('failed', 'failed', 'action_not_started')
+    assert card['error'] == chat_approvals.ACTION_ERRORS['action_not_started'] and actions.state_of(world.row) == 'failed'
 
 
 def test_a_handler_that_never_says_whether_it_asked_is_not_known_at_the_time_limit(monkeypatch):
     async def run(ctx, payload):
         await asyncio.sleep(30)
-    monkeypatch.setitem(chat_approvals.HANDLERS, 'other.thing', chat_approvals.ActionHandler(
-        **{**chat_approvals.HANDLERS['agent.create_task'].__dict__, 'kind': 'other.thing', 'run': run}))
+    monkeypatch.setitem(chat_approvals.HANDLERS, 'other.thing', chat_approvals.ActionHandler('other.thing', 'Another action', run))
     monkeypatch.setattr(chat_approvals, 'RUN_TIMEOUT', 0.2)
     said = {}
     monkeypatch.setattr(chat_approvals, '_rpc', lambda client, name, params: said.update(params) or {})
@@ -561,10 +325,3 @@ def test_every_error_a_card_can_keep_is_a_known_code_with_its_stored_words():
         assert chat_approvals.ACTION_ERRORS[code], code
         assert chat_approvals.error_code(chat_approvals.ACTION_ERRORS[code]) == code
     assert 'action_not_started' not in receipts.UNKNOWN_ERRORS, 'nothing was done: failed, never "not confirmed"'
-
-
-def _no_row(at):
-    """A business with no Region row at the instant `at` (the context block reads the
-    step's one business snapshot)."""
-    from services import business_context, workspace_settings
-    return business_context.build('ws', workspace_settings.DEFAULT, saved=False, raw={}, name=None, at=at)

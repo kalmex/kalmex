@@ -4,8 +4,8 @@ import { after } from 'node:test'
 import { sizeSweep, SIZE_GROUPS } from './exchangeBrowser.mjs'
 
 const total = SIZE_GROUPS + 2
-// The release runner gives one process all six explicit file paths. The older frontend check
-// starts each file separately. In that mode each case group runs through discovery on its own.
+// One process may be given all six files: then they share one sweep. Started one by one, each file runs its own group
+// of cases.
 const inputs = new Set(process.argv.slice(1).map(file => basename(file)))
 const shared = Array.from({ length: total }, (_, index) => `exchange.browser.sizes-${index + 1}.test.mjs`)
   .every(file => inputs.has(file))

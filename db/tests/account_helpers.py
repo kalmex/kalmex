@@ -129,14 +129,12 @@ def confirm_passkey(s, person: Person, factor: str, passkey: SoftPasskey, **sign
                                                             'credential_response': cred}}, token=person.token)
 
 
-def set_flag(s, key: str, workspaces=(), everyone=False):
+def set_flag(s, key: str):
+    """A switch on for the whole installation: always with clear_flag in a finally, the next test meets it too."""
     import psycopg
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        c.execute('insert into public.kalmex_feature_flags(key, everyone) values (%s, %s) '
-                  'on conflict (key) do update set everyone = excluded.everyone, enabled = true', (key, everyone))
-        for ws in workspaces:
-            c.execute('insert into public.kalmex_flag_workspaces(flag_key, workspace_id, is_on) values (%s, %s, true) '
-                      'on conflict do nothing', (key, ws))
+        c.execute('insert into public.kalmex_feature_flags (key, enabled, everyone) values (%s, true, true) '
+                  'on conflict (key) do update set enabled = true, everyone = true', (key,))
     refresh_flags()
 
 

@@ -1,4 +1,4 @@
-"""Real request, work, forget and reader contracts, no provider calls."""
+"""Real request, forget and reader contracts, no provider calls."""
 import json
 import os
 import statistics
@@ -8,18 +8,18 @@ import uuid
 import pytest
 from psycopg import sql
 
-from db.tests.test_two_releases_together_db import t5  # noqa: F401
-from db.tests.test_chat_lock_order_db import roomy, stater_may_erase  # noqa: F401
+from db.tests.message_writer import t5  # noqa: F401
+from db.tests.test_chat_lock_order_db import stater_may_erase  # noqa: F401
 from db.tests.test_forget_scan_db import forget_via_route, hidden_of, say, seed_fact
-from db.tests.test_request_record import as_person, begin, call, db, delegate, new_chat, team  # noqa: F401
+from db.tests.test_request_record import as_person, begin, call, db, new_chat, team  # noqa: F401
 
 
 def answer(c, t, who, chat, text, facts=(), parents=(), notes=(), message="Please prepare the next item"):
     rid = begin(c, who, t['ws'], chat, message=message)[0]
     with as_person(c, who, t['ws']):
-        call(c, 'kalmex_request_outcome', t['ws'], rid, {
-            'outcome': 'answer', 'routing': {'model_sources': {'fact': list(facts), 'request': list(parents)}},
-            'answer': {'text': text, 'notes': list(notes)}})
+        call(c, 'kalmex_request_answer', t['ws'], rid, {
+            'kind': 'answer', 'routing': {'model_sources': {'fact': list(facts), 'request': list(parents)}},
+            'text': text, 'notes': list(notes)})
     return rid
 
 
@@ -37,13 +37,13 @@ def leaks(c, t, person, marker):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_twenty_links(roomy, monkeypatch):
+def test_twenty_links(t5, monkeypatch):
     from services.stated_facts import forget
     from db.tests.test_chat_remember_db import client_of
     from services.brain.model_feed import chat_rows
     from db.tests.facts_read import facts_text
 
-    t = roomy
+    t = t5
     s, ws, owner, member = (t[k] for k in ('s', 'ws', 'owner', 'member'))
     monkeypatch.setattr(forget, 'LIMIT', forget._HourLimit(20))
     prefix = uuid.uuid4().hex
@@ -58,17 +58,13 @@ def test_twenty_links(roomy, monkeypatch):
             draft = answer(c, t, owner, other, 'Writing', parents=[first], notes=[{'draft': {'text': paraphrase}}])
             with as_person(c, owner, ws):
                 call(c, 'kalmex_request_output_put', ws, draft, {'kind': 'draft', 'title': paraphrase})
-            work = begin(c, owner, ws, other, message='Prepare report')[0]
-            delegate(c, owner, ws, work, paraphrase, kind='quick', executor='inline',
-                     plan={'model_sources': {'request': [draft]}})
-            c.execute("""update public.kalmex_chat_directory set summary=%s, summary_upto_seq=10,
-                summary_request_ids=array[%s]::uuid[] where id=%s""", (paraphrase, first, other))
+            report = answer(c, t, owner, other, paraphrase, parents=[draft], message='Prepare report')
+            c.execute('update public.kalmex_chat_directory set title = %s where id = %s', (paraphrase, other))
             seen = set(leaks(c, t, owner, paraphrase))
-            assert {'kalmex_request_answers', 'kalmex_request_outputs', 'kalmex_chat_directory',
-                    'kalmex_work_items'} <= seen
+            assert {'kalmex_request_answers', 'kalmex_request_outputs', 'kalmex_chat_directory'} <= seen
             result = forget_via_route(t, member, fid)
             assert result.status_code == 200 and result.json() == {'forgotten': 1, 'refused': 0, 'places': {}}
-            assert hidden_of(c, t, [first, draft, work]) == {first, draft, work}
+            assert hidden_of(c, t, [first, draft, report]) == {first, draft, report}
             assert c.execute('select value from public.kalmex_stated_facts where id=%s', (sibling,)).fetchone() == ('cedar',)
             for reader in (owner, member):
                 assert not leaks(c, t, reader, word)
@@ -83,8 +79,8 @@ def test_twenty_links(roomy, monkeypatch):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_old_lowercase_and_confirmation(roomy):
-    t = roomy
+def test_old_lowercase_and_confirmation(t5):
+    t = t5
     s, ws, who = (t[k] for k in ('s', 'ws', 'member'))
     chat = new_chat(s, who, ws)
     with db(s) as c:
@@ -110,11 +106,11 @@ def test_old_lowercase_and_confirmation(roomy):
 
 @pytest.mark.skipif(os.getenv('KALMEX_FORGET_SPEED') != '1', reason='explicit benchmark')
 @pytest.mark.usefixtures('stater_may_erase')
-def test_link_speed(roomy):
+def test_link_speed(t5):
     import random
     from db.tests.test_forget_speed import text
 
-    t = roomy
+    t = t5
     s, ws, owner, member = (t[k] for k in ('s', 'ws', 'owner', 'member'))
     rng = random.Random(7)
     chats = [new_chat(s, owner, ws) for _ in range(100)]
@@ -137,10 +133,10 @@ def test_link_speed(roomy):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_preview_is_personal_and_correction_follows_only_the_old_id(roomy):
+def test_preview_is_personal_and_correction_follows_only_the_old_id(t5):
     from db.tests.test_forget_every_column import replica
 
-    t = roomy
+    t = t5
     s, ws, owner, member = (t[k] for k in ('s', 'ws', 'owner', 'member'))
     with db(s) as c:
         chat = new_chat(s, member, ws)
@@ -176,11 +172,11 @@ def test_preview_is_personal_and_correction_follows_only_the_old_id(roomy):
         assert hidden_of(c, t, [later]) == {later}
 
 
-def test_restore_never_restores_a_forgotten_derivative(roomy):
+def test_restore_never_restores_a_forgotten_derivative(t5):
     from types import SimpleNamespace
     from db.tests.test_chat_lock_order_db import _trashed
 
-    t = roomy
+    t = t5
     s, ws, who = (t[k] for k in ('s', 'ws', 'owner'))
     source, chat = new_chat(s, who, ws), new_chat(s, who, ws)
     with db(s) as c:

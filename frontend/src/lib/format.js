@@ -1,9 +1,8 @@
 // The one date, time and money formatting helper of the web app.
 //
-// Every date, time and amount a screen shows goes through here, in the ACTIVE WORKSPACE's time zone
-// and currency and the person's language (lib/workspaceSettings.js loads them from
-// GET /workspace/settings and GET /me/preferences). No screen names a time zone or a currency
-// itself (tools/guards/locale_scan.py checks it). The browser's own Intl does the work, so every
+// Every date, time and amount a screen shows goes through here, in the open business's time zone and
+// currency (shell/workspace/settingsClient.js loads them from GET /workspace/settings) and in English.
+// No screen names a time zone or a currency itself. The browser's own Intl does the work, so every
 // time zone and currency the browser knows is supported, with the right signs, separators and
 // daylight-saving rules.
 //
@@ -15,10 +14,11 @@
 //   formatCost(0.0056, code)       '$0.0056': the cost of AI work (cents, or two digits under a cent)
 //   currencySign(code)
 
-const DEFAULTS = { timezone: 'UTC', currency: 'USD', language: 'en', week_start: 'monday' }
+/** The language of every date and amount. */
+export const LANGUAGE = 'en'
+const DEFAULTS = { timezone: 'UTC', currency: 'USD', week_start: 'monday' }
 
 let settings = { ...DEFAULTS }
-let personLanguage = null
 const listeners = new Set()
 
 function emit() {
@@ -37,23 +37,15 @@ function validCurrency(code) {
 export function setLocaleSettings(next = {}) {
   const tz = typeof next.timezone === 'string' && validZone(next.timezone) ? next.timezone : DEFAULTS.timezone
   const cur = typeof next.currency === 'string' && validCurrency(next.currency.toUpperCase()) ? next.currency.toUpperCase() : DEFAULTS.currency
-  settings = { ...DEFAULTS, ...next, timezone: tz, currency: cur,
-    language: typeof next.language === 'string' ? next.language.toLowerCase() : DEFAULTS.language }
-  emit()
-}
-
-// The person's own interface language (GET /me/preferences); null = the workspace's language.
-export function setPersonLanguage(code) {
-  personLanguage = typeof code === 'string' && code ? code.toLowerCase().split('-')[0] : null
+  settings = { ...DEFAULTS, ...next, timezone: tz, currency: cur }
   emit()
 }
 
 export function localeSettings() { return settings }
 export function subscribeLocale(fn) { listeners.add(fn); return () => listeners.delete(fn) }
-export function resetLocale() { settings = { ...DEFAULTS }; personLanguage = null; emit() }
+export function resetLocale() { settings = { ...DEFAULTS }; emit() }
 
 export function zone() { return settings.timezone }
-export function lang() { return (personLanguage || settings.language || 'en').split('-')[0] }
 export function currency() { return settings.currency }
 
 // ------------------------------------------------------------------ time
@@ -73,10 +65,10 @@ function toDate(value) {
 
 const cache = new Map()
 function fmt(kind, opts, timeZone = zone()) {
-  const key = kind + '|' + lang() + '|' + timeZone + '|' + JSON.stringify(opts)
+  const key = kind + '|' + timeZone + '|' + JSON.stringify(opts)
   let f = cache.get(key)
   if (!f) {
-    f = new Intl.DateTimeFormat(lang(), { timeZone, hourCycle: 'h23', ...opts })
+    f = new Intl.DateTimeFormat(LANGUAGE, { timeZone, hourCycle: 'h23', ...opts })
     cache.set(key, f)
     if (cache.size > 200) cache.delete(cache.keys().next().value)
   }
@@ -86,7 +78,7 @@ function fmt(kind, opts, timeZone = zone()) {
 function dayOnly(day, opts) {
   // a calendar day: format it at noon UTC in UTC, so no zone moves it to the day before
   const d = new Date(day + 'T12:00:00Z')
-  return new Intl.DateTimeFormat(lang(), { timeZone: 'UTC', ...opts }).format(d)
+  return new Intl.DateTimeFormat(LANGUAGE, { timeZone: 'UTC', ...opts }).format(d)
 }
 
 const STYLES = {
@@ -150,7 +142,7 @@ export function wallClock(value = new Date()) {
 // ------------------------------------------------------------------ money
 
 const moneyCache = new Map()
-function numberFormat(code, opts, locale = lang()) {
+function numberFormat(code, opts, locale = LANGUAGE) {
   const key = locale + '|' + code + '|' + JSON.stringify(opts)
   let f = moneyCache.get(key)
   if (!f) {
@@ -177,7 +169,6 @@ export function formatMoney(amount, code = currency(), { decimals, compact = fal
 // THE cost of AI work (a reply, a charge, a month's spending), the one formatter every screen uses: whole
 // cents from one cent up; under a cent two significant digits ($0.0056), never a row of fixed decimals or a
 // zero for work that cost something; under a hundredth of a cent, `under(amount)` words it ("under $0.0001").
-// The currency's sign, its side and the separators follow the person's language (Intl).
 export function formatCost(amount, code = currency(), { under, locale } = {}) {
   if (amount == null || amount === '') return ''
   const n = Number(amount)
@@ -234,7 +225,7 @@ export function formatMoneyByKind(kind, amount, code, options) {
 
 export function currencySign(code = currency()) {
   try {
-    const part = new Intl.NumberFormat(lang(), { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' })
+    const part = new Intl.NumberFormat(LANGUAGE, { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' })
       .formatToParts(0).find(p => p.type === 'currency')
     return part ? part.value : code
   } catch { return code }
@@ -264,16 +255,6 @@ export function installDateDefaults() {
   Date.prototype.toLocaleString = wrap(NATIVE.string)
   Date.prototype.toLocaleDateString = wrap(NATIVE.date)
   Date.prototype.toLocaleTimeString = wrap(NATIVE.time)
-}
-
-// An instant as the business's wall-clock digits, 'YYYY-MM-DDTHH:MM:00' (a stored reminder comes back
-// as an instant; screens that place it on a day or show its hour read these digits).
-export function wallStamp(value = new Date()) {
-  const d = toDate(value)
-  if (!d) return ''
-  if (d.day) return d.day
-  const { hour, minute } = wallClock(d)
-  return `${localDay(d)}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`
 }
 
 /** Country names are limited to the codes served by workspace settings. */

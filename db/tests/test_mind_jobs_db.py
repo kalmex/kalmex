@@ -139,6 +139,30 @@ def test_a_report_on_the_web_is_changed_by_the_persons_words_or_by_what_they_saw
     assert changes(rid) == [own, 'add Dana Levi, account 4471']     # what the card showed is what counts after the yes
 
 
+@pytest.mark.parametrize('apart', [-2.0, 2.0], ids=['behind', 'ahead'])
+def test_a_job_begins_at_once_when_the_clock_of_the_server_is_not_that_of_the_database(world, monkeypatch, apart):
+    """Who may work on a job is decided by a time the database wrote: two seconds apart, it waited for the next look, half a minute later."""
+    from services.mind import jobs
+    w, cid = world, chat(world)
+    real = jobs.now
+    monkeypatch.setattr(jobs, 'now', lambda seconds=0: real(seconds + apart))
+    rid = say(w, cid, 'Compare the offers in the background')
+    aid = ask(w, cid, rid, 'start_job', {'title': f'Clock {apart}', 'goal': 'Compare', 'steps': ['Read'], 'limit_usd': 0.0001})['action_id']
+    state_of = lambda: sql(w, 'select state from kalmex_mind_jobs where request_id = %s', rid)  # noqa: E731
+
+    def until_stopped():
+        for _ in range(80):
+            if state_of() == [('stopped',)]:
+                return True
+            time.sleep(0.1)
+        return False
+    assert decide(w, aid, 'approve').json()['state'] == 'done'
+    assert until_stopped(), 'nobody took it up when it began'
+    sql(w, "update kalmex_mind_jobs set result = null where request_id = %s", rid)                       # not its limit: pressed Go on, it goes on
+    assert w['api'].post(f'/brain/v2/actions/{aid}/job', headers=w['h'], json={'do': 'go_on'}).status_code == 200
+    assert until_stopped(), 'nobody took it up when it went on'
+
+
 def test_job_limit_and_author_survive_resume(world):
     from services.mind import context, jobs
     w, cid = world, chat(world)

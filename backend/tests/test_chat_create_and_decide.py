@@ -1,19 +1,20 @@
-"""The two routes the one chat
-screen calls instead of the old /brain/conversation/... routes, and the end of the brain_v2 switch on /brain/v2.
+"""How a chat begins and how the person's yes or no on a card reaches it.
 
     POST /brain/v2/chats                   201 {"conversation_id"}: the one chat create (services/brain/record.py
-                                           create_chat), with the person's own client, without the old rollout gate
-    POST /brain/v2/approvals/{aid}/decide  the old decide route's body and answers: the chat_approvals check, the
-                                           person's own client, the author-only rule, services/chat_approvals.decide
+                                           create_chat), with the person's own client
+    POST /brain/v2/actions/{aid}/decide    the card's one decision (services/mind/actions.py decide): the person's own client,
+                                           the chat's author only, and only for the card as it stood on the screen
     flow_on                                the plain signed-in dependency: no feature switch is read
 
-A mini app with dependency overrides (as test_conversation_server_part.py `_mini_app`) and a fake data client: no database, no model.
-The rights on a database are db/tests/test_decide_rights.py.
+A mini app with dependency overrides and a fake data client: no database, no model. The action done once on a database is
+db/tests/test_mind_db.py.
 """
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -67,11 +68,12 @@ class FakeClient:
         return FakeQuery(self, name)
 
 
-def _app(monkeypatch, client, *, me=AUTHOR, approvals=True, decided=None):
+def _app(monkeypatch, client, *, me=AUTHOR, decided=None):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from routers import brain_v2
-    from services import auth, chat_approvals
+    from services import auth
+    from services.mind import actions
     app = FastAPI()
     # the production handler: every refusal leaves as its code (services/refusals.py)
     from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -81,15 +83,14 @@ def _app(monkeypatch, client, *, me=AUTHOR, approvals=True, decided=None):
     app.dependency_overrides[brain_v2.flow_on] = lambda: WS
     monkeypatch.setattr(brain_v2, 'get_supabase', lambda: client)
     monkeypatch.setattr(auth, 'principal', lambda: SimpleNamespace(person_id=me) if me else None)
-    monkeypatch.setattr(chat_approvals, 'enabled', lambda ws: approvals)
     calls = []
 
-    async def decide(c, ws, cid, aid, *, approve, click=None):
-        calls.append({'client': c, 'ws': ws, 'cid': cid, 'aid': aid, 'approve': approve, 'click': click})
+    async def decide(c, ws, aid, approve, *, seen, always=False):
+        calls.append({'client': c, 'ws': ws, 'aid': aid, 'approve': approve, 'seen': seen, 'always': always})
         if isinstance(decided, Exception):
             raise decided
-        return decided if decided is not None else {'id': aid, 'state': 'done', 'outcome': 'approved'}
-    monkeypatch.setattr(chat_approvals, 'decide', decide)
+        return {'action_id': aid, 'state': 'done'}
+    monkeypatch.setattr(actions, 'decide', decide)
     return TestClient(app), calls
 
 
@@ -103,7 +104,6 @@ def _approval_world(author=AUTHOR):
 # ------------------------------------------------------------------ POST /brain/v2/chats
 
 def test_create_answers_201_with_a_new_chat_id_inserted_for_the_signed_in_business(monkeypatch):
-    monkeypatch.delenv('KALMEX_CONVERSATION_ROLLOUT', raising=False)
     client = FakeClient()
     api, _ = _app(monkeypatch, client)
     r = api.post('/brain/v2/chats')
@@ -152,76 +152,114 @@ def test_create_refused_by_the_database_is_the_routes_answer(monkeypatch):
     assert r.status_code == 404 and r.json()['detail'] == 'unavailable'
 
 
-# ------------------------------------------------------------------ POST /brain/v2/approvals/{aid}/decide
+# ------------------------------------------------------------------ POST /brain/v2/actions/{aid}/decide
 
-@pytest.mark.parametrize('body', [{'approve': True}, {'approve': False}, {'approve': True, 'click': None}])
-def test_decide_passes_the_decision_through_with_the_persons_client(monkeypatch, body):
+@pytest.mark.parametrize('body, asked', [
+    ({'decision': 'approve', 'seen': 'mark'}, {'approve': True, 'seen': 'mark', 'always': False}),
+    ({'decision': 'approve', 'seen': 'mark', 'always': True}, {'approve': True, 'seen': 'mark', 'always': True}),
+    ({'decision': 'reject'}, {'approve': False, 'seen': '', 'always': False}),
+])
+def test_decide_passes_the_decision_through_with_the_persons_client(monkeypatch, body, asked):
     client, cid, aid = _approval_world()
     api, calls = _app(monkeypatch, client)
-    click = str(uuid.uuid4())
-    sent = {**body, **({'click': click} if 'click' not in body else {})}
-    r = api.post(f'/brain/v2/approvals/{aid}/decide', json=sent)
+    r = api.post(f'/brain/v2/actions/{aid}/decide', json=body)
     assert r.status_code == 200, r.text
-    assert r.json() == {'id': aid, 'state': 'done', 'outcome': 'approved'}
-    assert calls == [{'client': client, 'ws': WS, 'cid': cid, 'aid': aid, 'approve': body['approve'],
-                      'click': sent['click']}]
-    # the approval's chat was read with the person's own client, in the person's business
+    assert r.json() == {'action_id': aid, 'state': 'done'}
+    assert calls == [{'client': client, 'ws': WS, 'aid': aid, **asked}]
+    # the card's chat was read with the person's own client, in the person's business
     assert ('kalmex_chat_approvals', {'user_id': WS, 'id': aid}) in client.reads
     assert ('kalmex_chat_directory', {'user_id': WS, 'id': cid}) in client.reads
 
 
-@pytest.mark.parametrize('code,status', [('not_found', 404), ('expired', 409), ('already_decided', 409),
-                                         ('failed', 409)])
-def test_decide_says_an_approval_error_as_the_old_route(monkeypatch, code, status):
-    from services.chat_approvals import ApprovalError
+@pytest.mark.parametrize('status, code, said', [(404, 'not_found', 'unavailable'), (409, 'expired', 'expired'), (409, 'card_changed', 'card_changed'),
+                                                (403, 'needs_role', 'needs_role'), (422, 'not_allowed', 'not_allowed')])
+def test_a_refused_decision_says_its_code_and_no_words(monkeypatch, status, code, said):
+    from services.mind.actions import Refused
     client, _cid, aid = _approval_world()
-    shown = {'id': aid, 'state': 'approved'} if code in ('expired', 'already_decided') else None
-    api, calls = _app(monkeypatch, client, decided=ApprovalError(code, f'words of {code}', status, shown))
-    r = api.post(f'/brain/v2/approvals/{aid}/decide', json={'approve': True})
-    assert r.status_code == status
-    # the code only: the route's words stay in the log (services/refusals.py)
-    assert r.json() == {'detail': code, 'code': code, **({'approval': shown} if shown else {})}
-    assert len(calls) == 1
+    api, calls = _app(monkeypatch, client, decided=Refused(status, code))
+    r = api.post(f'/brain/v2/actions/{aid}/decide', json={'decision': 'approve', 'seen': 'mark'})
+    assert r.status_code == status and r.json()['detail'] == said and len(calls) == 1
 
 
-def test_decide_refuses_an_approval_the_person_cannot_read(monkeypatch):
+def test_decide_refuses_a_card_the_person_cannot_read(monkeypatch):
     client, _cid, _aid = _approval_world()
     api, calls = _app(monkeypatch, client)
-    r = api.post(f'/brain/v2/approvals/{uuid.uuid4()}/decide', json={'approve': True})
+    r = api.post(f'/brain/v2/actions/{uuid.uuid4()}/decide', json={'decision': 'approve'})
     assert r.status_code == 404 and r.json()['detail'] == 'unavailable'
     assert calls == []
 
 
-def test_decide_refuses_everyone_but_the_chats_author(monkeypatch):
+@pytest.mark.parametrize('what, body', [('decide', {'decision': 'approve'}), ('decide', {'decision': 'reject'}), ('change', {'key': 'due', 'value': '2026-12-30'}), ('undo', None)])
+def test_nobody_but_the_chats_author_touches_a_card(monkeypatch, what, body):
     client, _cid, aid = _approval_world(author='someone-else')
     api, calls = _app(monkeypatch, client, me=AUTHOR)
-    for approve in (True, False):
-        r = api.post(f'/brain/v2/approvals/{aid}/decide', json={'approve': approve})
-        assert r.status_code == 403, r.text
-        assert r.json()['detail'] == 'role_required'
+    r = api.post(f'/brain/v2/actions/{aid}/{what}', **({'json': body} if body else {}))
+    assert r.status_code == 403 and r.json()['detail'] == 'role_required', r.text
     assert calls == []
 
 
-def test_decide_answers_404_while_approvals_are_off(monkeypatch):
-    client, _cid, aid = _approval_world()
-    api, calls = _app(monkeypatch, client, approvals=False)
-    r = api.post(f'/brain/v2/approvals/{aid}/decide', json={'approve': True})
-    assert r.status_code == 404 and r.json()['detail'] == 'not_found'
-    assert calls == []
-
-
-def test_decide_body_is_the_old_routes_body(monkeypatch):
-    """The old Decision named approve and click and ignored any other field (pydantic's default); the new body does the
-    same. A missing or malformed approve, or a click that is not a uuid, is 422 and decides nothing."""
-    from routers import brain_v2
-    assert set(brain_v2.Decision.model_fields) == {'approve', 'click', 'always'}
-    assert brain_v2.Decision.model_config.get('extra') is None
+def test_a_malformed_decision_is_refused_and_decides_nothing(monkeypatch):
     client, _cid, aid = _approval_world()
     api, calls = _app(monkeypatch, client)
-    assert api.post(f'/brain/v2/approvals/{aid}/decide', json={'approve': True, 'other': 1}).status_code == 200
-    for bad in ({}, {'approve': 'maybe'}, {'approve': True, 'click': 'not-a-uuid'}):
-        assert api.post(f'/brain/v2/approvals/{aid}/decide', json=bad).status_code == 422, bad
-    assert len(calls) == 1
+    for bad in ({}, {'decision': 'maybe'}, {'approve': True}, {'decision': 'approve', 'other': 1}, {'decision': 'approve', 'always': 'x'}):
+        assert api.post(f'/brain/v2/actions/{aid}/decide', json=bad).status_code == 422, bad
+    assert calls == []
+
+
+def _card(**changed):
+    return {'id': str(uuid.uuid4()), 'conversation_id': str(uuid.uuid4()), 'turn_id': str(uuid.uuid4()), 'author_id': AUTHOR, 'kind': 'mind.act', 'title': 'Add a task',
+            'status': 'pending', 'expires_at': '2099-01-01T00:00:00+00:00', 'created_at': '2026-12-30T08:00:00+00:00', 'decided_at': None, 'finished_at': None,
+            'result': None, 'error': None, 'payload': {'tool': 'create_task', 'content': {'title': 'Order soap'}, 'zone': 'UTC'}, **changed}
+
+
+class _Said:
+    """A client that keeps what is said on the chat's stream."""
+
+    def __init__(self, fails=False):
+        self.events, self.fails = [], fails
+
+    def rpc(self, name, params):
+        if self.fails:
+            raise RuntimeError('the stream is away')
+        assert name == 'kalmex_mind_action_event'
+        self.events.append(params)
+        return SimpleNamespace(execute=lambda: None)
+
+
+def test_a_yes_to_a_card_that_says_something_else_by_now_does_nothing_and_shows_the_card_as_it_stands(monkeypatch):
+    from services import chat_approvals
+    from services.mind import actions
+    row, client, decided = _card(), _Said(), []
+    seen = actions.view(row)['seen']
+    row['payload'] = {**row['payload'], 'content': {'title': 'Order 500 soaps'}}
+
+    async def decide(*a, **k):
+        decided.append(k)
+    monkeypatch.setattr(actions, 'one', lambda client, ws, action_id: row)
+    monkeypatch.setattr(chat_approvals, 'decide', decide)
+    with pytest.raises(actions.Refused) as caught:
+        asyncio.run(actions.decide(client, WS, row['id'], True, seen=seen))
+    assert (caught.value.status, caught.value.code) == (409, 'card_changed') and decided == []
+    event, = client.events
+    assert event['p_type'] == 'action.changed' and event['p_data']['fields'][0]['value'] == 'Order 500 soaps'
+
+
+def test_the_card_as_it_stands_is_said_on_the_chats_stream_once_for_each_state():
+    from services.mind import actions
+    client, row = _Said(), _card(status='done', decided_at='2026-12-30T08:01:00+00:00', finished_at='2026-12-30T08:01:02+00:00',
+                                 result={'receipt': {'task_id': 't-1'}, 'outcome': 'done'})
+    actions.say(client, WS, row)
+    actions.say(client, WS, row)
+    first, second = client.events
+    assert first['p_event_id'] == second['p_event_id'], 'the same state is the same event: the database keeps one'
+    assert first['p_data']['state'] == 'done' and first['p_action'] == row['id'] and first['p_user'] == WS
+    actions.say(client, WS, _card(id=row['id'], status='approved', decided_at=datetime.now(timezone.utc).isoformat()))
+    assert len(client.events) == 2, 'while it is carried out nothing is said: its end comes in a moment'
+
+
+def test_a_stream_that_is_away_never_breaks_the_decision():
+    from services.mind import actions
+    asyncio.run(actions._say(_Said(fails=True), WS, _card()))
 
 
 # ------------------------------------------------------------------ no switch on /brain/v2
@@ -240,61 +278,10 @@ def test_no_v2_route_reads_a_switch_to_be_reachable():
         assert 'flag_on' not in src and "'brain_v2'" not in src and 'flow_off' not in src, name
 
 
-def test_the_two_routes_have_their_rules():
-    from services.auth import ROUTE_RULES, object_checks
-    assert ROUTE_RULES['POST /brain/v2/chats'] == {'kind': 'workspace'}
-    assert ROUTE_RULES['POST /brain/v2/approvals/{aid}/decide'] == {'kind': 'workspace'}
+def test_the_routes_have_their_rules():
+    from services.auth import object_checks, route_rule
+    assert route_rule('POST', '/brain/v2/chats') == {'kind': 'workspace'}
     aid = str(uuid.uuid4())
-    assert object_checks('/brain/v2/approvals/{aid}/decide', {'aid': aid}) == [('kalmex_chat_approvals', aid)]
-
-
-@pytest.mark.parametrize('outcome', ['approved', 'rejected', 'repeat', 'already_decided', 'expired', 'failed', 'not_found'])
-def test_decide_says_the_decision_that_stands_on_the_chats_stream(monkeypatch, outcome):
-    """The call that makes the decision (approved, rejected, or expired now) writes
-    `approval.decided` under the request the approval was asked in, so the screen's approval card closes; a repeat (the
-    same click again, or 409 already_decided from a second tab) writes nothing again (once); a decision that
-    was not saved (failed, not found) says nothing."""
-    from routers import brain_v2
-    from services.chat_approvals import ApprovalError
-    client, cid, aid = _approval_world()
-    if outcome in ('approved', 'rejected', 'repeat'):
-        decided = {'id': aid, 'state': 'done', 'outcome': outcome}
-    else:
-        decided = ApprovalError(outcome, 'w', 404 if outcome == 'not_found' else 409)
-    api, _calls = _app(monkeypatch, client, decided=decided)
-    said = []
-    monkeypatch.setattr(brain_v2, '_say_decided', lambda user, c, a: said.append((user, c, a)))
-    api.post(f'/brain/v2/approvals/{aid}/decide', json={'approve': True})
-    assert said == ([(WS, cid, aid)] if outcome in ('approved', 'rejected', 'expired') else [])
-
-
-def test_the_decision_line_is_written_with_the_persons_record_and_never_breaks_the_decision(monkeypatch):
-    from routers import brain_v2
-    rid, cid, aid = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
-    client = FakeClient({'kalmex_chat_approvals': [{'id': aid, 'user_id': WS, 'turn_id': rid, 'status': 'approved'}]})
-    monkeypatch.setattr(brain_v2, 'get_supabase', lambda: client)
-    events = []
-
-    class Rec:
-        def event(self, request_id, type_, data):
-            events.append((request_id, type_, data))
-    monkeypatch.setattr(brain_v2, '_record', lambda user, c: Rec() if (user, c) == (WS, cid) else None)
-    brain_v2._say_decided(WS, cid, aid)
-    assert events == [(rid, 'approval.decided', {'approval_id': aid, 'state': 'approved'})]
-
-    from services.chat_approvals import ACTION_ERRORS
-    client.rows['kalmex_chat_approvals'][0].update(status='failed', error=ACTION_ERRORS['action_not_started'])
-    brain_v2._say_decided(WS, cid, aid)
-    assert events[-1] == (rid, 'approval.decided', {'approval_id': aid, 'state': 'failed',
-                                                   'action_outcome': 'failed', 'error_code': 'action_not_started'})
-
-    class Refuses:
-        def event(self, *a):
-            raise RuntimeError('not a runtime request')
-    monkeypatch.setattr(brain_v2, '_record', lambda user, c: Refuses())
-    brain_v2._say_decided(WS, cid, aid)              # no exception: the decision stands as saved
-    client.rows['kalmex_chat_approvals'][0]['status'] = 'pending'
-    events.clear()
-    monkeypatch.setattr(brain_v2, '_record', lambda user, c: Rec())
-    brain_v2._say_decided(WS, cid, aid)
-    assert events == []                               # nothing decided yet: nothing said
+    for what in ('decide', 'change', 'undo'):
+        assert route_rule('POST', f'/brain/v2/actions/{{aid}}/{what}') == {'kind': 'workspace'}
+        assert object_checks(f'/brain/v2/actions/{{aid}}/{what}', {'aid': aid}) == [('kalmex_chat_approvals', aid)]

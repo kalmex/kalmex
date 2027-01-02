@@ -311,7 +311,7 @@ test('the check result is said in plain words, counts included, with no dash and
   assert.equal(bad[0], 'Not good enough for chat: 19 of 30.')
   assert.ok(bad.includes('It chose the wrong action 8 times.') && bad.includes('1 reply could not be used.'))
   assert.match(bad.at(-1), /too slow/)
-  assert.equal(caseLine(tt, { id: 'work-1', expected: 'delegate', got: 'answer' }), 'work-1: wanted background work, got a plain answer')
+  assert.equal(caseLine(tt, { id: 'work-1', expected: 'tool', got: 'answer' }), 'work-1: wanted the right tool, got a plain answer')
   for (const [k, v] of Object.entries(EN)) {
     if (k.startsWith('ws.ai.local.check.') || k.startsWith('ws.ai.local.chat') || k === 'ws.ai.local.cloudFallback') {
       assert.doesNotMatch(v, /[\u2013\u2014]|UTC|time zone/i, k)

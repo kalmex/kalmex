@@ -6,7 +6,7 @@ the vault (public.workspace_secrets), one pair per connection, encrypted by serv
     conn:<connection id>:refresh      the lasting grant
     conn:<connection id>:access       the short-lived access token (its expiry is the row's access_expires_at)
 
-Every write goes through a database function of migration 20261026180000 (guarded by the next one), so a
+Every write goes through a guarded database function, so a
 connection and its tokens are always written, and removed, in one transaction. The owner-and-admin
 functions run with the person's own token; the three server functions (lease, refreshed token, state)
 run with the service role bound to the request's or the job's own workspace
@@ -14,14 +14,11 @@ run with the service role bound to the request's or the job's own workspace
 """
 from __future__ import annotations
 
-import logging
 import threading
 from datetime import datetime
 from typing import Optional
 
 from services.connectors.base import ConnectionInfo
-
-logger = logging.getLogger(__name__)
 
 TABLE = 'kalmex_connections'
 COLUMNS = ('id,provider,label,services,account_id,account_name,scopes,status,status_reason,status_detail,failures,'
@@ -132,7 +129,7 @@ def remove(workspace_id, connection_id) -> int:
 def may_change(workspace_id, connection_id) -> bool:
     """The database's answer, with the person's own token, before anything is sent to the provider: may this
     person change (disconnect) this connection? Owners and admins of the business (raises otherwise); False when
-    the business holds no such connection (migration 20261026210000)."""
+    the business holds no such connection."""
     return bool(rpc('kalmex_connection_may_change', {'p_user': str(workspace_id), 'p_connection': str(connection_id)}))
 
 
@@ -166,7 +163,7 @@ def set_status(workspace_id, connection_id, status, reason='', detail='', holder
 
 def scope_lost(workspace_id, connection_id, version: int, scopes) -> bool:
     """The provider refused these scopes for the token of `version`: they leave what the account has granted, so only
-    their service needs reconnecting (migration 20261207120000). False when a newer token was stored meanwhile."""
+    their service needs reconnecting. False when a newer token was stored meanwhile."""
     return bool(rpc('kalmex_connection_scope_lost', {'p_user': str(workspace_id), 'p_connection': str(connection_id),
                                                      'p_version': int(version), 'p_scopes': list(scopes)}))
 

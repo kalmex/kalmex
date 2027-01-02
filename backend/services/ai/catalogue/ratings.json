@@ -1,6 +1,5 @@
 {
-  "about": "What the makers of Kalmex rate and recommend, changed by hand after a review of the models; nothing in the product writes it. Read only through services/ai/catalog.py. Seeded with replies and search on Claude Sonnet 5.5, jobs on Claude Opus 5.5 (Anthropic's picks stand until the OpenAI and Google run). Until the runtime reads this file, services/brain/data/models.json holds the same picks for the running code; a test fails if the two differ. `best_at`: per model, tags of rules.json best_at_tags; a model without one is 'Not rated yet' (all, today). `recommended`: per kind and provider, in order. `plans`: per plan, the models it offers (not decided yet). `recommended` also lists OpenAI and Google models per kind (the first proposal, to be confirmed by measurement). `tried`: per kind and provider one data switch, 'tried with the real AI' with its date and evidence; it is turned on after the live run, nothing else writes it. A provider whose switch is off is never Kalmex's own recommendation for the kind (catalog.readiness: not_tried); a person may still pick its models by hand and the window says they were not tried.",
-  "best_at": {},
+  "about": "What the makers of Kalmex rate and recommend, changed by hand after a review of the models; nothing in the product writes it. Read only through services/ai/catalog.py. `recommended`: per kind and provider, in order. `tried`: per kind and provider one data switch, 'tried with the real AI' with its date and evidence; it is turned on after a live run, nothing else writes it. A provider whose switch is off is never Kalmex's own recommendation for the kind (catalog.readiness: not_tried); a person may still pick its models by hand and the window says they were not tried.",
   "recommended": {
     "conversation": {
       "anthropic": [
@@ -34,13 +33,12 @@
       ]
     }
   },
-  "plans": {},
   "tried": {
     "conversation": {
       "anthropic": {
         "tried": true,
         "date": "2026-11-22",
-        "evidence": "live runs of 22 Nov 2026 (speed probe) and the daily journey runs"
+        "evidence": "live runs of 22 Nov 2026"
       },
       "openai": {
         "tried": true,
@@ -57,7 +55,7 @@
       "anthropic": {
         "tried": true,
         "date": "2026-11-22",
-        "evidence": "live runs of 22 Nov 2026 (speed probe) and the daily journey runs"
+        "evidence": "live runs of 22 Nov 2026"
       },
       "openai": {
         "tried": true,
@@ -74,7 +72,7 @@
       "anthropic": {
         "tried": true,
         "date": "2026-11-22",
-        "evidence": "live runs of 22 Nov 2026 (speed probe) and the daily journey runs"
+        "evidence": "live runs of 22 Nov 2026"
       },
       "openai": {
         "tried": true,

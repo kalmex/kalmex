@@ -5,8 +5,6 @@ import json
 import shlex
 import tarfile
 import io
-from urllib.parse import unquote, urlsplit
-
 from pathlib import Path
 import re
 import socket
@@ -90,7 +88,7 @@ def test_recovery_guide_covers_the_message_catalog(tmp_path):
     expected = {key.replace('_', '-'): entry['text'] for key, entry in messages.CATALOG.items()}
     assert len(rows) == len({key for key, _, _ in rows}), 'Duplicate recovery row id'
     assert len(expected) == len(set(expected.values())), 'Duplicate owner-visible line'
-    assert {key: text for key, text, _ in rows} == expected
+    assert {key: text.replace('<br>', '\n') for key, text, _ in rows} == expected
     assert not re.search(r'contact\s+support', guide, re.IGNORECASE)
 
     states = guide_states(tmp_path)
@@ -174,6 +172,40 @@ def test_compose_relays_service_block_and_hides_private_logs(monkeypatch):
     with pytest.raises(RuntimeError) as caught:
         cli.compose(ROOT, 'up', '-d')
     assert str(caught.value) == messages.SERVICE_RECOVERY
+
+
+KEPT = messages.ROWS_KEPT.format(table='public.push_tokens', rows=3)
+WORK = messages.WORK_KEPT.format(why='older work is still in the list of jobs. End it (kalmex_jobs of the kind work_item), then start the upgrade again. '
+                                     'docs/self-host/SETTINGS.md says more.')
+
+
+@pytest.mark.parametrize('ended, log, said', [
+    ('service "migrate" didn\'t complete successfully: exit 1', KEPT + '\n', KEPT),
+    ('service "migrate" didn\'t complete successfully: exit 1', 'an earlier start\n' + WORK + '\n', WORK),
+    ('service "migrate" didn\'t complete successfully: exit 1', KEPT.replace('public.push_tokens', 'postgresql://kalmex@db:5432') + '\n', messages.DOCKER_FAILED),
+    ('service "migrate" didn\'t complete successfully: exit 1', KEPT + '\nERROR: later\n', messages.DOCKER_FAILED),
+    ('service "migrate" didn\'t complete successfully: exit 1', messages.DATABASE_NEWER + '\n', messages.DATABASE_NEWER),
+    ('service "migrate" didn\'t complete successfully: exit 1', 'ERROR: the table x holds rows\n', messages.DOCKER_FAILED),
+    ('service "migrate" didn\'t complete successfully: exit 1', messages.PROVISION_FAILED + '\n', messages.DOCKER_FAILED),
+    ('service "provision" didn\'t complete successfully: exit 1', KEPT + '\n', messages.DOCKER_FAILED),      # said by an earlier start
+], ids=['rows', 'older work', 'rows and something that is no table', 'rows said by an earlier start', 'a newer database', 'a raw error', 'another failure', 'another container'])
+
+
+def test_a_start_that_the_database_stopped_says_what_stopped_it(monkeypatch, capsys, ended, log, said):
+    from subprocess import CompletedProcess
+
+    def run(args, **kwargs):
+        if 'logs' in args:
+            assert args[-1] == 'migrate'
+            return CompletedProcess(args, 0, log, '')
+        return CompletedProcess(args, 1, '', f'private fixture details\n Container kalmex-migrate-1 Error {ended}\n{ended}')
+
+    monkeypatch.setattr(cli.subprocess, 'run', run)
+    with pytest.raises(messages.HostRefusal) as caught:
+        cli.compose(ROOT, 'up', '-d', '--force-recreate', '--wait', '--wait-timeout', '300')
+    assert str(caught.value) == said
+    for text in (messages.ROWS_KEPT, messages.WORK_KEPT):
+        assert 'kalmex up in its folder' in text and 'nothing was changed' in text
 
 
 def test_secrets_unique_stable_and_public_only_anon(tmp_path, capsys):
@@ -350,25 +382,13 @@ def test_web_has_a_healthcheck_and_no_service_has_a_fixed_limit():
 
 def test_core0_sign_in_mails_use_kalmex_links_not_the_default_verify_address():
     """The default GoTrue mail links to <origin>/verify, which the web app does not route to Auth: Kalmex's own templates
-    link to the app's /reset/new and /confirm pages (found by the proof run on v2.199.0, 21 Dec)."""
+    link to the app's /reset/new and /confirm pages (found by the proof run on v2.199.0)."""
     env = json.loads((ROOT / 'compose.yaml').read_text())['services']['auth']['environment']
-    for name, kind in (('confirm-signup', 'CONFIRMATION'), ('reset-password', 'RECOVERY'), ('magic-link', 'MAGIC_LINK'), ('invite', 'INVITE')):
+    for name, kind in (('confirm-signup', 'CONFIRMATION'), ('reset-password', 'RECOVERY'), ('magic-link', 'MAGIC_LINK')):
         assert env[f'GOTRUE_MAILER_TEMPLATES_{kind}'] == f'http://gateway:8000/mail-templates/{name}.html'
         assert env[f'GOTRUE_MAILER_SUBJECTS_{kind}'].strip()
         page = (ROOT / 'deploy/self-host/mail' / (name + '.html')).read_text(encoding='utf-8')
         assert '{{ .SiteURL }}' in page and '{{ .TokenHash }}' in page
-
-
-@pytest.mark.needs_source('tools/acceptance/notice_proof.py')
-def test_the_proof_marks_are_sentences_only_the_kalmex_templates_carry():
-    import re
-    proof = (ROOT / 'tools/acceptance/notice_proof.py').read_text(encoding='utf-8')
-    marks = dict(re.findall(r"^(NOTICE_MARK|RECOVERY_MARK) = '([^']+)'", proof, re.M))
-    mail = ROOT / 'deploy/self-host/mail'
-    for name in ('password-changed', 'mfa-enrolled', 'mfa-unenrolled'):
-        assert marks['NOTICE_MARK'] in (mail / (name + '.html')).read_text(encoding='utf-8')
-    assert marks['RECOVERY_MARK'] in (mail / 'reset-password.html').read_text(encoding='utf-8')
-    assert 'is_ours(' in proof and 'NOTICE_MARK' in proof.split('def round_')[1]
 
 
 def test_compose_pins_dependencies_and_one_loopback_port():
@@ -380,9 +400,7 @@ def test_compose_pins_dependencies_and_one_loopback_port():
     built = {name: value for name, value in services.items() if 'build' in value}
     assert {'init', 'provision', 'migrate', 'backend', 'worker', 'web', 'recover', 'maintenance'} <= built.keys()
     for name, service in built.items():
-        if 'image' in service:
-            assert service['image'] == '${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-local}', name   # two installations never share one
-            assert service['pull_policy'] == 'never', name
+        assert service['pull_policy'] == 'never', name
     assert [(name, value['ports']) for name, value in services.items() if value.get('ports')] == [('web', ['127.0.0.1:${KALMEX_PORT:-8080}:8080'])]
     for name, value in services.items():
         if 'image' in value and not value.get('build'):
@@ -405,32 +423,17 @@ def test_compose_pins_dependencies_and_one_loopback_port():
     assert 'database:/pgdata:ro' in services['init']['volumes']
 
 
-@pytest.fixture(scope='module')
-def source_archive(tmp_path_factory):
-    if not (ROOT / '.git').exists():
-        pytest.skip('Source archive checks require a Git checkout.')
-    temp = tmp_path_factory.mktemp('source-archive')
-    archive = temp / 'source.tar.gz'
-    subprocess.run(['git', 'archive', '--format=tar.gz', '--prefix=kalmex-test/',
-                    '-o', str(archive), 'HEAD'], cwd=ROOT, check=True)
-    with tarfile.open(archive) as source:
-        source.extractall(temp, filter='data')
-    return temp / 'kalmex-test'
-
-
-def docker_copy_sources(dockerfile):
-    lines = [line for line in dockerfile.read_text(encoding='utf-8').splitlines()
-             if not line.lstrip().startswith('#')]
-    for instruction in re.sub(r'\\\n[ \t]*', ' ', '\n'.join(lines)).splitlines():
-        match = re.match(r'\s*COPY\s+(.+)', instruction, re.IGNORECASE)
-        if not match:
-            continue
-        options, operands = re.match(r'((?:--\S+\s+)*)(.*)', match[1]).groups()
-        if any(option.startswith('--from=') for option in options.split()):
-            continue
-        paths = json.loads(operands) if operands.startswith('[') else shlex.split(operands)
-        assert len(paths) >= 2, dockerfile.name
-        yield from paths[:-1]
+def test_every_image_carries_the_installation_and_the_version():
+    """Two installations never share an image, and neither do two versions of one: the folder of the version before, used again to go back, would
+    run the newer program on the data it restored. `docker compose up -d` builds nothing when it finds an image of that name."""
+    built = {name: value['image'] for name, value in json.loads((ROOT / 'compose.yaml').read_text())['services'].items() if 'build' in value}
+    version, = {image.rpartition(':-')[2] for image in built.values()}
+    assert re.fullmatch(r'v\d+\.\d+\.\d+}', version), 'one version, the same in every name'
+    kinds = {'init': 'init', 'web': 'web'}
+    assert built == {name: '${COMPOSE_PROJECT_NAME:-kalmex}-' + kinds.get(name, 'backend') + ':${KALMEX_RELEASE:-' + version for name in built}
+    # a commit that is released under a tag names that tag
+    tags = subprocess.run(['git', 'tag', '--points-at', 'HEAD', 'v*'], cwd=ROOT, capture_output=True, text=True)
+    assert tags.returncode or not tags.stdout.split() or version[:-1] in tags.stdout.split(), 'compose.yaml names another version than the tag'
 
 
 def test_installer_configures_every_backend_self_host_setting(tmp_path):
@@ -453,97 +456,10 @@ def test_installer_configures_every_backend_self_host_setting(tmp_path):
     assert operator_id(config) == 'installation-owner'
 
 
-@pytest.mark.needs_source('tools/guards/import_graph.py')
-def test_backend_image_copies_every_reachable_python_file():
-    if not (ROOT / '.git').exists():
-        pytest.skip('Image import tracing uses the private checkout guard.')
-    from tools.guards.import_graph import reach
-
-    dockerfile = ROOT / 'deploy/self-host/Backend.Dockerfile'
-    sources = {match for source in docker_copy_sources(dockerfile) for match in ROOT.glob(source)}
-    reachable = reach([ROOT / 'backend' / name for name in ('main.py', 'worker.py')])
-    assert reachable
-    missing = sorted(path.relative_to(ROOT).as_posix() for path in reachable
-                     if not any(path.is_relative_to(source) for source in sources))
-    assert not missing, missing
-
-
-def archive_path(root, base, relative):
-    path = (base / relative).resolve()
-    assert path.is_relative_to(root), f'Path escapes source archive: {relative}'
-    return path
-
-
-def test_source_archive_contains_installer_inputs(source_archive):
-    import yaml
-
-    root = source_archive
-    required = ['.dockerignore', 'compose.yaml', 'deploy/self-host/acceptance.yaml', 'kalmex',
-                'kalmex.cmd', 'tools/self_host/cli.py', 'README.md', 'LICENSE']
-    for name in required:
-        assert (root / name).is_file(), name
-    dockerfiles = set()
-    for compose_file in ('compose.yaml', 'deploy/self-host/acceptance.yaml'):
-        compose = yaml.safe_load((root / compose_file).read_text(encoding='utf-8'))
-        # Compose resolves paths in an override relative to the first Compose file.
-        for name, service in compose['services'].items():
-            for mount in service.get('volumes', []):
-                if isinstance(mount, dict):
-                    source = mount['source'] if mount['type'] == 'bind' else None
-                else:
-                    source = mount.split(':', 1)[0] if mount.startswith('.') else None
-                # .self-host is the installation's own folder: its first start makes it, no package carries it
-                if source not in (None, './.self-host'):
-                    assert archive_path(root, root, source).exists(), (name, source)
-            if 'build' in service:
-                build = service['build']
-                if isinstance(build, str):
-                    build = {'context': build}
-                context = archive_path(root, root, build.get('context', '.'))
-                dockerfile = archive_path(root, context, build.get('dockerfile', 'Dockerfile'))
-                assert context.is_dir() and dockerfile.is_file(), name
-                dockerfiles.add((context, dockerfile))
-    for context, dockerfile in dockerfiles:
-        for source in docker_copy_sources(dockerfile):
-            pattern = source.lstrip('/')
-            archive_path(root, context, pattern)
-            matches = context.glob(pattern) if pattern not in ('.', '') else [context]
-            assert any(matches), f'{dockerfile.name} COPY source missing: {source}'
-
-
-def test_source_archive_excludes_private_files(source_archive):
-    private = [
-        '.railway', 'docs/DEPLOY-CHECKLIST.md', 'docs/OPERATIONS.md', 'docs/RECOVERY.md', 'docs/RELEASES.md',
-        'docs/STRIP-LIST.md', 'deploy/environments.json', 'deploy/review-approvals.json',
-        'tools/guards/strip-list.json', 'tools/guards/allowlist.json', 'tools/guards/name_scan.py',
-        'docs/kit/VERIFY.md', 'docs/kit/status.md', 'docs/shell/status.md', 'tools/acceptance', 'tools/nightly',
-        'tools/uptime', 'tools/release', 'frontend/public/_staging-gate.js', 'backend/hosted.py',
-        '.github/workflows/deploy.yml', 'tools/journeys/daily.py',
-    ]
-    leaked = [name for name in private if (source_archive / name).exists()]
-    assert not leaked, leaked
-    provider_ids = set()
-    provider_config = ROOT / 'deploy/environments.json'
-    if provider_config.is_file():
-        config = json.loads(provider_config.read_text(encoding='utf-8'))
-        provider_ids = {value.encode() for environment in config['environments'].values()
-                        for value in environment['provider_ids'].values() if isinstance(value, str) and value}
-    generated = {'node_modules', '.venv', '__pycache__', '.cache', 'dist', '.self-host', 'backups'}
-    for path in source_archive.rglob('*'):
-        relative = path.relative_to(source_archive)
-        if relative.as_posix() != 'packages/kalmex-ui/dist':   # the kit's committed script
-            assert path.name not in generated, relative
-        if path.name.startswith('.env'):
-            assert path.name == '.env.example' and path.is_file(), path.relative_to(source_archive)
-        if provider_ids and path.is_file():
-            data = path.read_bytes()
-            assert not any(identifier in data for identifier in provider_ids), path.relative_to(source_archive)
-
-
 @pytest.mark.parametrize('tag,named', [(None, r'[0-9a-f]{7,40}'), ('v1.2.3', r'v1\.2\.3')])
 def test_a_package_without_git_knows_its_version(tmp_path, monkeypatch, tag, named):
     from services import health
-    for name in ('RAILWAY_GIT_COMMIT_SHA', 'GIT_SHA', 'KALMEX_VERSION'):
+    for name in ('GIT_SHA', 'KALMEX_VERSION'):
         monkeypatch.delenv(name, raising=False)
     git = lambda *a: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', *a], cwd=tmp_path,  # noqa: E731
                                     check=True, capture_output=True).stdout
@@ -561,193 +477,6 @@ def test_a_package_without_git_knows_its_version(tmp_path, monkeypatch, tag, nam
     assert re.fullmatch(named, health.version())
     for image in ('Backend', 'Web'):                     # both images are built from the package and take the file along
         assert re.search(r'^COPY .*\bVERSION\b', (ROOT / f'deploy/self-host/{image}.Dockerfile').read_text(encoding='utf-8'), re.M)
-
-
-def test_source_archive_has_no_git_metadata(source_archive):
-    assert not list(source_archive.rglob('.git'))
-
-
-def test_source_archive_follows_export_attributes(source_archive):
-    files = sorted(path.relative_to(source_archive).as_posix()
-                   for path in source_archive.rglob('*') if path.is_file())
-    paths = sorted({parent.as_posix() for name in files for parent in Path(name).parents
-                    if parent != Path('.')} | set(files))
-    attributes = subprocess.run(
-        ['git', 'check-attr', '--source=HEAD', '-z', '--stdin', 'export-ignore'],
-        input=b''.join(path.encode() + b'\0' for path in paths), capture_output=True,
-        cwd=ROOT, check=True,
-    ).stdout.split(b'\0')
-    assert attributes[-1] == b'' and len(attributes) == 3 * len(paths) + 1
-    assert not [name.decode() for name, _, value in
-                zip(attributes[0::3], attributes[1::3], attributes[2::3]) if value == b'set']
-
-
-# Tests and developer scripts run from a checkout, and running them is their proof; the checks below are
-# about what an installation runs.
-DEVELOPER_CODE = ('backend/tests/', 'db/tests/', 'db/tools/', 'tools/measure/', 'tools/check.py', 'tools/shipped_check.py')
-
-
-@pytest.mark.needs_source('tools/guards/import_graph.py')
-def test_source_archive_python_imports_resolve(source_archive):
-    from tools.guards.import_graph import imports_of
-
-    import_roots = (ROOT, ROOT / 'backend')
-    tracked = subprocess.check_output(
-        ['git', 'ls-tree', '-rz', '--name-only', 'HEAD'], cwd=ROOT).decode().split(chr(0))
-    modules = [Path(name).with_suffix('') for name in tracked if name.endswith('.py')]
-    local_roots = {path.parts[0] for path in modules}
-    local_roots.update(path.parts[1] for path in modules
-                       if path.parts[0] == 'backend' and len(path.parts) > 1)
-    missing = []
-    for path in sorted(source_archive.rglob('*.py')):
-        relative = path.relative_to(source_archive)
-        if relative.as_posix().startswith(DEVELOPER_CODE):
-            continue
-        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8-sig'))):
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom) and not node.level:
-                names = [node.module]
-            else:
-                continue
-            for name in names:
-                parts = name.split('.')
-                if parts[0] not in local_roots:
-                    continue
-                if not any((source_archive / base.relative_to(ROOT)).joinpath(*parts).is_dir()
-                           or (source_archive / base.relative_to(ROOT)).joinpath(*parts).with_suffix('.py').is_file()
-                           for base in import_roots):
-                    missing.append((relative.as_posix(), name))
-        for dependency in sorted(imports_of(ROOT / relative)):
-            target = dependency.relative_to(ROOT)
-            if not (source_archive / target).is_file():
-                missing.append((relative.as_posix(), target.as_posix()))
-    assert not missing, missing
-
-
-FILE_READS = {'read_text', 'read_bytes', 'open'}
-
-
-def built_paths(node, here, names):
-    """The paths a path expression of a shipped module may name when it is built from the module's own file:
-    Path(__file__), .resolve(), .parent, .parents[n], .with_name, .joinpath and '/' with literal parts, names bound
-    to such a path, and `a or b`. A part that is not a literal ends the path at the folder before it."""
-    if isinstance(node, ast.Name):
-        return names.get(node.id, [])
-    if isinstance(node, ast.BoolOp):
-        return [path for value in node.values for path in built_paths(value, here, names)]
-    if isinstance(node, ast.IfExp):
-        return built_paths(node.body, here, names) + built_paths(node.orelse, here, names)
-    if isinstance(node, ast.Attribute) and node.attr == 'parent':
-        return [path.parent for path in built_paths(node.value, here, names)]
-    if (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == 'parents'
-            and isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int)):
-        return [path.parents[node.slice.value] for path in built_paths(node.value.value, here, names)]
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-        part = node.right.value if isinstance(node.right, ast.Constant) and isinstance(node.right.value, str) else None
-        return [path / part if part else path for path in built_paths(node.left, here, names)]
-    if not isinstance(node, ast.Call):
-        return []
-    if isinstance(node.func, ast.Name) and node.func.id == 'Path' and len(node.args) == 1:
-        argument = node.args[0]
-        if isinstance(argument, ast.Name) and argument.id == '__file__':
-            return [here]
-        return built_paths(argument, here, names)
-    if not isinstance(node.func, ast.Attribute):
-        return []
-    bases = built_paths(node.func.value, here, names)
-    parts = [a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
-    if node.func.attr in ('resolve', 'absolute') and not node.args:
-        return bases
-    if node.func.attr == 'with_name' and len(node.args) == len(parts) == 1:
-        return [path.with_name(parts[0]) for path in bases]
-    if node.func.attr == 'joinpath':
-        return [path.joinpath(*parts) if len(parts) == len(node.args) else path for path in bases]
-    return []
-
-
-def file_reads(path):
-    """(line, path) for every file a module opens by a path built from its own file (built_paths), at module level
-    and in every function, with the names bound in that scope."""
-    tree = ast.parse(path.read_text(encoding='utf-8-sig'))
-
-    def bind(statements, names):
-        names = dict(names)
-        for node in sorted(statements, key=lambda node: node.lineno):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            if node.value is not None and len(targets) == 1 and isinstance(targets[0], ast.Name):
-                found = built_paths(node.value, path, names)
-                if found:
-                    names[targets[0].id] = found
-        return names
-
-    module = bind([node for node in tree.body if isinstance(node, (ast.Assign, ast.AnnAssign))], {})
-    scope = {}
-    functions = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
-    for function in functions:          # ast.walk visits outer functions first: inner ones win
-        names = bind([node for node in ast.walk(function) if isinstance(node, (ast.Assign, ast.AnnAssign))], module)
-        for node in ast.walk(function):
-            scope[id(node)] = names
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        names = scope.get(id(node), module)
-        if isinstance(node.func, ast.Attribute) and node.func.attr in FILE_READS:
-            targets = built_paths(node.func.value, path, names)
-        elif isinstance(node.func, ast.Name) and node.func.id == 'open' and node.args:
-            targets = built_paths(node.args[0], path, names)
-        else:
-            continue
-        for target in targets:
-            yield node.lineno, Path(os.path.normpath(target))
-
-
-def test_source_archive_file_reads_resolve(source_archive):
-    """Every file a shipped module opens by a path built from its own location is in the package: a read of a
-    file or folder of the private checkout that the package leaves out (a test fixture, a private tool's data)
-    fails here, the data-file half of the import closure above. A file neither holds (an optional recording, a
-    folder the installation creates) is not a package fault."""
-    tracked = subprocess.check_output(
-        ['git', 'ls-tree', '-rz', '--name-only', 'HEAD'], cwd=ROOT).decode().split(chr(0))
-    private = {name for name in tracked if name} | {
-        parent.as_posix() for name in tracked if name for parent in Path(name).parents if parent != Path('.')}
-    missing, reads = [], 0
-    for module in sorted(source_archive.rglob('*.py')):
-        if module.relative_to(source_archive).as_posix().startswith(DEVELOPER_CODE):
-            continue
-        for line, target in file_reads(module):
-            if not target.is_relative_to(source_archive):
-                continue
-            reads += 1
-            probe = target          # the file, or the nearest folder above it, that the checkout holds and the package lacks
-            while probe != source_archive and not probe.exists():
-                relative = probe.relative_to(source_archive).as_posix()
-                if relative in private:
-                    missing.append(f'{module.relative_to(source_archive).as_posix()}:{line} reads {relative}')
-                    break
-                probe = probe.parent
-    assert reads, 'no file reads found in the package'
-    assert not missing, missing
-
-
-def test_source_archive_migration_selection_needs_no_review_files(source_archive):
-    probe = """
-from db import migrate
-assert not migrate.with_review()
-assert not migrate.REVIEW.exists()
-assert not migrate.waiting_files()
-assert [migration.path for migration in migrate.list_migrations()] == sorted(migrate.MIGRATIONS.glob('*.sql'))
-baseline = migrate.read_baseline()
-import json
-from_ = json.loads(baseline.path.with_suffix('.json').read_text(encoding='utf-8'))['upgrade_from']
-# of what the baseline holds only the files after the last released one are shipped: an older installation needs them
-assert ({migration.path.name for migration in migrate.list_migrations()} & set(baseline.files)
-        == {name for name in baseline.files if name[:14] > from_})
-assert migrate.known_versions()[0] == '20260530000000' and baseline.path.is_file()
-"""
-    subprocess.run([sys.executable, '-E', '-c', probe], cwd=source_archive,
-                   env={key: value for key, value in os.environ.items() if key != 'KALMEX_APPLY_REVIEW'},
-                   check=True)
 
 
 def archive_tool_environment(root):
@@ -782,124 +511,6 @@ def test_offline_acceptance_requires_explicit_opt_in():
     )
 
 
-def test_source_archive_tools_run_without_git(source_archive, tmp_path):
-    root = source_archive
-    env, shell = archive_tool_environment(root)
-    bin_dir = tmp_path / 'bin'
-    bin_dir.mkdir()
-    env['PATH'] = str(bin_dir) + os.pathsep + env['PATH']
-    if os.name == 'nt':
-        (bin_dir / 'python3').write_text('#!/bin/sh\nexec python "$@"\n', encoding='utf-8', newline='\n')
-    else:
-        (bin_dir / 'dirname').symlink_to(shutil.which('dirname'))
-        (bin_dir / 'python3').symlink_to(sys.executable)
-    assert not shutil.which('git', path=env['PATH'])
-    commands = [('kalmex', [shell, './kalmex', '--help'])]
-    if os.name == 'nt':
-        commands.append(('kalmex.cmd', [os.environ['ComSpec'], '/d', '/c', 'kalmex.cmd', '--help']))
-
-    # These scripts include container entry points. Keep their real main blocks, with
-    # no network, subprocesses or absolute service mounts from the test host.
-    runner = """
-import os
-from pathlib import Path
-import runpy
-import socket
-import sys
-
-mounts = {'secrets', 'storage', 'public', 'pgdata', 'backups'}
-
-original_socketpair = socket.socketpair
-making_pair = False
-
-def socketpair(*args, **kwargs):
-    global making_pair
-    making_pair = True
-    try:
-        return original_socketpair(*args, **kwargs)
-    finally:
-        making_pair = False
-
-socket.socketpair = socketpair
-
-def isolate(event, args):
-    if event in {'socket.connect', 'socket.bind'} and making_pair:
-        return
-    if event in {'socket.connect', 'socket.bind', 'subprocess.Popen', 'os.system'}:
-        raise PermissionError('Service access is unavailable in the source archive')
-    if event in {'open', 'os.mkdir', 'os.listdir', 'os.scandir'} and isinstance(args[0], (str, bytes)):
-        path = Path(os.fsdecode(args[0]))
-        if path.root and len(path.parts) > 1 and path.parts[1] in mounts:
-            raise FileNotFoundError(path)
-
-script = sys.argv[1]
-sys.argv = sys.argv[1:]
-sys.path[0] = str(Path(script).resolve().parent)
-sys.dont_write_bytecode = True
-sys.addaudithook(isolate)
-runpy.run_path(script, run_name='__main__')
-"""
-    for path in sorted(root.rglob('*.py')):
-        if path.relative_to(root).as_posix().startswith(DEVELOPER_CODE):
-            continue
-        tree = ast.parse(path.read_text(encoding='utf-8-sig'))
-        if any(isinstance(node, ast.If) and ast.unparse(node.test) == "__name__ == '__main__'"
-               for node in ast.walk(tree)):
-            relative = path.relative_to(root).as_posix()
-            commands.append((relative, [sys.executable, '-c', runner, relative, '--help']))
-
-    failures = []
-    catalog = {entry['text'] for entry in messages.CATALOG.values() if '{' not in entry['text']}
-    for path, command in commands:
-        try:
-            result = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True,
-                                    encoding='utf-8', errors='replace', timeout=15)
-        except subprocess.TimeoutExpired:
-            failures.append((path, 'timed out'))
-            continue
-        output = result.stdout + result.stderr
-        error = re.search(r'Traceback|ModuleNotFoundError|FileNotFoundError', output)
-        if error:
-            failures.append((path, error[0]))
-        elif result.returncode and output.strip() not in catalog:
-            failures.append((path, f'exit {result.returncode} without a catalog refusal'))
-    if failures:
-        pytest.fail('\n'.join(f'{path}: {reason}' for path, reason in failures), pytrace=False)
-
-
-def test_source_archive_markdown_links_resolve(source_archive):
-    from markdown_it import MarkdownIt
-
-    parser = MarkdownIt()
-    documents = {
-        path: parser.parse(path.read_text(encoding='utf-8'))
-        for path in source_archive.rglob('*.md')
-    }
-    for path, tokens in documents.items():
-        for token in tokens:
-            for child in token.children or []:
-                attribute = {'link_open': 'href', 'image': 'src'}.get(child.type)
-                if attribute is None:
-                    continue
-                url = urlsplit(child.attrGet(attribute))
-                if url.scheme or url.netloc:
-                    continue
-                destination = path if not url.path else archive_path(
-                    source_archive, path.parent, unquote(url.path))
-                assert destination.exists(), (path.relative_to(source_archive), url.geturl())
-                if url.fragment and destination in documents:
-                    headings = [
-                        re.sub(r'[^\w -]', '', heading.content.lower()).replace(' ', '-')
-                        for opening, heading in zip(documents[destination], documents[destination][1:])
-                        if opening.type == 'heading_open'
-                    ]
-                    html = ' '.join(t.content for t in documents[destination]
-                                    if t.type == 'html_block' or t.type == 'inline')
-                    ids = re.findall(r'\bid=["\']([^"\']+)', html)
-                    assert unquote(url.fragment) in headings + ids, (
-                        path.relative_to(source_archive), url.geturl())
-
-
 def test_workflows_do_not_publish_container_images():
     registry = re.compile(
         r'docker/login-action@|(?:docker|podman|buildah)\s+(?:(?:image|compose|manifest)\s+)?(?:login|push)\b'
@@ -916,6 +527,22 @@ def test_workflows_do_not_publish_container_images():
             assert not registry.search(line), path.name
 
 
+def test_the_commands_read_what_docker_compose_reads_in_that_folder(tmp_path, monkeypatch):
+    """With a file named to it, Compose leaves compose.override.yaml out: memory limits and mounts of a person were gone after `kalmex up`."""
+    asked = []
+    monkeypatch.setattr(cli.subprocess, 'run', lambda args, **how: asked.append((args, how)) or subprocess.CompletedProcess(args, 0, '', ''))
+    monkeypatch.delenv('KALMEX_OFFLINE_ACCEPTANCE', raising=False)
+    monkeypatch.setenv('COMPOSE_FILE', 'C:/another/project/docker-compose.yml')          # set in this terminal for another project
+    monkeypatch.setenv('KALMEX_PORT', '8090')
+    cli.compose(tmp_path, 'up', '-d')
+    args, how = asked.pop()
+    assert 'COMPOSE_FILE' not in how['env'] and how['env']['KALMEX_PORT'] == '8090'
+    assert args == ['docker', 'compose', '--project-directory', str(tmp_path), 'up', '-d'] and how['cwd'] == tmp_path
+    monkeypatch.setenv('KALMEX_OFFLINE_ACCEPTANCE', '1')
+    cli.compose(tmp_path, 'up', '-d')
+    assert [x for x in asked[0][0] if x.endswith('.yaml')] == [str(tmp_path / 'compose.yaml'), str(tmp_path / 'deploy/self-host/acceptance.yaml')]
+
+
 def test_busy_port_names_port():
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0)); sock.listen()
@@ -923,18 +550,25 @@ def test_busy_port_names_port():
             cli.check_port(sock.getsockname()[1])
 
 
-def config_of(name, port='8080', origin='http://localhost:8080'):
-    return json.dumps({'name': name, 'services': {'web': {'ports': [{'published': port}]},
-                                                  'backend': {'environment': {'ALLOWED_ORIGIN': origin}}}})
+def config_of(name, port='8080', origin='http://localhost:8080', backups='.'):
+    return json.dumps({'name': name, 'services': {
+        'web': {'ports': [{'published': port}]}, 'backend': {'environment': {'ALLOWED_ORIGIN': origin}, 'image': f'{name}-backend:v2.0.0'},
+        'recover': {'volumes': [{'source': 'kalmex_storage', 'target': '/storage'}, {'source': str(backups), 'target': '/backups'}]}}})
 
 
-@pytest.mark.parametrize('running, held, outcome', [
-    (['db', *cli.WRITERS], True, 'already'),        # this installation runs
-    ([], True, 'busy'),                             # somebody else holds the port
-    (['db', 'web'], False, 'busy'),                 # this one runs on another port, a stranger holds the one asked for
-    (['db', 'web'], True, 'start'),                 # this one runs only in part: it is started as usual
-], ids=['running', 'stranger', 'other-port', 'partly'])
-def test_up_on_a_held_port_asks_who_holds_it(monkeypatch, capsys, running, held, outcome):
+@pytest.mark.parametrize('running, held, image, outcome', [
+    (['db', *cli.WRITERS], True, 'kalmex-backend:v2.0.0', 'already'),          # this installation runs
+    (['db', *cli.WRITERS], True, 'kalmex-backend:v1.9.0', 'v1.9.0'),           # it runs, out of the folder of another version
+    (['db', *cli.WRITERS], True, 'kalmex-backend:local', 'v0.1.1 or older'),   # up to v0.1.1 an image did not say its version
+    (['db', *cli.WRITERS], True, 'sha256:0123456789ab', 'already'),            # built again since: Docker then shows a number, also when nothing changed
+    ([], True, '', 'busy'),                         # somebody else holds the port
+    (['db', 'web'], False, '', 'busy'),             # this one runs on another port, a stranger holds the one asked for
+    (['db', 'web'], True, '', 'start'),             # this one runs only in part: it is started as usual
+], ids=['running', 'another-version', 'an-unnamed-version', 'built-again', 'stranger', 'other-port', 'partly'])
+
+
+@pytest.mark.parametrize('listed', ['{}', '[{}]'], ids=['a line each', 'one list'])          # Compose changed its form
+def test_up_on_a_held_port_asks_who_holds_it(monkeypatch, capsys, running, held, image, outcome, listed):
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0)); sock.listen()
         port = sock.getsockname()[1]
@@ -945,6 +579,8 @@ def test_up_on_a_held_port_asks_who_holds_it(monkeypatch, capsys, running, held,
             done = lambda out='': subprocess.CompletedProcess(args, 0, out, '')
             if 'config' in args:
                 return done(config_of('kalmex', str(port), origin))
+            if args[-2:] == ['json', 'backend']:
+                return done(listed.replace('{}', json.dumps({'Service': 'backend', 'Image': image})) + '\n')
             if '--status' in args:
                 return done('\n'.join(running) + '\n')
             if args[-3:] == ['port', 'web', '8080']:
@@ -960,6 +596,9 @@ def test_up_on_a_held_port_asks_who_holds_it(monkeypatch, capsys, running, held,
         assert (code, said.out.strip(), started) == (0, f'Kalmex is already running at {origin}', [])
     elif outcome == 'busy':
         assert (code, said.err.strip(), started) == (1, messages.PORT_BUSY.format(port=port), [])
+    elif outcome != 'start':
+        assert (code, said.err.strip(), started) == (1, messages.OTHER_RUNNING.format(origin=origin, running=outcome, own='v2.0.0'), [])
+        assert outcome in said.err and 'docker compose stop' in said.err
     else:
         assert code == 0 and started and said.out.strip() == messages.text('ready').format(origin=origin)
 
@@ -992,7 +631,7 @@ def test_an_upgrade_goes_on_as_the_same_installation_and_never_as_another(tmp_pa
     (following / 'compose.yaml').write_text('services: {}')
     (first / '.self-host').mkdir()
     (first / '.self-host/installation-id').write_text('one\n')
-    (first / '.env').write_text("KALMEX_PORT=8090\nKALMEX_SMTP_PASSWORD='a$b#c'\n", encoding='utf-8')
+    (first / '.env').write_text("KALMEX_PORT=8090\nKALMEX_RELEASE=mine\nKALMEX_SMTP_PASSWORD='a$b#c'\n", encoding='utf-8')     # the name of its images stays its own
     monkeypatch.setattr(cli, 'ROOT', first)
     calls = []
 
@@ -1034,7 +673,7 @@ def test_old_release_upgrade_checks_dockers_folder_before_stopping(tmp_path, mon
     with pytest.raises(messages.HostRefusal):
         cli.operate('upgrade', previous=old, run=run)
     assert not calls and not (new / '.env').exists()
-    project['ConfigFiles'] = str(old / 'compose.yaml')
+    project['ConfigFiles'] = f"{old / 'compose.yaml'},{old / 'compose.override.yaml'}"       # started with a file of its own beside it
     cli.operate('upgrade', previous=old, run=run)
     assert calls[0] == (old, ('stop', *cli.WRITERS))
     assert calls[1][0] == old and 'backup' in calls[1][1]
@@ -1069,18 +708,73 @@ def test_upgrade_backup_happens_before_any_change_and_failure_stops(tmp_path):
     assert len(calls) == 3
 
 
-def test_restore_takes_safety_backup_before_restoring():
+def test_restore_takes_safety_backup_before_restoring(tmp_path):
     calls = []
-    cli.operate('restore', name='snapshot', run=lambda root, *args: calls.append(args))
+    (tmp_path / 'snapshot').mkdir()
+
+    def run(root, *args):
+        if args[0] == 'config':
+            return config_of('kalmex', backups=tmp_path)
+        calls.append(args)
+    cli.operate('restore', name='snapshot', run=run)
     assert calls[2][-2] == 'backup'
     assert calls[3][-2:] == ('restore', 'snapshot')
 
 
+@pytest.mark.parametrize('there, said', [(['before-changes', 'baseline', 'baseline-copy', 'baseline-copy.partial-12'], 'baseline, before-changes'), ([], 'none'), (None, 'none')])
+def test_a_name_that_is_no_backup_stops_nothing_and_names_those_there_are(tmp_path, there, said):
+    """It read as if the backup were damaged, and Kalmex had been stopped for it."""
+    calls = []
+    for name in there or ():
+        (tmp_path / 'backups' / name).mkdir(parents=True)
+    if there == []:
+        (tmp_path / 'backups').mkdir()
+
+    def run(root, *args):
+        calls.append(args[0])
+        return config_of('kalmex', backups=tmp_path / 'backups')
+    with pytest.raises(messages.HostRefusal) as refused:
+        cli.operate('restore', name='basline', run=run)
+    assert calls == ['config'] and str(refused.value) == messages.NO_BACKUP.format(name='basline', names=said)
+
+
+def test_a_name_a_backup_has_already_stops_nothing_either(tmp_path):
+    """It was called a fault of the disk, and Kalmex stayed stopped. The README's own example has a name."""
+    calls = []
+    (tmp_path / 'before-changes').mkdir()
+
+    def run(root, *args):
+        calls.append(args[0])
+        return config_of('kalmex', backups=tmp_path)
+    with pytest.raises(messages.HostRefusal) as refused:
+        cli.operate('backup', name='before-changes', run=run)
+    assert calls == ['config'] and str(refused.value) == messages.BACKUP_THERE.format(name='before-changes')
+
+
+@pytest.mark.parametrize('running, started', [
+    (['db', *cli.WRITERS], [('start', *cli.WRITERS)]), (['db', 'auth', 'rest', 'storage'], [('start', 'auth', 'storage', 'rest')]), (['db'], [])],
+    ids=['all', 'stopped at newer data', 'stopped'])
+def test_a_backup_starts_again_what_ran_before_it(tmp_path, running, started):
+    """On data of a newer version only a part runs: starting the rest failed, and a backup that was made was called a failure."""
+    calls = []
+
+    def run(root, *args):
+        if args[0] == 'config':
+            return config_of('kalmex', backups=tmp_path)
+        calls.append(args)
+        return '\n'.join(running) if args[0] == 'ps' else ''
+    cli.operate('backup', name='nightly', run=run)
+    assert [c for c in calls if c[0] == 'start'] == started and calls.index(('stop', *cli.WRITERS)) < len(calls) - len(started)
+
+
 @pytest.mark.parametrize('stream', ['stdout', 'stderr'])
-def test_restore_refusal_is_visible_without_replaying_container_logs(monkeypatch, capsys, stream):
+def test_restore_refusal_is_visible_without_replaying_container_logs(monkeypatch, capsys, stream, tmp_path):
     from subprocess import CompletedProcess
+    (tmp_path / 'fixture').mkdir()
 
     def run(args, **kwargs):
+        if 'config' in args:
+            return CompletedProcess(args, 0, config_of('kalmex', backups=tmp_path), '')
         if 'restore' in args:
             output = {'stdout': '', 'stderr': ''}
             output[stream] = 'fixture secret\n' + messages.SCHEMA + '\n'
@@ -1099,6 +793,8 @@ def test_restore_refusal_is_visible_without_replaying_container_logs(monkeypatch
     messages.DB_UNAVAILABLE,
     messages.LOCK_HELD,
 ])
+
+
 def test_up_only_starts_services_after_recovery(monkeypatch, capsys, refusal):
     from subprocess import CompletedProcess
 
@@ -1150,6 +846,8 @@ def test_cli_checks_interrupted_volume_before_starting_postgres(tmp_path, monkey
 
 @pytest.mark.parametrize('argv', [('recover',), ('backup', 'fixture'), ('restore', 'fixture')],
                          ids=['recover', 'backup', 'restore'])
+
+
 def test_every_maintenance_command_refuses_unreadable_journal_first(tmp_path, monkeypatch, capsys, argv):
     journal = tmp_path / restore_switch.JOURNAL
     journal.write_bytes(b'{"phase":')
@@ -1182,56 +880,6 @@ def test_storage_metadata_rebuilt_from_verified_database_rows(tmp_path, monkeypa
     assert calls[0][0].relative_to(tmp_path / 'target').as_posix() == 'kalmex/kalmex/files/picture.png-$v-one'
 
 
-@pytest.mark.needs_source('tools/self_host/inventory_check.py')
-def test_table_classes_name_every_table_once_and_prove_each_system_table():
-    from tools.self_host import inventory_check
-    declared = json.loads((ROOT / 'tools/self_host/table_classes.json').read_text(encoding='utf-8'))
-    data, system = inventory_check.load_classes()
-    assert len(data) == len(declared['data']) and not data & system
-    assert all(inventory_check.entry(name, (data, system)) == name for name in declared['data'])
-    assert system == {'kalmex_private.worker_heartbeats', 'public.kalmex_jobs', 'public.ai_provider_models',
-                      'public.ai_provider_health', 'kalmex_private.account_mails', 'kalmex_private.mind_job_keys'}
-    assert all(len(reason) > 40 for reason in declared['system'].values())
-    for name in ('auth.users', 'storage.objects', 'public.workspaces', 'supabase_migrations.schema_migrations'):
-        assert name in data
-
-
-@pytest.mark.needs_source('tools/self_host/inventory_check.py')
-def test_inventory_check_exact_data_growing_system_and_unlisted_tables():
-    from tools.self_host import inventory_check
-    classes = ({'public.workspaces', 'auth.users'}, {'public.kalmex_jobs'})
-
-    def inventory(rows, keys, extra=()):
-        tables = [['public', 'workspaces', rows], ['auth', 'users', 1], ['public', 'kalmex_jobs', 2], *extra]
-        return {'schemas': ['public', 'auth'], 'tables': tables,
-                'keys': [['public', 'workspaces', keys], ['auth', 'users', 'u'], ['public', 'kalmex_jobs', 'j']]}
-
-    before = inventory(3, 'a')
-    grown = inventory(3, 'a')
-    grown['tables'][2][2] = 5
-    assert inventory_check.compare(before, grown, classes) == ([], ['public.kalmex_jobs 2 -> 5'])
-    shrunk = inventory(3, 'a')
-    shrunk['tables'][2][2] = 1
-    assert inventory_check.compare(before, shrunk, classes)[0] == ['public.kalmex_jobs shrank 2 -> 1']
-    assert inventory_check.compare(before, inventory(4, 'a'), classes)[0] == ['public.workspaces rows 3 -> 4']
-    # Same count, other rows: the key checksum catches a replaced row.
-    assert inventory_check.compare(before, inventory(3, 'b'), classes)[0] == ['public.workspaces keys differ (3 rows)']
-    # A retired table named only by the sha256 of its name is listed all the same.
-    import hashlib
-    hashed = ({'public.workspaces', 'auth.users', 'sha256:' + hashlib.sha256(b'public.old_feature').hexdigest()},
-              {'public.kalmex_jobs'})
-    retired = inventory(3, 'a', extra=[['public', 'old_feature', 0]])
-    retired['keys'].append(['public', 'old_feature', 'z'])
-    assert inventory_check.compare(retired, retired, hashed) == ([], [])
-    unlisted = inventory(3, 'a', extra=[['public', 'new_table', 0]])
-    assert inventory_check.compare(before, unlisted, classes)[0] == ['UNLISTED public.new_table None -> 0']
-    gone = inventory(3, 'a')
-    gone['tables'] = gone['tables'][:2]
-    assert inventory_check.compare(before, gone, classes)[0] == ['public.kalmex_jobs is gone (2 rows before)']
-    no_keys = dict(before, keys=[])
-    assert 'public.workspaces has no key checksum' in inventory_check.compare(before, no_keys, classes)[0]
-
-
 def test_a_backup_made_while_a_job_ran_counts_none_of_the_rows_it_leaves_out(tmp_path):
     """v0.1.0 counted the sealed sign-in of a running job, although its archive never held the row: such a backup was
     refused by every restore. db/tests/test_self_host_isolation.py restores one made by this version."""
@@ -1257,16 +905,6 @@ def test_a_backup_needs_only_the_client_programs_an_installed_copy_has(tmp_path,
     assert 'find_bin((tool,))' in (ROOT / 'tools' / 'recovery' / 'backup.py').read_text(encoding='utf-8')
 
 
-@pytest.mark.needs_source('tools/self_host/inventory_check.py')
-def test_every_table_the_migrations_make_has_its_class_for_the_restore_check():
-    """A table missing from table_classes.json fails the clean-computer run, forty minutes later than here."""
-    from services.registry.guard import migration_tables
-    from tools.self_host import inventory_check
-    data, system = inventory_check.load_classes()
-    made = {name if '.' in name else f'public.{name}' for name in migration_tables(ROOT)}
-    assert made and sorted(name for name in made if inventory_check.entry(name, (data, system)) not in data | system) == []
-
-
 # ------------------------------------------------------------------ whose request it is, and the page's own rules
 
 def test_the_web_server_names_the_visitor_itself():
@@ -1279,12 +917,9 @@ def test_the_web_server_names_the_visitor_itself():
     assert '$proxy_add_x_forwarded_for' not in conf and '$http_x_' not in conf
 
 
-@pytest.mark.needs_source('frontend/vercel.json')
-def test_the_web_server_sends_the_hosted_page_policy():
+def test_the_browser_asks_for_the_page_each_time_so_an_upgrade_is_seen():
     conf = (ROOT / 'deploy/self-host/web.conf').read_text(encoding='utf-8')
-    hosted = json.loads((ROOT / 'frontend/vercel.json').read_text())['headers'][0]['headers']
-    policy = next(h['value'] for h in hosted if h['key'] == 'Content-Security-Policy').replace('; upgrade-insecure-requests', '')
-    assert f'add_header Content-Security-Policy "{policy}" always;' in conf
+    assert 'map $uri $page_cache { /index.html no-cache; }' in conf and '  add_header Cache-Control $page_cache always;' in conf
 
 
 def test_the_sign_in_service_counts_each_visitor_and_makes_codes_nobody_guesses():
@@ -1299,9 +934,11 @@ def test_the_sign_in_service_counts_each_visitor_and_makes_codes_nobody_guesses(
 
 @pytest.mark.parametrize('path,goes_to', [
     ('/supabase/auth/v1/token', 'http://gateway_now/auth/v1/'), ('/supabase/verify', 'http://gateway_now/verify'),
-    ('/supabase/rest/v1/kalmex_usage_ledger', None), ('/supabase/storage/v1/object/public/instagram-uploads/x.html', None),
+    ('/supabase/rest/v1/kalmex_usage_ledger', None), ('/supabase/storage/v1/object/public/a-store/x.html', None),
     ('/supabase/mail-templates/invite.html', None), ('/supabase/', None), ('/supabase/verify/x', None),
 ])
+
+
 def test_a_visitor_reaches_only_the_sign_in_service_behind_kalmex(path, goes_to):
     conf = (ROOT / 'deploy/self-host/web.conf').read_text(encoding='utf-8')
     rules = [(exact, prefix, body) for exact, prefix, body in re.findall(r'location (= )?(/\S*) \{([^}]*)\}', conf)
@@ -1314,6 +951,8 @@ def test_a_visitor_reaches_only_the_sign_in_service_behind_kalmex(path, goes_to)
     ('1', '192.168.1.20', '192.168.1.20'), ('1', '8.8.8.8', '8.8.8.8'), ('1', 'nonsense', '172.18.0.5'),
     ('', '192.168.1.20', '172.18.0.5'),        # a hosted proxy never vouches for a private address
 ])
+
+
 def test_a_visitor_of_the_local_network_counts_on_a_self_hosted_install(monkeypatch, self_host, header, seen):
     from services.geo import client_ip
     monkeypatch.setenv('KALMEX_TRUST_PROXY', '1')
@@ -1346,6 +985,8 @@ def test_reset_password_asks_here_and_hands_the_password_over_unseen(capsys):
     (messages.PASSWORD_NO_ACCOUNT, messages.PASSWORD_NO_ACCOUNT), (messages.PASSWORD_REFUSED, messages.PASSWORD_REFUSED),
     ('Traceback postgresql://secret', messages.PASSWORD_FAILED), ('', messages.PASSWORD_FAILED),
     (messages.HostRefusal(messages.DOCKER_FAILED), messages.PASSWORD_FAILED)])
+
+
 def test_reset_password_says_why_nothing_changed(answer, said):
     with pytest.raises(messages.HostRefusal) as refused:
         _reset(answer)

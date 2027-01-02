@@ -1,5 +1,5 @@
 // The orb's look: one word source for the ring word and the status line, the new
-// ring's values, the light's values per state, and "needs you" clearing after a decision.
+// ring's values and the light's values per state.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -9,10 +9,6 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ORB_WORDS, orbWord, ringWord } from './orbWords.js'
 import { orbPhase } from './orbPhase.js'
-import { signalFromChat } from './chatSignal.js'
-import { observeReplay } from './replaySignal.js'
-import { initialState, reduce } from '../chat2/requestState.js'
-import { ev, received } from '../chat2/eventFakes.mjs'   // the one contract-valid fake
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 const en = JSON.parse(read('../../shell/i18n/locales/en.json'))
@@ -23,16 +19,14 @@ const KIT = '../../../../packages/kalmex-ui/src/'
 test('one word source: the status line and the ring word name the same state, in every state', () => {
   assert.deepEqual(Object.keys(ORB_WORDS).sort(), [...PHASES].sort())
   for (const phase of PHASES) {
-    const orb = orbPhase({ chat: { writing: phase === 'writing', reading: phase === 'reading', approvalsOpen: phase === 'waiting' ? 1 : 0,
-        finishedAt: phase === 'done' ? 1000 : 0 }, now: 1100 })
+    // `waiting` has its look and its word; nothing in the chat leads to it
+    const orb = phase === 'waiting' ? { phase } : orbPhase({ chat: { writing: phase === 'writing', reading: phase === 'reading',
+      finishedAt: phase === 'done' ? 1000 : 0 }, now: 1100 })
     assert.equal(orb.phase, phase)
     assert.ok(en[ORB_WORDS[phase]], phase)
     assert.equal(ringWord(t, orb), orbWord(t, orb), phase)
   }
   assert.equal(orbWord(t, { phase: 'waiting' }), 'NEEDS YOU')
-  const reading = orbPhase({ chat: { reading: true, readingStep: ' Reading the sales ledger ' } })
-  assert.equal(orbWord(t, reading), 'Reading the sales ledger')
-  assert.equal(ringWord(t, reading), 'Reading the sales ledger')
 })
 
 test('one word source: home and chat read the same word; the status line has no words of its own', () => {
@@ -66,20 +60,19 @@ test('the light per state: its energy, pulse top and colour (glass.css)', () => 
   // the pulse: 2.4 s a beat (1.2 s each way), a sine; still at .5 with reduced motion
   assert.match(rule(css, '[data-k-light="waiting"] .k-glass::after').animation, /^k-glass-beat 1\.2s cubic-bezier\(\.37, 0, \.63, 1\) -\.6s infinite alternate$/)
   assert.equal(rule(css, '[data-k-light="waiting"] .k-glass::after').opacity, '.5')
-  assert.equal(rule(css, '[data-k-light="waiting"] .k-glass--gold')['--k-light-focus'], '.45')
   assert.equal(rule(css, '[data-k-light="idle"] .k-glass--input')['--k-light-focus'], '.2')
 })
 
-test('the voice flicker keyframes follow |sin(t / 130 ms) * sin(t / 370 ms)| over one exact loop', () => {
-  const css = read(KIT + 'glass-voice.css'), glass = read(KIT + 'glass.css')
-  const loop = Number(glass.match(/k-glass-voice ([\d.]+)s linear infinite/)[1]) * 1000
+test('the keyframes of the flicker follow |sin(t / 130 ms) * sin(t / 370 ms)| over one exact loop', () => {
+  const css = read(KIT + 'glass-writing.css'), glass = read(KIT + 'glass.css')
+  const loop = Number(glass.match(/k-glass-writing ([\d.]+)s linear infinite/)[1]) * 1000
   assert.ok(Math.abs(loop - 37 * 130 * Math.PI) < 1, 'both waves repeat after 37 * 130 * pi ms')
   const frames = [...css.matchAll(/([\d.]+)%\{opacity:([\d.]+)\}/g)].map(m => [Number(m[1]) / 100 * loop, Number(m[2])])
   assert.ok(frames.length > 200)
   for (const [ms, value] of frames) assert.ok(Math.abs(value - Math.abs(Math.sin(ms / 130) * Math.sin(ms / 370))) < .003, `${ms} ms`)
 })
 
-test('the new ring: its values in reading, writing, needs you and done (orb-phase.css)', () => {
+test('the ring: its values in reading, writing, needs you and done (orb-phase.css)', () => {
   const css = read(KIT + 'orb-phase.css')
   assert.equal(rule(css, '.k-orb-phase[data-phase="reading"]')['--k-orb-arc'], '.33')
   assert.equal(rule(css, '.k-orb-phase[data-phase="writing"]')['--k-orb-arc'], '.75')
@@ -91,7 +84,7 @@ test('the new ring: its values in reading, writing, needs you and done (orb-phas
   assert.equal(rule(css, '.k-orb-halo')['stroke-opacity'], 'calc(.10 + var(--k-orb-beat) * .45)')
   assert.equal(rule(css, '.k-orb-base')['stroke-width'], 'calc((var(--k-orb-base) + var(--k-orb-beat) * 1.5) * var(--k-orb-u))')
   const base = rule(css, '.k-orb-phase')
-  assert.equal(base['--k-orb-base'], '2.5'); assert.equal(base['--k-orb-arc-w'], '3'); assert.equal(base['--k-orb-tick-r'], '4px')
+  assert.equal(base['--k-orb-base'], '2.5'); assert.equal(base['--k-orb-arc-w'], '3')
   assert.match(rule(css, '.k-orb-today[data-hidden]').opacity, /^0$/)
 })
 
@@ -103,11 +96,11 @@ function ringModule() {
   return module.exports
 }
 
-test('the new ring draws its halos, gold ring and arc at the drawing\'s pixels for the ring size', () => {
+test('the ring draws its halos, gold ring and arc at the drawing\'s pixels for the ring size', () => {
   const { OrbPhaseRing, ringUnit } = ringModule()
   const R = 155, u = ringUnit(R)
   assert.ok(Math.abs(R * .78 - 121) < 1, 'docked at scale .78 the ring is the drawing\'s 121 px, so u is 1 on screen')
-  const html = renderToStaticMarkup(createElement('svg', null, createElement(OrbPhaseRing, { phase: 'reading', ticks: 3, lit: 2, radius: R })))
+  const html = renderToStaticMarkup(createElement('svg', null, createElement(OrbPhaseRing, { phase: 'reading', radius: R })))
   const circles = [...html.matchAll(/<circle([^>]*)>/g)].map(m => m[1])
   const r = cls => Number(circles.find(c => c.includes(`class="${cls}"`)).match(/ r="([\d.]+)"/)[1])
   assert.ok(Math.abs(r('k-orb-halo') - (R + 16 * u)) < 1e-9)
@@ -115,32 +108,10 @@ test('the new ring draws its halos, gold ring and arc at the drawing\'s pixels f
   assert.equal(r('k-orb-base'), R)
   assert.match(html, /pathLength="1"[^>]*transform="rotate\(-90\)"/)
   assert.match(html, /data-new="true"/)
-  assert.equal((html.match(/class="k-orb-tick"/g) || []).length, 3)
-  assert.equal((html.match(/data-lit="true"/g) || []).length, 2)
   assert.match(html, /stdDeviation="([\d.]+)"/)
   assert.ok(Math.abs(Number(html.match(/stdDeviation="([\d.]+)"/)[1]) - 4 * u) < 1e-9)
-  const idle = renderToStaticMarkup(createElement('svg', null, createElement(OrbPhaseRing, { phase: 'idle', ticks: 0, lit: 0, radius: R })))
+  const idle = renderToStaticMarkup(createElement('svg', null, createElement(OrbPhaseRing, { phase: 'idle', radius: R })))
   assert.doesNotMatch(idle, /data-new/)
-})
-
-for (const decision of ['approved', 'rejected', 'expired']) test(`needs you clears after an approval is ${decision}`, () => {
-  const observe = observeReplay()
-  let state = initialState()
-  const step = frame => { state = reduce(state, frame).state; observe(state, frame, 1000) }
-  observe(state, { type: 'ready', after: 0 }, 1000)
-  step(received(1, 'fake', 'Fixture'))
-  step(ev(2, 'answer.committed', 'fake', { kind: 'answer', text: 'Fixture answer' }))
-  step(ev(3, 'approval.opened', 'fake', { approval_id: 'fake-approval', title: 'Fixture' }))
-  assert.equal(signalFromChat(state).approvalsOpen, 1)
-  assert.equal(orbPhase({ chat: signalFromChat(state), now: 5000 }).phase, 'waiting')
-  step(ev(4, 'approval.decided', 'fake', { approval_id: 'fake-approval', state: decision }))
-  assert.equal(state.ignored, 0, 'every fixture event is really applied')
-  assert.equal(signalFromChat(state).approvalsOpen, 0)
-  assert.equal(orbPhase({ chat: signalFromChat(state), now: 5000 }).phase, 'idle')
-})
-
-test('a waiting question does not light needs you (approvals only, as today)', () => {
-  assert.equal(orbPhase({ chat: { approvalsOpen: 0, questions: 1 } }).phase, 'idle')
 })
 
 test('nothing in the orb writes a style on the HUD root, and no orb script runs its own frame loop', () => {
@@ -154,7 +125,7 @@ test('nothing in the orb writes a style on the HUD root, and no orb script runs 
 test('the writing animation keeps its period and respects reduced motion', () => {
   const css = read(KIT + 'glass.css')
   const selector = '[data-k-light="writing"] .k-glass::after'
-  assert.equal(rule(css, selector).animation, 'k-glass-voice 15.111s linear infinite')
+  assert.equal(rule(css, selector).animation, 'k-glass-writing 15.111s linear infinite')
   const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
   assert.equal(rule(reduced, '[data-k-light] .k-glass::after').animation, 'none')
 })

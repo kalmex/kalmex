@@ -1,6 +1,8 @@
 {
   "services": {
     "init": {
+      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-init:${KALMEX_RELEASE:-v0.1.2}",
+      "pull_policy": "never",
       "build": {
         "context": ".",
         "dockerfile": "deploy/self-host/Bootstrap.Dockerfile"
@@ -57,7 +59,7 @@
       "restart": "unless-stopped"
     },
     "provision": {
-      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-local}",
+      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-v0.1.2}",
       "pull_policy": "never",
       "build": {
         "context": ".",
@@ -150,8 +152,6 @@
         "GOTRUE_MAILER_SUBJECTS_RECOVERY": "Choose a new password",
         "GOTRUE_MAILER_TEMPLATES_MAGIC_LINK": "http://gateway:8000/mail-templates/magic-link.html",
         "GOTRUE_MAILER_SUBJECTS_MAGIC_LINK": "Sign in to Kalmex",
-        "GOTRUE_MAILER_TEMPLATES_INVITE": "http://gateway:8000/mail-templates/invite.html",
-        "GOTRUE_MAILER_SUBJECTS_INVITE": "You are invited to Kalmex",
         "GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED": "true",
         "GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_URI": "pg-functions://postgres/kalmex_private/sign_in_try_hook",
         "GOTRUE_HOOK_MFA_VERIFICATION_ATTEMPT_ENABLED": "true",
@@ -254,7 +254,7 @@
       }
     },
     "migrate": {
-      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-local}",
+      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-v0.1.2}",
       "pull_policy": "never",
       "build": {
         "context": ".",
@@ -312,7 +312,7 @@
       "restart": "unless-stopped"
     },
     "backend": {
-      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-local}",
+      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-v0.1.2}",
       "pull_policy": "never",
       "build": {
         "context": ".",
@@ -334,7 +334,6 @@
       "environment": {
         "ALLOWED_ORIGIN": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}",
         "SITE_ORIGINS": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}",
-        "KALMEX_PASSWORD_COUNT": "hook",
         "KALMEX_TRUST_PROXY": "1",
         "KALMEX_APP_URL": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}",
         "KALMEX_BACKEND_URL": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}/api",
@@ -350,7 +349,8 @@
         "KALMEX_SMTP_FROM": "${KALMEX_SMTP_FROM:-}",
         "KALMEX_SMTP_PLAIN_HOSTS": "${KALMEX_SMTP_PLAIN_HOSTS:-}",
         "KALMEX_MAIL_API_URL": "${KALMEX_MAIL_API_URL:-}",
-        "KALMEX_MAIL_API_KEY": "${KALMEX_MAIL_API_KEY:-}"
+        "KALMEX_MAIL_API_KEY": "${KALMEX_MAIL_API_KEY:-}",
+        "KALMEX_ENVIRONMENT": "production"
       },
       "command": ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"],
       "extra_hosts": [
@@ -378,7 +378,7 @@
       "restart": "unless-stopped"
     },
     "worker": {
-      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-local}",
+      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-v0.1.2}",
       "pull_policy": "never",
       "build": {
         "context": ".",
@@ -398,7 +398,6 @@
         "./backend/custom_tools:/app/backend/custom_tools:ro"
       ],
       "environment": {
-        "KALMEX_PROCESS": "worker",
         "KALMEX_APP_URL": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}",
         "KALMEX_BACKEND_URL": "${KALMEX_ORIGIN:-http://localhost:${KALMEX_PORT:-8080}}/api",
         "KALMEX_CUSTOM_TOOLS": "${KALMEX_CUSTOM_TOOLS:-}",
@@ -412,7 +411,8 @@
         "KALMEX_SMTP_FROM": "${KALMEX_SMTP_FROM:-}",
         "KALMEX_SMTP_PLAIN_HOSTS": "${KALMEX_SMTP_PLAIN_HOSTS:-}",
         "KALMEX_MAIL_API_URL": "${KALMEX_MAIL_API_URL:-}",
-        "KALMEX_MAIL_API_KEY": "${KALMEX_MAIL_API_KEY:-}"
+        "KALMEX_MAIL_API_KEY": "${KALMEX_MAIL_API_KEY:-}",
+        "KALMEX_ENVIRONMENT": "production"
       },
       "extra_hosts": [
         "host.docker.internal:host-gateway"
@@ -446,6 +446,8 @@
       }
     },
     "web": {
+      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-web:${KALMEX_RELEASE:-v0.1.2}",
+      "pull_policy": "never",
       "build": {
         "context": ".",
         "dockerfile": "deploy/self-host/Web.Dockerfile"
@@ -484,7 +486,7 @@
       "restart": "unless-stopped"
     },
     "recover": {
-      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-local}",
+      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-v0.1.2}",
       "pull_policy": "never",
       "build": {
         "context": ".",
@@ -505,7 +507,7 @@
       "command": ["python", "-m", "tools.self_host.maintenance", "recover"]
     },
     "maintenance": {
-      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-local}",
+      "image": "${COMPOSE_PROJECT_NAME:-kalmex}-backend:${KALMEX_RELEASE:-v0.1.2}",
       "pull_policy": "never",
       "build": {
         "context": ".",

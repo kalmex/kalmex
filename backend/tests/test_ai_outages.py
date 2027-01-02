@@ -4,7 +4,7 @@ Seven failures on each provider (server error, timeout, network failure, rate li
 too-long input), both for finished and for streamed answers. Server error, timeout and rate limit are
 retried (two retries by default, never more than three); every other failure is returned at once.
 """
-from services.ai.sealed import open_for_test
+from services.ai.sealed import open_tree
 import asyncio
 import json
 
@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from services import ai
-from services.ai import conformance
+from tests import ai_conformance as conformance
 from services.ai.retry import RetryPolicy
 from _ai_fakes import MODELS, Capture, answer, call, run
 
@@ -181,7 +181,7 @@ def test_a_retry_that_succeeds_returns_the_answer_with_its_attempt_count():
                     lambda r: answer('anthropic', 'plain')])
     capture = Capture(lambda r: next(replies)(r))
     resp, _ = run(call(conformance.BY_NAME['plain'].build('claude-haiku-5-5', None), capture, sleep=no_sleep))
-    assert resp.attempts == 3 and 'Paris' in open_for_test(resp.text)
+    assert resp.attempts == 3 and 'Paris' in open_tree(resp.text)
 
 
 def test_no_credits_is_not_a_rate_limit_and_is_not_retried():

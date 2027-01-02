@@ -21,11 +21,6 @@ import { retryRead, transientRead } from './readJson.js'
 import { forgetBusinessNames, getWorkspaceId, getWorkspacePerson } from '../../lib/workspace.js'
 import { forgetKeptOutboxes } from '../../lib/keptOutbox.js'
 
-/** The backend's http(s) address from the socket address the app is configured with. */
-export function backendBaseFrom(wsUrl) {
-  return String(wsUrl || '').replace(/^wss?:\/\//, (m) => (m === 'wss://' ? 'https://' : 'http://')).replace(/\/ws\/chat$/, '').replace(/\/+$/, '')
-}
-
 export function createBackend({ auth, base, fetch: fetchImpl, workspaceId = getWorkspaceId } = {}) {
   const root = String(base || '').replace(/\/+$/, '')
   const doFetch = fetchImpl || ((...a) => fetch(...a))
@@ -81,7 +76,7 @@ export function createBackend({ auth, base, fetch: fetchImpl, workspaceId = getW
     }
     check()
     if (response.status === 403 && !quiet) refused()      // quiet: the question "what may I see now?" itself
-    if (options.method === 'POST' && /^\/brain\/v2\/(actions|approvals|work)\/.+\/(decide|stop|info)$/.test(path)) {
+    if (options.method === 'POST' && /^\/brain\/v2\/actions\/.+\/decide$/.test(path)) {
       tell('action-decision')
     }
     return response

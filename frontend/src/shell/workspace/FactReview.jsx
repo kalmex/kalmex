@@ -91,7 +91,7 @@ export function FactReview({ fact, client, me, onClose, onDone, erase = false })
         {failed && <Refusal value={failed} />}
         <WindowFoot away={deleting || other ? <QuietButton disabled={busy} onClick={onClose}>{t(other ? 'ws.facts.keepCurrent' : 'ws.facts.cancel')}</QuietButton>
           : fact.can_erase && <QuietButton icon="trash" disabled={busy} data-testid="fact-erase" onClick={() => setDeleting(true)}>{t('ws.facts.erase')}</QuietButton>}>
-          {(deleting ? fact.can_erase : fact.can_restore) && <Button variant="main" vanish={false} disabled={busy || (deleting && !plan?.mark)}
+          {(deleting ? fact.can_erase : fact.can_restore) && <Button variant="main" disabled={busy || (deleting && !plan?.mark)}
             data-testid="fact-apply" onClick={change}>
             {t(deleting ? 'ws.facts.erase' : other ? 'ws.facts.replace' : 'ws.facts.restore')}
           </Button>}

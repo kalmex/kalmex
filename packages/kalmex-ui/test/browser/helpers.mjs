@@ -36,42 +36,24 @@ export async function launch(opts = {}) {
   });
 }
 
-/** file:// URL of the demo page (or of a demo copy in another folder). */
-export function demoUrl(pkgDir = PKG, hash = "") {
-  return pathToFileURL(join(pkgDir, "demo", "index.html")).href + hash;
-}
-
-/** Open the demo with clean storage. viewport: { width, height }. */
-export async function openDemo(browser, { viewport = { width: 1280, height: 900 }, pkgDir = PKG, reducedMotion = "no-preference", hash = "", clear = true, context } = {}) {
-  const ctx = context || await browser.newContext({ viewport, reducedMotion, deviceScaleFactor: 1 });
+/** Open the demo (or a copy of the kit in another folder). viewport: { width, height }; contrast: "more" is the calm mode. */
+export async function openDemo(browser, { viewport = { width: 1280, height: 900 }, pkgDir = PKG, reducedMotion = "no-preference", contrast = null, context } = {}) {
+  const ctx = context || await browser.newContext({ viewport, reducedMotion, contrast, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  await page.goto(demoUrl(pkgDir, hash), { waitUntil: "domcontentloaded", timeout: 60000 });
-  if (clear) {
-    await page.evaluate(() => localStorage.clear());
-    await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
-  }
-  await page.waitForFunction(() => window.__kalmex && document.querySelectorAll(".k-win > svg.k-fr").length === 7);
+  await page.goto(pathToFileURL(join(pkgDir, "demo", "index.html")).href, { waitUntil: "domcontentloaded", timeout: 60000 });
+  await page.waitForFunction(() => window.KalmexUI && document.querySelectorAll(".k-win > svg.k-fr").length === 2);
   await page.evaluate(() => document.fonts && document.fonts.ready);
   await page.waitForTimeout(300);
   return { page, ctx, errors };
 }
 
-/** The current saved and shown layout. */
-export async function layoutOf(page) {
-  return page.evaluate(() => window.__kalmex.deck.layout);
-}
-
-export function noOverlap(items) {
-  for (let i = 0; i < items.length; i++) {
-    for (let j = i + 1; j < items.length; j++) {
-      const a = items[i], b = items[j];
-      if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) return false;
-    }
-  }
-  return true;
+/** Turn the demo from right to left, or back. */
+export async function turn(page) {
+  await page.locator("#direction").click();
+  await page.waitForTimeout(400);
 }
 
 export async function shot(page, name, opts = {}) {

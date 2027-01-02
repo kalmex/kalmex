@@ -1,6 +1,4 @@
 """Transaction, caller and privacy evidence for the action registry."""
-import json
-
 import pytest
 import psycopg
 
@@ -11,21 +9,25 @@ from db.tests.test_rule_identity import draft, save
 pytestmark = pytest.mark.isolation
 
 
+def count(t, person) -> int:
+    return asked(t, person).get('count', 0)          # nothing at all is told without a count
+
+
 def test_member_personal_events_are_invisible_even_to_admins(team):
     t = team
     s, ws, member = t['s'], t['ws'], t['member']
-    before = {role: asked(t, t[role], 'total')['count'] for role in ('member', 'admin', 'owner')}
+    before = {role: count(t, t[role]) for role in ('member', 'admin', 'owner')}
     fid = save(s, ws, member, draft('action', value='One private sentence'))
     with db(s) as c:
         c.execute("update public.kalmex_stated_facts set status='forgotten',forgotten_at=now(),"
                   "forgotten_by=%s where id=%s", (member.user_id, fid))
         c.execute('delete from public.kalmex_stated_facts where id=%s', (fid,))
-    mine = asked(t, member, 'list')
+    mine = asked(t, member)
     assert mine['count'] == before['member'] + 3
     assert {r['kind'] for r in mine['rows']} >= {'rule', 'forgotten', 'erased'}
     assert 'private sentence' not in str(mine)
     for role in ('owner', 'admin'):
-        assert asked(t, t[role], 'total')['count'] == before[role]
+        assert count(t, t[role]) == before[role]
         assert window(s, t[role], ws)['count'] == before[role]
     assert s.call('GET', '/background/actions', t['other'].token, ws).status_code in (403, 404)
 
@@ -33,85 +35,50 @@ def test_member_personal_events_are_invisible_even_to_admins(team):
 def test_business_across_chats_and_failed_transaction(team):
     t = team
     s, ws, owner = t['s'], t['ws'], t['owner']
-    member_before = asked(t, t['member'], 'total')['count']
+    member_before = count(t, t['member'])
     fid = save(s, ws, owner, draft('business', customer=True))
-    before = asked(t, owner, 'total')['count']
+    before = count(t, owner)
     with db(s) as c:
         with pytest.raises(psycopg.errors.DivisionByZero):
             with c.transaction():
                 c.execute('delete from public.kalmex_stated_facts where id=%s', (fid,))
                 c.execute('select 1/0')
         assert c.execute('select count(*) from public.kalmex_stated_facts where id=%s', (fid,)).fetchone()[0] == 1
-    assert asked(t, owner, 'total')['count'] == before
-    assert 'Rule kept' in str(asked(t, owner, 'list'))
-    assert asked(t, t['member'], 'total')['count'] == member_before
+    assert count(t, owner) == before
+    assert 'Rule kept' in str(asked(t, owner))
+    assert count(t, t['member']) == member_before
     # a member's rule for the business waits for a yes: nothing was kept until it is confirmed
     waiting = save(s, ws, t['member'], draft('pending', customer=True))
     with db(s) as c:
         assert c.execute('select status from public.kalmex_stated_facts where id=%s', (waiting,)).fetchone()[0] == 'unconfirmed'
-        assert asked(t, owner, 'total')['count'] == before
+        assert count(t, owner) == before
         c.execute("update public.kalmex_stated_facts set status='active', unconfirmed_reason=null, "
                   'confirmed_by=%s, confirmed_at=now() where id=%s', (owner.user_id, waiting))
-    assert asked(t, owner, 'total')['count'] == before + 1
+    assert count(t, owner) == before + 1
 
 
 def test_stale_refusal_and_same_title_different_outcomes(team):
-    from services.stated_facts.provider import _conflict
-
     t = team
     s, ws, owner, cid = t['s'], t['ws'], t['owner'], t['owner_chat']
     fact = save(s, ws, owner, draft('review', value='At most four sentences'))
-    assert _conflict()['conflict'] and not _conflict()['saved']
     with db(s) as c:
         c.execute("update public.kalmex_stated_facts set status='forgotten',forgotten_at=now(),"
                   "forgotten_by=%s where id=%s", (owner.user_id, fact))
         rid, _ = begin(c, owner, ws, cid)
         with as_person(c, owner, ws):
-            call(c, 'kalmex_request_outcome', ws, rid, {'outcome': 'answer', 'answer': {
-                'text': 'Unchanged.', 'notes': [{'key': 'tool.refused', 'refusals': [
-                    {'tool': 'remember', 'field': 'fact', 'rule': 'stale'}]}]}})
+            call(c, 'kalmex_request_answer', ws, rid, {
+                'kind': 'answer', 'text': 'Unchanged.', 'notes': [{'key': 'tool.refused', 'refusals': [
+                    {'tool': 'remember', 'field': 'fact', 'rule': 'stale'}]}]})
         receipt(c, ws, cid, owner, 'order', 'record', 'done', 'Order', 'Order', {'outcome': 'done'})
         card(c, ws, cid, owner, 'rejected', 'Order')
         card(c, ws, cid, owner, 'pending', 'Approval')
-    from services.agent.evidence import actions, ladder
-    lookup = asked(t, owner, 'list', period='today')
-    rows = lookup['rows']
-    scope = ladder.Scope(action_rows=actions.read(json.dumps(lookup)), business=True)
-    result = ladder.check_reply('\n'.join(row['citation'] for row in rows), scope)
-    assert result.step.lines == []
-    assert set(result.said) >= {'Completed - "Order".', 'Rejected - "Order".', 'Waiting - "Approval".',
-                                'Rule kept (forgotten since).', 'Fact forgotten.', 'Fact change refused.'}
+    rows = asked(t, owner, period='today')['rows']
+    kinds = [r.get('kind') for r in rows]
+    assert {'rule', 'forgotten', 'refused'} <= set(kinds), rows
     assert {r['group'] for r in rows if r.get('title') == 'Order'} == {'rejected', 'done'}
-    assert any(r.get('kind') == 'refused' and r['citation'].endswith(':refused]]') for r in rows)
+    assert any(r.get('title') == 'Fact change refused' and r['kind'] == 'refused' for r in rows), rows
     assert any(r.get('title') == 'Approval' and r['group'] == 'waiting' for r in rows)
-    assert 'Fact change refused' not in str(asked(t, t['admin'], 'list'))
-
-
-@pytest.mark.parametrize('tool', ('create_task', 'save_customer'))
-def test_local_receipt_exists_before_publish_and_rolls_back_with_write(team, tool):
-    from db.tests.test_registry_work_db import quick_item
-
-    t = team
-    ws, owner, cid = t['ws'], t['owner'], t['owner_chat']
-    with db(t['s']) as c:
-        wid, rid = quick_item(c, owner, ws, cid, tool)
-        key = 'test:' + wid
-        c.execute("insert into kalmex_private.work_actions(action_key,user_id,work_item_id,tool,generation)"
-                  " values (%s,%s,%s,%s,1)", (key, ws, wid, tool))
-        with pytest.raises(psycopg.errors.DivisionByZero):
-            with c.transaction():
-                c.execute('set local role service_role')
-                if tool == 'create_task':
-                    c.execute("insert into public.tasks(user_id,title,created_by,write_claim)"
-                              " values (%s,'Steel',%s,%s)", (ws, owner.user_id, key))
-                else:
-                    c.execute("insert into public.kalmex_customers(user_id,name,created_by,write_claim)"
-                              " values (%s,'Steel',%s,%s)", (ws, owner.user_id, key))
-                c.execute('reset role')
-                assert c.execute("select status,summary from public.kalmex_agent_receipts where user_id=%s "
-                                 "and request_id=%s and outcome_key=%s", (ws, rid, key)).fetchall() == [('done', 'Steel')]
-                c.execute('select 1/0')
-        assert not c.execute('select from public.kalmex_agent_receipts where outcome_key=%s', (key,)).fetchall()
+    assert 'Fact change refused' not in str(asked(t, t['admin']))
 
 
 def test_pending_mailbox_attempt_cannot_be_claimed_again(team):
@@ -121,14 +88,14 @@ def test_pending_mailbox_attempt_cannot_be_claimed_again(team):
         rid, _ = begin(c, owner, ws, cid)
 
         def start(attempt):
-            return call(c, 'kalmex_request_receipt_record', ws, cid, rid, None, None, None, None,
+            return call(c, 'kalmex_request_receipt_record', ws, cid, rid, None, None,
                         'draft:' + rid, {'action': 'Save draft', 'status': 'running', 'kind': 'draft',
                                          'detail': {'attempt': attempt, 'outcome': 'unknown', 'saved_to': 'gmail'}})
 
         assert start('first')['detail']['attempt'] == 'first'
         assert start('second')['detail']['attempt'] == 'first'
     assert any(r['group'] == 'not_confirmed' and r.get('title') == 'Save draft'
-               for r in asked(t, owner, 'list')['rows'])
+               for r in asked(t, owner)['rows'])
 
 
 def test_a_kept_fact_is_named_until_it_is_forgotten_and_its_acts_are_the_callers_own(team):
@@ -137,18 +104,18 @@ def test_a_kept_fact_is_named_until_it_is_forgotten_and_its_acts_are_the_callers
     fact = dict(subject='hours.friday', scope='personal', category='other', label='Friday closing time', value='15:00',
                 quote='I close at 15:00 on Fridays')
     fid = save(s, ws, member, fact)
-    assert 'Fact kept: Friday closing time' in str(asked(t, member, 'list'))
+    assert 'Fact kept: Friday closing time' in str(asked(t, member))
     row = next(r for r in window(s, member, ws)['rows'] if r['title'] == 'Friday closing time: 15:00')
     assert 'forget' in row['can'] and 'change' in row['can']
     read = lambda who, workspace=ws: window(s, who, workspace, rows=row['key'])['rows']  # noqa: E731
     assert read(member)[0]['title'] == row['title']
     assert read(t['owner']) == read(t['admin']) == read(t['other'], t['other_ws']) == [], 'a key opens nothing for anyone else'
     for role in ('owner', 'admin'):
-        assert 'Friday closing' not in str(asked(t, t[role], 'list')) + str(window(s, t[role], ws))
+        assert 'Friday closing' not in str(asked(t, t[role])) + str(window(s, t[role], ws))
     with db(s) as c:
         c.execute("update public.kalmex_stated_facts set status='forgotten',forgotten_at=now(),"
                   "forgotten_by=%s where id=%s", (member.user_id, fid))
-    assert 'Friday closing' not in str(asked(t, member, 'list')) + str(window(s, member, ws))
+    assert 'Friday closing' not in str(asked(t, member)) + str(window(s, member, ws))
     assert read(member)[0]['can'] == ['restore'] and read(member)[0]['fact']['state'] == 'forgotten'
 
 

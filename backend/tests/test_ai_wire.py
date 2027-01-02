@@ -40,9 +40,11 @@ def test_retry_timing():
 
 
 def test_only_three_kinds_are_retryable():
-    retryable = {cls.__name__ for cls in ai.errors.ALL if cls.retryable}
+    kinds = [cls for cls in vars(ai.errors).values()
+             if isinstance(cls, type) and issubclass(cls, ai.ProviderError) and cls is not ai.ProviderError]
+    retryable = {cls.__name__ for cls in kinds if cls.retryable}
     assert retryable == {'ServerError', 'ProviderTimeoutError', 'RateLimitError'}
-    assert len({cls.kind for cls in ai.errors.ALL}) == len(ai.errors.ALL)    # every error has its own name
+    assert len({cls.kind for cls in kinds}) == len(kinds) == 15    # every error has its own name
 
 
 def test_small_helpers():

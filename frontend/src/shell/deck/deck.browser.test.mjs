@@ -231,7 +231,7 @@ test('the command deck: states, presses, lists, keyboard, no jump, computer and 
     await show({ today: FULL }); await page.locator('[data-number="mails"]').focus(); await page.keyboard.press('Escape'); await went('/')
 
     // ---- right to left: the first number is on the right, the arrow keys follow
-    await show({ today: FULL, language: 'he' })
+    await show({ today: FULL, language: 'ar-XB' })
     await page.waitForFunction(() => document.documentElement.dir === 'rtl')
     assert.ok((await cell('mails').boundingBox()).x > (await cell('ai_cost').boundingBox()).x)
     assert.ok((await page.locator('[data-entry="e1"]').boundingBox()).x > (await page.locator('[data-entry="e3"]').boundingBox()).x)

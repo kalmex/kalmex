@@ -1,25 +1,16 @@
-"""One business context, read once, given to the conversation, every work item, the calculator
-and the truth check (its rules are numbered in brackets).
-Fakes only: the conversation model is the fake chat provider, the database a fake client; no model call, no outside
-request. The database's own zone rule and the rights between businesses are proven in
-db/tests/test_business_read_db.py.
+"""One business context, read once, given to the conversation, every job and the calculator.
+Fakes only: a fake client stands for the database; no model call, no outside request. The database's own zone rule and the
+rights between businesses are proven in db/tests/test_business_read_db.py.
 
-    [1]  the chat's context block holds the business's clock with its zone and offset, and today; never a UTC `now`
-    [2]  at 23:30 UTC, when Jerusalem is already the next day: the context's, the calculator's and the truth check's day
-    [3]  the business block holds every fact; the same facts give the same bytes; a Region change shows at once
-    [4]  work: the planning call and the opening message hold the same part and the clock; every tool context carries it
-    [5]  the truth checks get zone, today and currency from the context; no settings read in services/brain
+    [2]  the day and the offset follow the business's own clock, on both sides of a clock change
     [6]  no Region row: every fact under not_set, no UTC, USD or English given as the business's
-    [7]  a failed or slow read: the request goes on, said unavailable, its clock UTC and labelled
-    [8]  get_business_profile in the chat and in a worker item: the business's own fields
-    [9]  the earlier runtime: no reading body of its own; its dict the old shape, byte for byte
-    [12] speed: the read adds at most 20 ms to the median before the first model call and never passes its cut
+    [7]  a failed or slow read: the request goes on, said unavailable, and the log names only the type of the error
+    [8]  a job runs with its own business's fields
+    [11] a read names its business
     [13] the locale pack: every country has a date order; regenerating gives the same bytes
-    [14] the guards pass and fail on their plants; the parity rows 3a to 3o
+    [15] the block says who the business is: every set fact, no empty field, never another business's profile
 """
 from __future__ import annotations
-
-from tests.work_items import WORK_MODELS  # noqa: E402,F401
 
 import asyncio
 import json
@@ -32,10 +23,10 @@ from pathlib import Path
 import pytest
 
 from services import business_context, workspace_settings
+from tests import pinned_settings
 
 BACKEND = Path(__file__).resolve().parents[1]
 ROOT = BACKEND.parent
-EVIDENCE = ROOT / 'docs' / 'evidence' / 'business-read'
 WS_IL, WS_US, WS_NONE = 'ws-israel', 'ws-new-york', 'ws-no-region'
 ISRAEL = {'user_id': WS_IL, 'timezone': 'Asia/Jerusalem', 'currency': 'ILS', 'language': 'en', 'country': 'IL',
           'week_start': 'sunday', 'region_city': {'id': 294801, 'name': 'Haifa', 'country': 'IL',
@@ -47,7 +38,6 @@ NEW_YORK = {'user_id': WS_US, 'timezone': 'America/New_York', 'currency': 'USD',
             'week_start': 'sunday', 'region_city': None, 'business': {'industry': 'bakery'}, 'address': None}
 NAMES = [{'id': WS_IL, 'name': 'Cohen Builders'}, {'id': WS_US, 'name': 'Corner Bakery'},
          {'id': WS_NONE, 'name': 'New Shop'}]
-FROZEN = datetime(2026, 11, 26, 23, 30, tzinfo=timezone.utc)       # Jerusalem: Friday 27 November, 01:30
 
 
 # ------------------------------------------------------------------ a fake database client
@@ -110,24 +100,6 @@ def context(rows=(ISRAEL,), ws=WS_IL, **kw):
     return business_context.read(Client(rows, **kw), ws)
 
 
-# ------------------------------------------------------------------ the conversation harness
-
-
-def _texts(message) -> list[str]:
-    return [p.get('text', '') for p in message['content'] if isinstance(p, dict) and p.get('type') == 'text'] \
-        if isinstance(message['content'], list) else [message['content']]
-
-
-def business_block(body) -> str:
-    return _texts(body['messages'][0])[0]
-
-
-def business_part(body) -> dict:
-    block = business_block(body)
-    start = block.index(business_context.BLOCK_OPEN) + len(business_context.BLOCK_OPEN)
-    return json.loads(block[start:block.index(business_context.BLOCK_CLOSE)])
-
-
 # ------------------------------------------------------------------ [1] [2] the clock
 
 
@@ -158,18 +130,7 @@ def test_7_a_failed_read_logs_only_its_error_type(caplog):
     assert 'RuntimeError' in lines and 'Cohen' not in lines and 'Haifa' not in lines
 
 
-# ------------------------------------------------------------------ [4] [5] [8] work
-
-
-@pytest.mark.needs_source('tools/guards/business_read.py')
-def test_5_no_settings_read_in_services_brain():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location('business_read_guard', ROOT / 'tools' / 'guards' / 'business_read.py')
-    guard = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(guard)
-    assert guard.br1() == []
-    for path in (BACKEND / 'services' / 'brain').rglob('*.py'):
-        assert 'workspace_settings.fresh' not in path.read_text(encoding='utf-8'), path
+# ------------------------------------------------------------------ [5] [8] jobs
 
 
 def test_8_r1_the_worker_runs_a_job_with_its_business_bound(monkeypatch):
@@ -198,11 +159,11 @@ def test_8_r1_the_worker_runs_a_job_with_its_business_bound(monkeypatch):
     w._renew = renew
     from contextlib import nullcontext
     w.own_calls = nullcontext                 # the worker's own calls after the job (no key in a test)
-    workspace_settings.pin(WS_IL, timezone='Asia/Jerusalem')
+    pinned_settings.pin(WS_IL, timezone='Asia/Jerusalem')
     try:
         asyncio.run(w.execute({'id': 'j1', 'kind': 'schedule:chat_memory', 'user_id': WS_IL}))
     finally:
-        workspace_settings.unpin(WS_IL)
+        pinned_settings.unpin(WS_IL)
     assert seen == {'ws': WS_IL, 'bound': WS_IL, 'zone': 'Asia/Jerusalem', 'done': ('j1', 'w-test', {'result': None})}
 
 
@@ -233,72 +194,12 @@ def test_13_regenerating_the_pack_gives_the_same_bytes():
 
 # ------------------------------------------------------------------ [14] guards and parity
 
-def _guard():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location('business_read_guard', ROOT / 'tools' / 'guards' / 'business_read.py')
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def _sources(rel_dir='services/brain') -> dict:
-    return {p.relative_to(BACKEND).as_posix(): p.read_text(encoding='utf-8')
-            for p in sorted((BACKEND / rel_dir).rglob('*.py'))}
-
-
-@pytest.mark.needs_source('tools/guards/business_read.py')
-def test_14_the_guards_pass():
-    assert _guard().check() == []
-
-
-@pytest.mark.needs_source('tools/guards/business_read.py')
-def test_14_br1_fails_on_a_settings_read_put_back():
-    g = _guard()
-    src = _sources()
-    rel = 'services/brain/record.py'
-    src[rel] += '\n\ndef _planted(ws):\n    from services import workspace_settings\n    return workspace_settings.fresh(ws)\n'
-    assert any(p.startswith(f'BR1 {rel}') for p in g.br1({**src, **_sources('services/agent')}))
-    src2 = _sources('services/agent')
-    src2['services/agent/connectors.py'] += ('\n\ndef _planted():\n    from services.workspace_settings import current'
-                                             ' as now_settings\n    return now_settings()\n')
-    assert any('connectors.py' in p for p in g.br1({**_sources(), **src2}))
-
-
-@pytest.mark.needs_source('tools/guards/business_read.py')
-def test_14_br2_fails_on_a_utc_now_put_back_in_prepare():
-    g = _guard()
-    src = {rel: (BACKEND / rel).read_text(encoding='utf-8') for rel in g.BUILDERS}
-    rel = 'services/mind/context.py'
-    src[rel] = src[rel].replace("known.zone, known.now()", "known.zone, datetime.now(timezone.utc)")
-    assert any(p.startswith(f'BR2 {rel}') for p in g.br2(src))
-
-
-@pytest.mark.needs_source('tools/guards/business_read.py', 'tools/guards/parity/chat-runtime.json')
-def test_14_the_parity_file_holds_rows_3a_to_3o():
-    # each row's state is judged by the maintainers' parity guard: carried
-    # with the code that carries it, open with its step, or dropped with its reason
-    import importlib.util
-    data = json.loads((ROOT / 'tools' / 'guards' / 'parity' / 'chat-runtime.json').read_text(encoding='utf-8'))
-    rows = {r['row']: r for r in data['rows']}
-    want = [f'3{c}' for c in 'abcdefghijklmno']
-    assert [r for r in rows if r.startswith('3')] == want and '3' not in rows
-    spec = importlib.util.spec_from_file_location('parity_check', ROOT / 'tools' / 'guards' / 'parity_check.py')
-    guard = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(guard)
-    assert guard.check(data) == []
-
-
 # ------------------------------------------------------------------ [11] rights (the database half: db/tests/test_business_read_db.py)
 
 def test_11_the_read_names_its_business():
     both = Client([ISRAEL, NEW_YORK])                 # a person in two businesses: the row rules show both rows
     assert context([ISRAEL, NEW_YORK], ws=WS_US).currency == 'USD'
     assert business_context.read(both, WS_IL).currency == 'ILS'
-
-
-def test_11_the_read_passes_the_registrys_g6():
-    from services.registry import guard
-    assert guard.g6() == []
 
 
 # ------------------------------------------------------------------ who the business is
@@ -312,7 +213,7 @@ def test_15_the_business_block_says_who_the_business_is_and_leaves_empty_fields_
     assert part['team'] == business_context.words()['team_size']['just_me']
     from services import locale_format
     assert part['sells'] == [{'name': 'Kalmex', 'description': 'An AI assistant', 'currency': 'ILS',
-                              'price': locale_format.fmt_money(10, code='ILS', language='en', compact=True)}]
+                              'price': locale_format.fmt_money(10, code='ILS', compact=True)}]
     empty = context((ISRAEL,)).for_block()
     for key in business_context.IDENTITY:
         assert key not in empty and key not in empty.get('not_set', []), f'{key}: left out, never "none"'

@@ -21,8 +21,7 @@ UNAVAILABLE = 'unavailable'
 # the tables of OBJECT_RULES whose rows belong to a chat (the guard test reads the policies and holds this set equal)
 CHAT_ITEM_TABLES = frozenset({
     'kalmex_chat_approvals', 'kalmex_chat_directory', 'kalmex_chat_results',
-    'kalmex_chat_turns', 'kalmex_conversation_sources', 'kalmex_requests',
-    'kalmex_stated_facts',
+    'kalmex_conversation_sources', 'kalmex_requests', 'kalmex_stated_facts',
 })
 
 

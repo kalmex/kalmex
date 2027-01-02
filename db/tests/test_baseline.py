@@ -1,19 +1,18 @@
-"""An empty database starts from one file, the baseline, instead of every migration (db/tools/make_baseline.py).
+"""An empty database starts from one file, the baseline, instead of every migration.
 
-What a person installs must be the database every test and the hosted site run on, and a database that already has a
+What a person installs must be the database every test runs on, and a database that already has a
 history must never notice the baseline.
 """
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import psycopg
-import pytest
 
 from db import migrate
-from db.tools import make_baseline
-from tools.self_host import backup_inventory, restore_messages
+from tools.self_host import backup_inventory, restore_messages as messages
 
 
 def quiet(*_):
@@ -32,50 +31,6 @@ def release_copy(tmp_path, *later):
     for name, sql in later:
         (folder / name).write_text(sql, encoding='utf-8')
     return folder
-
-
-@pytest.fixture(scope='module')
-def from_files(cluster):
-    name = 'kalmex_from_files'
-    cluster.create_db(name)
-    migrate.apply_release(cluster.dsn(name), shim=True, log=quiet, file_by_file=True)
-    yield cluster.dsn(name)
-    cluster.drop_db(name)
-
-
-@pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_a_release_builds_the_same_database_as_the_migrations(new_db, from_files, cluster, tmp_path):
-    """Tables, functions, rules, triggers, rights, owners and rows, on a platform that gives its API roles more. The
-    comments are the plain ones, and nothing but comments differs."""
-    _, dsn = new_db
-    with psycopg.connect(dsn, autocommit=True) as c:
-        migrate._exec(c, migrate.SHIM.read_text(encoding='utf-8'))
-        for kind in ('tables', 'sequences', 'functions'):
-            c.execute(f'alter default privileges in schema public grant all on {kind} to anon, authenticated')
-    result = migrate.apply_release(dsn, release_copy(tmp_path), log=quiet)
-    assert result.baseline and len(result.applied) == len(migrate.list_migrations())
-    plain = from_files.rsplit('/', 1)[1] + '_plain'
-    with psycopg.connect(cluster.dsn(), autocommit=True) as c:
-        c.execute(f'create database "{plain}" template "{from_files.rsplit("/", 1)[1]}"')
-    try:
-        with psycopg.connect(cluster.dsn(plain), autocommit=True) as c:
-            make_baseline.plain_words(c)
-        assert make_baseline.compare(cluster.dsn(plain), dsn) == []
-    finally:
-        cluster.drop_db(plain)
-
-
-@pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_an_existing_database_never_loads_the_baseline(new_db, from_files):
-    _, dsn = new_db
-    names = [m.version for m in migrate.list_migrations()]
-    migrate.apply_release(dsn, shim=True, log=quiet, until=names[len(names) // 2])
-    rest = migrate.apply_release(dsn, log=quiet)
-    assert rest.baseline is None and rest.skipped == len(names) // 2 + 1 and len(rest.applied) == len(names) - rest.skipped
-    before = make_baseline.catalogue(dsn)
-    again = migrate.apply_release(dsn, log=quiet)
-    assert again.baseline is None and again.applied == [] and make_baseline.catalogue(dsn) == before
-    assert make_baseline.compare(from_files, dsn) == []
 
 
 def test_an_installation_from_the_baseline_upgrades_and_its_backup_is_accepted(new_db, tmp_path, monkeypatch):
@@ -114,43 +69,16 @@ def test_an_upgrade_stopped_inside_a_file_completes_on_rerun(new_db, tmp_path):
     assert made() == ['next_first', 'next_second']
 
 
-@pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_a_database_older_than_the_baseline_is_refused_untouched_without_its_files(new_db, tmp_path, monkeypatch):
-    _, dsn = new_db
-    names = [m.version for m in migrate.list_migrations()]
-    old = names[:names.index(migrate.read_baseline().upgrade_from)]      # one file short of what a release can still upgrade
-    migrate.apply_release(dsn, shim=True, log=quiet, until=old[-1])
-    before = make_baseline.catalogue(dsn)
-    release = release_copy(tmp_path, ('29990101000000_next.sql', 'create table public.next_release (id int);'))
-    with pytest.raises(RuntimeError, match='upgrade it first with a release that still carries them'):
-        migrate.apply_release(dsn, release, log=quiet)
-    assert make_baseline.catalogue(dsn) == before
-    monkeypatch.setattr(backup_inventory, 'known_versions', lambda: migrate.known_versions(release))
-    monkeypatch.setattr(backup_inventory, 'missing_files', lambda done: migrate.missing_files(done, release))
-    with pytest.raises(restore_messages.BackupRefusal):
-        backup_inventory.check_version({'schema': ','.join(old)})
-
-
-@pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_release_keeps_the_upgrade_path_from_the_first_baseline(new_db, tmp_path, from_files):
-    _, dsn = new_db
+def test_a_file_that_stops_for_rows_says_it_in_the_words_the_program_knows():
+    """Only by these words the command can tell a person that their data is why the update did not start."""
     floor = migrate.read_baseline().upgrade_from
-    migrate.apply_release(dsn, shim=True, until=floor, log=quiet)
-    folder = release_copy(tmp_path)
-    result = migrate.apply_release(dsn, folder, log=quiet)
-    assert result.baseline is None
-    assert result.applied == [m.path.name for m in migrate.list_migrations() if m.version > floor]
-    assert make_baseline.compare(from_files, dsn) == []
-
-
-@pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_an_edited_file_decides_over_the_baseline(new_db, tmp_path):
-    """A checkout whose migrations are no longer what the baseline was made from builds from the migrations."""
-    _, dsn = new_db
-    folder = tmp_path / 'supabase' / 'migrations'
-    shutil.copytree(migrate.MIGRATIONS.parent, folder.parent)
-    with (folder / migrate.read_baseline().files[-1]).open('a', encoding='utf-8') as f:
-        f.write('\ncreate table public.edited (id int);\n')
-    assert migrate.apply_release(dsn, folder, shim=True, log=quiet).baseline is None
-    with psycopg.connect(dsn) as c:
-        assert c.execute("select to_regclass('public.edited') is not null").fetchone()[0]
+    stops = [(m.path.name, said) for m in migrate.list_migrations() if m.version > floor
+             for block in re.findall(r'(?ms)^do \$\$$.*?^end \$\$;$', m.sql) for said in re.findall(r"raise exception '([^']*)'", block)]
+    assert stops and [s for s in stops if not s[1].endswith(migrate.KEPT)] == []
+    # with what to do, and the command passes it on (it shows nothing of a container's log but its own sentences)
+    told = [(said.removesuffix(migrate.KEPT).replace('%', 'public.a_table'), hint) for m in migrate.list_migrations() if m.version > floor
+            for block in re.findall(r'(?ms)^do \$\$$.*?^end \$\$;$', m.sql) for said, hint in re.findall(r"raise exception '([^']*)'[^;]*?hint = '([^']*)'", block)]
+    assert len(told) == len(stops)
+    for said, hint in told:
+        text = messages.WORK_KEPT.format(why=f'{said}. {hint}')
+        assert messages.last_said(text + '\n', messages.ROWS_KEPT, messages.WORK_KEPT) == (messages.WORK_KEPT, {'why': f'{said}. {hint}'})

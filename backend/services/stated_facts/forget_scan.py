@@ -1,13 +1,12 @@
 """The scan of a forget: which stored texts state the forgotten fact.
 
-Why it failed: the forget by provenance hides only the requests it can trace, so a reply in which Kalmex repeated the
-fact in other words stayed readable. The class: forgetting judged by where a text came from, never by what it says.
-The general feature: the scan asks "how much of the fact does ONE sentence of this text say". One rule for
+Where a text came from is not enough: a reply in which Kalmex repeated the fact in other words has no trace to it. So the
+scan reads what a text says and asks "how much of the fact does ONE sentence of it say". One rule for
 every business size and every fact length; no model call; the database checks every proposed row again before it hides
 it.
 
 The fact is split into parts (each sentence of its stored texts) and each part into items: words of 3 or more letters
-(Unicode letter classes, matched by containment), figures (typed values the truth check reads as the fact's own, a date
+(Unicode letter classes, matched by containment), figures (typed values read as the fact's own, a date
 of a range only at its edges or as the whole range) and identifiers (e-mail addresses, links, phone numbers, codes with
 digits). An item weighs log((N + 1) / (df + 0.5)), N the requests of the business and df the requests that hold it, not
 below `min_weight`; the sentences that already say a whole part are left out of df, or restating the fact would make
@@ -33,7 +32,7 @@ JOINERS = frozenset(DATA['number_joiners'])
 LETTERS = re.compile(r'[^\W\d_]+')
 WORD = re.compile(r'[^\W\d_]{%d,}' % int(DATA['word_min_letters']), re.UNICODE)
 IDENTIFIER_KINDS = frozenset({'id', 'version', 'address', 'phone'})
-LANG = 'en'                     # the truth check's one language file today
+LANG = 'en'                     # the one language file there is
 
 
 def _sentences(text: str) -> list:
@@ -197,7 +196,7 @@ class Anchors:
             if i is None:
                 i = self.words[w] = self._item(('w', w))
             out.add(i)
-        for rx in (values._EMAIL, values._URL):          # the shapes the truth check itself reads (values.py)
+        for rx in (values._EMAIL, values._URL):          # the shapes values.py reads too
             for m in rx.finditer(sentence):
                 t = m.group(0).casefold().rstrip('.,;:!?)')
                 i = self.identifiers.get(t)
@@ -212,7 +211,7 @@ class Anchors:
                 i = self.identifiers.get(t)
                 if i is None:
                     i = self.identifiers[t] = self._item(('i', t))
-                    self.figures.append((i, v, sentence))     # read by the truth check too: another way to write it
+                    self.figures.append((i, v, sentence))     # read as a figure too: another way to write it
                 out.add(i)
                 continue
             key = ('f', v.kind, v.text.casefold())
@@ -281,7 +280,7 @@ class Scan:
         return out
 
     def _same(self, v) -> frozenset:
-        """The item numbers of the fact's own figures and identifiers this stored figure is: the truth check supports it
+        """The item numbers of the fact's own figures and identifiers this stored figure is: values.given supports it
         from the fact's text, and a date of the fact's range of days counts only at the range's edges or as the whole
         range (the reader gives "December 1-20" every day in it, and a day inside it is not the fact)."""
         out = set()
@@ -292,7 +291,7 @@ class Scan:
         for i, fact, said in self.a.figures:
             try:
                 if fact.kind != v.kind or v.relative or v.bound or not values.given(
-                        v, values.sources_of((said,), LANG, values.UTC, None), lang=LANG):
+                        v, values.sources_of((said,), LANG, values.UTC)):
                     continue
                 if v.kind == 'date' and not self._date_is_an_edge(v, fact):
                     continue
@@ -304,7 +303,7 @@ class Scan:
     @staticmethod
     def _date_is_an_edge(v, f) -> bool:
         if (v.month is None or v.day is None) and not v.days:
-            return True                                    # a weekday or a relative day: the truth check's verdict stands
+            return True                                    # a weekday or a relative day: the verdict of values.given stands
         stored = {(d[-2], d[-1]) for d in v.days} if v.days else {(v.month, v.day)}
         if f.days:
             edges = {(f.days[0][-2], f.days[0][-1]), (f.days[-1][-2], f.days[-1][-1])}

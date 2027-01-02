@@ -18,9 +18,6 @@ test_live_notes_rights.py.
 from __future__ import annotations
 
 import asyncio
-import copy
-import json
-import shutil
 import sys
 import uuid
 from pathlib import Path
@@ -29,7 +26,7 @@ import psycopg
 import pytest
 
 from db.tests.test_registry_costs_rights import new_chat
-from db.tests.test_request_record import begin, db, delegate, rest, team  # noqa: F401
+from db.tests.test_request_record import begin, db, rest, team  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / 'backend') not in sys.path:
@@ -49,6 +46,12 @@ def mark(c, ws, person) -> int:
     got = c.execute('select seq from kalmex_private.live_marks where user_id = %s and person_id = %s',
                     (ws, person.user_id)).fetchone()
     return int(got[0]) if got else 0
+
+
+def background_job(c, ws, person, chat, rid, title) -> str:
+    """A background job that starts in a chat, as its worker's row holds it."""
+    return str(c.execute('insert into public.kalmex_mind_jobs (user_id, conversation_id, author_id, request_id, title, goal) '
+                         'values (%s, %s, %s, %s, %s, %s) returning id', (ws, chat, person.user_id, rid, title, title)).fetchone()[0])
 
 
 def marks(c, ws, *people) -> dict:
@@ -77,21 +80,20 @@ def test_case1_a_private_chat_writes_for_its_reader_and_blind_notes_for_admins(l
         # numbered per person, from the mark on, without a gap
         assert [n[0] for n in a_new] == list(range(before[a.user_id] + 1, before[a.user_id] + 1 + len(a_new)))
 
-        # work in A's private chat: A gets work.items with its id; admin C (not a reader) gets it blind; B nothing
+        # a background job in A's private chat: A gets work.items with its id; admin C (not a reader) gets it blind; B nothing
         before = marks(c, ws, a, b, c_admin)
-        out = delegate(c, a, ws, rid, 'Catalogue research', kind='quick', executor='inline')
-        wid = out['work_item_id']
+        job = background_job(c, ws, a, t['a_chat'], rid, 'Catalogue research')
         a_work = [n for n in notes(c, ws, a, before[a.user_id]) if n[1] == 'work.items']
-        assert a_work and all(ref == wid and chat == t['a_chat'] for _, _, ref, chat in a_work), a_work
+        assert a_work and all(ref == job and chat == t['a_chat'] for _, _, ref, chat in a_work), a_work
         c_new = notes(c, ws, c_admin, before[c_admin.user_id])
         assert c_new and {k for _, k, _, _ in c_new} <= BLIND_KINDS and 'work.items' in {k for _, k, _, _ in c_new}
         assert all(ref is None and chat is None for _, _, ref, chat in c_new), c_new
         assert notes(c, ws, b, before[b.user_id]) == []
 
-        # work in B's private chat: the owner A and admin C get it blind, B in full
+        # a job in B's private chat: the owner A and admin C get it blind, B in full
         before = marks(c, ws, a, b, c_admin)
         brid, _ = begin(c, b, ws, t['b_chat'], 'My own private question')
-        bout = delegate(c, b, ws, brid, 'Private research', kind='quick', executor='inline')
+        bjob = background_job(c, ws, b, t['b_chat'], brid, 'Private research')
         for admin_like in (a, c_admin):
             got = notes(c, ws, admin_like, before[admin_like.user_id])
             assert got and {k for _, k, _, _ in got} <= BLIND_KINDS, got
@@ -99,7 +101,7 @@ def test_case1_a_private_chat_writes_for_its_reader_and_blind_notes_for_admins(l
             assert sum(1 for n in got if n[1] == 'work.items') == sum(
                 1 for n in notes(c, ws, b, before[b.user_id]) if n[1] == 'work.items')
         b_work = [n for n in notes(c, ws, b, before[b.user_id]) if n[1] == 'work.items']
-        assert b_work and all(ref == bout['work_item_id'] and chat == t['b_chat'] for _, _, ref, chat in b_work)
+        assert b_work and all(ref == bjob and chat == t['b_chat'] for _, _, ref, chat in b_work)
 
 
 # ------------------------------------------------------------------ case 2: shared, then private again
@@ -140,7 +142,7 @@ def test_case2_a_shared_chat_reaches_every_member_and_unsharing_stops_and_hides(
     assert everything.status_code == 200 and everything.json() and all(n['chat'] != cid for n in everything.json())
 
 
-# ------------------------------------------------------------------ a note only where a list has changed (25 Dec 2026)
+# ------------------------------------------------------------------ a note only where a list has changed
 
 def test_a_list_is_told_only_of_its_own_changes(live):
     t = live
@@ -154,7 +156,6 @@ def test_a_list_is_told_only_of_its_own_changes(live):
         assert told(chat.format('last_message_at = now(), updated_at = now()'), cid) == []       # what a message does to it
         assert told(chat.format("title = 'Catalogue', title_custom = true"), cid) == [('chats.chats', cid, cid)]
         assert told(chat.format("title = 'Spring catalogue'"), cid) == [('chats.chats', cid, cid)]
-        assert told(chat.format("summary = 'About the catalogue'"), cid) == [('chats.chats', cid, cid)]
 
         # a background job: its beginning, a wait, its end; never the steps, the money it holds or its lease in between
         rid, _ = begin(c, a, ws, cid, 'Compare two ovens')
@@ -247,90 +248,3 @@ def test_case8_the_purge_drops_old_notes_and_a_deleted_accounts_marks_and_keeps_
 
 
 # ------------------------------------------------------------------ case 9: guards (no database)
-
-def _guard():
-    from services.registry import guard
-    return guard
-
-
-def _copy_repo(tmp_path: Path) -> Path:
-    root = tmp_path / 'repo'
-    shutil.copytree(ROOT / 'supabase' / 'migrations', root / 'supabase' / 'migrations')
-    return root
-
-
-def test_case9_the_live_guards_pass_on_the_repository():
-    guard = _guard()
-    reg = guard.load()
-    assert guard.g13(reg) == [] and guard.g14(reg) == [] and guard.g16() == [] and guard.g17(reg) == []
-
-
-@pytest.mark.needs_source('tools/guards/import_graph.py')
-def test_case9_the_whole_registry_guard_passes_on_the_repository():
-    guard = _guard()
-    problems, report = guard.check()
-    assert problems == [] and report['live_kinds'] == 12
-
-
-@pytest.mark.needs_source('supabase/migrations/20261124130000_live_notes.sql')
-def test_case9_the_seed_equals_stores_json(tmp_path):
-    guard = _guard()
-    reg = copy.deepcopy(guard.load())
-    work = reg['items']['work.items']          # an item (an open entry in an earlier version)
-    work['live']['from'].append({'event': 'output.added', 'ref': 'data.work_item_id'})   # not seeded
-    assert any('do not seed' in p for p in guard.g13(reg))
-    reg = copy.deepcopy(guard.load())
-    del reg['items']['costs.cap']['live']
-    assert any('no `live` field' in p for p in guard.g13(reg))
-    root = _copy_repo(tmp_path)
-    f = root / 'supabase' / 'migrations' / '20261124130000_live_notes.sql'
-    f.write_text(f.read_text(encoding='utf-8').replace("  ('work.step', 'work.items', 'data.work_item_id', 'conversation_id'),\n", ''),
-                 encoding='utf-8')
-    assert any("('work.step', 'work.items'" in p for p in guard.g13(guard.load(), root))
-
-
-def test_case9_a_step_that_takes_sources_away_is_read_as_written(tmp_path):
-    guard = _guard()
-    root = _copy_repo(tmp_path)
-    (root / 'supabase' / 'migrations' / '29991231000000_plant.sql').write_text(
-        "delete from kalmex_private.live_sources where (source, kind) in (('receipt.recorded', 'actions.done'));\n", encoding='utf-8')
-    found = [p for p in guard.g13(guard.load(), root) if 'live_sources' in p]
-    assert len(found) == 1 and "('receipt.recorded', 'actions.done'" in found[0] and 'do not seed' in found[0], found
-
-
-def test_case9_every_durable_type_is_mapped_or_transcript_only():
-    guard = _guard()
-    reg = copy.deepcopy(guard.load())
-    del reg['live']['transcript_only']['notice']
-    assert any(p.startswith('G14 notice') for p in guard.g14(reg))
-
-
-def test_case9_a_note_has_no_data_column(tmp_path):
-    guard = _guard()
-    root = _copy_repo(tmp_path)
-    (root / 'supabase' / 'migrations' / '29991231000000_plant.sql').write_text(
-        'alter table public.kalmex_live_notes add column title text;\n', encoding='utf-8')
-    assert any(p.startswith('G16') for p in guard.g16(root))
-
-
-def test_case9_one_writer_no_write_grant_and_deferred_triggers(tmp_path):
-    guard = _guard()
-    reg = guard.load()
-    root = _copy_repo(tmp_path)
-    plant = root / 'supabase' / 'migrations' / '29991231000000_plant.sql'
-    plant.write_text('create or replace function kalmex_private.forge() returns void language sql as $$\n'
-                     "  insert into public.kalmex_live_notes (user_id, person_id, seq, kind) values (null, null, 1, 'work.items')\n"
-                     '$$;\n', encoding='utf-8')
-    assert any('kalmex_private.forge' in p for p in guard.g17(reg, root))
-    plant.write_text('grant insert on public.kalmex_live_notes to service_role;\n', encoding='utf-8')
-    assert any('grant insert' in p for p in guard.g17(reg, root))
-    plant.write_text('drop trigger kalmex_live_note on public.kalmex_agent_settings;\n'
-                     'create trigger kalmex_live_note after insert or update on public.kalmex_agent_settings\n'
-                     '  for each row execute function kalmex_private.live_note_trigger();\n', encoding='utf-8')
-    assert any('kalmex_agent_settings.kalmex_live_note' in p and 'deferrable' in p for p in guard.g17(reg, root))
-    plant.write_text('drop trigger kalmex_live_note on public.workspace_members;\n', encoding='utf-8')
-    assert any('workspace_members: a note source without its note trigger' in p for p in guard.g17(reg, root))
-    plant.write_text('drop trigger kalmex_live_note on public.kalmex_chat_directory;\n'
-                     'create trigger kalmex_live_note after insert or update or delete on public.kalmex_chat_directory\n'
-                     '  for each row execute function kalmex_private.live_registry_note_trigger();\n', encoding='utf-8')
-    assert any('kalmex_chat_directory.kalmex_live_note' in p and 'deferrable' in p for p in guard.g17(reg, root))

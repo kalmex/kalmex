@@ -114,8 +114,7 @@ def start(cluster, quiet=lambda *_: None):
     s = Stack(cluster.port, name)
     s.start_postgrest(exe)
     s.start_gateway()
-    env = {**s.backend_env(), 'KALMEX_CONVERSATION_ROLLOUT': 'on', 'KALMEX_CONCISE_CONVERSATION': 'false',
-           'ADMIN_TOKEN': secrets.token_urlsafe(24), 'KALMEX_OPERATOR_ID': 'local-test-operator', 'KALMEX_STRICT_SERVICE_SCOPE': '1',
+    env = {**s.backend_env(), 'ADMIN_TOKEN': secrets.token_urlsafe(24), 'KALMEX_OPERATOR_ID': 'local-test-operator', 'KALMEX_STRICT_SERVICE_SCOPE': '1',
            'KALMEX_APP_URL': 'http://localhost:5173'}
     old = {k: os.environ.get(k) for k in env}
     os.environ.update(env)
@@ -126,8 +125,12 @@ def start(cluster, quiet=lambda *_: None):
     from fastapi.testclient import TestClient
     import main  # the real backend app (its background loops start only in the lifespan, not used here)
     app = AppStack(s, TestClient(main.app), main)
+    from services import feature_flags, supabase_client
+    other, supabase_client._client = supabase_client._client, None      # of another test server in this process; it gets it back
+    assert feature_flags.store.refresh_now(60), feature_flags.store.last_error or 'the switches'      # as main.py does at its start: a first request waits only 1.5 s for them
 
     def stop():
+        supabase_client._client = other
         os.chdir(cwd)
         for k, v in old.items():
             if v is None:

@@ -61,10 +61,6 @@ export function markdownBlocks(text, { sentenceEnds = '.!?' } = {}) {
   return blocks
 }
 
-export function markdownPlain(text) {
-  const words = markdownBlocks(text).map(b => b.type === 'list' ? b.items.join(' ') : b.type === 'table' ? [b.head, ...b.rows].flat().join(' ') : b.text).join(' ')
-  return inlinePlain(words)
-}
 /** The inline marks of a text, one level deep: { type: 'text' | 'strong' | 'em' | 'strongEm' | 'code', text } and, for a
  *  link, { type: 'link', href, words }: words is what it says beside its site ('' when it only names the site). The one
  *  reading of inline markdown: the screen (Markdown.jsx), the paper (documentPages.js) and plain words all use it. */

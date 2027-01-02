@@ -23,7 +23,6 @@ not reachable through the REST API at all.
 """
 from __future__ import annotations
 
-import os
 import socket
 import statistics
 import subprocess
@@ -36,7 +35,6 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 import pytest
 
-from db.tests.job_reports import write
 from db.tests.job_worker_fakes import BACKEND, worker_env
 from db.tools.route_inventory import fill_path
 
@@ -94,7 +92,7 @@ def test_2_a_flood_is_refused_on_every_route_and_does_not_slow_the_others(app_st
     routes = flood_routes(s.main.app)
     client = httpx.Client(timeout=15, limits=httpx.Limits(max_connections=80))
 
-    def get(person, ws, path='/background/settings'):
+    def get(person, ws, path='/workspace/settings'):
         t0 = time.perf_counter()
         try:
             r = client.get(server + path, headers={'Authorization': f'Bearer {person.token}', 'X-Kalmex-Workspace': ws})
@@ -179,7 +177,6 @@ def test_2_a_flood_is_refused_on_every_route_and_does_not_slow_the_others(app_st
     report['b_counting_against_a'] = httpx.post(f'{s.stack.url}/rest/v1/rpc/kalmex_rate_hit', headers=h,
                                                 json={'p_user': wa}).status_code
     report['counters_through_rest'] = httpx.get(f'{s.stack.url}/rest/v1/rate_counts', headers=h).status_code
-    write('test-12.1-2c-short-flood.json', report)
     assert sum(a_answers.values()) >= 300 and a_answers.get('429', 0) > 0, report
     assert not non_429, report['routes_that_let_a_through']
     assert not errors, report

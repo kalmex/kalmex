@@ -16,7 +16,7 @@ from services.ai import local_models, pauses, selection
 from services.ai.router import KEY_NAMES
 from services.brain.record import DbRecord
 from services.connections import connection
-from services.agent import receipts
+from services.agent import kinds, receipts
 from services.agent.connectors import ToolFailed
 from services.brain import stream
 from services.mind import WORDS, actions, context, dashes, facts, flow as flow_mod, loop, money, refused, research, sources, tools, words
@@ -29,6 +29,8 @@ TABLE = 'kalmex_mind_jobs'
 ROUNDS = 30
 NOT_HERE = ('job', 'ask_choices', 'open_page', 'close_card', 'create_picture')       # what needs the person in front of the screen
 LEASE = 30
+PAUSES = 0, 2, 8            # seconds before each try to save a paid report as a document
+DB_NOW = 'now'               # PostgreSQL reads this word as its own time: who may take a job up is never a matter of two clocks
 _RUNNING = {}
 _CHARTS = {}                 # job -> its steps while it runs here
 BRIEF = """Work on the approved background job. The latest changes take priority. Use completed steps and their sources
@@ -78,10 +80,17 @@ def _at_limit(row) -> str:
     return words('job.limit', limit=actions.money_text(row['limit_usd']))
 
 
+def _no_report(ctx) -> bool:
+    """A report reads the web and writes a document: with one of the two switched off there is none."""
+    return any(kinds.off(ctx, tools.KIND[name]) for name in ('web_search', 'create_document'))
+
+
 async def propose(ctx, args):
     choice = await asyncio.to_thread(_choice, DbRecord(ctx.client, ctx.workspace_id, ctx.conversation_id), ctx.person_id)
     if not choice.model:
         return {'error': 'No model is available.'}
+    if args.get('research') and _no_report(ctx):
+        return actions.off()
     # One medium round per planned step plus the final answer. Only the cap is binding.
     public = bool(args.get('research'))
     steps = [PUBLIC] if public else args['steps']
@@ -91,6 +100,11 @@ async def propose(ctx, args):
     limit = float(args.get('limit_usd') if args.get('limit_usd') is not None else 1 if estimate <= 1 else math.ceil(estimate * 1.5))
     if not _a_limit(limit):
         return NO_LIMIT
+    if public and research.can(choice.model):
+        if not research.plan(choice.model, limit)[0]:
+            least = math.ceil(research.held(choice.model, research.LOOKS[0], research.WORDS[-1]) * 100) / 100
+            return sources.Own(error=f'A report with this model needs a limit of at least {actions.money_text(least)}. Nothing was started.', **{'try': 'Say so, and ask for a limit.'})
+        estimate = research.expected(choice.model, limit)
     content = {k: args.get(k) for k in ('title', 'goal', 'known')} | {'title': str(args['title'])[:200], 'steps': steps}
     if public and sources.asks_for(ctx.question, content['title']):
         # the person's own words are the assignment, and nothing the AI adds: what it knows of customers and facts would go into the search
@@ -286,8 +300,8 @@ def _progress(row):
                     notes.append(' - '.join(str(hits[0][k]) for k in ('title', 'snippet') if hits[0].get(k)))
             elif call['name'] == 'browse_page':
                 notes.extend(s['title'] for s in call.get('sources', []) if s.get('title'))
-            elif call.get('report'):
-                notes.append(call['args']['title'])
+            elif call['name'] == 'create_document':         # a report, or a document made on the way: it hangs on the same message
+                notes.append(call['args'].get('title') or '')
             elif call['name'] == 'calculate':
                 findings.append(call['finding'])
     return '\n'.join('- ' + ' '.join(note.split())[:300] for note in list(dict.fromkeys(notes + findings))[-5:] if note)
@@ -302,10 +316,14 @@ async def _post_end(client, row, card, state, result, answer=None, *, manual=Fal
         progress = _progress(row)
         result += '\n\n' + (words('job.found') + '\n' + progress if progress else words('job.empty'))
         answer = {'routing': {'outside': _outside(row)}}
-    await asyncio.to_thread(lambda: client.rpc('kalmex_mind_job_end', {
-        'p_user': ws, 'p_job': jid, 'p_request': rid, 'p_message': title, 'p_answer': _keepable({
-            'text': result, 'basis': 'chat', 'routing': {}, **(answer or {}),
-            'notes': [{'key': 'job.ended', 'action_id': card, 'state': state}]})}).execute())
+    spent = float(row['cost_usd']) + float(row['held_usd'])
+    if state == 'done' and spent > float(row['limit_usd']):
+        result += '\n\n' + words('job.over', cost=actions.money_text(spent), limit=actions.money_text(row['limit_usd']))
+    with db_retry.repeatable():                             # its id says which end it is: told once
+        await asyncio.to_thread(lambda: client.rpc('kalmex_mind_job_end', {
+            'p_user': ws, 'p_job': jid, 'p_request': rid, 'p_message': title, 'p_answer': _keepable({
+                'text': result, 'basis': 'chat', 'routing': {}, **(answer or {}),
+                'notes': [{'key': 'job.ended', 'action_id': card, 'state': state}]})}).execute())
     record = DbRecord(client, ws, row['conversation_id'])
     for step in row['found']:
         for call in step.get('calls', []):
@@ -320,7 +338,7 @@ async def _post_end(client, row, card, state, result, answer=None, *, manual=Fal
     return rid
 
 
-def on_screen(client, workspace_id: str, person_id: str | None, states=None, limit: int = 50) -> dict:
+def on_screen(client, workspace_id: str, person_id: str | None, limit: int = 50) -> dict:
     """The person's own jobs as the lists of work show them (services/registry/reads.py work_items), newest first:
     {'rows', 'counts': {state: n}}. A job that waits for a yes counts as waiting."""
     if not person_id:
@@ -332,7 +350,6 @@ def on_screen(client, workspace_id: str, person_id: str | None, states=None, lim
     for r in got:
         r['shown'] = names.get(_state(r), _state(r))
         counts[r['shown']] = counts.get(r['shown'], 0) + 1
-    got = [r for r in got if not states or r['shown'] in states]
     got.sort(key=lambda r: r['shown'] not in ('running', 'waiting_approval'))
     got = got[:limit]
     told = shown(client, workspace_id, [(r['request_id'], r[k]) for r in got for k in ('title', 'result')])
@@ -404,6 +421,7 @@ async def wish(ctx, job_id, what, change=None, limit=None) -> dict:
     if not moves:                                           # it only says how the job stands; a new limit has its own card
         return await act(ctx, job_id, what, change, limit)
     own = what != 'change' or row['steps'] != [research.PUBLIC] or sources.asks_for(ctx.question, row['title'])
+    own = own and not (change and sources.came_from(ctx, {'text': change}))
     if what == 'stop' or not ctx.outside and own:           # what goes to the web beside a report is the person's, or they saw it
         return await actions.by_words(ctx, lambda client: act(ctx, row['id'], what, change, limit, client=client))
     return await actions.ask(ctx, 'job_act', {'job': row['id'], 'title': row['title'], 'do': what, 'instructions': change if what == 'change' else None},
@@ -444,7 +462,7 @@ async def act(ctx, job_id, what, change=None, limit=None, raised=False, client=N
             return {'error': 'Provide new instructions for an unfinished job.'}
         else:
             return _view(ctx, row)
-        patch.update(worker=None, lease_until=now(), updated_at=now(), revision=row['revision'] + 1)
+        patch.update(worker=None, lease_until=DB_NOW, updated_at=now(), revision=row['revision'] + 1)
         if chart := _CHARTS.get(jid):
             patch['flow'] = _kept(chart)              # its worker may write no more
         query = (client.table(TABLE).update(patch).eq('id', jid)
@@ -473,6 +491,13 @@ class Lost(Exception):
 
 def _kept(chart):
     return {**chart.record(), 'instruction': flow_mod.fingerprint(context.INSTRUCTION)}
+
+
+def _again(row, stored):
+    """The job as it is stored now, for its next try. What it found is paid and stays, also where keeping it failed."""
+    found = max(stored['found'], row['found'], key=lambda found: sum(len(step['calls']) for step in found))
+    row.update(stored, found=[step for step in found if step['calls']],
+               waiting=[c['action'] for step in found for c in step['calls'] if c.get('action') and not c.get('decision')])
 
 
 def _launch(client, jid, why='restart'):
@@ -520,10 +545,19 @@ def _to_read(call) -> bool:
     return call['name'] == 'browse_page' and bool(call.get('action'))
 
 
-async def _go(client, ws):
-    """While the business is paused nothing is asked, read or paid: the job waits here and goes on from the same place."""
+async def _go(client, ws, ctx):
+    """While the business is paused nothing is asked, read or paid: the job waits here and goes on from the same place, with
+    the switches of What Kalmex may do as they stand then."""
     from services.agent import autonomy
-    while await autonomy.is_paused(ws, client):
+    while True:
+        try:
+            settings, paused = await autonomy.ability_settings(ws, client)
+        except Exception as exc:  # noqa: BLE001 - a switch that can not be read counts as on
+            logger.warning('the switches of a job were not read (%s)', type(exc).__name__)
+            paused = True
+        if not paused:
+            ctx.modes = settings['modes']
+            return
         await asyncio.sleep(2)
 
 
@@ -534,7 +568,7 @@ async def _work(client, jid, why, before=None):
             await asyncio.wait({before}, timeout=LEASE)
             await money.settled('mind:' + jid, LEASE)
         rows = await asyncio.to_thread(lambda: client.table(TABLE).update({'worker': worker, 'lease_until': now(LEASE)})
-                                       .eq('id', jid).eq('state', 'running').lte('lease_until', now()).execute().data)
+                                       .eq('id', jid).eq('state', 'running').lte('lease_until', DB_NOW).execute().data)
         if not rows:
             return
         row = rows[0]
@@ -553,8 +587,10 @@ async def _work(client, jid, why, before=None):
 
         async def save(**patch):
             patch = _keepable({**patch, 'flow': _kept(chart)})
-            rows = await asyncio.to_thread(lambda: client.table(TABLE).update(dict(patch, lease_until=now(LEASE)))
-                                           .eq('id', jid).eq('worker', worker).eq('state', 'running').execute().data)
+            mine = ['running', patch.get('state', 'running')]           # asked again after a lost reply, the row can stand there already
+            with db_retry.repeatable():                                 # the same values in its own row
+                rows = await asyncio.to_thread(lambda: client.table(TABLE).update(dict(patch, lease_until=now(LEASE)))
+                                               .eq('id', jid).eq('worker', worker).in_('state', mine).execute().data)
             if not rows:
                 raise Lost()
             return rows[0]
@@ -562,6 +598,7 @@ async def _work(client, jid, why, before=None):
         async def ended(state, result, answer=None):
             """The job's end comes to the person by itself: an answer in its chat first, then the row, the card and the log.
             A server that goes away in between does it again under the same id, and it stands once."""
+            await money.settled(f'mind:{jid}', 30)              # what it cost is told with it
             current = await asyncio.to_thread(_shown, client, await save())
             rid = await _post_end(client, current, card, state, result, answer)
             await save(state=state, result=result, updated_at=now())
@@ -583,12 +620,16 @@ async def _work(client, jid, why, before=None):
                     return
 
         beat = asyncio.create_task(heartbeat(asyncio.current_task()))
+        over = None                                         # the result and how it was made: once it is there, another try only stores it
         try:
             for attempt in range(6):
                 try:
-                    result, answer = await _to_the_end(client, row, save, chart, card)
-                    chart.committed(last=True)
-                    await ended('done', result, answer)
+                    if over is None:
+                        over = await _to_the_end(client, row, save, chart, card)
+                        chart.committed(last=True)
+                    # the facts it holds belong to the message too, so forgetting one finds them
+                    await facts.link(client, row['user_id'], row['request_id'], over[1]['routing']['model_sources']['fact'])
+                    await ended('done', *over)
                     return
                 except (money.JobLimit, money.NoBudget) as exc:
                     own = isinstance(exc, money.JobLimit)               # else the month's budget: no new limit helps
@@ -612,7 +653,7 @@ async def _work(client, jid, why, before=None):
                         return
                     await save(result='Waiting to retry.', updated_at=now())
                     await asyncio.sleep(min(60, 2 ** (attempt + 1)))
-                    row = await save(result=None)
+                    _again(row, await save(result=None))
             await ended('failed', words('job.gave_up'))
         except Lost:
             pass
@@ -640,7 +681,7 @@ async def _to_the_end(client, row, save, chart, own_card):
         chart.close('stopped')
         await save(result=why.waiting)
         await why.over()
-        row = await save(result=None)
+        _again(row, await save(result=None))
 
 
 async def _run(client, row, save, chart, own_card):
@@ -664,7 +705,7 @@ async def _run(client, row, save, chart, own_card):
     async def used(value):
         """The facts a job wrote down belong to its message, so forgetting one finds them here too."""
         await facts.link(client, ws, rid, facts.used(ctx.facts, json.dumps(value, ensure_ascii=False, default=str)))
-    await used([row[k] for k in ('title', 'goal', 'known', 'steps', 'changes')])
+    await used([row[k] for k in ('title', 'goal', 'known', 'steps', 'changes', 'found')])
     found = row['found']
     cache = {}
     if not found:
@@ -723,10 +764,10 @@ async def _run(client, row, save, chart, own_card):
     brain = loop.Brain(choice, lambda p: connection(KEY_NAMES[p], None, ws, must_read=True), ws, person, 'mind:' + jid, 'job')
     round_cost = 0.0
 
-    async def before_call(usd):
+    async def before_call(usd, least):
         nonlocal round_cost
-        round_cost = usd
-        await _go(client, ws)
+        round_cost = least                                  # what a round needs to be made at all (Brain.stream)
+        await _go(client, ws, ctx)
         current = await save()
         if float(current['cost_usd']) + float(current['held_usd']) + usd > float(current['limit_usd']):
             raise money.JobLimit()
@@ -744,7 +785,7 @@ async def _run(client, row, save, chart, own_card):
         found.append(step)
         results = []
         for tc in calls:
-            await _go(client, ws)
+            await _go(client, ws, ctx)
             current = await save()
             args = context.plain(dict(tc.arguments))
             key = signature(tc.name, args)
@@ -764,8 +805,8 @@ async def _run(client, row, save, chart, own_card):
                 if not result.is_error and not _to_read(kept):
                     cache[key] = kept
             kept['finding'] = _finding(kept)
+            step['calls'].append(kept)                      # it is paid: nothing that fails from here on loses it
             await used([say, kept])
-            step['calls'].append(kept)
             if kept.get('action') and not kept.get('decision'):
                 row['waiting'] = [kept['action']]
             checkpoint = await save(found=found, waiting=row['waiting'], updated_at=now())
@@ -800,11 +841,16 @@ async def _run(client, row, save, chart, own_card):
         messages.append(ai.Message.assistant(*([step['say']] if step['say'] else []), *calls))
         messages.append(ai.Message.user(*(ai.ToolResult(tc.id, tc.name, c['result'], c['error'])
                                           for tc, c in zip(calls, step['calls']))))
-    thought = await loop.think(brain, ctx, (*prepared.system, ai.Text(BRIEF.format(month=ctx.now.strftime('%B %Y')))), messages,
-                               rounds=max(1, ROUNDS - len(found)), offered=offered, run_tools=run_tools, flow=chart)
+    thought = loop.Thought()
+    try:
+        await loop.think(brain, ctx, (*prepared.system, ai.Text(BRIEF.format(month=ctx.now.strftime('%B %Y')))), messages,
+                         rounds=max(1, ROUNDS - len(found)), offered=offered, run_tools=run_tools, flow=chart, thought=thought)
+    except (loop.Broken, money.JobLimit, money.NoBudget, money.NotCounted):
+        if not thought.begun:
+            raise
+        thought.say = loop.ends_here(thought.begun)         # a long result that could not go on after its length limit is there, and paid
     if not thought.say:
         raise loop.Broken('failed')
-    await used(thought.say)
     pages = {x['url']: x for step in found for c in step['calls'] for x in c.get('sources') or ()}
     read = {c['args'].get('url') for step in found for c in step['calls'] if c['name'] == 'browse_page' and not c.get('error')}
     links = sorted(pages.values(), key=lambda x: x['url'] not in read)
@@ -840,25 +886,44 @@ async def _one(brain, chart, request, n, **money_of):
     return response
 
 
+def _looked_up(query: str, pages: list) -> dict:
+    """A search of the company's own as a job keeps one of ours."""
+    call = {'name': 'web_search', 'args': {'query': query}, 'result': json.dumps({'results': pages}, ensure_ascii=False), 'error': False,
+            'sources': pages, 'outside': [words('source.web')]}
+    return {**call, 'finding': _finding(call)}
+
+
 async def _report(row, save, chart, ctx, brain, used):
-    """A report from the public web (research.py). What was found is kept before the last sentence is asked for, so a restart or a
-    stop never pays for the same research twice."""
+    """A report from the public web (research.py). What is paid is kept first and made a document after it, so neither a restart, a stop
+    nor a document that could not be saved pays for the same research twice. Where none can be saved, the report is the answer in the chat."""
     model, found = brain.choice.model, row['found']
-    def saved():                                            # the report itself, not a document the chat made beside it
+    def written():                                          # the report itself, not a document the chat made beside it; `error`: it is no document yet
         return next((c for s in found for c in s['calls'] if c.get('report')), None)
-    if not saved():
-        current = await save()
-        left = float(current['limit_usd']) - float(current['cost_usd']) - float(current['held_usd'])
-        most = research.looks(model, left)
+    if not written():
+        if _no_report(ctx):                                 # switched off since it was asked for
+            raise refused.Ended(words('off'))
+
+        async def money_left():
+            await money.settled(brain.tag, 30)
+            now_ = await save()
+            return math.floor((float(now_['limit_usd']) - float(now_['cost_usd']) - float(now_['held_usd'])) * 1e4) / 1e4
         asked = '\n'.join([row['goal'], *([f"Already known: {row['known']}"] if row['known'] else []),
                            *(f"Changed since: {c['request']}" for c in row['changes'])])
-        request = research.request(model, brain.choice.effort, ctx.business.for_block(), ctx.now.strftime('%A, %d %B %Y'), asked, most,
+        start, looked = research.START + len(asked.encode()) // money.HELD_BYTES, 0
+        most, room = research.plan(model, await money_left(), start)
+        if not most:
+            raise money.JobLimit()
+        request = research.request(model, brain.choice.effort, ctx.business.for_block(), ctx.now.strftime('%A, %d %B %Y'), asked, most, room,
                                    live=asked == (ctx.question or None))         # the person's message alone, and nothing beside it (web_search.live)
         text, links, said = '', {}, request.messages
         for n in range(1, 7):                               # Claude hands a long search back in parts
             request = replace(request, messages=tuple(said))
-            response = await _one(brain, chart, request, n, hold=research.held(model, most), fees=research.fee, look=research.a_look(model))
+            hold = research.held(model, most - looked, room, start)
+            if n > 1:                                       # what it found is paid: it goes on with what is left, where that is likely to be enough
+                hold = min(hold, max(await money_left(), research.held(model, most - looked, research.WRITTEN, start, kept=True)))
+            response = await _one(brain, chart, request, n, hold=hold, fees=research.fee, look=research.a_look(model))
             chart.answered(brain.calls[-1].cost, True)
+            looked, start = min(most, looked + research.looked(response)), start + research.looked(response) * research.search(model)['tokens'] + response.usage.output_tokens
             text += dashes.short(research.clean(context.plain(response.text) or ''))
             links.update({x['url']: x for x in research.sources(response)})
             if response.finish_reason == 'length':
@@ -866,32 +931,48 @@ async def _report(row, save, chart, ctx, brain, used):
             if response.raw_finish_reason != 'pause_turn':
                 break
             said = [*said, response.message]
+            # the pages so far, for a job that ends before its report is written
+            found.append({'say': '', 'calls': [_looked_up(query, pages) for query, pages in research.found(response) if pages]})
+            await used(found[-1])
+            await save(found=found, updated_at=now())
         if not text.strip():
             raise loop.Broken('failed')
         before = len(ctx.sources)
         for link in links.values():
             ctx.link(link['url'], link['title'])
-        result, kept = await loop._call(ai.ToolCall('report', 'create_document', {'title': research.title(text) or row['title'], 'text': text}),
-                                        ctx, brain, chart)
-        if result.is_error:
-            raise loop.Broken('failed')
-        kept.pop('rest', None)
-        kept.update(args={'title': json.loads(result.content)['title'], 'text': text}, result=result.content, error=False,
-                    report=True, sources=ctx.sources[before:], outside=[words('source.web')])
-        kept['finding'] = _finding(kept)
-        await used(['', kept])
-        found.append({'say': '', 'calls': [kept]})
+        found.append({'say': '', 'calls': [{'name': 'create_document', 'args': {'title': research.title(text) or row['title'], 'text': text}, 'result': '{}',
+                                            'error': True, 'report': True, 'sources': ctx.sources[before:], 'outside': [words('source.web')], 'finding': ''}]})
+        await used(found[-1])
         await save(found=found, updated_at=now())
-    kept = saved()
+    kept = written()
     text = kept['args']['text']
-    response = await _one(brain, chart, ai.Request(
-        model=model, effort=selection.effort(model, 'search'), max_output_tokens=2000, system=research.who(ctx.business.for_block(), ctx.now.strftime('%A, %d %B %Y')),
-        messages=[ai.Message.user(research.TASK.format(asked=row['goal'])), ai.Message.assistant(text), ai.Message.user(research.CLOSE)]), 9)
-    say = dashes.short(context.plain(response.text) or '')
-    chart.answered(brain.calls[-1].cost, False)
+    for pause in PAUSES if kept['error'] else ():
+        await asyncio.sleep(pause)
+        result, _ = await loop._call(ai.ToolCall('report', 'create_document', dict(kept['args'])), ctx, brain, chart)
+        if not result.is_error:
+            kept.update(args={'title': json.loads(result.content)['title'], 'text': text}, result=result.content, error=False)
+            kept['finding'] = _finding(kept)
+            await save(found=found, updated_at=now())
+            break
+    say = words('job.unsaved') + '\n\n' + text if kept['error'] else ''
+    for n in () if say else (9, 10):                        # the report is there and paid: its last words are an extra, and nothing waits for them
+        model = brain.choice.model                          # another one may have taken over
+        try:
+            response = await _one(brain, chart, ai.Request(
+                model=model, effort=selection.effort(model, 'search'), max_output_tokens=2000, system=research.who(ctx.business.for_block(), ctx.now.strftime('%A, %d %B %Y')),
+                messages=[ai.Message.user(research.TASK.format(asked=row['goal'])), ai.Message.assistant(text), ai.Message.user(research.CLOSE)]), n)
+        except loop.Broken:
+            continue
+        except (money.JobLimit, money.NoBudget, money.NotCounted) as exc:
+            chart.close('stopped', 'limit' if isinstance(exc, money.JobLimit) else 'month' if isinstance(exc, money.NoBudget) else None)
+            break
+        say = dashes.short(context.plain(response.text) or '')
+        chart.answered(brain.calls[-1].cost, False)
+        if response.finish_reason == 'length':
+            say = loop.ends_here(say)
+        break
     if not say.strip():
-        raise loop.Broken('failed')
-    await used(say)
+        say, chart.wrote = words('job.report', title=kept['args']['title']), []
     return say, {'links': (kept.get('sources') or [])[:30], 'routing': {
         'reason': 'conversation_fixed', 'conversation': f'{model}@{brain.choice.effort}', 'fallback_from': None, 'retries': 0,
         'tainted': False, 'outside': True, 'public': False, 'model_sources': {'request': [], 'fact': facts.used(ctx.facts, say)}}}
@@ -940,7 +1021,7 @@ def reconnect(client, ws, cid, person):
         try:
             rows = await asyncio.to_thread(lambda: client.table(TABLE).select('id').eq('user_id', ws)
                                            .eq('conversation_id', cid).eq('author_id', person).eq('state', 'running')
-                                           .lte('lease_until', now()).execute().data)
+                                           .lte('lease_until', DB_NOW).execute().data)
             for row in rows:
                 jid = row['id']
                 await asyncio.to_thread(_hand_in, client, ws, jid)

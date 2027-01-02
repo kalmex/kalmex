@@ -18,7 +18,6 @@ const hooks = {
   'WorkspaceProvider.jsx': 'export const useWorkspace = () => workspace',
   'config.js': 'export const config = { selfHost }',
   'SocialSignIn.jsx': 'export const SocialButtons = ({ children }) => children',
-  'index.js': 'export const enabledLanguages = () => [{ code: "en", native: "English" }]; export const languageOf = () => null; export const saveLanguage = () => {}',
   'react-i18next': 'export const useTranslation = () => ({ t, i18n: { language: "en" } })',
   'react-router-dom': 'export const useNavigate = () => navigate; export const Outlet = () => null; export const useSearchParams = () => [new URLSearchParams()]; export const useLocation = () => ({})',
 }
@@ -29,7 +28,7 @@ async function screen(file, name, { selfHost = true, answers = {}, signUp, hash 
     entryPoints: [fileURLToPath(new URL('./' + file, import.meta.url))], bundle: true, write: false, format: 'cjs',
     platform: 'node', jsx: 'automatic', loader: { '.css': 'empty' }, external: ['react', 'react/jsx-runtime', 'react-dom'],
     plugins: [{ name: 'hooks', setup(b) {
-      b.onResolve({ filter: /AuthProvider\.jsx$|WorkspaceProvider\.jsx$|shell\/config\.js$|\.\.\/config\.js$|SocialSignIn\.jsx$|i18n\/index\.js$|^react-i18next$|^react-router-dom$/ },
+      b.onResolve({ filter: /AuthProvider\.jsx$|WorkspaceProvider\.jsx$|shell\/config\.js$|\.\.\/config\.js$|SocialSignIn\.jsx$|^react-i18next$|^react-router-dom$/ },
         ({ path, kind }) => kind === 'entry-point' || (real && path.endsWith('SocialSignIn.jsx')) ? undefined : { path: path.split('/').pop(), namespace: 'hook' })
       b.onLoad({ filter: /.*/, namespace: 'hook' }, ({ path }) => ({ contents: hooks[path] }))
     } }],

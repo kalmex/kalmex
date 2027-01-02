@@ -2,16 +2,14 @@
 
 If how long one may wait is decided by a context, it can leak to whoever calls. So there is
 one rule: the caller's kind is named at the one entry (services/db_retry.py `caller`): a web request has one end for
-all its database calls together, a page read a shorter one, only the worker's own engine loop is patient, and the
+all its database calls together, a page read a shorter one, only the worker's own loop is patient, and the
 event loop is never held by a database call. Real PostgreSQL and real PostgREST behind the slow proxy
 (db/tests/slow_proxy.py), the real backend, a faked model. Only the length of the outage is shorter where it does not
 change what is shown.
 """
 from __future__ import annotations
 
-import concurrent.futures as cf
 import json
-import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -20,11 +18,9 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from db.tests.planner_fakes import wait_for
 from db.tests.slow_proxy import SlowProxy
-from db.tests.chat_record_helpers import answers, api, db, events, headers, new_chat, request_row
-from db.tests.test_conversation_db import (db_quick_item, outcome_block, plain, post,  # noqa: F401
-                                                      world)
+from db.tests.chat_record_helpers import answers, api, new_chat, request_row, wait_for
+from db.tests.test_conversation_db import outcome_block, plain, post, world  # noqa: F401
 
 
 # ------------------------------------------------------------------ helpers
@@ -64,36 +60,10 @@ def asks(p, name):
     return [s for s in p.asks() if s['path'].split('?')[0].endswith('/rpc/' + name)]
 
 
-def item(w, wid):
-    with db(w) as c:
-        return c.execute('select * from public.kalmex_work_items where id = %s', (wid,)).fetchone()
-
-
 def ledger_rows(w, rid):
     with plain(w) as c:
         return c.execute("select status, basis, round(cost_usd, 6) from public.kalmex_usage_ledger where build = %s order by reserved_at",
                          (f'turn:{rid}',)).fetchall()
-
-
-@contextmanager
-def pinging(w):
-    base = str(w['api'].base_url)
-    gaps, stop = [], threading.Event()
-
-    def ping():
-        with httpx.Client(base_url=base, timeout=400) as h:
-            while not stop.is_set():
-                t = time.monotonic()
-                h.get('/health')
-                gaps.append(round(time.monotonic() - t, 2))
-                time.sleep(0.25)
-    th = threading.Thread(target=ping)
-    th.start()
-    try:
-        yield gaps
-    finally:
-        stop.set()
-        th.join(400)
 
 
 # ------------------------------------------------------------------ block 2: a click and a page have their own end
@@ -215,16 +185,17 @@ def test_every_lost_answer_of_the_chats_money_calls_charges_once(world):
 def test_an_event_that_names_its_id_is_written_once_and_answers_the_first_seq(world):
     """The same id twice (a lost answer asked again) writes one event and answers its seq; another id is another event.
     Plant: the id ignored (two events), or kept without the chat (one id used in two chats)."""
-    from db.tests.test_request_record import as_person, call
+    from db.tests.test_request_record import as_person, call, card_event, waiting_card
     w = world
     cid, other = new_chat(w), new_chat(w)
     eid = str(uuid.uuid4())
     with plain(w) as c:
+        card, far = (waiting_card(c, w['ws'], chat, w['owner']) for chat in (cid, other))
         with as_person(c, w['owner'], w['ws']):
-            first = call(c, 'kalmex_request_event_v2', w['ws'], cid, None, 'notice', {'code': 'once'}, eid)
-            again = call(c, 'kalmex_request_event_v2', w['ws'], cid, None, 'notice', {'code': 'once'}, eid)
-            second = call(c, 'kalmex_request_event_v2', w['ws'], cid, None, 'notice', {'code': 'once'}, str(uuid.uuid4()))
-            elsewhere = call(c, 'kalmex_request_event_v2', w['ws'], other, None, 'notice', {'code': 'once'}, eid)
+            first = call(c, *card_event(w['ws'], card, event_id=eid, code='once'))
+            again = call(c, *card_event(w['ws'], card, event_id=eid, code='once'))
+            second = call(c, *card_event(w['ws'], card, code='once'))
+            elsewhere = call(c, *card_event(w['ws'], far, event_id=eid, code='once'))
         n = c.execute("select count(*) from public.kalmex_request_events where conversation_id = %s and data ->> 'code' = 'once'",
                       (cid,)).fetchone()[0]
         m = c.execute("select count(*) from public.kalmex_request_events where conversation_id = %s and data ->> 'code' = 'once'",

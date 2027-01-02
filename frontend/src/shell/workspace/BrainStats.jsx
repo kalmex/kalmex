@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Data, Window, Choice, Note, Table, TableRow, Segments, Segment } from '@kalmex/ui/react'
 import { useWorkspace } from './WorkspaceProvider.jsx'
-import { STATS as schema, figureText, targetState, statsRange } from './brainStatsKeys.js'
+import { FIGURES, OUTCOMES, figureText, targetState, statsRange } from './brainStats.js'
 
 export default function BrainStats({ view, onBack, onClose }) {
   const { t, i18n } = useTranslation()
@@ -34,27 +34,24 @@ export default function BrainStats({ view, onBack, onClose }) {
   const words = (key) => t(`ws.settings.stats.${key}`)
   const number = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 6 })
   const cell = (row, key) => figureText(row, key, words, (value) => number.format(value))
-  const current = result?.rows.find((row) => row.flow === 'new' && row.day === null && row.outcome === outcome)
-  const old = result?.rows.find((row) => row.flow === 'old' && row.day === null && row.outcome === 'all')
-  const daily = result?.rows.filter((row) => row.flow === 'new' && row.day !== null && row.outcome === outcome) || []
-  const oldKeys = ['count', 'first_words_ms_p50', 'first_words_ms_p90', 'complete_ms_p50', 'complete_ms_p90', 'failed_share', 'usd_total', 'usd_mean']
+  const current = result?.rows.find((row) => row.day === null && row.outcome === outcome)
+  const daily = result?.rows.filter((row) => row.day !== null && row.outcome === outcome) || []
   return <Window id="brain-stats" title={t('ws.settings.cat.speed')} onBack={onBack} onClose={onClose}>
     <div data-testid="brain-stats" data-state={state}>
       <Segments>{[1, 7, 30].map((n) => <Segment key={n} data-testid={`brain-stats-range-${n}`} on={days === n} onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) event.currentTarget.scrollIntoView({ block: 'center', inline: 'nearest' }) }} onClick={() => setDays(n)}>{words(`range.${n}`)}</Segment>)}</Segments>
-      <Choice label={words('outcome')} value={outcome} options={schema.outcomes.map((value) => ({ value, label: words(`outcome.${value}`) }))} onChange={setOutcome} />
+      <Choice label={words('outcome')} value={outcome} options={OUTCOMES.map((value) => ({ value, label: words(`outcome.${value}`) }))} onChange={setOutcome} />
       {state === 'loading' ? <Note>{words('loading')}</Note> : null}
       {state === 'error' ? <Note>{words(forbidden ? 'forbidden' : 'error')}</Note> : null}
       {state === 'empty' ? <Note>{words('noData')}</Note> : null}
       {result ? <>
         <div role="region" aria-label={words('figures')} tabIndex={0} className="k-markdown__table">
-        <Table stack={false} data-testid="brain-stats-table" cols="minmax(8rem, 1.6fr) minmax(max-content, .6fr) repeat(2, minmax(6rem, 1fr))" label={words('figures')} head={['figure', 'target', 'current', 'old'].map(words)}>
-          {schema.keys.map((key) => {
-            const target = schema.targets[key]
+        <Table stack={false} data-testid="brain-stats-table" cols="minmax(8rem, 1.6fr) minmax(max-content, .6fr) minmax(6rem, 1fr)" label={words('figures')} head={['figure', 'target', 'current'].map(words)}>
+          {Object.entries(FIGURES).map(([key, target]) => {
             const status = targetState(current?.[key], target)
             return <TableRow key={key} data-testid={`brain-stats-row-${key}`}>
               <span data-wrap>{words(`key.${key}`)}</span>
-              <span data-target={target ? status : undefined} className={target && status ? status === 'met' ? 'k-label--ok' : 'k-label--bad' : 'k-hint'}>{target ? <Data of="business">{number.format(target)}</Data> : ''}</span>
-              <span data-wrap>{cell(current, key)}</span><span data-wrap>{oldKeys.includes(key) ? cell(old, key) : ''}</span>
+              <span data-target={target ? status : undefined} className={target && status ? status === 'met' ? 'k-label--ok' : 'k-label--bad' : 'k-hint'}>{target ? <Data of="business">{number.format(target)}</Data> : '\u00a0'}</span>
+              <span data-wrap>{cell(current, key)}</span>
             </TableRow>
           })}
         </Table>

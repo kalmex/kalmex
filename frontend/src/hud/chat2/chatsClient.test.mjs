@@ -27,7 +27,7 @@ assert.deepEqual(sent.at(-1), ['POST', '/chats/c1/restore', null])
 assert.deepEqual(await chats.chatAction('erase', 'c1'), { ok: true })
 assert.deepEqual(sent.at(-1), ['DELETE', '/chats/c1/erase', null])
 
-// a refusal keeps the route's reason (busy, active_schedule, not_found ...) for the window's notice
+// a refusal keeps the route's reason (busy, not_found ...) for the window's notice
 answer = () => Response.json({ detail: 'busy' }, { status: 409 })
 assert.deepEqual(await chats.chatAction('erase', 'c1'), { ok: false, error: 'busy' })
 answer = () => { throw new Error('offline') }

@@ -10,7 +10,7 @@ const shell = process.platform === 'win32'
 const kids = [
   spawn(process.execPath, ['scripts/local-auth.mjs'], { cwd: root, stdio: 'inherit', env: { ...process.env, LOCAL_AUTH_SITE_URL: 'http://localhost:5173' } }),
   // the stand-in also answers the backend's account and business routes (scripts/local-backend.mjs)
-  spawn('npx', ['vite', '--port', '5173'], { cwd: root, stdio: 'inherit', shell, env: { ...process.env, VITE_BACKEND_WS_URL: process.env.VITE_BACKEND_WS_URL || 'ws://127.0.0.1:54321/ws/chat' } })
+  spawn('npx', ['vite', '--port', '5173'], { cwd: root, stdio: 'inherit', shell, env: { ...process.env, VITE_BACKEND_URL: process.env.VITE_BACKEND_URL || 'http://127.0.0.1:54321' } })
 ]
 const stop = () => { for (const k of kids) k.kill(); process.exit(0) }
 process.on('SIGINT', stop)

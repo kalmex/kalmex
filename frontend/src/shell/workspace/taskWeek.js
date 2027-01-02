@@ -7,7 +7,7 @@ export function shiftDay(day, offset) {
   return date.toISOString().slice(0, 10)
 }
 
-/** The day before its month in every language: 27 Dec. */
+/** The day before its month in every language: "27 Dec". */
 export const dayMonth = day => Number(day.slice(8)) + ' ' + formatDate(day, { style: 'month' })
 
 /** The seven days the window of a task offers: from today on, and the task's own day always among them. */

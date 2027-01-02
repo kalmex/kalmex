@@ -204,9 +204,3 @@ def resolve(url: str, *, local_card: bool = False, resolver=None) -> Target:
                                       'network; a public address is refused')
     path = parts.path.rstrip('/')
     return Target(url, parts.scheme, host, port, path, addresses[0])
-
-
-def check(url: str, *, local_card: bool = False, resolver=None) -> str:
-    """The address, normalised, when it is safe to store. Raises UnsafeUrl."""
-    resolve(url, local_card=local_card, resolver=resolver)
-    return url.rstrip('/')

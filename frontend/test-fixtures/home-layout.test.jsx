@@ -1,4 +1,3 @@
-import React from 'react'
 import { createRoot } from 'react-dom/client'
 import History from '../src/shell/screens/History.jsx'
 import { createBackend } from '../src/shell/backend/backendClient.js'
@@ -43,8 +42,8 @@ const work = {
   waiting: async () => ({ count: elsewhere, rows: Array.from({ length: elsewhere }, (_, i) => ({ id: 'r' + i, chat_id: 'other' })) }),
   items: async () => ({
     running: 1, items: [{
-      work_item_id: 'w1', state: 'running', readable: true, title: 'Review winter opening hours',
-      chat: 'c1', can_stop: true, steps_total: 3, steps_done: 1, created: '2026-01-01T08:00:00Z',
+      work_item_id: 'w1', job: 'j1', state: 'running', title: 'Review winter opening hours',
+      chat: 'c1', request: 'q1', can_stop: true, cost_usd: 0.12, created: '2026-01-01T08:00:00Z',
     }],
   }),
 }
@@ -86,6 +85,10 @@ window.__show = ({ phone, chat, frames, setup }) => {
       return path.includes('/fresh/') ? empty.request(path, init) : request(path, init)
     }
   }
+  if (setup?.ai) {
+    const { json } = value.backend
+    value.backend.json = (path, init) => path === '/ai/state' ? Promise.resolve(setup.ai) : json(path, init)
+  }
   if (setup?.history) {
     const local = createBackend({ base: location.origin })
     const { json, request } = value.backend
@@ -97,7 +100,6 @@ window.__show = ({ phone, chat, frames, setup }) => {
     }
     window.sentMessages = []
     value.backend.request = (path, init) => {
-      if (path.startsWith('/background/actions/result-visit')) return local.request(path, init)
       if (path.endsWith('/requests')) window.sentMessages.push({ path, body: JSON.parse(init.body) })
       return request(path, init)
     }

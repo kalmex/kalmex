@@ -1,4 +1,4 @@
-// Where a customer's name belongs in a text (27 Dec 2026).
+// Where a customer's name belongs in a text.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

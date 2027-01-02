@@ -39,7 +39,7 @@ const isTight = () => matchMedia(TIGHT).matches
 export default function PhoneChat() {
   const { t } = useTranslation()
   const { auth, user } = useAuth()
-  const { workspace, backend, settings, formats } = useWorkspace()
+  const { workspace, backend } = useWorkspace()
   const navigate = useNavigate()
   useArrivalNotice()
   const rt = useChatRuntime({ backend, me: getWorkspacePerson() })
@@ -70,7 +70,7 @@ export default function PhoneChat() {
           <Section label={t('ws.label')} titleId="phone-business" title={<Data of="business">{workspace.name}</Data>}>
             <WorkspaceWindows entranceCheck={entranceCheck} connectionsOn={connectionsFlag.on} onSignOut={() => auth.signOut()} onOpenChat={openChat}
               chats={{ chats: rt.chats, current: rt.cid, onOpen: openChat, onNew: newChat, onTrashedCurrent: () => { void rt.actions.newChat() } }} />
-            {['work', 'chats'].includes(partsOf(people)[0]) ? null : <LanguageSwitch save={(code) => settings.savePreferences({ language: code })} />}
+            {['work', 'chats'].includes(partsOf(people)[0]) ? null : <LanguageSwitch />}
           </Section>
         </Page>
       </>
@@ -83,12 +83,12 @@ export default function PhoneChat() {
         <Title as="h1" visuallyHidden>{t('hud.tile.chat')}</Title>
         <div className="hud-phone-bar" data-hud="phone-bar">
           <div className="hud-phone-business">
-            <Button variant="ghost" vanish={false} data-testid="business-switcher" aria-haspopup="dialog"
+            <Button variant="ghost" data-testid="business-switcher" aria-haspopup="dialog"
               aria-label={t('ws.biz.button', { name: workspace.name })} onClick={() => open('businesses')}><Data of="business">{workspace.name}</Data></Button>
           </div>
           <Cluster>
             <IconButton icon="plus" label={t('hud.chat.newChat')} data-testid="phone-new-chat" onClick={newChat} />
-            <IconButton icon="chat" label={t('hud.chatMenu.chats')} aria-expanded="false" vanish={false}
+            <IconButton icon="chat" label={t('hud.chatMenu.chats')} aria-expanded="false"
               data-testid="phone-chats" onClick={() => open('chats')} />
             <WorkLauncher open={false} onOpen={() => open('work:waiting')} />
             <IconButton icon="history" label={t('ws.biz.history')} onClick={() => open('/history')} />
@@ -99,7 +99,7 @@ export default function PhoneChat() {
         </div>
         {/* a notice takes a row of its own under the bar while it shows, so it lies on no words and no button */}
         <div className="hud-phone-notice" data-k-notice-place="" />
-        <ChatScreen phone runtime={rt} backend={backend} formats={formats} flowOn={flowOn} onFlowClose={() => setFlowOn(false)} workspaceRole={workspace?.role} onHistory={() => open('/history')}
+        <ChatScreen phone runtime={rt} backend={backend} flowOn={flowOn} onFlowClose={() => setFlowOn(false)} workspaceRole={workspace?.role} onHistory={() => open('/history')}
           onConnections={connectionsFlag.on ? () => open('connections') : null} onModels={() => open('models')} onWork={() => open('work:waiting')} />
         {!rt.rows.length && !rt.outboxRows.length && !rt.oldChat ? (
           <div className="hud-phone-empty" data-hud="phone-empty">

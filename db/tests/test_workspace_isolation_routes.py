@@ -2,16 +2,14 @@
 
 Workspaces A and B each get a row in every business table (db/tests/seed.py); A also holds the
 environment-configured connections. Then, for EVERY route in the generated route inventory
-(db/tools/route_inventory.py: every HTTP method of every route and every WebSocket), B's signed-in
+(db/tools/route_inventory.py: every HTTP method of every route), B's signed-in
 person attacks A:
 
-  1. B's own token naming A's workspace (X-Kalmex-Workspace: A, or the WebSocket subprotocol), with
+  1. B's own token naming A's workspace (X-Kalmex-Workspace: A), with
      A's ids in the path, query and body;
   2. B's own token in B's own workspace, with A's ids in the path, query and body (the object-level
      attack: read, list, update and delete A's rows by id). Every body field and every query
-     parameter is filled, optional ones included, with A's ids wherever a field names an id; and
-     over every workspace WebSocket B sends messages carrying A's ids (in each message type the
-     socket's handler reads) and every answer is checked;
+     parameter is filled, optional ones included, with A's ids wherever a field names an id;
   3. routes that take no sign-in (public pages, admin routes, external callbacks): B's token and A's
      ids anyway.
 
@@ -26,16 +24,13 @@ to the local database stack.
 """
 from __future__ import annotations
 
-import concurrent.futures
 import json
-import os
 import re
 import socket
 import threading
 import time
 import uuid
 from datetime import date, datetime, timezone
-from pathlib import Path
 
 import psycopg
 import pytest
@@ -43,15 +38,12 @@ import pytest
 from db.tests.seed import Plan
 from db.tools.route_inventory import fill_path
 
-ROOT = Path(__file__).resolve().parents[2]
-EVIDENCE = ROOT / 'docs' / 'evidence' / 'isolation' / 'route-isolation.json'
 TIMEOUT = 30
 
 # which business table a path parameter names (by parameter name, then by the route's first segment)
 PARAM_TABLE = {
     'task_id': 'tasks', 'job_id': 'kalmex_jobs', 'jid': 'kalmex_jobs', 'conversation_id': 'kalmex_chat_sessions',
     'activity_id': 'activity', 'record_id': 'activity', 'fid': 'kalmex_conversation_sources',
-    'ledger_id': 'kalmex_usage_ledger',     # a usage ledger row (GET /usage/receipts/{ledger_id})
     'connection_id': 'kalmex_connections',          # connected accounts
 }
 PREFIX_TABLE = {
@@ -323,9 +315,6 @@ def test_two_workspaces_every_route(world):
     admin_bad = {'X-Admin-Token': 'not-the-admin-token'}
     results = []
     for entry in routes:
-        if entry['method'] == 'WS':
-            results.append(ws_attempts(world, entry))
-            continue
         path, kw = build(world, entry, openapi)
         world['sent'] += path + json.dumps(kw.get('json') or kw.get('data') or {}, default=str) + json.dumps(kw.get('params'))
         out = {'method': entry['method'], 'path': entry['path'], 'kind': entry['kind'], 'attempts': []}
@@ -362,96 +351,7 @@ def test_two_workspaces_every_route(world):
     write_and_check(world, routes, results)
 
 
-def ws_attempts(world, entry):
-    from starlette.websockets import WebSocketDisconnect
-    client, b, wa, wb = world['client'], world['b'], world['wa'], world['wb']
-    path = entry['path']
-    for p in entry['path_params']:
-        path = fill_path(path, p, str(uuid.uuid4()))
-    out = {'method': 'WS', 'path': entry['path'], 'kind': entry['kind'], 'attempts': []}
-
-    def attempt(label, url, protocols):
-        try:
-            with client.websocket_connect(url, subprotocols=protocols) as ws:
-                ws.close()
-                status = 'accepted'
-        except WebSocketDisconnect as e:
-            status = e.code
-        except Exception as e:  # noqa: BLE001 - a refused handshake surfaces differently per route
-            status = type(e).__name__
-        out['attempts'].append({'attempt': label, 'status': status, 'leak': ''})
-    attempt('foreign_workspace', path, ['kalmex.v1', f'kalmex.bearer.{b.token}', f'kalmex.workspace.{wa}'])
-    attempt('token_in_url', f'{path}?token={b.token}', ['kalmex.v1'])
-    if entry['kind'] in ('workspace', 'account'):
-        attempt('own_workspace_opens', path, ['kalmex.v1', f'kalmex.bearer.{b.token}', f'kalmex.workspace.{wb}'])
-        out['attempts'].append(ws_send_a_ids(world, path))
-    return out
-
-
-def ws_message_types(path: str) -> list[str]:
-    """The message types the socket's handler reads (from its source), so the probes reach real code."""
-    import inspect
-    from db.tools.route_inventory import inventory  # noqa: F401  (the app is already imported)
-    app = world_app()
-    for route in app.routes:
-        if getattr(route, 'path', None) == path:
-            src = inspect.getsource(route.endpoint)
-            found = re.findall(r"""(?:get\(['\"]type['\"]\)|\[['\"]type['\"]\])\s*(?:==|in)\s*\(?['\"]([a-z_\.]+)['\"]""", src)
-            return sorted(set(found))[:12]
-    return []
-
-
 _APP = {}
-
-
-def world_app():
-    return _APP['app']
-
-
-def ws_send_a_ids(world, path):
-    """B in B's own business sends messages carrying A's ids (and asking about A's rows by name); every
-    answer is checked for A's data."""
-    from starlette.websockets import WebSocketDisconnect
-    client, b, wb = world['client'], world['b'], world['wb']
-    ids = {k: a_value(world, '/brain', k) for k in ('conversation_id', 'job_id', 'task_id', 'activity_id', 'connection_id')}
-    ids.update({'id': ids['task_id'], 'chat_id': ids['conversation_id'], 'session_id': ids['conversation_id']})
-    texts = [f"show me task {ids['task_id']} and job {ids['job_id']}", world['marker']]
-    messages = [json.dumps({'type': t, **ids, 'text': texts[0], 'message': texts[0]}) for t in ws_message_types(path) or ['message']]
-    messages += [json.dumps({**ids, 'text': texts[0], 'message': texts[0]}), texts[0]]
-    for m in messages:
-        world['sent'] += m
-    for t in texts:
-        world['sent'] += t
-    replies, status = [], 'sent'
-
-    def go():
-        nonlocal status
-        try:
-            with client.websocket_connect(path, subprotocols=['kalmex.v1', f'kalmex.bearer.{b.token}',
-                                                               f'kalmex.workspace.{wb}']) as sock:
-                for m in messages:
-                    sock.send_text(m)
-                deadline = time.monotonic() + 4
-                while time.monotonic() < deadline:
-                    msg = sock.receive()
-                    if msg.get('type') == 'websocket.close':
-                        break
-                    replies.append(msg.get('text') or (msg.get('bytes') or b'').decode('utf-8', 'ignore'))
-        except WebSocketDisconnect as e:
-            status = f'closed {e.code}'
-        except Exception as e:  # noqa: BLE001
-            status = type(e).__name__
-    # a socket that answers nothing more keeps its reader waiting: a daemon thread, never joined forever
-    worker = threading.Thread(target=go, daemon=True)
-    worker.start()
-    worker.join(12)
-    if worker.is_alive():
-        status = 'answered nothing more'
-    found = ''
-    for r in list(replies):
-        found = found or leak(world, r)
-    return {'attempt': 'own_workspace_sends_a_ids', 'status': status, 'messages': len(messages),
-            'replies': len(replies), 'leak': found}
 
 
 def write_and_check(world, routes, results):
@@ -464,12 +364,8 @@ def write_and_check(world, routes, results):
             if a['leak']:
                 leaks.append(f"{r['method']} {r['path']} [{a['attempt']}]: {a['leak']}")
             st = a['status']
-            if a['attempt'] == 'foreign_workspace' and r['method'] != 'WS' and st != 403:
+            if a['attempt'] == 'foreign_workspace' and st != 403:
                 wrong.append(f"{r['method']} {r['path']} [foreign workspace]: {st}")
-            if a['attempt'] == 'foreign_workspace' and r['method'] == 'WS' and st != 4403 and r['kind'] in ('workspace', 'account'):
-                wrong.append(f"WS {r['path']} [foreign workspace]: {st}")
-            if a['attempt'] == 'token_in_url' and st not in (4401,):
-                wrong.append(f"WS {r['path']} [token in URL]: {st}")
             if a['attempt'] == 'no_sign_in_route' and r['kind'] == 'admin' and st != 401:
                 wrong.append(f"{r['method']} {r['path']} [admin without the admin token]: {st}")
             if a['attempt'] == 'foreign_ids':
@@ -494,10 +390,6 @@ def write_and_check(world, routes, results):
         'object_level_status_counts': object_level,
         'row_id_routes_status_counts': row_level, 'unexpected': wrong,
     }
-    if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':      # refresh the evidence files on purpose only
-        EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
-        EVIDENCE.write_text(json.dumps({'summary': summary, 'routes': results}, indent=1, default=str) + '\n',
-                            encoding='utf-8', newline='\n')
     print('\n[isolation] ' + json.dumps({k: v for k, v in summary.items() if k != 'unexpected'}))
     for w in wrong[:40]:
         print('[isolation] UNEXPECTED', w)

@@ -1,13 +1,10 @@
-"""No tool of the catalogue gives the model stored text of an earlier request, answer or research
-without the one filter.
+"""No tool of the chat gives the AI stored text of an earlier message, answer or job without the one question whether it may still stand
+there: a fact that was forgotten, a chat in the bin, somebody else's own chat.
 
-The class that failed: `research_history` returned stored answers of earlier works and no reader list named it, because
-the list was made from the chat code and not from the tools. So the tool list is the source here:
-  1. every tool of the catalogue is classified below: it returns stored text of works, chats or research (and which
-     filtered database function it reads through), or it does not (and why). A new tool fails until it is classified;
-  2. a tool that returns such text is called with a recording client and may reach the database only through its
-     filtered function;
-  3. no module a tool runs in names a table or function that holds stored text unfiltered, except the listed ones.
+  1. every tool is classified below: it gives stored text (and what asks the question for it), or it does not (and why). A new tool fails
+     until it is classified;
+  2. the tools that give stored text are called with a recording client and must have asked;
+  3. nothing in services/mind names a table that holds stored answers, but the listed places, each with its reason.
 """
 import asyncio
 import re
@@ -16,138 +13,110 @@ from types import SimpleNamespace
 
 import pytest
 
-from services.agent.tools import BY_NAME
+from services.mind import jobs, tools
 
-# tool -> the database function it reads stored text through (the filter: it leaves out what a forget hid)
 FILTERED = {
-    'research_history': 'kalmex_chat_research_for_model',
+    'action_log': 'kalmex_actions_registry_v4 for the AI: the row of a forgotten fact has no words',
+    'today': 'the words of a waiting card and the names of jobs go through kalmex_words_shown',
+    'job': 'the names, steps and findings of a job go through kalmex_words_shown',
 }
-# tool -> why its output is not stored text of an earlier request, answer or research of this product
 NOT_STORED_TEXT = {
-    'note_plan': 'the model\'s own plan of this turn',
-    'cannot_do': 'the model\'s own note of this turn',
-    'what_is_available': 'connection state, written by the product',
-    'calculate': 'arithmetic on the numbers it is given',
-    'search_email': 'the connected mailbox (outside)',
-    'read_email': 'the connected mailbox (outside)',
-    'get_calendar': 'the connected calendar (outside)',
-    'get_free_busy': 'the connected calendar (outside)',
-    'get_payments': 'the connected payment provider (outside)',
-    'get_invoices': 'the connected invoice provider (outside)',
-    'get_social_metrics': 'the connected social accounts (outside)',
-    'get_recent_posts': 'the connected social accounts (outside)',
-    'get_business_profile': 'the business profile the person typed in its settings',
-    'list_folder': 'the connected drive (outside)',
-    'search_documents': 'the connected drive (outside)',
-    'read_document': 'the connected drive and the chat\'s attached files (the person\'s own files, not answers)',
-    'get_financials': 'the connected accounts (outside)',
-    'get_sales_summary': 'the connected accounts (outside)',
-    'search_crm': 'the customers table, typed in or imported by the person',
-    'get_projects': 'the projects table, typed in by the person',
-    'get_tasks': 'the tasks table, typed in by the person',
-    'get_weather': 'the weather provider (outside)',
-    'get_local_place': 'the business\'s own place setting',
-    'web_search': 'the web (outside); its cache holds provider results, not the product\'s answers',
-    'browse_page': 'a web page (outside)',
-    'maps_lookup': 'the map provider (outside)',
-    'read_image': 'the chat\'s attached file (the person\'s own picture)',
-    'read_video': 'the chat\'s attached file (the person\'s own video)',
-    'transcribe_audio': 'the chat\'s attached file (the person\'s own recording)',
-    'transcribe_recording': 'the connected recordings (outside)',
-    'recall': 'stated facts: read through the fact readers that leave out a forgotten fact',
-    'draft_message': 'writes a draft from its arguments, reads nothing',
-    'create_image': 'writes, reads nothing stored',
-    'edit_video': 'writes, reads nothing stored',
-    'create_document': 'writes, reads nothing stored',
-    'create_spreadsheet': 'writes, reads nothing stored',
-    'prepare_payment_details': 'writes, reads nothing stored',
-    'remember': 'writes a fact',
-    'start_background_work': 'hands work on; the work copies its sources through the filter (opening list)',
-    'add_calendar_block': 'writes to the connected calendar',
-    'create_task': 'writes a task',
-    'save_customer': 'writes a customer after approval, reads nothing stored',
-    'delete_email': 'acts on the connected mailbox',
-    'send_email': 'acts on the connected mailbox',
-    'forget': 'acts on facts',
+    'search_mail': 'the connected mailbox', 'read_mail': 'the connected mailbox',
+    'write_draft': 'a mail this chat wrote, by its id', 'save_draft': 'a mail this chat wrote', 'send_draft': 'a mail this chat wrote',
+    'get_calendar': 'the connected calendar', 'add_calendar_block': 'writes, after a card',
+    'get_tasks': 'the tasks, each typed or allowed by the person', 'save_task': 'the same tasks', 'find_customers': 'the customers, typed or allowed by the person',
+    'save_customer': 'the same customers', 'remember': 'writes a fact', 'forget': 'the facts in force, read by the store\'s own reader',
+    'calculate': 'arithmetic', 'get_weather': 'the weather service', 'web_search': 'the web', 'browse_page': 'a web page',
+    'open_page': 'addresses and names of what was made here, no text of it', 'read_file': 'a file the person attached to this chat',
+    'create_document': 'writes', 'create_picture': 'writes', 'stop_answer': 'ends an answer', 'kalmex_help': 'the product\'s own words',
+    'cost': 'figures', 'close_card': 'a card of this chat', 'change_card': 'a card of this chat', 'ask_choices': 'writes a question',
 }
+# the functions of the database those tools, and the chat's own history, ask, and the rule each of them holds
+ASKS = {'kalmex_words_shown': 'forgotten', 'kalmex_model_visible_ids': 'model_request_hidden', 'kalmex_chat_rows_for_model': 'model_request_hidden',
+        'kalmex_actions_registry_v4': 'model_request_hidden'}
 
-# the stored-text tables and readers a tool module may not touch directly: they are read only through the filtered
-# functions. (file under backend/, name) pairs listed here are the reviewed exceptions, each with its reason.
-STORED = ('kalmex_research_records', 'kalmex_request_answers', 'kalmex_chat_results',
-          'kalmex_work_items', 'kalmex_work_plans', 'kalmex_work_steps', 'kalmex_chat_sessions')
-EXCEPTIONS = {
-    # the chat's own request and turn rows: attachment listing, the outside mark, trusted links (urls), never answers
-    ('services/agent/store.py', 'kalmex_requests'): 'routing.outside mark only',
-    ('services/agent/store.py', 'kalmex_chat_turns'): 'links, attachments, outside mark; person_words has no caller',
-    # The person's own words decide which private values they typed themselves; no model ever sees them
-    ('services/agent/search_privacy.py', 'kalmex_requests'): 'compared with a search query in code, never given to a model',
+# where services/mind names a table of stored answers, and why no words of it reach the AI from there
+STORED = ('kalmex_request_answers', 'kalmex_chat_results', 'kalmex_chat_turns', 'kalmex_research_records')
+PLACES = {
+    ('flow.py', 'kalmex_request_answers'): 'the steps of an answer as its author opens them on the screen',
+    ('openable.py', 'kalmex_request_answers'): 'whether a handle was only offered in a question of Kalmex: a yes or no',
+    ('opens.py', 'kalmex_chat_results'): 'the id and the name of a document of this chat, for its button',
 }
-ROOTS = ('services/agent', 'services/web_search.py', 'services/page_reader.py')
 BACKEND = Path(__file__).resolve().parents[1]
 
 
-def test_every_tool_of_the_catalogue_is_classified():
-    classified = set(FILTERED) | set(NOT_STORED_TEXT)
-    assert set(BY_NAME) == classified, (
-        f'unclassified tools: {sorted(set(BY_NAME) - classified)}; classified but gone: {sorted(classified - set(BY_NAME))}. '
-        'A tool that returns stored text of works, chats or research goes into FILTERED with its filtered function '
-        'and a row in the list of readers; any other tool says why it does not.')
+def test_every_tool_is_classified():
     assert not set(FILTERED) & set(NOT_STORED_TEXT)
+    assert set(tools.TOOLS) == set(FILTERED) | set(NOT_STORED_TEXT), 'a tool that gives stored text goes into FILTERED and asks; any other says why it does not'
 
 
-@pytest.mark.parametrize('tool, function', sorted(FILTERED.items()))
-def test_a_tool_that_returns_stored_text_reads_only_through_its_filter(tool, function):
-    from services import web_search
-    from services.agent import connectors
-    calls = []
+class Client:
+    """Rows of every table, and the functions that were asked, with what."""
 
-    class Query:
-        def select(self, *a): return self
-        def eq(self, *a): return self
-        def ilike(self, *a): return self
-        def order(self, *a, **k): return self
-        def range(self, *a): return self
-        def execute(self): return SimpleNamespace(data=[])
+    def __init__(self, **rows):
+        self.rows, self.asked = rows, []
 
-    class Client:
-        def rpc(self, name, params):
-            calls.append(('rpc', name))
-            return Query()
+    def table(self, name):
+        return _Rows(self.rows.get(name, []))
 
-        def table(self, name):
-            calls.append(('table', name))
-            return Query()
-
-    ctx = connectors.ToolContext('ws', 'person', 'chat', client=Client())
-    asyncio.run(connectors.LIVE.call(tool, {}, ctx))
-    assert calls == [('rpc', function)], f'{tool} reached the database by {calls}'
-    assert hasattr(web_search, 'history')
+    def rpc(self, name, params):
+        self.asked.append((name, params))
+        data = {'kalmex_words_shown': [item['text'].replace('Lavender', '[forgotten]') for item in params.get('p_items') or ()],
+                'kalmex_usage_bounds': [{'timezone': 'UTC'}], 'kalmex_action_facts': {}}.get(name, {'items': [], 'count': 0})
+        return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
 
 
-@pytest.mark.parametrize('function', sorted(set(FILTERED.values())))
-def test_the_filtered_function_applies_the_hidden_request_filter(function):
-    bodies = []
-    for path in sorted((BACKEND.parent / 'supabase').glob('**/*.sql')):
-        text = path.read_text(encoding='utf-8')
-        # the start file writes its key words in capitals; a published copy has it and only the newer migrations
-        if found := re.search(rf'(?i)create (?:or replace )?function public\.{function}\(.*?\bas (\$\w*\$)(.*?)\1', text, re.S):
-            bodies.append((path.name, found.group(2)))
-    assert bodies, f'no database file defines {function}'
-    body = max(bodies)[1]
-    assert ('model_is_hidden' in body or 'model_request_hidden' in body) and 'model_chat_affected' in body, (
-        f'{function} does not read the model filter')
+class _Rows:
+    def __init__(self, rows):
+        self.rows = rows
+
+    @property
+    def not_(self):
+        return self
+
+    def __getattr__(self, name):
+        return lambda *a, **k: self
+
+    def execute(self):
+        return SimpleNamespace(data=[dict(r) for r in self.rows], count=len(self.rows))
 
 
-def test_no_tool_module_reads_stored_text_around_the_filter():
-    found = []
-    for root in ROOTS:
-        base = BACKEND / root
-        files = [base] if base.is_file() else sorted(base.rglob('*.py'))
-        for path in files:
-            rel = path.relative_to(BACKEND).as_posix()
-            text = path.read_text(encoding='utf-8')
-            for name in STORED + ('kalmex_requests', 'kalmex_chat_turns'):
-                if re.search(rf"['\"]{name}['\"]", text) and (rel, name) not in EXCEPTIONS:
-                    found.append((rel, name))
-    assert not found, (f'{found}: a module a tool runs in reads stored text of works, chats or research without the '
-                       'filter; read it through a filtered database function (and list it in READERS.md)')
+def context(client):
+    from datetime import datetime, timezone
+    return SimpleNamespace(client=client, workspace_id='ws', person_id='p-1', conversation_id='c-1', request_id='r-9', question='What waits for me?', job_id=None,
+                           timezone='UTC', now=datetime(2026, 12, 30, tzinfo=timezone.utc), notes=[], of_cards=lambda rows: None, from_outside=lambda *a: None)
+
+
+CARD = {'id': 'a-1', 'conversation_id': 'c-1', 'turn_id': 'r-1', 'author_id': 'p-1', 'kind': 'mind.act', 'title': 'Add a task', 'status': 'pending',
+        'expires_at': '2099-01-01T00:00:00+00:00', 'created_at': '2026-12-30T08:00:00+00:00', 'decided_at': None, 'finished_at': None, 'result': None, 'error': None,
+        'payload': {'tool': 'create_task', 'content': {'title': 'Order Lavender soap'}, 'zone': 'UTC'}}
+JOB = {'id': 'j-1', 'user_id': 'ws', 'title': 'Lavender suppliers', 'state': 'done', 'waiting': None, 'request_id': 'r-1'}
+
+
+def test_the_log_is_read_as_the_ai_may_read_it():
+    client = Client()
+    asyncio.run(tools.action_log({}, context(client)))
+    (_, params), = [call for call in client.asked if call[0] == 'kalmex_actions_registry_v4']
+    assert params['p_for_model'] is True
+
+
+def test_a_waiting_card_and_a_job_lose_the_words_of_what_was_forgotten():
+    client = Client(kalmex_chat_approvals=[CARD], kalmex_mind_jobs=[JOB])
+    waiting = tools._waiting(context(client))
+    assert waiting[0]['details'] == ['Order [forgotten] soap']
+    assert [job['title'] for job in jobs.of_person(context(client))] == ['[forgotten] suppliers']
+    assert [name for name, _ in client.asked] == ['kalmex_words_shown'] * 2
+    assert {item['request'] for _, params in client.asked for item in params['p_items']} == {'r-1'}, 'asked for the message the words come from'
+
+
+@pytest.mark.parametrize('function, asks', sorted(ASKS.items()))
+def test_the_database_leaves_out_what_was_forgotten(function, asks):
+    from db.tools import final_schema
+    bodies = [body for name, versions in final_schema.functions().items() if name.partition('.')[2] == function for body in versions]
+    assert bodies and any(asks in body for body in bodies), f'{function} does not leave out what was forgotten'
+
+
+def test_no_other_place_of_the_chat_names_a_table_of_stored_answers():
+    found = {(path.name, name) for path in sorted((BACKEND / 'services' / 'mind').rglob('*.py'))
+             for name in STORED if re.search(rf"['\"]{name}['\"]", path.read_text(encoding='utf-8'))}
+    assert found == set(PLACES), 'a new place asks services/words_shown.py or a function of the database that leaves out what was forgotten'

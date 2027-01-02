@@ -4,7 +4,7 @@ line that records every frame with its time, and the writes that make notes. Not
     second_backend(s)          the real backend in a process of its own (uvicorn, no lifespan), on the stack's database
     Line(url, person, ws)      GET /brain/v2/live in a thread: .frames [(monotonic time, frame)], .status, .close()
     settings_note(s, ws, ...)  a note written by a worker-bound client (a job's client bound to the business)
-    event(c, person, ws, cid)  one approval.opened event in a chat, as the person (two notes for each reader)
+    event(c, person, ws, cid)  one action.opened event in a chat, as the person (a note for each reader)
 """
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ import subprocess
 import sys
 import threading
 import time
-import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -244,13 +243,14 @@ def as_person(c, person, ws):
         yield c
 
 
-def event(c, person, ws: str, cid: str, approval: str | None = None, work: str | None = None) -> None:
-    """One approval.opened event in the chat, written by its author with their own rights (kalmex_request_event_v2): an
-    actions.waiting note and a work.items note for each reader of the chat (blind work.items to admins who are not)."""
-    data = {'approval_id': approval or str(uuid.uuid4()), 'work_item_id': work or str(uuid.uuid4())}
+def event(c, person, ws: str, cid: str, card: str | None = None) -> None:
+    """One action.opened event in the chat, written by its author with their own rights for a card that waits there: an
+    actions.waiting note for each reader of the chat."""
+    from db.tests.test_request_record import call, card_event, waiting_card
+    if not card or not c.execute('select 1 from public.kalmex_chat_approvals where id = %s', (card,)).fetchone():
+        card = waiting_card(c, ws, cid, person, card=card)
     with as_person(c, person, ws):
-        c.execute('select public.kalmex_request_event_v2(%s, %s, null, %s, %s, %s)',
-                  (ws, cid, 'approval.opened', json.dumps(data), str(uuid.uuid4())))
+        call(c, *card_event(ws, card))
 
 
 def mark(c, ws: str, person) -> int:

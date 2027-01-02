@@ -1,5 +1,4 @@
 """Real WAL replay: restore a base backup to a timestamp before an unwanted transaction."""
-from datetime import datetime, timezone
 import os
 from pathlib import Path
 import subprocess
@@ -9,7 +8,6 @@ import time
 import psycopg
 
 from db.cluster import Cluster, EXE, free_port
-from db.tests.test_recovery_restore import evidence
 
 
 def test_postgres_point_in_time_recovery(tmp_path):
@@ -67,8 +65,6 @@ def test_postgres_point_in_time_recovery(tmp_path):
                 assert c.execute('select value from recovery_probe where id=1').fetchone()[0] == 20
             elapsed = time.monotonic()-started
             assert elapsed < 14400
-            evidence('pitr', {'base_value':10,'recovered_value':20,'unwanted_value_excluded':999,
-                             'seconds':round(elapsed,3),'data_loss_at_selected_point_seconds':0,'passed':True})
         finally:
             # This directory and process belong exclusively to this test.
             if launched or (restored/'postmaster.pid').exists():

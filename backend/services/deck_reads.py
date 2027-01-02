@@ -9,8 +9,7 @@ time: the read takes the row's `reading_until` first, in one database step, so a
 taken. When a read finds something new the row's own note tells the open decks of the owners (deck.reads). A read that fails
 keeps the rows of the last one: a mailbox that does not answer once is shown as it was, for half an hour.
 
-The words of an account that lost its access, or this service, are emptied by the database in the same step (migration
-20270107410000), which also takes the row out of the hands of a read that runs then. Old ones go daily (housekeeping)."""
+The words of an account that lost its access, or this service, are emptied by the database in the same step, which also takes the row out of the hands of a read that runs then. Old ones go daily (housekeeping)."""
 from __future__ import annotations
 
 import asyncio

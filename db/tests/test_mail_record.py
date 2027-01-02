@@ -65,7 +65,7 @@ def test_record(app_stack, google, monkeypatch):  # noqa: F811
         cards.append((tool, content, key, choices))
         return {'action_id': key, 'state': 'waiting'}
 
-    monkeypatch.setattr(mind, 'actions', SimpleNamespace(ask=ask), raising=False)
+    monkeypatch.setattr(mind, 'actions', SimpleNamespace(ask=ask, unsure=lambda ctx, action_id: False), raising=False)
     with owner(person, ws) as ctx:
         ctx.conversation_id = chat
         ctx.question = 'Reply to the buyer.'

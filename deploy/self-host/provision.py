@@ -4,7 +4,7 @@ import sys
 import time
 import psycopg
 from psycopg import sql
-from db.migrate import apply_release
+from db.migrate import DatabaseNewer, RowsKept, apply_release
 from tools.self_host import restore_messages as messages
 
 
@@ -41,7 +41,7 @@ def migrate():
         with psycopg.connect(dsn) as conn:
             ready = conn.execute("select to_regclass('auth.sessions') is not null and to_regclass('storage.objects') is not null").fetchone()[0]
         if ready:
-            apply_release(dsn, log=lambda *_: None)
+            apply_release(dsn, log=lambda *_: None, rehearse=True)
             with psycopg.connect(dsn, autocommit=True) as conn:
                 sign_up_rule(conn, os.getenv('KALMEX_ALLOW_SIGNUP', ''))
                 conn.execute("notify pgrst, 'reload schema'")
@@ -53,6 +53,15 @@ def migrate():
 if __name__ == '__main__':
     try:
         provision() if sys.argv[1] == 'provision' else migrate()
+    except RowsKept as kept:
+        if kept.table:
+            messages.emit_message('rows_kept', table=kept.table, rows=kept.rows, file=sys.stderr)
+        else:
+            messages.emit_message('work_kept', why=kept.why, file=sys.stderr)
+        sys.exit(1)
+    except DatabaseNewer:
+        messages.emit(messages.DATABASE_NEWER, file=sys.stderr)
+        sys.exit(1)
     except Exception:
         messages.emit(messages.PROVISION_FAILED, file=sys.stderr)
         sys.exit(1)

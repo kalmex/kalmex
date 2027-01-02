@@ -27,7 +27,6 @@ from services.agent.evidence.lexicon import words
 
 MAX_UNIT = 600              # a run of words with no end at all is cut at white space, so it never waits for ever
 _ENDS = re.compile(r'[.!?\u061f\u2026]+["\'\u201d\u2019\u00bb)\]]*(?=\s)|\n')
-_ITEM = re.compile(r'(?m)^[ \t]*(?:[-*\u2022\u2013\u25cf]|\d{1,2}[.)])[ \t]+')
 
 
 @functools.lru_cache(maxsize=8)
@@ -175,25 +174,3 @@ def units(text: str, lang: str = 'en') -> list[tuple[int, int]]:
 def split(text: str, lang: str = 'en') -> list[str]:
     """The units of a whole text, each stripped (for tests and the good-reply set)."""
     return [text[a:b].strip() for a, b in units(text, lang) if text[a:b].strip()]
-
-
-def is_item(unit: str) -> bool:
-    """A list item: a line that starts with a bullet or a number."""
-    return bool(_ITEM.match(unit.lstrip('\n')))
-
-
-_MARK = re.compile(r'(?m)^([ \t]*)[*\u2022\u2013\u25cf](?=[ \t]+)')
-
-
-def one_bullet(unit: str) -> str:
-    """The unit with every list bullet written as "-": a reply keeps one bullet style whatever marks the model mixed
-    . Numbers and the text of a line are not touched."""
-    return _MARK.sub(r'\1-', unit)
-
-
-def is_lead_in(unit: str) -> bool:
-    """A line that opens what follows it (it ends with a colon)."""
-    return unit.rstrip().endswith(':')
-
-
-__all__ = ['cut', 'units', 'split', 'is_item', 'one_bullet', 'is_lead_in', 'MAX_UNIT']

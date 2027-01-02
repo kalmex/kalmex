@@ -12,9 +12,11 @@ from datetime import datetime
 from types import SimpleNamespace
 
 from services import ai, locale_format as lf
+from services.agent import kinds
 from services.agent.tool_context import ToolContext
 from services.agent.trusted_links import TrustedLinks, search_links
 from services.ai.sealed import open_tree
+from services.connectors import arrived
 from services.mind import actions, door, facts, mail, near, openable, pages, places, sources as origins, words
 from services.words_shown import shown
 
@@ -61,7 +63,6 @@ class Ctx(ToolContext):
     request_id: str = ''
     seq: int = 0
     running: dict = field(default_factory=dict)             # visible earlier answer numbers -> request ids
-    again: bool = False                                     # the person asked to write an answer again
     person_request: bool = False                            # verified against the stored request
     job_started: bool = False                               # only one automatic start in this turn
     search_room: float | None = None                        # job money left after allowing for completion
@@ -70,6 +71,7 @@ class Ctx(ToolContext):
     last_mail: str | None = None                            # the draft of the newest mail of this chat, sent or not
     messages: dict = field(default_factory=dict)            # those messages as they were sent, by id
     outside: list = field(default_factory=list)             # (who or which page, its text) in front of the AI; no text: not comparable
+    names: list = field(default_factory=list)               # (the file, its name) of every attached file: whoever made it chose that name, and it stands in front of the AI like the message
     read_now: bool = False                                  # something that may be somebody else's was read for this very message (tools.run)
     facts: list = field(default_factory=list)
     files: list = field(default_factory=list)
@@ -93,6 +95,7 @@ class Ctx(ToolContext):
     half_made: str = ''                                     # the company that makes a picture right now: one stopped here may still be charged
     thinks_with: str = ''                                   # the company of the chat's model
     keys: object = None                                     # keys(company) -> the business's own key
+    modes: dict = field(default_factory=dict)               # What Kalmex may do when the message came (kinds.off); in a job, before each of its steps
     aside: list = field(default_factory=list)               # (where, its text): what is nobody's from outside, but whose addresses the person did not give
 
     def __post_init__(self):
@@ -268,7 +271,10 @@ def note_read(ctx, call: dict) -> None:
     if not whos:
         return
     if call['name'] in MAILS:                               # as a mail is named now, whatever stood there when it was kept
-        whos = list(dict.fromkeys(who if who == origins.tool(call['name']) else mail.writer(who) for who in whos))
+        def renamed(who):
+            alone, unsure = arrived.parted(who)
+            return arrived.named(mail.writer(alone), {'sender_confirmed': not unsure})
+        whos = list(dict.fromkeys(who if who == origins.tool(call['name']) else renamed(who) for who in whos))
     if not call.get('rest') and len(text) == KEPT + len(CUT) and text.endswith(CUT):
         ctx.from_outside(whos[0] if len(whos) == 1 else words('source.unknown'), '')
     for who in whos:
@@ -292,12 +298,17 @@ def read_in(rows: list, kept: dict) -> list[str]:
     return list(dict.fromkeys(names or retold))[:10]
 
 
+def _asked(label: str) -> str:
+    """A question as a tapped answer begins with it: "Day: ", and "Which day?" with a space only (older messages: "Which day?: ")."""
+    return re.escape(label) + ('(?:: | )' if label[-1:] in '?!.:' else ': ')
+
+
 def typed(message: str, rows: list) -> str:
-    """What the person themselves said in a message: an answer tapped under a question is sent as "question: answer", and the
+    """What the person themselves said in a message: an answer tapped under a question is sent with the question before it, and the
     question is Kalmex's."""
     for label in sorted({str(f['label']).strip() for r in rows for f in ((r.get('answer') or {}).get('form') or {}).get('fields') or ()
                          if str(f.get('label') or '').strip()}, key=len, reverse=True):
-        message = re.sub(rf'(?m)^{re.escape(label)}: ', '', message)
+        message = re.sub(rf'(?m)^{_asked(label)}', '', message)
     return message
 
 
@@ -305,7 +316,7 @@ def tapped(message: str, rows: list) -> list[str]:
     """The answers in this message that Kalmex had offered: the person chose them, and Kalmex wrote them."""
     offered = {(str(f.get('label') or '').strip(), str(o).strip()) for r in rows for f in ((r.get('answer') or {}).get('form') or {}).get('fields') or ()
                for o in f.get('options') or ()}
-    return [o for label, o in offered if label and o and re.search(rf'(?m)^{re.escape(label)}: {re.escape(o)}$', message)]
+    return [o for label, o in offered if label and o and re.search(rf'(?m)^{_asked(label)}{re.escape(o)}$', message)]
 
 
 def _without(message: str, options: list) -> str:
@@ -549,10 +560,15 @@ def exchange(row: dict, kept: dict | None, ctx: Ctx, at: str | None, files: list
     return out
 
 
+def jobs_line(jobs: list) -> str:
+    """The background jobs of a chat as the AI reads them (services/mind/jobs.py `in_chat`)."""
+    return 'Background jobs in this chat, newest first: ' + json.dumps(jobs, ensure_ascii=False)
+
+
 def _person(message: str, at: str | None, ctx: Ctx, files: list, since: list = (), *extra) -> ai.Message:
     parts = [ai.Text(text + '\n', context=True) for text in since]
     if at:
-        # with its year: without it "tomorrow" became 27 Dec 2020, a Sunday too, in 3 of 12 answers (Gemini 3.8 Flash, 26 Dec 2026)
+        # with its year: without it "tomorrow" became 27 Dec 2020, a Sunday too, in 3 of 12 answers (Gemini 3.8 Flash)
         parts.append(ai.Text(f"[{lf.model_stamp(SimpleNamespace(timezone=ctx.timezone, language='en'), at)}]\n", context=True))
     if files:
         parts.append(ai.Text(words('attached', files=json.dumps(files, ensure_ascii=False)) + '\n', context=True))
@@ -563,12 +579,16 @@ async def read(record, ctx: Ctx):
     """Only the facts need the business clock. Read jobs alongside history, even when history takes a while."""
     from services import business_context, chat_pictures
     from services.mind import jobs
+    from services.registry import reads
     client, ws, cid = ctx.client, ctx.workspace_id, ctx.conversation_id
 
     def business():
         known = business_context.read(client, ws)
         ctx.business, ctx.timezone, ctx.now = known, known.zone, known.now()
         return facts.read(client, ws, ctx.person_id, ctx.now.date())
+
+    def switches():
+        return reads.settings_permissions(client, ws)['row']['modes']
 
     def history():
         rows = record.chat_rows()
@@ -579,13 +599,14 @@ async def read(record, ctx: Ctx):
         asyncio.to_thread(_steps, client, ws, cid), asyncio.to_thread(_times, client, ws, cid),
         asyncio.to_thread(actions.rows_of, client, ws, cid),
         asyncio.to_thread(chat_pictures.listing, client, ws, cid),
-        asyncio.to_thread(lambda: [] if ctx.job_id else jobs.in_chat(ctx)))
+        asyncio.to_thread(lambda: [] if ctx.job_id else jobs.in_chat(ctx)),
+        asyncio.to_thread(switches))
 
 
-async def build(record, ctx: Ctx, *, sees: bool, regenerate: str | None = None, inputs=None) -> Prepared:
+async def build(record, ctx: Ctx, *, sees: bool, inputs=None) -> Prepared:
     """Lay out the chat. The writer can start the reads while resolving the model that determines `sees`."""
     client, ws, cid = ctx.client, ctx.workspace_id, ctx.conversation_id
-    ctx.facts, (rows, people), kept, times, chat_actions, pictures, active = inputs or await read(record, ctx)
+    ctx.facts, (rows, people), kept, times, chat_actions, pictures, active, ctx.modes = inputs or await read(record, ctx)
     ctx.actions = {str(a['id']): a for a in chat_actions}
     ctx.job_started = any(str(a.get('turn_id')) == ctx.request_id and a['payload'].get('tool') == 'start_job'
                           for a in chat_actions)
@@ -598,12 +619,11 @@ async def build(record, ctx: Ctx, *, sees: bool, regenerate: str | None = None, 
         if p.get('made_in'):                                # Kalmex's own: a file of the chat that nobody attached
             made.append(file)
     ctx.files = [f for group in files.values() for f in group] + made
-    if regenerate and regenerate in files:                  # the same message once more, with its pictures
-        files.setdefault(ctx.request_id, files[regenerate])
+    ctx.names = [(words('source.file', name=f['name']), f['name']) for group in files.values() for f in group]
     mine = next((r for r in rows if str(r['id']) == ctx.request_id), {})
     ctx.seq = int(mine.get('seq') or 0)
     ctx.person_request = mine.get('origin') == 'person' and str(mine.get('author_id')) == str(ctx.person_id)
-    earlier = [r for r in rows if str(r['id']) not in (ctx.request_id, regenerate) and r.get('state') != 'received'
+    earlier = [r for r in rows if str(r['id']) != ctx.request_id and r.get('state') != 'received'
                and (not mine or r['seq'] < mine['seq'])]
     ctx.messages = {str(r['id']): r.get('message') or '' for r in earlier
                     if r.get('author_id') in (None, ctx.person_id) and r.get('origin') != 'schedule'} | {ctx.request_id: ctx.question}
@@ -650,7 +670,7 @@ async def build(record, ctx: Ctx, *, sees: bool, regenerate: str | None = None, 
                              since(times.get(rid)), images.get(rid) or ())
         sizes.append(size_of(row, kept.get(rid, {}).get('mind')) + picture_tokens.get(rid, 0))
     updates = since(None)
-    if people := _called(ctx, rest, summary.get('text') or '', people):
+    if people := [] if kinds.off(ctx, 'read') else _called(ctx, rest, summary.get('text') or '', people):
         updates.append(words('customers.called', names=json.dumps([' '.join(str(c['name']).split())[:60] for c in people], ensure_ascii=False)))
     if asked := _still_asked(ctx.before):
         updates.append(words('asked', what=json.dumps(asked, ensure_ascii=False)))
@@ -659,7 +679,7 @@ async def build(record, ctx: Ctx, *, sees: bool, regenerate: str | None = None, 
     if waiting:
         updates.append(words('open', items=json.dumps(waiting, ensure_ascii=False)))
     if active:
-        updates.append('Background jobs in this chat, newest first: ' + json.dumps(active, ensure_ascii=False))
+        updates.append(jobs_line(active))
     if made:
         updates.append(words('picture.in_chat', pictures=json.dumps(made[:-6:-1], ensure_ascii=False)))
     if not ctx.job_id and ctx.seq:

@@ -109,7 +109,8 @@ class StreamState:
 
     `waiting` is True while silence is normal: before the answer starts and while the model thinks
     (providers send nothing during hidden reasoning; a measured Claude Haiku 5.5 run stayed silent for
-    29.6 s). Once the answer is being written, a silence longer than Request.idle_timeout is a dead stream.
+    29.6 s). Once the answer is being written, a silence longer than Request.idle_timeout is a dead stream,
+    unless `unseen_call` says that a tool call may be under way.
     """
 
     finished = False
@@ -134,6 +135,11 @@ class StreamState:
     def partial_tool_calls(self) -> tuple:
         return ()
 
+    @property
+    def unseen_call(self) -> bool:
+        """Whether a tool call may be written at this moment without a sign of it: a company that sends one only when it is whole."""
+        return False
+
 
 def load_event(adapter: Adapter, data: str) -> dict:
     value = parse_json(data)
@@ -142,20 +148,24 @@ def load_event(adapter: Adapter, data: str) -> dict:
     return value
 
 
+BROKEN_CALL = 'broken_call'
+
+
 def tool_call(adapter: Adapter, call_id: str, name: str, raw_arguments, *, truncated: bool) -> ToolCall | None:
-    """A ToolCall with parsed arguments. Unparseable arguments are an error unless the answer was cut by
-    the output limit, in which case the incomplete call is dropped (finish_reason says 'length')."""
+    """A ToolCall with parsed arguments. Unparseable arguments are an error (BROKEN_CALL: the same model is asked once more) unless the
+    answer was cut by the output limit, in which case the incomplete call is dropped (finish_reason says 'length', cut_call that it was there)."""
     arguments = loads_arguments(raw_arguments)
     if arguments is None:
         if truncated:
             return None
-        raise adapter.error(InvalidResponseError, f'tool call {name!r} arguments are not a JSON object')
+        raise adapter.error(InvalidResponseError, f'tool call {name!r} arguments are not a JSON object', code=BROKEN_CALL)
     return ToolCall(call_id, name, arguments)
 
 
 def finish(adapter: Adapter, request: Request, *, id: str, model_version: str, text: str, tool_calls,
            finish_reason: str, raw_finish_reason: str, usage: Usage, native, provider_data=None) -> Response:
     """Shared last step: parse JSON output, build the assistant message to append to the conversation."""
+    tool_calls = list(tool_calls)
     calls = tuple(c for c in tool_calls if c is not None)
     if calls and finish_reason == 'stop':
         finish_reason = 'tool_calls'
@@ -168,7 +178,7 @@ def finish(adapter: Adapter, request: Request, *, id: str, model_version: str, t
     message = Message('assistant', parts, Native(adapter.provider, request.model, native))
     return Response(provider=adapter.provider, model=request.model, model_version=model_version, id=id,
                     text=text, tool_calls=calls, json=value, finish_reason=finish_reason, usage=usage,
-                    message=message, raw_finish_reason=raw_finish_reason, provider_data=provider_data)
+                    message=message, raw_finish_reason=raw_finish_reason, cut_call=len(calls) < len(tool_calls), provider_data=provider_data)
 
 
 def system_parts(request: Request) -> list[Text]:

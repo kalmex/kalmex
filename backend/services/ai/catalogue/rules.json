@@ -1,5 +1,5 @@
 {
-  "about": "The catalogue's rules, data and never code. Read only through services/ai/catalog.py. `class`: a model is light when its output price in force on the day is at most light_max_output_usd per million tokens and, when it was measured on the reply prompt, its first-word median on answers is at most light_max_first_word_ms; otherwise heavy (a figure, never a name). `kind_hidden_statuses`: a kind is not shown when one of its ability rows has one of these statuses or does not exist. `best_at_tags`: the closed list of tags the owner may rate a model with (catalogue/ratings.json best_at). `ready_by_rating`: for each kind it lists, while no model has measured figures for that kind in catalogue/measured.json, a model is ready for the kind exactly when it is Kalmex's rated pick for it (catalogue/ratings.json recommended), and every other model that can do the kind is not measured (never Kalmex's recommendation; an owner may still pick it). The moment a run writes figures for a kind (a measurement run or the daily journey run), that kind's readiness is its bars again, kind by kind.",
+  "about": "The catalogue's rules, data and never code. Read only through services/ai/catalog.py. `class`: a model is light when its output price in force on the day is at most light_max_output_usd per million tokens and, when it was measured on the reply prompt, its first-word median on answers is at most light_max_first_word_ms; otherwise heavy (a figure, never a name). `kind_hidden_statuses`: a kind is not shown when one of its ability rows has one of these statuses or does not exist. `ready_by_rating`: for each kind it lists, while no model has measured figures for that kind in catalogue/measured.json, a model is ready for the kind exactly when it is Kalmex's rated pick for it (catalogue/ratings.json recommended), and every other model that can do the kind is not measured (never Kalmex's recommendation; a person may still pick it). As soon as a kind has measured figures, its readiness is its bars again.",
   "class": {
     "light_max_output_usd": 12,
     "light_max_first_word_ms": 2000
@@ -19,22 +19,12 @@
     "never",
     "not_in_plan"
   ],
-  "best_at_tags": [
-    "replies",
-    "writing",
-    "research",
-    "reasoning",
-    "coding",
-    "pictures",
-    "long_documents"
-  ],
   "ready_by_rating": {
     "kinds": [
       "jobs",
       "search"
     ]
   },
-  "short_work_budget_sized_on": "claude-opus-5-5",
   "pauses": {
     "about": "When the chosen model's provider pauses, read only by services/ai/pauses.py through catalog.py. `kinds`: the provider error kinds (services/ai/errors.py) that are a pause: the provider or the way to it is down or busy for a while. A reply whose model pauses is answered by the handover (the next level of the resolve order, of the same class, that the person may use), and the model is skipped for `skip_seconds` in that server process. `stop_kinds`: the kinds that are the business's own key, account or a retired model: never handed over (another provider would spend another key unasked; a retired model is the mover's), the request fails at once with the plain line of the code named here. Any other kind (a refusal, a bad request, a prompt too long) is not a pause: the request's one retry on the same model, as before. `handover_kinds`: the kinds of work whose request resolves around the skip mark and hands over (a work's model is the database's checked copy on the item, so a work whose model pauses ends plainly instead: handing it over needs a reviewed database change).",
     "kinds": [

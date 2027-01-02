@@ -11,7 +11,7 @@ import psycopg
 
 
 def _prune(conn):
-    return conn.execute('select public.kalmex_password_state(null, null, true)').fetchone()[0]
+    return conn.execute('select public.kalmex_password_state(null, false, true)').fetchone()[0]
 
 
 def test_worker_drain_has_a_hard_batch_size_and_leaves_sign_in_fast(app_stack):
@@ -20,9 +20,6 @@ def test_worker_drain_has_a_hard_batch_size_and_leaves_sign_in_fast(app_stack):
         conn.execute("""insert into kalmex_private.password_attempts(account_hash, window_start, attempts)
                        select %s || md5(n::text), now()-interval '16 minutes', 1
                        from generate_series(1, 100000) n""", (prefix,))
-        conn.execute("""insert into kalmex_private.password_proofs(account_hash, created_at)
-                        select account_hash, now()-interval '16 minutes'
-                        from kalmex_private.password_attempts where starts_with(account_hash,%s)""", (prefix,))
         draining = Event()
 
         def drain():
@@ -39,10 +36,10 @@ def test_worker_drain_has_a_hard_batch_size_and_leaves_sign_in_fast(app_stack):
             work = pool.submit(drain)
             assert draining.wait(timeout=10)
             started = time.perf_counter()
-            state = conn.execute("select public.kalmex_password_state(%s, 'route', false)", (fresh,)).fetchone()[0]
+            state = conn.execute("select public.kalmex_password_state(%s, true, false)", (fresh,)).fetchone()[0]
             assert state['tries_left'] == 9
             elapsed = time.perf_counter() - started
-            assert work.result(timeout=180) >= 200000
+            assert work.result(timeout=180) >= 100000
         assert elapsed < 0.1, f'counted sign-in took {elapsed * 1000:.1f} ms during cleanup'
         assert not conn.execute('select 1 from kalmex_private.password_attempts where starts_with(account_hash,%s)',
                                 (prefix,)).fetchone()

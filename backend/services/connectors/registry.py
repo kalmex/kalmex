@@ -33,13 +33,13 @@ def providers(rows: list | None = None, modes: dict | None = None, setup: bool =
     read, and `writes`, the one an acting tool of it writes to (None when it has no acting tool or no connection),
     each from the rule the tools themselves run by (google_tools.read_from and write_to); `asks`, the provider
     services its Connect asks for; `modes`, for each tool of it that acts, how the business's settings let it act
-    now (ask, auto or off: the tool's kind in `modes`, the settings' modes, kinds.effective_modes), so its line says
-    what the tool does under that setting. Never a name, a label or the server's own reason in words
+    now (ask, auto or off: the tool's kind in `modes`, the settings' modes, kinds.effective_modes), and any other tool
+    only when it is off, so its line says what the tool does under that setting. Never a name, a label or the server's own reason in words
     (the window draws only lines that are true for
     this person and this account). `setup`: for whoever may change it, what the page needs that brings the business's own
     app on an own server (GoogleAdapter.setup)."""
-    from services.agent import kinds, tools
-    from services.brain.abilities import connection_asks
+    from services.agent import kinds
+    from services.brain.abilities import connection_asks, connection_kind
     from services.connectors import google_tools
     from services.private_account_access import OWNER_ONLY_SERVICES
     effective = kinds.effective_modes(modes)
@@ -49,7 +49,7 @@ def providers(rows: list | None = None, modes: dict | None = None, setup: bool =
         mine = [r for r in (rows or []) if r.get('provider') == a.provider]
         services = []
         for key, names in live_services(a.provider).items():
-            acting_tools = [n for n in names if tools.BY_NAME[n].outward]
+            acting_tools = [n for n in names if kinds.KINDS[connection_kind(n)].outward]
             acting = bool(acting_tools)
             # the permission an acting tool writes by (a send: the drafts one), else the service's own
             wrote_by = next((google_tools.WRITES[n] for n in acting_tools if n in google_tools.WRITES), key)
@@ -58,8 +58,8 @@ def providers(rows: list | None = None, modes: dict | None = None, setup: bool =
                              'serves': 'owner' if key in OWNER_ONLY_SERVICES else 'everyone',
                              'reads': [str(r['id']) for r in google_tools.read_from(mine, key)],
                              'writes': str(target['id']) if target else None,
-                             'asks': connection_asks(a.provider, key),
-                             'modes': {n: effective[tools.BY_NAME[n].kind] for n in names if tools.BY_NAME[n].outward}})
+                             'asks': connection_asks(key),
+                             'modes': {n: mode for n in names if (mode := effective[connection_kind(n)]) == kinds.OFF or n in acting_tools}})
         out.append({'provider': a.provider, 'configured': ok, 'revocable': a.revocable, 'services': services,
                     **({'setup': made} if setup and (made := getattr(a, 'setup', lambda: None)()) else {})})
     return out

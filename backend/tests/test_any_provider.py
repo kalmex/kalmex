@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 
 from services.ai import catalog
+from tests import model_rules
 
 PAGE_FACTS = {                      # what the providers' pages of 15 Dec 2026 say (window, output, prices per million)
     'gpt-6.3-astra': (1050000, 128000, 8.0, 0.4, 40.0),
@@ -23,7 +24,7 @@ def test_the_catalogue_holds_what_the_pages_say():
         assert (e['prices']['input'], e['prices']['cache_read'], e['prices']['output']) == (price_in, cached, price_out), model
     assert cat.entry('gpt-5.6-sol')['prices']['input'] == 5.0 and cat.entry('gpt-5.6-sol')['prices']['output'] == 30.0
     assert cat.entry('gemini-4-argon')['status'] == 'retired' and cat.entry('gemini-4-argon')['replaced_by'] == 'gemini-4-carbon'
-    assert cat.problems() == []
+    assert model_rules.problems(cat) == []
 
 
 def test_long_prompt_over_the_step_costs_twice_input_and_one_and_a_half_output():
@@ -51,7 +52,7 @@ def test_table_provider_by_kind_no_model_refused_for_a_fact_a_page_gives():
             row = table[(provider, kind)]
             live = [m for m, e in cat.models.items() if e['provider'] == provider and e['status'] != 'retired']
             assert sorted(row['can_do']) == sorted(live), (provider, kind, set(live) - set(row['can_do']))
-            assert row['recommended'] and row['tried'] is True          # tried since 15 Dec 2026 (ratings.json evidence)
+            assert row['recommended'] and row['tried'] is True          # tried (ratings.json evidence)
     assert table[('openai', 'search')]['can_do'] and table[('google', 'search')]['can_do'] == []
     assert table[('anthropic', 'conversation')]['tried'] is True
     for (provider, kind), row in table.items():
@@ -94,7 +95,6 @@ from services import ai
 from services.usage.meter import Call
 from _ai_fakes import Capture, answer, call, fixture, run
 
-HOSTS = {'openai': 'api.openai.com', 'google': 'generativelanguage.googleapis.com'}
 RECORDED = {'openai': 'gpt-6.2-sol', 'google': 'gemini-4-hydrogen'}
 RATES = {'gpt-6.2-sol': (2.0, 0.1, 10.0), 'gemini-4-hydrogen': (1.5, 0.075, 7.5)}     # per million, read off the pages
 
@@ -104,7 +104,7 @@ def test_the_begin_trips_list_the_provider_prefixes_and_the_backend_list_agree_w
     # the begin trip's list as the database holds it (every model that can answer a chat by rule)
     in_sql = tuple(re.search(r"\{([^}]+)\}", final_schema.rows('kalmex_private.front_settings')).group(1).split(','))
     cat = catalog.default()
-    assert set(in_sql) == set(cat.chat_models())
+    assert set(in_sql) == set(model_rules.chat_models(cat))
     for kind in ('conversation', 'jobs'):                    # every recommended model of every provider may be named
         assert set(cat.recommended(kind)) <= set(in_sql) | {'claude-opus-5-5'}
     want = {p: c['id_prefixes'] for p, c in cat.providers.items() if not c.get('free')}
@@ -292,7 +292,7 @@ def test_late_citations_come_first_and_never_attach_to_an_unrelated_link():
 
 
 def test_the_marked_link_and_its_tag_as_openai_sends_them():
-    """The shape of a real answer (23 Dec 2026): the annotation marks the link behind the statement, the link carries
+    """The shape of a real answer: the annotation marks the link behind the statement, the link carries
     utm_source=openai, and one statement may have two links."""
     one, two = 'https://example.com/a.pdf', 'https://example.org/b?id=1'
     link = lambda url: f'([site]({url}))'
@@ -342,7 +342,7 @@ def test_the_request_asks_for_the_tool_the_sources_and_a_limit_and_the_meter_see
     assert body['include'] == ['web_search_call.action.sources'] and body['store'] is False
     with tags.usage_tag(feature='web_search'):
         c = Call('openai', httpx.Request('POST', 'https://api.openai.com/v1/responses', json=body))
-        assert c.tool_allowance() == pytest.approx(2 * 0.01)
+        assert c.tool_allowance() == pytest.approx(2 * 0.01 + 2 * 10000 * 2.0 / 1e6)        # the fee, and what two searches bring to read
     # the settled row: the search fee for each search call plus the tokens at the model's rates, worked by hand
     c.take({'type': 'response.completed', 'response': {'id': 'r', 'usage': {'input_tokens': 5000, 'output_tokens': 300,
             'input_tokens_details': {'cached_tokens': 0}}, 'output': SEARCH_OUTPUT}})
@@ -385,13 +385,6 @@ def test_a_company_left_out_after_its_refusal_says_that_refusal(monkeypatch):
         assert ws._cause(name, refused.value) == said
 
 
-def test_the_work_search_reservation_names_an_openai_search_like_an_anthropic_one():
-    from services.brain import spend
-    body = {'model': 'gpt-6.2-sol', 'tools': [{'type': 'web_search'}], 'max_tool_calls': 2}
-    assert spend.server_tools(body) == (2, False)
-    assert spend.server_tools({'tools': [{'type': 'web_search_20250305', 'max_uses': 3}]}) == (3, False)
-
-
 # ------------------------------------------------------------------ The one state of a business's AI
 def test_the_state_of_a_business_from_its_keys_never_from_a_call():
     from services.ai import state
@@ -399,7 +392,7 @@ def test_the_state_of_a_business_from_its_keys_never_from_a_call():
     assert none == {'state': 'no_key', 'providers': []}
     claude = state.business_state({'ANTHROPIC_API_KEY'})
     assert claude['state'] == 'works'                                           # Anthropic is tried (ratings.json)
-    assert state.business_state({'OPENAI_API_KEY'})['state'] == 'works'         # OpenAI and Google are tried since 15 Dec 2026
+    assert state.business_state({'OPENAI_API_KEY'})['state'] == 'works'         # OpenAI and Google are tried
     assert state.business_state({'GOOGLE_API_KEY'})['state'] == 'works'
     untried = _with_tried(False)                                                # a catalogue with a provider that was not tried
     assert state.business_state({'OPENAI_API_KEY'}, cat=untried)['state'] == 'not_tried'     # a plain line, never "no model can answer"
@@ -415,7 +408,7 @@ def test_the_state_of_a_business_from_its_keys_never_from_a_call():
     assert state.business_state(frozenset(), local_passed=True)['state'] == 'works'
     # a failure kind nobody knows is ignored, never invented into a state
     assert state.business_state({'ANTHROPIC_API_KEY'}, {'anthropic': 'weird'})['state'] == 'works'
-    assert set(r['state'] for r in claude['providers']) <= set(state.STATES)
+    assert set(r['state'] for r in claude['providers']) <= {'works', 'no_key', 'key_rejected', 'no_credit', 'not_tried'}
 
 
 # ------------------------------------------------------------------ A model on this computer, against a stand-in server
@@ -448,21 +441,6 @@ def test_the_three_detect_states_the_setup_words_against_a_stand_in_server(monke
 
 
 # ------------------------------------------------------------------ A local model that did not pass: talk only, with the guide
-def test_the_guide_covers_every_ability_and_screen_and_names_no_screen_that_is_gone():
-    import json as _json
-    from services.ai import local_guide
-    root = Path(__file__).resolve().parents[2]
-    abilities = {a['key'] for a in _json.loads((root / 'backend/services/brain/data/abilities.json').read_text(encoding='utf-8'))['abilities']}
-    g = local_guide.guide()
-    assert set(g['abilities']) == abilities                                   # no ability without an entry, none extra
-    # the windows of the app: the shell's and the hud's (a window moved between them, e.g. the system check's)
-    src = ''.join(p.read_text(encoding='utf-8') for d in ('frontend/src/shell', 'frontend/src/hud')
-                  for p in (root / d).rglob('*.jsx'))
-    for screen in g['screens']:
-        ids = (screen, re.sub(r'([A-Z])', lambda m: '-' + m[1].lower(), screen))   # a dialog is spelled with hyphens
-        assert any(f'id="{i}"' in src or f"id='{i}'" in src for i in ids) or f'path="/{screen}"' in src, screen   # a window, a dialog or a page
-    for key, e in g['abilities'].items():
-        assert e['screen'] in g['screens'], (key, e['screen'])                # an entry never names a screen that is gone
 
 
 # ---- the bad word of a provider, the state, and the waiting message sent once (server decides) ----------------
@@ -517,9 +495,8 @@ def test_the_waiting_message_is_the_newest_failed_for_the_ai_and_nothing_else():
     # an older waiting message is not resent while a newer one also waits: only the newest is
     both = {'requests': {rid: _req(2, 'failed', 'no_model'), 'r9': _req(6, 'failed', 'no_model')}}
     assert b.waiting_reason(both, rid, new) == 'not_waiting'
-    # it failed for another cause, or it is a form tap, or it has no words
+    # it failed for another cause, or it has no words
     assert b.waiting_reason({'requests': {rid: _req(2, 'failed', 'not_answering')}}, rid, new) == 'not_waiting'
-    assert b.waiting_reason({'requests': {rid: _req(2, 'failed', 'no_model', origin='form')}}, rid, new) == 'not_waiting'
     assert b.waiting_reason({'requests': {rid: _req(2, 'failed', 'no_model', message='')}}, rid, new) == 'not_waiting'
     assert b.waiting_reason({'requests': {}}, rid, new) == 'not_waiting'
     # already resent (also from a second tab)

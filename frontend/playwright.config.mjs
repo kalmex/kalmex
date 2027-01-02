@@ -44,7 +44,7 @@ export default defineConfig({
     {
       command: `npx vite build --logLevel error && npx vite preview --port ${APP_PORT} --strictPort`,
       url: APP,
-      env: { VITE_SUPABASE_URL: AUTH, VITE_SUPABASE_ANON_KEY: 'local-dev-anon-key', VITE_TEST_LANGS: '1', VITE_BACKEND_WS_URL: `ws://127.0.0.1:${AUTH_PORT}/ws/chat` },
+      env: { VITE_SUPABASE_URL: AUTH, VITE_SUPABASE_ANON_KEY: 'local-dev-anon-key', VITE_TEST_LANGS: '1', VITE_BACKEND_URL: AUTH },
       reuseExistingServer: !!process.env.E2E_REUSE,
       timeout: 300_000
     }

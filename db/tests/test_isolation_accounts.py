@@ -80,7 +80,6 @@ def stack(cluster):
 @pytest.fixture(scope='module')
 def app(stack):
     env = stack.backend_env()     # the URL, the anon and service keys and the JWT secret, like Supabase
-    env['KALMEX_CONVERSATION_ROLLOUT'] = 'on'     # the chat's routes answer too, so the sweep covers them
     old = {k: os.environ.get(k) for k in env}
     os.environ.update(env)          # no account is "the owner": each is its own scope (nothing reads one)
     sys.path.insert(0, str(BACKEND))

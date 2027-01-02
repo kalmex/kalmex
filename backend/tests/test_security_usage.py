@@ -11,15 +11,12 @@ from services.tenancy import workspace_context
 from services.usage import ledger, meter
 
 
-@pytest.mark.parametrize('provider,model',[('elevenlabs','speech'),('openai','tts-1'),('openai','whisper-1')])
-def test_meter_never_sends_unfunded_voice(monkeypatch,provider,model):
-    import httpx
-    from services.usage import meter,ledger
-    monkeypatch.setattr(ledger,'reserve',lambda **kw: (_ for _ in ()).throw(OSError('down')))
-    call=meter.Call(provider,httpx.Request('POST','https://example.test/audio',json={'text':'hello','model':model}))
-    call.model=model
+def test_the_meter_never_sends_a_call_the_ledger_did_not_hold(monkeypatch):
+    monkeypatch.setattr(ledger, 'reserve', lambda **kw: (_ for _ in ()).throw(OSError('down')))
+    call = meter.Call('openai', httpx.Request('POST', 'https://api.openai.com/v1/responses', json={'input': 'hello', 'model': 'gpt-6-luna'}))
     with pytest.raises(UsageUnavailable):
         meter._reserve(call)
+
 
 def test_spending_cap_is_a_paused_response():
     from fastapi import FastAPI
@@ -59,25 +56,20 @@ def test_paid_chat_is_refused_without_an_acknowledged_hold(monkeypatch, who, wor
     send.assert_not_called()
 
 
-def test_person_cap_does_not_drop_already_used_voice(monkeypatch):
+def test_a_paid_call_of_a_person_is_held_to_their_own_cap_also_when_it_is_not_optional(monkeypatch):
     monkeypatch.setattr(auth, 'principal', lambda: SimpleNamespace(person_id='person'))
     calls = []
 
     def rpc(name, params):
         calls.append((name, params))
-        if name == 'settle_kalmex_usage':
-            return {'outcome': 'settled'}
         return {'outcome': 'paused' if params['p_optional'] else 'reserved'}
 
     monkeypatch.setattr(ledger, '_rpc', rpc)
     with workspace_context('business'):
         with pytest.raises(ledger.SpendingCapReached):
-            ledger.reserve(provider='elevenlabs', model='speech', estimate=1, tags={'optional': False})
-        assert ledger.record(provider='elevenlabs', model='speech', cost=1, basis='estimated') == {'outcome': 'settled'}
-    assert calls[0][1]['p_voice_person'] == 'person'
-    assert 'p_voice_person' not in calls[1][1]
-    assert calls[0][1]['p_include_audio_models'] is True
-    assert 'p_include_audio_models' not in calls[1][1]
+            ledger.reserve(provider='openai', model='gpt-6-luna', estimate=1, tags={'optional': False})
+    (name, sent), = calls
+    assert name == 'reserve_kalmex_usage' and sent['p_optional'] is True
 
 
 def test_zero_cost_local_inference_still_reserves_at_the_paid_cap(monkeypatch):
@@ -89,14 +81,12 @@ def test_zero_cost_local_inference_still_reserves_at_the_paid_cap(monkeypatch):
     rpc = Mock(side_effect=reserve)
     monkeypatch.setattr(ledger, '_rpc', rpc)
     with workspace_context('business'):
-        entry = ledger.reserve(provider='local', model='local-audio', estimate=0, tags={'optional': False})
+        entry = ledger.reserve(provider='local', model='local:small', estimate=0, tags={'optional': False})
     assert entry.workspace_id == 'business'
     rpc.assert_called_once()
     assert rpc.call_args.args[0] == 'reserve_kalmex_usage'
     params = rpc.call_args.args[1]
     assert float(params['p_estimate']) == 0.0
-    assert 'p_voice_person' not in params
-    assert 'p_include_audio_models' not in params
 
 
 def test_local_inference_with_a_nonzero_estimate_respects_paid_cap(monkeypatch):
@@ -106,24 +96,21 @@ def test_local_inference_with_a_nonzero_estimate_respects_paid_cap(monkeypatch):
     })
     monkeypatch.setattr(ledger, '_rpc', rpc)
     with workspace_context('business'), pytest.raises(ledger.SpendingCapReached):
-        ledger.reserve(provider='local', model='local-audio', estimate=.01, tags={'optional': False})
+        ledger.reserve(provider='local', model='local:small', estimate=.01, tags={'optional': False})
     rpc.assert_called_once()
     params = rpc.call_args.args[1]
     assert float(params['p_estimate']) == .01
-    assert params['p_voice_person'] == 'person'
-    assert params['p_include_audio_models'] is True
 
 
-def test_worker_sends_uncertain_action_as_permanent_failure(monkeypatch):
-    from services.background.actions import ActionUncertain
-    from services.background.worker import Worker
+def test_worker_sends_a_permanent_failure_as_one(monkeypatch):
+    from services.background.worker import PermanentFailure, Worker
 
     worker = Worker(worker_id='worker-a', dispatch=False, platform=False)
     rpc = Mock(return_value={'outcome': 'failed'})
     monkeypatch.setattr(worker, '_rpc', rpc)
     job = {'id': 'job-1', 'kind': 'agent_run', 'attempt_count': 1}
 
-    asyncio.run(worker._failed(job, ActionUncertain('The earlier action could not be confirmed.')))
+    asyncio.run(worker._failed(job, PermanentFailure('The earlier action could not be confirmed.')))
 
     rpc.assert_called_once()
     name, params = rpc.call_args.args

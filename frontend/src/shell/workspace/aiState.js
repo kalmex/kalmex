@@ -2,7 +2,7 @@
 // no_credit | not_tried, whether this person may add a key, and what a local model does. Every screen reads this; none
 // works it out. The window holds it once, however many screens show it, with one read. It is read when the first of them
 // appears and again only when it changed: a note of the live line says that a key, what a call said of it, or the local
-// model changed (stores.json connections.keys), a tab says what the person did there (tellTabs).
+// model changed (the live note connections.keys), a tab says what the person did there (tellTabs).
 import { useEffect, useSyncExternalStore } from 'react'
 import { oneRead } from '../../live/oneRead.js'
 import { onAnyTab, tellTabs } from '../../lib/tabs.js'

@@ -13,13 +13,8 @@ const t = (key, args = {}) => { assert.ok(en[key], key); return en[key].replace(
 for (const [phase, activity, chat] of [
   ['idle', {}, {}],
   ['writing', {}, { writing: true }], ['reading', { state: 'thinking' }, {}],
-  ['waiting', {}, { approvalsOpen: 1 }], ['done', {}, { finishedAt: 1000 }],
+  ['done', {}, { finishedAt: 1000 }],
 ]) test(`phase trigger: ${phase}`, () => assert.equal(orbPhase({ activity, chat, now: 1100 }).phase, phase))
-test('priority and bounded reading ticks', () => {
-  assert.equal(orbPhase({ chat: { reading: true, readingStep: 7 } }).step, '')
-  assert.equal(orbPhase({ chat: { writing: true, approvalsOpen: 1 } }).phase, 'writing')
-  assert.deepEqual(orbPhase({ chat: { reading: true, steps: 12, stepsDone: 10, readingStep: 'Fixture step' } }), { phase: 'reading', ticks: 8, lit: 8, step: 'Fixture step' })
-})
 test('done expires at 2.4 seconds and never accepts a future completion', () => {
   const chat = { finishedAt: 1000 }
   assert.equal(orbPhase({ chat, now: 3399 }).phase, 'done')
@@ -85,16 +80,15 @@ test('geometry faces the orb and casts the shadow away', () => {
 })
 test('reduced motion fixes the waiting pulse', () => {
   assert.equal(beatAt(0, true), .5); assert.equal(beatAt(.6, true), .5)
-  assert.equal(particlePhase('waiting', 0, true, {}).radius, particlePhase('waiting', .6, true, {}).radius)
+  assert.equal(particlePhase('waiting', 0, true).radius, particlePhase('waiting', .6, true).radius)
   assert.notEqual(beatAt(0), beatAt(.6))
 })
 test('new particle, arc and light values match the approved phases', () => {
-  const design={particleSpeakingSpeed:1.9}
-  assert.deepEqual(particlePhase('reading',0,false,design),{radius:1,speed:1.7})
-  assert.deepEqual(particlePhase('writing',0,false,design),{radius:1.05,speed:1.9})
-  assert.deepEqual(particlePhase('waiting',.6,false,design),{radius:1,speed:.45})
-  assert.ok(Math.abs(particlePhase('waiting',.6,true,design).radius-.93)<1e-12)
-  assert.deepEqual(particlePhase('done',0,false,design),{radius:.78,speed:.6})
+  assert.deepEqual(particlePhase('reading',0,false),{radius:1,speed:1.7})
+  assert.deepEqual(particlePhase('writing',0,false),{radius:1.05,speed:1})
+  assert.deepEqual(particlePhase('waiting',.6,false),{radius:1,speed:.45})
+  assert.ok(Math.abs(particlePhase('waiting',.6,true).radius-.93)<1e-12)
+  assert.deepEqual(particlePhase('done',0,false),{radius:.78,speed:.6})
   assert.deepEqual(Object.keys(PHASES).sort(), ['done','reading','waiting','writing'])
 })
 test('a browser that cannot tell its zone (Etc/Unknown) still gets a greeting', context => {

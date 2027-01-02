@@ -12,8 +12,7 @@ def test_core_housekeeping_through_dispatcher_and_worker(app_stack, monkeypatch)
     from services.supabase_client import service_scope
     from services.tenancy import active_workspaces
 
-    expected = {'ai_model_lists', 'connection_health', 'outbox_release',
-                'chat_memory', 'recovery_expiry', 'chat_erase'}
+    expected = {'ai_model_lists', 'connection_health', 'chat_memory', 'recovery_expiry', 'chat_erase'}
     owner, workspace = app_stack.owner_with_workspace('Housekeeping')
     dispatcher = Dispatcher()
 
@@ -60,11 +59,7 @@ def test_core_housekeeping_through_dispatcher_and_worker(app_stack, monkeypatch)
             'completed', {'checked': 1, 'connected': 0, 'needs_reconnect': 1, 'error': 0})
         assert expected <= {schedule.key for schedule in dispatcher.schedules}
         assert {'schedule:' + key for key in expected} <= worker.HANDLERS.keys()
-        # The released schema declines erasure until the reviewed row policies are active.
-        # In both schemas, the worker must finish and report the real number of erased chats.
-        ready = db.execute("select to_regprocedure('kalmex_private.chat_trash_access_ready()') is not null as ready"
-                           ).fetchone()['ready']
-        assert outcomes.get('chat_erase') == ('completed', {'chats_erased': int(ready)})
+        assert outcomes.get('chat_erase') == ('completed', {'chats_erased': 1})
         erased = db.execute('select count(*) as n from public.kalmex_chat_erase_log where user_id = %s and chat_id = %s',
                             (workspace, chat)).fetchone()['n']
-        assert erased == int(ready)
+        assert erased == 1

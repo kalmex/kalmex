@@ -3,7 +3,7 @@
 // the fact store (GET .../facts: saved, undone or changed, and whether this person may change that fact); nothing is
 // decided in the browser. A press asks the server, which answers what the store holds now (twice is the same answer).
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Cluster, Data, Hint, WindowFoot, QuietButton } from '@kalmex/ui/react'
+import { Button, Cluster, Data, Hint } from '@kalmex/ui/react'
 import { factText } from '../../../lib/factText.js'
 
 /** The facts the answer's saved note holds, as drawn: [{ id, what, old }]. */
@@ -17,23 +17,8 @@ export function savedFactsOf(notes) {
   }))
 }
 
-function decisionLabel(t, notes, confirmation, accept) {
-  const limit = notes?.find(n => n?.key === 'fact.limit')
-  const units = {
-    max_sentences: 'hud.chat2.facts.max_sentences',
-    max_words: 'hud.chat2.facts.max_words',
-    max_lines: 'hud.chat2.facts.max_lines',
-  }
-  if (confirmation.kind === 'style_confirm' && limit && Object.hasOwn(units, limit.unit) &&
-    [limit.previous, limit.proposed].every(n => Number.isSafeInteger(n) && n > 0)) {
-    return accept ? t(units[limit.unit], { count: limit.proposed }) : t('hud.chat2.facts.keepLimit', { limit: limit.previous })
-  }
-  return accept ? t('hud.chat2.facts.confirm') : t('hud.chat2.facts.keep')
-}
-
-export function SavedFacts({ confirmation, confirm, notes, backend, chat, rid, t }) {
+export function SavedFacts({ notes, backend, chat, rid, t }) {
   const facts = savedFactsOf(notes)
-  const lines = (notes || []).find(n => n?.key === 'fact.already')?.lines || []
   const [states, setStates] = useState({})
   const [busy, setBusy] = useState(null)
   const [failed, setFailed] = useState(false)
@@ -48,8 +33,7 @@ export function SavedFacts({ confirmation, confirm, notes, backend, chat, rid, t
   }, [base, backend])
   const count = facts.length
   useEffect(() => { if (count) read() }, [count, read])
-  const asking = confirm && confirmation
-  if (!count && !lines.length && !asking) return null
+  if (!count) return null
   const undo = async (id) => {
     setBusy(id)
     setFailed(false)
@@ -61,11 +45,6 @@ export function SavedFacts({ confirmation, confirm, notes, backend, chat, rid, t
     } catch { setFailed(true) }
     await read()
     setBusy(null)
-  }
-  const decide = accept => {
-    const label = decisionLabel(t, notes, confirmation, accept), Press = accept ? Button : QuietButton
-    return <Press {...(accept ? { compact: true, variant: 'main' } : {})} disabled={busy !== null}
-      onClick={() => confirm(label, 0, { confirmation: { ...confirmation, accept } })}>{label}</Press>
   }
   return (
     <div data-testid="chat2-saved-facts">
@@ -89,14 +68,6 @@ export function SavedFacts({ confirmation, confirm, notes, backend, chat, rid, t
           </Cluster>
         )
       })}
-      {asking ? (
-        <WindowFoot plain away={decide(false)}>{decide(true)}</WindowFoot>
-      ) : null}
-      {lines.map(line => (
-        <Cluster key={line} data-testid="chat2-already-fact">
-          <Hint data-wrap data-testid="chat2-saved-line"><Data of="business">{line}</Data></Hint>
-        </Cluster>
-      ))}
       {failed ? <Hint data-testid="chat2-undo-failed">{t('hud.chat2.facts.undoFailed')}</Hint> : null}
     </div>
   )

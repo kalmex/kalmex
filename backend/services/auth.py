@@ -1,15 +1,14 @@
 """The one auth helper: who is calling, in which workspace, with which role.
 
-Every HTTP request and WebSocket passes the AuthGate (installed in main.py) before any route code
-or body parsing runs. The gate:
+Every HTTP request passes the AuthGate (installed in main.py) before any route code or body parsing runs. The
+server has no WebSocket route, so the gate refuses every WebSocket handshake. For a request the gate:
 
   1. rejects every request that carries a token in its URL (a `token`-like query parameter or any
      value shaped like a JWT): tokens in URLs leak into logs, histories and referrers;
   2. looks up the route and its kind in ROUTE_RULES (default: a workspace route);
   3. for workspace and account routes, verifies the caller's Supabase access token from the
-     `Authorization: Bearer` header (WebSockets: the `kalmex.bearer.<token>` subprotocol) - locally
-     against the project's JWT secret or JWKS, else with Supabase Auth - and then asks the database
-     (kalmex_whoami, with the caller's own token) whether the session is still signed in, which
+     `Authorization: Bearer` header - locally against the project's JWT secret or JWKS, else with Supabase
+     Auth - and then asks the database (kalmex_whoami, with the caller's own token) whether the session is still signed in, which
      workspace is active (the X-Kalmex-Workspace header, else the last one used) and the caller's
      role there. Not signed in, expired, tampered or signed out: 401. Not a member of the requested
      workspace, or no workspace yet: 403;
@@ -27,8 +26,7 @@ Routes read the result through the dependencies below:
 
     @router.put('/business/profile', dependencies=[Depends(require_role('admin'))])
 
-`current_user` keeps its historical name (36 routers use it) but returns the active workspace id, the
-value every business table's user_id column holds. The person is
+`current_user` returns the active workspace id, the value every business table's user_id column holds. The person is
 `current_principal().person_id`.
 """
 from __future__ import annotations
@@ -53,9 +51,6 @@ logger = logging.getLogger(__name__)
 
 ROLES = ('member', 'admin', 'owner')
 WORKSPACE_HEADER = 'x-kalmex-workspace'
-WS_PROTOCOL = 'kalmex.v1'
-WS_BEARER = 'kalmex.bearer.'
-WS_WORKSPACE = 'kalmex.workspace.'
 
 # Query parameter names that may never carry a credential, on any route.
 TOKEN_QUERY_NAMES = {'token', 'access_token', 'refresh_token', 'id_token', 'jwt', 'apikey', 'api_key',
@@ -70,108 +65,27 @@ UUID_SHAPE = re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA
 #   public    no sign-in; the database is reached with the anonymous key only (reads nothing)
 #   account   signed in; a workspace is optional (choosing, creating or joining one)
 #   admin     X-Admin-Token checked by the gate; runs as a trusted admin job
-#   callback  an external service calls in and the route verifies it (signature or shared secret)
-#             before doing anything; runs as a trusted job. A `token` query parameter is accepted
-#             only where `query_token` says why (it is never a sign-in token: those are refused).
-#             `finds_workspace`: the route finds the workspace it belongs to from what the verified
-#             caller presents (a token or webhook secret looked up in the vault, an account id, a
-# signed link) and runs in it (services/connections.py)
 ROUTE_RULES: dict[str, dict] = {
-    'POST /self-host/check-key': {'kind': 'workspace', 'why': 'owner explicitly checks an AI key with a free model-list request'},
-    'POST /system-check/run': {'kind': 'workspace'},
-    'GET /workspace/settings/cities': {'kind': 'workspace', 'why': 'search for a city to set in Region'},
-    'GET /profile/picture': {'kind': 'workspace'},
-    'PUT /profile/picture': {'kind': 'workspace'},
-    'DELETE /profile/picture': {'kind': 'workspace'},
-    'GET /business/profile': {'kind': 'workspace'},
-    'PUT /business/profile': {'kind': 'workspace'},
-    'GET /business/profile/suggestions': {'kind': 'workspace'},
-    'POST /business/profile/suggestions/{id}': {'kind': 'workspace'},
-    'POST /tasks': {'kind': 'workspace'},
-    'GET /tasks': {'kind': 'workspace'},
-    'PATCH /tasks/{task_id}': {'kind': 'workspace'},
-    'DELETE /tasks/{task_id}': {'kind': 'workspace'},
-    'POST /tasks/{task_id}/calendar/{cid}': {'kind': 'workspace'},
-    'GET /customers': {'kind': 'workspace'},
-    'POST /customers': {'kind': 'workspace'},
-    'GET /customers/{customer_id}': {'kind': 'workspace'},
-    'PUT /customers/{customer_id}': {'kind': 'workspace'},
-    'DELETE /customers/{customer_id}': {'kind': 'workspace'},
-    'POST /auth/password': {'kind': 'public', 'why': 'password sign-in before any session: reads the account count, asks the auth service, whose hook counts the try'},
-    'GET /metrics': {'kind': 'workspace'},
-    'GET /metrics/{metric_id}': {'kind': 'workspace'},
-    'GET /recovery/items': {'kind': 'workspace'},
-    'DELETE /recovery/documents/{document_id}': {'kind': 'workspace'},
-    'POST /recovery/documents/{document_id}/restore': {'kind': 'workspace'},
-    'POST /decks/main': {'kind': 'workspace'},
-    'GET /decks/{deck_id}/versions': {'kind': 'workspace'},
-    'POST /decks/{deck_id}/changes': {'kind': 'workspace'},
-    # chat trash: rename, trash list, trash, restore and erase for good (the person's own token)
-    'PATCH /chats/{cid}/title': {'kind': 'workspace'},
-    'GET /chats/trash': {'kind': 'workspace'},
-    'DELETE /chats/{cid}': {'kind': 'workspace'},
-    'POST /chats/{cid}/restore': {'kind': 'workspace'},
-    'DELETE /chats/{cid}/erase': {'kind': 'workspace'},
-    # the chat: the person's own token; signed in, no switch
-    'POST /brain/v2/chats': {'kind': 'workspace'},
-    'POST /brain/v2/approvals/{aid}/decide': {'kind': 'workspace'},
-    'POST /brain/v2/chats/{cid}/drafts/{did}/ask': {'kind': 'workspace'},
-    'POST /brain/v2/actions/{aid}/decide': {'kind': 'workspace'},
-    'POST /brain/v2/actions/{aid}/change': {'kind': 'workspace'},
-    'POST /brain/v2/actions/{aid}/undo': {'kind': 'workspace'},
-    'POST /brain/v2/chats/{cid}/requests': {'kind': 'workspace'},
-    'POST /brain/v2/chats/{cid}/requests/{rid}/open-items': {'kind': 'workspace'},
-    'POST /brain/v2/chats/{cid}/requests/{rid}/resume': {'kind': 'workspace'},   # the waiting message, once
-    'POST /brain/v2/chats/{cid}/requests/{rid}/cloud': {'kind': 'workspace'},    # the guide's message to a cloud model, once, on the press
-    'POST /brain/v2/chats/{cid}/requests/{rid}/stop': {'kind': 'workspace'},   # the Stop of an answer
-    'GET /brain/v2/chats/{cid}/requests/{rid}/facts': {'kind': 'workspace'},   # what the saved lines of an answer read now
-    'POST /brain/v2/chats/{cid}/requests/{rid}/facts/{fid}/undo': {'kind': 'workspace'},   # Undo of a saved line
-    'POST /brain/v2/chats/{cid}/warm': {'kind': 'workspace'},
-    'POST /brain/v2/chats/{cid}/pictures': {'kind': 'workspace'},          # one picture for the composer
-    'GET /brain/v2/chats/{cid}/pictures': {'kind': 'workspace'},
-    'GET /brain/v2/chats/{cid}/pictures/{pid}': {'kind': 'workspace'},
-    'DELETE /brain/v2/chats/{cid}/pictures/{pid}': {'kind': 'workspace'},
-    'POST /background/actions/result-visit': {'kind': 'workspace'},
-    'POST /background/actions/visit': {'kind': 'workspace'},
-    'GET /background/open-items': {'kind': 'workspace'},
-    'GET /brain/v2/abilities': {'kind': 'workspace'},
-    'GET /brain/v2/sites': {'kind': 'workspace'},         # the addresses "open youtube" opens in the press that sends it
-    'GET /brain/v2/stats': {'kind': 'workspace'},
-    'GET /brain/v2/chats/{cid}/stream': {'kind': 'workspace'},
-    'GET /brain/v2/live': {'kind': 'workspace'},          # the live line of the person in the business
-    'GET /brain/v2/chats/{cid}/state': {'kind': 'workspace'},
-    'GET /brain/v2/requests/{rid}/charge': {'kind': 'workspace'},
-    # The one model setting; the person's own token, the row rules decide again
-    'PUT /models/chats/{cid}/{kind}': {'kind': 'workspace'},
-    'DELETE /models/chats/{cid}/{kind}': {'kind': 'workspace'},
-    'PUT /models/mine/{kind}': {'kind': 'workspace'},
-    'DELETE /models/mine/{kind}': {'kind': 'workspace'},
-    'PUT /models/business/{kind}': {'kind': 'workspace'},
-    'DELETE /models/business/{kind}': {'kind': 'workspace'},
-    'GET /models': {'kind': 'workspace'},
-    # The reader of one of the mover's notices closes it (the row rules decide whose)
-    'POST /models/moves/{mid}/seen': {'kind': 'workspace'},
     # public
+    'POST /auth/password': {'kind': 'public', 'why': 'password sign-in before any session: reads the account count, asks the auth service, whose hook counts the try'},
     'GET /health': {'kind': 'public', 'why': 'liveness: status and version only; details only with X-Admin-Token'},
-    'GET /brain/health': {'kind': 'public', 'why': 'liveness of the chat service: status and version only'},
     'GET /app/version-check': {'kind': 'public', 'why': "is this app version still supported; reads only the deploy's version settings, asked before sign-in"},
-    'POST /auth/verify': {'kind': 'public', 'why': 'checks a token sent in the body; returns only valid and the account id'},
     'GET /connections/oauth/return': {'kind': 'public', 'why': "where a provider sends the browser back after a "
         "sign-in; reads and writes nothing, only hands the provider's answer on to the web app in the "
         "URL fragment, where the signed-in person's own request completes it"},
+    'POST /account/not-me': {'kind': 'public', 'why': '"this was not me" from a sign-in alert e-mail: its one-time code (body) ends every session of that account; anonymous key only'},
+    'GET /account/entry': {'kind': 'public', 'why': 'before sign-in: is sign-up open here, and can a reset link be mailed; nothing about any account'},
     # account
     'GET /account/me': {'kind': 'account', 'why': 'who am I and which businesses I belong to'},
-    'GET /usage/period': {'kind': 'workspace'},
     'GET /usage/all': {'kind': 'account', 'why': 'sum usage only for businesses the caller owns or administers'},
     'GET /workspaces': {'kind': 'account', 'why': 'list my businesses'},
     'POST /workspaces': {'kind': 'account', 'why': 'create a business (the first one after sign-up)'},
     'POST /workspaces/switch': {'kind': 'account', 'why': 'switch business; membership checked by the database'},
-    'POST /workspaces/command': {'kind': 'account', 'why': 'typed switch command; membership checked by the database'},
     'GET /workspaces/deleted': {'kind': 'account', 'why': 'my deleted businesses that an owner can still restore'},
     'POST /workspaces/{workspace_id}/restore': {'kind': 'account', 'why': 'restore a deleted business; the database checks the owner role (a deleted business is no active workspace)'},
     'DELETE /workspaces/{workspace_id}': {'kind': 'account', 'why': 'delete one of my businesses, the open one or another; the database checks that the signed-in person owns it and that the typed name matches'},
-    'GET /me/preferences': {'kind': 'account', 'why': "the signed-in person's own language, sounds and layouts"},
-    'PUT /me/preferences': {'kind': 'account', 'why': "the signed-in person changes only their own preferences"},
+    'GET /me/preferences': {'kind': 'account', 'why': "what is kept for the signed-in person, such as the welcome that was seen"},
+    'PUT /me/preferences': {'kind': 'account', 'why': 'the signed-in person changes only their own'},
     # account security (routers/account_security.py): the signed-in person's own account; a
     # business is optional, so a person can set up or confirm two-step sign-in before entering one
     'GET /account/security': {'kind': 'account', 'why': 'my two-step sign-in state and recovery codes left'},
@@ -180,34 +94,22 @@ ROUTE_RULES: dict[str, dict] = {
     'POST /account/devices': {'kind': 'account', 'why': 'this browser names itself after signing in (new-device alert)'},
     'POST /account/two-step/recovery-codes': {'kind': 'account', 'why': 'new one-time recovery codes, right after the second step'},
     'POST /account/two-step/recover': {'kind': 'account', 'why': 'a recovery code stands in for a lost second step'},
-    'POST /account/not-me': {'kind': 'public', 'why': '"this was not me" from a sign-in alert e-mail: its one-time code (body) ends every session of that account; anonymous key only'},
-    'GET /account/entry': {'kind': 'public', 'why': 'before sign-in: is sign-up open here, and can a reset link be mailed; nothing about any account'},
     # admin (X-Admin-Token)
     'POST /admin/vault/rotate': {'kind': 'admin'},
     'POST /admin/vault/check': {'kind': 'admin'},
-    # feature flags: only Kalmex service admins list or change them (routers/flags.py);
-    # a workspace reads its own evaluated flags through GET /flags, a workspace route
-    'GET /admin/flags': {'kind': 'admin'}, 'PUT /admin/flags/{key}': {'kind': 'admin'},
-    'PATCH /admin/flags/{key}': {'kind': 'admin'}, 'DELETE /admin/flags/{key}': {'kind': 'admin'},
-    'GET /admin/flags/{key}/check': {'kind': 'admin'}, 'GET /admin/flag-groups': {'kind': 'admin'},
-    'PUT /admin/flag-groups/{key}': {'kind': 'admin'}, 'DELETE /admin/flag-groups/{key}': {'kind': 'admin'},
-    'GET /admin/flag-changes': {'kind': 'admin'},
-    # callbacks (verified by the route itself; each one reviewed in services/service_key_allowlist.CALLBACKS)
 }
 
 
 # Workspace routes that change WORKSPACE SETTINGS, keys or spending allowances need the admin or owner
 # role. The gate refuses a member (403 needs_role) before the
 # route runs; the database refuses the same change on its own (row rules and guards). Members keep
-# every other workspace route: the business's daily work. A person's own preferences
-# (/me/preferences) are account routes, changed by that person only.
+# every other workspace route: the business's daily work.
 ROLE_RULES: dict[str, str] = {
     'POST /self-host/check-key': 'owner',
     'GET /workspace/settings/cities': 'admin',
     # workspace settings and connections
     'PUT /workspace/settings': 'admin',
     'PUT /business/profile': 'admin',
-    'POST /business/profile/suggestions/{id}': 'admin',
     'POST /customers': 'admin',
     'PUT /customers/{customer_id}': 'admin',
     'DELETE /customers/{customer_id}': 'admin',
@@ -219,8 +121,6 @@ ROLE_RULES: dict[str, str] = {
     'POST /connections/{connection_id}/reconnect': 'admin',
     'PATCH /connections/{connection_id}': 'admin',
     'DELETE /connections/{connection_id}': 'admin',
-    # the chat's model choice
-    'PUT /brain/model-selection': 'admin',
     # the provider model lists; which model runs each kind of work is the one setting's
     # (routers/models.py)
     'POST /ai/models/refresh': 'admin',
@@ -240,13 +140,12 @@ ROLE_RULES: dict[str, str] = {
     # the business default of a kind of work
     'PUT /models/business/{kind}': 'admin',
     'DELETE /models/business/{kind}': 'admin',
-    # the business's monthly spending cap and its quiet hours
+    # the business's monthly spending cap
     'PUT /usage/cap': 'admin',
     # a connected mailbox is its owners' alone (services/private_account_access.py)
     'POST /deck/mails/{mail_id}/draft': 'owner',
     'POST /deck/mails/{mail_id}/later': 'owner',
     'DELETE /deck/mails/{mail_id}/later': 'owner',
-    'PUT /background/settings': 'admin',
     # how much the agent may do on its own, and the one switch that pauses everything
     'PUT /agent/settings/modes/{kind}': 'admin',
     'POST /agent/pause': 'admin',
@@ -266,24 +165,19 @@ def route_rule(method: str, path: str) -> dict:
 # the route does with it afterwards. Only parameters verified to be that table's id are listed.
 OBJECT_RULES: list[tuple[str, str, str]] = [   # (route template or slash-ended prefix, parameter, table)
     ('/recovery/documents/', 'document_id', 'kalmex_conversation_sources'),
-    ('/decks/', 'deck_id', 'kalmex_decks'),
     # a turn followed after a reload, and an approval decided inside the chat
     ('/chats/{cid}', 'cid', 'kalmex_chat_directory'),
     ('/chats/{cid}/title', 'cid', 'kalmex_chat_directory'),
     # Restore and permanent erase check the trash owner in their guarded RPCs.
     # The caller cannot read the directory row while the chat is in Trash.
-    ('/usage/receipts/', 'ledger_id', 'kalmex_usage_ledger'),
     # chat history (the row rules answer per person: own threads and shared ones)
     ('/history/threads/', 'cid', 'kalmex_chat_directory'),
-    ('/history/threads/', 'tid', 'kalmex_chat_turns'),
     ('/history/results/', 'rid', 'kalmex_chat_results'),
     ('/connections/', 'connection_id', 'kalmex_connections'),
     # the fact store (the row rules answer per person: business facts, one's own personal facts)
     ('/facts/', 'fact_id', 'kalmex_stated_facts'),
-    ('/business/profile/suggestions/', 'id', 'kalmex_profile_suggestions'),
-    # a customer of this business (the row rules answer)
+    # a task and a customer of this business (the row rules answer)
     ('/tasks/', 'task_id', 'tasks'),
-    ('/tasks/', 'cid', 'kalmex_chat_directory'),
     ('/customers/', 'customer_id', 'kalmex_customers'),
     # a chat the person may read; work of a chat the person may read
     ('/brain/v2/chats/', 'cid', 'kalmex_chat_directory'),
@@ -292,7 +186,6 @@ OBJECT_RULES: list[tuple[str, str, str]] = [   # (route template or slash-ended 
     # Undo of a saved line names a fact of this business (a fact already forgotten is not found: the screen reads its state)
     ('/brain/v2/chats/', 'fid', 'kalmex_stated_facts'),
     # an approval decided in a chat the person may read (the row rules answer per person)
-    ('/brain/v2/approvals/', 'aid', 'kalmex_chat_approvals'),
     ('/brain/v2/actions/', 'aid', 'kalmex_chat_approvals'),
     ('/brain/v2/chats/', 'did', 'kalmex_mail_drafts'),
     # the price mark of a request of a chat the person may read (the row rules answer)
@@ -368,7 +261,7 @@ _principal: ContextVar[Optional[Principal]] = ContextVar('kalmex_principal', def
 
 
 def principal() -> Optional[Principal]:
-    """The caller of the current request (None outside requests and on public/callback routes)."""
+    """The caller of the current request (None outside requests and on public routes)."""
     return _principal.get()
 
 
@@ -566,10 +459,8 @@ TWO_STEP_ROLES = ('owner', 'admin')
 
 
 def two_step_required_for(who: Principal) -> bool:
-    """Do owners and admins of the caller's business need two-step sign-in? The feature flag
-    two_step_required (on for one business, a group or everyone: python -m tools.release.flags rollout
-    two_step_required --everyone; `flags kill two_step_required` switches it off everywhere at once),
-    decided by the database in the gate's own call (kalmex_sign_in_state, kalmex_private.flag_on), so the
+    """Do owners and admins need two-step sign-in? The switch two_step_required of the installation (off; how to switch it on
+    stands in docs/self-host/SETTINGS.md). The database decides it in the gate's own call (kalmex_sign_in_state), so the
     backend and the database (kalmex_private.second_step_ok) always give the same answer."""
     return bool(who.workspace_id) and who.two_step_required
 
@@ -601,7 +492,7 @@ async def authenticate(raw: Optional[str], workspace: Optional[str]) -> Principa
 
 
 async def authenticate_passive(raw: Optional[str], workspace: Optional[str]) -> Principal:
-    """The same check without counting as the session's activity (the socket's own rechecks)."""
+    """The same check without counting as the session's activity (a job that works with the person's sign-in)."""
     token = _touch_session.set(False)
     try:
         return await authenticate(raw, workspace)
@@ -627,29 +518,14 @@ def bearer_from_header(value: Optional[str]) -> Optional[str]:
     return None
 
 
-def ws_offer(headers: dict) -> tuple[Optional[str], Optional[str], bool]:
-    """(token, workspace, offered kalmex.v1) from the Sec-WebSocket-Protocol offer."""
-    token = workspace = None
-    offered = False
-    for item in (headers.get('sec-websocket-protocol') or '').split(','):
-        item = item.strip()
-        if item == WS_PROTOCOL:
-            offered = True
-        elif item.startswith(WS_BEARER):
-            token = item[len(WS_BEARER):] or None
-        elif item.startswith(WS_WORKSPACE):
-            workspace = item[len(WS_WORKSPACE):] or None
-    return token, workspace, offered
-
-
-def url_credential(scope, rule: dict) -> Optional[str]:
+def url_credential(scope) -> Optional[str]:
     """The reason to refuse a request whose URL carries a credential, or None."""
     from urllib.parse import parse_qsl, unquote
     qs = scope.get('query_string') or b''
     pairs = parse_qsl(qs.decode('latin-1'), keep_blank_values=True)
     for k, v in pairs:
         name = k.lower()
-        if name in TOKEN_QUERY_NAMES and not (name == 'token' and rule.get('query_token')):
+        if name in TOKEN_QUERY_NAMES:
             return f'credentials are not accepted in the URL (query parameter "{k}")'
         if JWT_SHAPE.search(v):
             return 'credentials are not accepted in the URL'
@@ -682,8 +558,8 @@ class AuthGate:
         removing or reordering routes invalidates every match. Only standard
         path/method routes are cached; custom matchers keep their live behavior.
         """
-        from fastapi.routing import APIRoute, APIWebSocketRoute
-        from starlette.routing import Route, WebSocketRoute
+        from fastapi.routing import APIRoute
+        from starlette.routing import Route
         router = getattr(scope.get('app'), 'router', None)
         if router is None:
             return None, None, {}
@@ -694,7 +570,7 @@ class AuthGate:
                     or any(old is not new for old, new in zip(self._route_generation, routes))):
                 self._route_generation = routes
                 self._matched_routes.clear()
-                self._cache_routes = all(type(r) in (Route, WebSocketRoute, APIRoute, APIWebSocketRoute) for r in routes)
+                self._cache_routes = all(type(r) in (Route, APIRoute) for r in routes)
             if not self._cache_routes:
                 return self._scan_match(scope)
             hit = self._matched_routes.get(key)
@@ -725,38 +601,38 @@ class AuthGate:
         return None, None, {}
 
     async def __call__(self, scope, receive, send):
+        if scope['type'] == 'websocket':          # refused here, so a socket route somebody adds is never open to everyone
+            await receive()
+            return await send({'type': 'websocket.close'})
+        if scope['type'] != 'http':               # the server's own start and end
+            return await self.app(scope, receive, send)
         # How long this request may wait for the database is named here, once, for every call it makes together
-        # (services/db_retry.py): a page read gets the shorter end, any other request the request's. A socket makes its
-        # calls over minutes: each of its calls gets its own.
-        if scope['type'] == 'http':
-            answered = False
+        # (services/db_retry.py): a page read gets the shorter end, any other request the request's.
+        answered = False
 
-            async def watch(message):
-                nonlocal answered
-                answered = answered or message.get('type') == 'http.response.start'
-                await send(message)
-            with db_retry.caller('page' if scope.get('method', 'GET') in ('GET', 'HEAD') else 'request'):
-                try:
-                    return await self._gate(scope, receive, watch)
-                except Exception as exc:
-                    # the database gave no answer while the gate read who is asking: nothing was decided, so the screen
-                    # gets a refusal it can read and ask again (14 Dec: it got no answer at all and the home stood empty)
-                    if answered or not db_retry.is_away(exc):
-                        raise
-                    logger.warning('the database did not answer the sign-in check (%s)', type(exc).__name__)
-                    # Only the gate can certify that a chat writer has not even been entered.
-                    preflight = (scope.get('method') == 'POST' and scope.get('path', '').endswith('/requests')
-                                 and scope.get('path', '').startswith('/brain/v2/chats/')
-                                 and not scope.get('state', {}).get('principal'))
-                    code = 'auth_unavailable' if preflight else 'service_unavailable'
-                    return await self._deny(scope, receive, send, 503, code,
-                                            'the database did not answer the sign-in check', retry_after=2)
-        return await self._gate(scope, receive, send)
+        async def watch(message):
+            nonlocal answered
+            answered = answered or message.get('type') == 'http.response.start'
+            await send(message)
+        with db_retry.caller('page' if scope.get('method', 'GET') in ('GET', 'HEAD') else 'request'):
+            try:
+                return await self._gate(scope, receive, watch)
+            except Exception as exc:
+                # the database gave no answer while the gate read who is asking: nothing was decided, so the screen
+                # gets a refusal it can read and ask again (it got no answer at all and the home stood empty)
+                if answered or not db_retry.is_away(exc):
+                    raise
+                logger.warning('the database did not answer the sign-in check (%s)', type(exc).__name__)
+                # Only the gate can certify that a chat writer has not even been entered.
+                preflight = (scope.get('method') == 'POST' and scope.get('path', '').endswith('/requests')
+                             and scope.get('path', '').startswith('/brain/v2/chats/')
+                             and not scope.get('state', {}).get('principal'))
+                code = 'auth_unavailable' if preflight else 'service_unavailable'
+                return await self._deny(scope, receive, send, 503, code,
+                                        'the database did not answer the sign-in check', retry_after=2)
 
     async def _gate(self, scope, receive, send):
-        if scope['type'] not in ('http', 'websocket'):
-            return await self.app(scope, receive, send)
-        method = 'WS' if scope['type'] == 'websocket' else scope.get('method', 'GET')
+        method = scope.get('method', 'GET')
         if method == 'OPTIONS':
             return await self.app(scope, receive, send)
         route, template, path_params = self._match(scope)
@@ -765,44 +641,37 @@ class AuthGate:
         rule = route_rule(method, template)
         kind = rule['kind']
         headers = _headers(scope)
-        problem = url_credential(scope, rule)
+        problem = url_credential(scope)
         if problem:
             return await self._deny(scope, receive, send, 401, 'token_in_url', problem)
         from services import supabase_client as db
 
         from services.security_rates import COUNTED_BY_ROUTE, edge_identity, edge_limited
-        if kind in ('public', 'admin', 'callback') and f'{method} {template}' not in COUNTED_BY_ROUTE:
+        if kind in ('public', 'admin') and f'{method} {template}' not in COUNTED_BY_ROUTE:
             if await edge_limited(kind, edge_identity(scope)):
                 return await self._deny(scope, receive, send, 429, 'rate_limited',
                                         'Too many requests; try again later', retry_after=60)
         if kind == 'public':
             with db.request_access(db.RequestAccess(route=template)):
                 return await self.app(scope, receive, send)
-        if kind in ('admin', 'callback'):
-            if kind == 'admin' and not admin_token_ok(headers):
+        if kind == 'admin':
+            if not admin_token_ok(headers):
                 return await self._deny(scope, receive, send, 401, 'admin_only', 'unauthorized')
-            with db.service_scope(f'{kind}:{method} {template}'):
-                if kind == 'admin':
-                    from services.operator_audit import record
-                    await asyncio.to_thread(record, method, template)
-                # a callback finds its own workspace after verifying its caller (finds_workspace)
+            with db.service_scope(f'admin:{method} {template}'):
+                from services.operator_audit import record
+                await asyncio.to_thread(record, method, template)
                 return await self.app(scope, receive, send)
 
         # account and workspace routes: a signed-in person
-        if scope['type'] == 'websocket':
-            raw, requested, offered = ws_offer(headers)
-            if offered:
-                send = _accept_with_protocol(send)
-        else:
-            raw = bearer_from_header(headers.get('authorization'))
-            requested = (headers.get(WORKSPACE_HEADER) or '').strip() or None
+        raw = bearer_from_header(headers.get('authorization'))
+        requested = (headers.get(WORKSPACE_HEADER) or '').strip() or None
         # A proven refusal grants no access. Repeating it for the exact token
         # and business avoids spending shared database capacity on a flood.
         from services import rate_limits
         from services.rate_denials import denials
-        if kind == 'workspace' and scope['type'] == 'http' and rate_limits.enabled():
+        if kind == 'workspace' and rate_limits.enabled():
             cached = denials.get(raw, requested)
-            if cached and not rate_limits._switched_off(requested):
+            if cached:
                 limit_scope, retry = cached
                 return await self._deny(scope, receive, send, 429, 'rate_limited',
                                         f'Too many requests for this {limit_scope}; try again in {retry} s',
@@ -825,24 +694,16 @@ class AuthGate:
             count_started = time.monotonic()
             verdict = await rate_limits.check(who)
             if verdict.limited:
-                if scope['type'] == 'http' and requested == who.workspace_id:
+                if requested == who.workspace_id:
                     denials.remember(raw, requested, verdict, count_started)
                 scope.setdefault('state', {})['principal'] = who
                 return await self._deny(scope, receive, send, 429, 'rate_limited',
                                         f'Too many requests for this {verdict.scope}; try again in {verdict.retry_after} s',
                                         retry_after=verdict.retry_after)
-        flag = rule.get('flag')
-        # A disabled feature must not mask a required second step.
-        problem = two_step_problem(who) if kind == 'workspace' and flag else None
-        if flag and problem is None:
-            from services.feature_flags import flag_on
-            if not flag_on(flag, who.workspace_id):
-                return await self._deny(scope, receive, send, 404, 'not_found', 'Not found')
-        if kind == 'workspace' and problem is None and rule.get('role') and not who.has_role(rule['role']):
+        if kind == 'workspace' and rule.get('role') and not who.has_role(rule['role']):
             return await self._deny(scope, receive, send, 403, 'needs_role',
                                     'Only an owner or admin of this business can change this')
-        if kind == 'workspace' and not flag:
-            problem = two_step_problem(who)
+        problem = two_step_problem(who) if kind == 'workspace' else None
         if problem is not None:
             return await self._deny(scope, receive, send, problem.status, problem.code, problem.message)
         for table, value in (object_checks(template, path_params) if kind == 'workspace' else []):
@@ -855,13 +716,8 @@ class AuthGate:
                 return await self._deny(scope, receive, send, 404, 'not_found', 'Not found in this business')
         scope.setdefault('state', {})['principal'] = who
         token = _principal.set(who)
-        access = db.RequestAccess(who.access_token, who.workspace_id, template)
-        watch = None
-        if scope['type'] == 'websocket':
-            watch = SocketWatch(send, access, who)
-            receive = watch.receive(receive)
         try:
-            with db.request_access(access):
+            with db.request_access(db.RequestAccess(who.access_token, who.workspace_id, template)):
                 from services.tenancy import workspace_context
                 country = None
                 if method == 'POST' and template == '/brain/v2/chats/{cid}/requests':
@@ -877,17 +733,10 @@ class AuthGate:
                             logger.warning('auth: workspace settings not loaded: %s', type(e).__name__)
                     return await self.app(scope, receive, send)
         finally:
-            if watch is not None:
-                watch.stop()
             _principal.reset(token)
 
     @staticmethod
     async def _deny(scope, receive, send, status: int, code: str, message: str, retry_after: int | None = None):
-        if scope['type'] == 'websocket':
-            first = await receive()                     # websocket.connect, then refuse the handshake
-            if first.get('type') == 'websocket.connect':
-                await send({'type': 'websocket.close', 'code': 4000 + status, 'reason': code})
-            return
         # the code only: the words are a note for the log (services/refusals.py)
         logger.info('denied %s: %s', code, message)
         body = json.dumps({'detail': code, 'code': code}).encode()
@@ -900,20 +749,9 @@ class AuthGate:
         await send({'type': 'http.response.body', 'body': body})
 
 
-REFRESH_MARK = '"kalmex.auth"'
-
-
-def ws_recheck_seconds() -> float:
-    try:
-        return max(0.2, float(os.getenv('KALMEX_WS_RECHECK_SECONDS', '10')))
-    except ValueError:
-        return 10.0
-
-
-# Open WebSockets of this process, so a change of membership or role closes them at once. The live lines of
-# services/live/watch.py are held here too (watch_line): removing a member, a role change and a sign-in that ended close
-# them the same way, on every process.
-_OPEN_SOCKETS: dict[int, 'SocketWatch'] = {}
+# The open live lines of this process (services/live/watch.py, watch_line): removing a member, a role change and a
+# sign-in that ended close that person's lines at once, on every process.
+_OPEN_LINES: dict = {}
 _ACCESS_WATCH: dict = {'task': None, 'last': None}
 
 
@@ -925,8 +763,8 @@ def access_events_seconds() -> float:
 
 
 def access_params():
-    """Capture only sessions we will actually check. New sockets wait for the next snapshot."""
-    watched = [(w, str(w.who.session_id)) for w in list(_OPEN_SOCKETS.values())
+    """Capture only sessions we will actually check. New lines wait for the next snapshot."""
+    watched = [(w, str(w.who.session_id)) for w in list(_OPEN_LINES.values())
                if w.who.session_id and not w.revoked.is_set()]
     ids = sorted({sid for _, sid in watched if UUID_SHAPE.match(sid)})
     return watched, {'p_sessions': ids, 'p_after': _ACCESS_WATCH['last']}
@@ -939,8 +777,8 @@ async def apply_access(watched, snapshot):
         when = datetime.fromisoformat(str(row['created_at']).replace('Z', '+00:00')).timestamp()
         reason = ('You are no longer a member of this business' if row['kind'] == 'removed'
                   else 'Your role in this business changed')
-        await close_sockets(str(row['person_id']), str(row['workspace_id']), 4403, reason,
-                            opened_before=when + 2)
+        await close_lines(str(row['person_id']), str(row['workspace_id']), 4403, reason,
+                          opened_before=when + 2)
     _ACCESS_WATCH['last'] = snapshot['cursor']
     alive = set(snapshot['alive'])
     ended = [w for w, sid in watched if sid not in alive and str(w.who.session_id) == sid]
@@ -954,13 +792,13 @@ async def _watch_access_events():
     from services.supabase_client import get_supabase, service_scope
 
     def access_only(params):
-        with service_scope('job:socket_access_events'), db_retry.within(0):
+        with service_scope('job:access_events'), db_retry.within(0):
             return get_supabase().rpc('kalmex_live_marks', {'p_keys': [], **params}).execute().data
 
     retry = Backoff()
     next_marks = 0.0
     try:
-        while _OPEN_SOCKETS:
+        while _OPEN_LINES:
             now = time.monotonic()
             period = access_events_seconds()
             try:
@@ -974,7 +812,7 @@ async def _watch_access_events():
                 if not combined:
                     watched, params = access_params()
                     await apply_access(watched, await asyncio.to_thread(access_only, params))
-            except Exception as exc:  # noqa: BLE001 - the per-socket re-check still runs
+            except Exception as exc:  # noqa: BLE001 - asked again after a pause; a line ends at its window anyway
                 logger.debug('access announcements unavailable: %s', type(exc).__name__)
                 await asyncio.sleep(retry.failed(period))
                 continue
@@ -993,19 +831,18 @@ async def _watch_access_events():
 
 
 def watch_line(line) -> None:
-    """A live line (services/live/watch.Line: who, opened, loop, revoked, revoke) is closed like a socket
-    by every path that closes sockets (close_sockets, close_session_sockets, the access announcements and the ended
-    sign-ins read by _watch_access_events on every process)."""
-    _OPEN_SOCKETS[id(line)] = line
+    """A live line (services/live/watch.Line: who, opened, loop, revoked, revoke) is closed by close_lines,
+    close_session_lines and the access announcements and ended sign-ins that _watch_access_events reads on every process."""
+    _OPEN_LINES[id(line)] = line
 
 
 def unwatch_line(line) -> None:
-    _OPEN_SOCKETS.pop(id(line), None)
+    _OPEN_LINES.pop(id(line), None)
 
 
 def _ensure_access_watch():
     task = _ACCESS_WATCH['task']
-    # a watcher whose event loop has closed (a test client's loop that served an earlier socket) never runs again:
+    # a watcher whose event loop has closed (a test client's loop that served an earlier line) never runs again:
     # it is replaced in this loop (in a deployed process one loop serves every connection)
     if task is not None and not task.done() and not task.get_loop().is_closed():
         return
@@ -1015,168 +852,43 @@ def _ensure_access_watch():
                                                                    context=contextvars.Context())
 
 
-class SocketWatch:
-    """Keeps an open WebSocket honest after it was accepted.
-
-    - Refreshed tokens arrive over the socket as {"type": "kalmex.auth", "token": "..."}; each is checked
-      like a new sign-in (same person, still a member of the same workspace, session alive), becomes the
-      socket's database credential and is never passed on.
-    - The sign-in is checked again every KALMEX_WS_RECHECK_SECONDS (default 10), on the next message and
-      by a timer even when the socket is quiet: a signed-out or revoked session, a removed membership or a
-      changed role closes the socket (4401 or 4403). The database refuses a signed-out session on its
-      own as well, so nothing is read or written in between.
-    - A change of membership or role made through this backend closes that person's sockets for that
-      business at once (close_sockets).
-    """
-
-    def __init__(self, send, access, who: Principal):
-        self.send, self.access, self.who = send, access, who
-        self.revoked = asyncio.Event()
-        self.checked = time.monotonic()
-        self.timer: asyncio.Task | None = None
-        self.loop = asyncio.get_running_loop()
-        self.opened = time.time()
-        _OPEN_SOCKETS[id(self)] = self
-        _ensure_access_watch()
-
-    async def revoke(self, code: int, reason: str):
-        if self.revoked.is_set():
-            return
-        self.revoked.set()
-        try:
-            await self.send({'type': 'websocket.close', 'code': code, 'reason': reason[:120]})
-        except Exception:
-            pass
-
-    async def check(self, passive: bool = False) -> bool:
-        self.checked = time.monotonic()
-        try:
-            fresh = await (authenticate_passive if passive else authenticate)(self.access.access_token,
-                                                                              self.who.workspace_id)
-            if fresh.person_id != self.who.person_id or fresh.workspace_id != self.who.workspace_id:
-                raise AuthError(403, 'not_a_member', 'This socket belongs to another sign-in')
-            if fresh.role != self.who.role:
-                raise AuthError(403, 'role_changed', 'Your role in this business changed; reconnect')
-            problem = two_step_problem(fresh)
-            if problem is not None:
-                raise problem
-        except AuthError as e:
-            await self.revoke(4000 + e.status, e.message)
-            return False
-        except Exception:
-            return True             # the check itself could not run (database unreachable): keep going
-        return True
-
-    async def _tick(self):
-        interval = ws_recheck_seconds()
-        while not self.revoked.is_set():
-            await asyncio.sleep(interval)
-            if time.monotonic() - self.checked >= interval * 0.9:
-                await self.check(passive=True)
-
-    def receive(self, receive):
-        async def wrapped():
-            if self.timer is None:
-                self.timer = asyncio.create_task(self._tick())
-            while True:
-                if self.revoked.is_set():
-                    return {'type': 'websocket.disconnect', 'code': 4401}
-                if time.monotonic() - self.checked >= ws_recheck_seconds() and not await self.check():
-                    return {'type': 'websocket.disconnect', 'code': 4401}
-                incoming = asyncio.ensure_future(receive())
-                stop = asyncio.ensure_future(self.revoked.wait())
-                done, _ = await asyncio.wait({incoming, stop}, return_when=asyncio.FIRST_COMPLETED)
-                if incoming not in done:
-                    incoming.cancel()
-                    return {'type': 'websocket.disconnect', 'code': 4401}
-                stop.cancel()
-                message = incoming.result()
-                text = message.get('text') if message.get('type') == 'websocket.receive' else None
-                if not text or REFRESH_MARK not in text[:64]:
-                    return message
-                try:
-                    data = json.loads(text)
-                except ValueError:
-                    return message
-                if data.get('type') != 'kalmex.auth':
-                    return message
-                try:
-                    fresh = await authenticate_passive(str(data.get('token') or ''), self.who.workspace_id)
-                    if fresh.person_id != self.who.person_id or fresh.workspace_id != self.who.workspace_id:
-                        raise AuthError(403, 'not_a_member', 'This socket belongs to another sign-in')
-                except AuthError as e:
-                    await self.revoke(4000 + e.status, e.message)
-                    return {'type': 'websocket.disconnect', 'code': 4000 + e.status}
-                self.access.access_token = fresh.access_token
-                self.access._client = None              # the next database call uses the fresh token
-                self.checked = time.monotonic()
-        return wrapped
-
-    def stop(self):
-        _OPEN_SOCKETS.pop(id(self), None)
-        if self.timer is not None:
-            self.timer.cancel()
-
-
-async def close_sockets(person_id: str, workspace_id: str | None = None, code: int = 4403,
-                        reason: str = 'Your membership in this business changed',
-                        opened_before: float | None = None) -> int:
-    """Close this process's open sockets of one person (in one business, or in all); with
-    opened_before, only sockets opened before that time (a socket opened after a role change already
-    carries the new role)."""
-    _drop_snapshots(person_id, workspace_id)
-    hits = [w for w in list(_OPEN_SOCKETS.values()) if w.who.person_id == str(person_id)
+async def close_lines(person_id: str, workspace_id: str | None = None, code: int = 4403,
+                      reason: str = 'Your membership in this business changed',
+                      opened_before: float | None = None) -> int:
+    """Close this process's live lines of one person (in one business, or in all); with opened_before, only
+    lines opened before that time (a line opened after a role change already carries the new role)."""
+    hits = [w for w in list(_OPEN_LINES.values()) if w.who.person_id == str(person_id)
             and (workspace_id is None or w.who.workspace_id == str(workspace_id))
             and (opened_before is None or w.opened <= opened_before)]
     await revoke_all(hits, code, reason)
     return len(hits)
 
 
-def _drop_snapshots(person_id, workspace_id) -> None:
-    """Every access change that closes a person's sockets also clears the conversation role's snapshots of that
-    person; a failure here never stops the close."""
-    try:
-        from services.brain import snapshot
-        snapshot.membership_changed(workspace_id, str(person_id))
-    except Exception as e:  # noqa: BLE001 - the per-request access check is the guard
-        logger.debug('snapshot drop failed: %s', type(e).__name__)
-
-
 async def revoke_all(watches: list, code: int, reason: str) -> None:
-    """Close these sockets. Sockets served by another event loop of this process go first (closing one of
+    """Close these lines. Lines served by another event loop of this process go first (closing one of
     this loop's may end the loop's last connection, and the caller with it), each given a few seconds:
     a loop that has stopped never runs the close, and must not hold the caller forever."""
     here = asyncio.get_running_loop()
     for w in [w for w in watches if w.loop is not here]:
         try:
             await asyncio.wait_for(asyncio.wrap_future(asyncio.run_coroutine_threadsafe(w.revoke(code, reason), w.loop)), 5)
-        except (RuntimeError, asyncio.TimeoutError):       # that loop is gone: its socket went with it
-            _OPEN_SOCKETS.pop(id(w), None)
+        except (RuntimeError, asyncio.TimeoutError):       # that loop is gone: its line went with it
+            _OPEN_LINES.pop(id(w), None)
     for w in [w for w in watches if w.loop is here]:
         await w.revoke(code, reason)
 
 
-async def close_session_sockets(person_id: str, *, sessions=None, keep_session=None, code: int = 4401,
-                                reason: str = 'This sign-in ended') -> int:
-    """Close this process's sockets of one person's sign-in sessions (`sessions`), or of
+async def close_session_lines(person_id: str, *, sessions=None, keep_session=None, code: int = 4401,
+                              reason: str = 'This sign-in ended') -> int:
+    """Close this process's live lines of one person's sign-in sessions (`sessions`), or of
     every session but `keep_session`."""
     wanted = {str(x) for x in sessions} if sessions is not None else None
-    hits = [w for w in list(_OPEN_SOCKETS.values())
+    hits = [w for w in list(_OPEN_LINES.values())
             if str(w.who.person_id) == str(person_id)
             and (wanted is None or str(w.who.session_id) in wanted)
             and (keep_session is None or str(w.who.session_id) != str(keep_session))]
     await revoke_all(hits, code, reason)
     return len(hits)
-
-
-def _accept_with_protocol(send):
-    """Browsers fail a WebSocket that offered subprotocols unless the server picks one: answer with
-    kalmex.v1 (never echo the token-carrying entries)."""
-    async def wrapped(message):
-        if message.get('type') == 'websocket.accept' and not message.get('subprotocol'):
-            message = {**message, 'subprotocol': WS_PROTOCOL}
-        await send(message)
-    return wrapped
 
 
 # ------------------------------------------------------------------ dependencies for routes
@@ -1200,11 +912,6 @@ async def current_user() -> str:
     if not who.workspace_id:
         raise Refused(403, 'no_workspace', 'Create or join a business first')
     return who.workspace_id
-
-
-async def current_person() -> str:
-    """The signed-in person's account id (auth.users), whatever workspace is active."""
-    return _require_principal().person_id
 
 
 def require_role(minimum: str):

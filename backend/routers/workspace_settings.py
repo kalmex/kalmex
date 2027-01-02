@@ -1,14 +1,15 @@
-"""Workspace settings, connections and keys, and a person's own preferences.
+"""Workspace settings, connections and keys, and what is kept for the signed-in person.
 
     GET  /workspace/settings              every member: the settings, the options, may I change them
     PUT  /workspace/settings              owners and admins: time zone, currency, language, basics, the
-                                          postal address, report recipients (a preset fills the first four)
+                                          postal address
     GET  /workspace/connections           every member: which connections are set (keys: name, hint,
                                           status only, never a value)
     PUT  /workspace/connections           owners and admins: {"values": {NAME: value}} (an empty value
                                           removes it); keys go encrypted into the vault
     DELETE /workspace/connections/{name}  owners and admins
-    GET  /me/preferences, PUT /me/preferences   the signed-in person's own language, sounds, layouts
+    GET  /me/preferences, PUT /me/preferences   the signed-in person's own: {"layout": {name: figures}}, such as the
+                                          welcome that was seen
 
 Roles are checked three times: by the auth gate (services/auth.py ROLE_RULES, 403 needs_role), by
 each route (require_role, 403) and by the database row rules (members cannot write workspace_settings
@@ -25,7 +26,7 @@ from pydantic import BaseModel
 from services import connections, preferences, vault, workspace_settings
 from services.registry import reads
 from services.refusals import Refused
-from services.auth import Principal, current_person, current_principal, current_user, require_role
+from services.auth import Principal, current_principal, current_user, require_role
 
 router = APIRouter(tags=['workspace-settings'])
 admin_only = require_role('admin')
@@ -49,15 +50,12 @@ async def _write(fn, *args):
 class SettingsChange(BaseModel):
     timezone: str | None = None
     currency: str | None = None
-    report_currency: str | None = None
     language: str | None = None
     country: str | None = None
     week_start: str | None = None
     region_city: dict | None = None
     business: dict | None = None
     address: dict | None = None             # services/addresses.py: the business's postal address
-    report_recipients: list[str] | str | None = None
-    preset: str | None = None
 
 
 class ConnectionChange(BaseModel):
@@ -65,9 +63,7 @@ class ConnectionChange(BaseModel):
 
 
 class PreferenceChange(BaseModel):
-    language: str | None = None
-    sounds: dict | None = None
-    layout: dict | None = None
+    layout: dict[str, dict] = {}
 
 
 def _view(settings: workspace_settings.Settings, who: Principal) -> dict:
@@ -111,7 +107,7 @@ async def region_cities(q: str = Query(min_length=2, max_length=120), country: s
 async def read_connections(workspace: str = Depends(current_user), who: Principal = Depends(current_principal)):
     from services.supabase_client import get_supabase
 
-    return await asyncio.to_thread(reads.connections_keys, get_supabase(), workspace, 'screen', who=who)
+    return await asyncio.to_thread(reads.connections_keys, get_supabase(), workspace, who=who)
 
 
 @router.put('/workspace/connections', dependencies=[Depends(admin_only)])
@@ -131,7 +127,7 @@ async def change_connections(change: ConnectionChange, workspace: str = Depends(
     for provider, name in ai_router.KEY_NAMES.items():
         if change.values.get(name):
             await asyncio.to_thread(health.note, workspace, provider, 'clear')
-    view = await asyncio.to_thread(reads.connections_keys, get_supabase(), workspace, 'screen', who=who)
+    view = await asyncio.to_thread(reads.connections_keys, get_supabase(), workspace, who=who)
     return {**done, **view}
 
 
@@ -152,15 +148,15 @@ async def remove_connection(name: str, workspace: str = Depends(current_user),
 
 
 @router.get('/me/preferences')
-async def read_preferences(person: str = Depends(current_person)):
-    return await asyncio.to_thread(preferences.read, person)
+async def read_preferences(who: Principal = Depends(current_principal)):
+    return {'layout': await asyncio.to_thread(preferences.read, who.person_id)}
 
 
 @router.put('/me/preferences')
-async def change_preferences(change: PreferenceChange, person: str = Depends(current_person)):
+async def change_preferences(change: PreferenceChange, who: Principal = Depends(current_principal)):
     try:
-        return await asyncio.to_thread(preferences.update, person, change.model_dump(exclude_unset=True))
-    except preferences.PreferenceError as e:
+        return {'layout': await asyncio.to_thread(preferences.save, who.person_id, change.layout)}
+    except preferences.PreferenceError:
         raise Refused(422, 'settings_invalid', 'Settings invalid') from None
 
 

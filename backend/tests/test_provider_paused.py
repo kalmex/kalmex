@@ -4,8 +4,6 @@ says one plain sentence that the provider paused requests, never "This reply did
 """
 from __future__ import annotations
 
-import asyncio
-import json
 
 
 USAGE_LIMIT = {'type': 'error', 'error': {'type': 'invalid_request_error', 'message':

@@ -3,9 +3,9 @@ PostgREST. Fakes only: no provider, no model, no network.
 
     case 2   ledger parity: `costs.charges one` of a request with two paid calls equals the sum of its ledger rows to
              the cent, lists both models, and equals what Usage and spending shows for those rows (GET /usage/ledger);
-             a request that delegated splits the conversation's part from the work's
-    case 4   rights: a member's read of the owner's private reply answers exactly as nothing recorded (the lookup
-             and GET /brain/v2/requests/{rid}/charge); `total this_month` gives the owner the business's total and the
+             a message whose answer also paid for a search splits the reply's own part from the search's
+    case 4   rights: a member's read of the owner's private reply and chat answers exactly as nothing recorded (the read
+             and GET /brain/v2/requests/{rid}/charge); `total` of this month gives the owner the business's total and the
              member their readable sum, each equal to their own Usage window (GET /usage/period)
     usage    the Usage window's figures do not change: GET /usage, /usage/period and /usage/ledger give, for an owner
              and a member, exactly what the routes gave before the registry (their bodies before this change are kept
@@ -22,8 +22,8 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-from db.tests.test_begin_trip_db import _as, trip  # noqa: F401
-from db.tests.test_two_releases_together_db import role_request
+from db.tests.message_writer import role_request
+from db.tests.test_begin_trip_db import _as
 from db.tests.test_request_record import begin, db, team  # noqa: F401
 
 LEDGER_FIELDS = ('id,provider,model,feature,specialist,build,optional,status,basis,estimate_usd,cost_usd,units,'
@@ -55,8 +55,9 @@ def client_of(t, person):
 
 @pytest.fixture(scope='module')
 def costs(team):
-    """The owner's private chat with two replies (the second with a lookup round: two paid calls; the first delegated:
-    a conversation call and a work call), a member's own chat with one reply, and a charge of business work."""
+    """The owner's private chat with two replies (the second with a lookup round: two paid calls; the first with a web
+    search, which the model router charges as its own part), a member's own chat with one reply, and a charge of the
+    business's own that belongs to no message."""
     t = team
     s = t['s']
     owner_chat, member_chat = new_chat(s, t['owner'], t['ws']), new_chat(s, t['member'], t['ws'])
@@ -68,25 +69,23 @@ def costs(team):
         # same time on this clock, and the models of a reply are listed in call order)
         at = [datetime.now(timezone.utc) - timedelta(minutes=2) + timedelta(seconds=n) for n in range(6)]
         put(c, t['ws'], f'turn:{first}', '0.00412', at=at[0])
-        put(c, t['ws'], f'turn:{first}', '0.25', model='claude-opus-5-5', part='work', feature='think', at=at[1])
+        put(c, t['ws'], f'turn:{first}', '0.25', model='claude-opus-5-5', part='model_router:search', feature='web_search', at=at[1])
         put(c, t['ws'], f'turn:{second}', '0.00312', at=at[2])
         put(c, t['ws'], f'turn:{second}', '0.00087', model='claude-haiku-5-5', at=at[3])
         put(c, t['ws'], f'turn:{mine}', '0.002', at=at[4])
-        put(c, t['ws'], '', '0.5', part='work', feature='weekly_report', at=at[5])  # the business's own work
+        put(c, t['ws'], '', '0.5', part='analyst', feature='weekly_report', at=at[5])
     return {**t, 'first': first, 'second': second, 'mine': mine, 'owner_chat': owner_chat, 'member_chat': member_chat}
 
 
 # ------------------------------------------------------------------ case 2: ledger parity
 
 def test_case2_one_reply_equals_its_ledger_rows_and_the_usage_window(costs):
-    from services.registry import look
+    from services.registry import reads
     t = costs
     owner = client_of(t, t['owner'])
-    ctx = look.Context(client=owner, workspace_id=t['ws'], earlier=((t['first'], 1), (t['second'], 2)))
-    import json
-    got = json.loads(look.run({'item': 'costs.charges', 'op': 'one', 'of': 'last'}, ctx).content)
+    got = reads.costs_charges(owner, t['ws'], 'one', request=t['second'])
     row = got['row']
-    assert got['recorded'] and row['request'] == 2 and row['charges'] == 2 and row['open'] == 0
+    assert got['recorded'] and row['charges'] == 2 and row['open'] == 0
     assert Decimal(str(row['cost_usd'])) == Decimal('0.00399') == Decimal(str(row['total_usd']))
     assert [m['model'] for m in row['models']] == ['claude-sonnet-5-5', 'claude-haiku-5-5']
     with db(t['s']) as c:
@@ -103,45 +102,45 @@ def test_case2_one_reply_equals_its_ledger_rows_and_the_usage_window(costs):
         offset = page.json()['next_offset']
     on_screen = sum(Decimal(str(r['cost_usd'])) for r in shown if r['build'] == f"turn:{t['second']}")
     assert on_screen == Decimal(str(row['total_usd']))
-    # the request that delegated: the reply's cost is the conversation's part
-    prev = json.loads(look.run({'item': 'costs.charges', 'op': 'one', 'of': 'previous'}, ctx).content)['row']
+    # the message with a search: the reply's cost is the conversation's part, what the search cost stands beside it
+    prev = reads.costs_charges(owner, t['ws'], 'one', request=t['first'])['row']
     assert {p['part']: Decimal(str(p['cost_usd'])) for p in prev['parts']} == {
-        'conversation': Decimal('0.00412'), 'work': Decimal('0.25')}
+        'conversation': Decimal('0.00412'), 'other': Decimal('0.25')}
     assert Decimal(str(prev['cost_usd'])) == Decimal('0.00412')
     # the price mark and its route read the same function
     mark = t['s'].call('GET', f"/brain/v2/requests/{t['second']}/charge", t['owner'].token, t['ws'])
     assert mark.status_code == 200, mark.text
     assert mark.json()['recorded'] and mark.json()['cost_usd'] == row['cost_usd'] and mark.json()['models'] == row['models']
+    # what the chat cost so far: both of its messages, their searches included
+    chat = reads.costs_charges(owner, t['ws'], 'chat', chat=t['owner_chat'])
+    assert chat['recorded'] and chat['count'] == 4 and Decimal(str(chat['value_usd'])) == Decimal('0.25811')
 
 
 # ------------------------------------------------------------------ case 4: rights
 
 def test_case4_a_member_reads_the_owners_private_reply_as_nothing_recorded(costs):
-    import json
-
-    from services.registry import look
+    from services.registry import reads
     t = costs
     member = client_of(t, t['member'])
-    ctx = look.Context(client=member, workspace_id=t['ws'], earlier=((t['first'], 1), (t['second'], 2)))
-    theirs = json.loads(look.run({'item': 'costs.charges', 'op': 'one', 'of': 'last'}, ctx).content)
-    empty = look.Context(client=member, workspace_id=t['ws'], earlier=((str(uuid.uuid4()), 2),))
-    nothing = json.loads(look.run({'item': 'costs.charges', 'op': 'one', 'of': 'last'}, empty).content)
-    drop = ('as_of',)
-    assert theirs['recorded'] is False and theirs['why'] == 'none'
-    assert {k: v for k, v in theirs.items() if k not in drop} == {k: v for k, v in nothing.items() if k not in drop}
-    assert look.charge(member, t['ws'], t['second']) is None
+    nothing = {'recorded': False, 'why': 'none'}
+    for rid in (t['first'], t['second'], str(uuid.uuid4())):
+        assert reads.costs_charges(member, t['ws'], 'one', request=rid) == nothing
+    for chat in (t['owner_chat'], str(uuid.uuid4())):
+        assert reads.costs_charges(member, t['ws'], 'chat', chat=chat) == nothing
+    assert reads.charge(member, t['ws'], t['second']) is None
     # the route: the request of a private chat is not the member's to name (the same answer as no such request)
     for rid in (t['second'], str(uuid.uuid4())):
         r = t['s'].call('GET', f'/brain/v2/requests/{rid}/charge', t['member'].token, t['ws'])
         assert r.status_code == 404, r.text
     # their own reply they read
-    own = look.Context(client=member, workspace_id=t['ws'], earlier=((t['mine'], 1),))
-    mine = json.loads(look.run({'item': 'costs.charges', 'op': 'one', 'of': 'last'}, own).content)
+    mine = reads.costs_charges(member, t['ws'], 'one', request=t['mine'])
     assert mine['recorded'] and Decimal(str(mine['row']['cost_usd'])) == Decimal('0.002')
+    chat = reads.costs_charges(member, t['ws'], 'chat', chat=t['member_chat'])
+    assert chat['recorded'] and Decimal(str(chat['value_usd'])) == Decimal('0.002')
     # another business reads nothing of this one
     other = client_of({**t, 'ws': t['other_ws']}, t['other'])
     try:
-        got = look.charge(other, t['ws'], t['second'])
+        got = reads.charge(other, t['ws'], t['second'])
     except Exception:  # noqa: BLE001 - refused outright: another business's header
         got = None
     assert got is None
@@ -149,19 +148,16 @@ def test_case4_a_member_reads_the_owners_private_reply_as_nothing_recorded(costs
 
 @pytest.mark.parametrize('who, scope', [('owner', 'business'), ('admin', 'business'), ('member', 'readable')])
 def test_case4_total_this_month_is_each_persons_usage_window_figure(costs, who, scope):
-    import json
-
-    from services.registry import look
+    from services.registry import reads
     t = costs
     person = t[who]
-    got = json.loads(look.run({'item': 'costs.charges', 'op': 'total', 'period': 'this_month'},
-                              look.Context(client=client_of(t, person), workspace_id=t['ws'])).content)
+    got = reads.costs_charges(client_of(t, person), t['ws'], 'total', period='this_month')
     window = t['s'].call('GET', '/usage/period?period=this_month', person.token, t['ws'])
     assert window.status_code == 200, window.text
     assert got['recorded'] and got['scope'] == scope
     assert Decimal(str(got['value_usd'])) == Decimal(str(window.json()['spent_usd']))
     if who == 'member':
-        # their own reply and the business's work: never the owner's private replies
+        # their own reply and the business's own charge: never the owner's private replies
         assert Decimal(str(got['value_usd'])) == Decimal('0.502')
     else:
         # every charge of the business, the member's and the owner's private ones included, as a sum only
@@ -233,8 +229,8 @@ def test_only_the_writer_with_its_lease_writes_a_note(costs):
     t = costs
     with db(t['s']) as c:
         rid, lease, cid, _ = role_request(c, t, cid=t['owner_chat'])
-        data = {'item': 'costs.charges', 'op': 'one', 'asked': {'of': 'last'}, 'recorded': False, 'figures': {}}
-        got = _as(c, t, 'kalmex_request_note_v2', t['ws'], rid, lease, 'lookup.done', data, str(uuid.uuid4()))
+        data = {'cost_usd': None, 'basis': 'measured', 'open': 1, 'charges': 0, 'parts': []}
+        got = _as(c, t, 'kalmex_request_note_v2', t['ws'], rid, lease, 'request.charged', data, str(uuid.uuid4()))
         assert got['seq'] > 0
 
         def refused(*args, person=None):
@@ -243,24 +239,24 @@ def test_only_the_writer_with_its_lease_writes_a_note(costs):
             except psycopg.Error as exc:
                 return exc.sqlstate
             return None
-        assert refused(t['ws'], rid, str(uuid.uuid4()), 'lookup.done', data) == '55000', 'a made-up lease'
-        assert refused(t['ws'], rid, lease, 'notice', data) == '22023', 'only the two note types'
+        assert refused(t['ws'], rid, str(uuid.uuid4()), 'request.charged', data) == '55000', 'a made-up lease'
+        assert refused(t['ws'], rid, lease, 'receipt.recorded', data) == '22023', 'only the price of the answer'
         assert refused(t['ws'], rid, lease, 'answer.committed', data) == '22023'
-        assert refused(t['ws'], rid, lease, 'lookup.done', {'x': 'y' * 9000}) == '22023', 'under 8 KB'
-        assert refused(t['ws'], rid, lease, 'lookup.done', data, person=t['member']) == '42501', "the owner's chat"
-        assert refused(t['ws'], str(uuid.uuid4()), lease, 'lookup.done', data) == '42501', 'no such request'
+        assert refused(t['ws'], rid, lease, 'request.charged', {'x': 'y' * 9000}) == '22023', 'under 8 KB'
+        assert refused(t['ws'], rid, lease, 'request.charged', data, person=t['member']) == '42501', "the owner's chat"
+        assert refused(t['ws'], str(uuid.uuid4()), lease, 'request.charged', data) == '42501', 'no such request'
         with c.transaction():
             c.execute("update kalmex_private.front_leases set until = now() - interval '1 minute' where request_id = %s",
                       (rid,))
         assert refused(t['ws'], rid, lease, 'request.charged', data) == '55000', 'a lapsed lease'
-        n = c.execute("select count(*) from public.kalmex_request_events where request_id = %s and type = 'lookup.done'",
+        n = c.execute("select count(*) from public.kalmex_request_events where request_id = %s and type = 'request.charged'",
                       (rid,)).fetchone()[0]
         assert n == 1
     # another business, naming this one, is refused before the body
     with db(t['s']) as c:
         other = {**t, 'owner': t['other']}
         try:
-            _as(c, other, 'kalmex_request_note_v2', t['ws'], rid, lease, 'lookup.done', data, str(uuid.uuid4()))
+            _as(c, other, 'kalmex_request_note_v2', t['ws'], rid, lease, 'request.charged', data, str(uuid.uuid4()))
             assert False, 'another business wrote a note'
         except psycopg.Error as exc:
             assert exc.sqlstate == '42501'

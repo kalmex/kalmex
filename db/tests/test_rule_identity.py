@@ -1,4 +1,4 @@
-"""Typed answer rules through the guarded writer, the window, raw SQL and maintenance."""
+"""Typed answer rules through the guarded writer, the window and raw SQL."""
 from concurrent.futures import ThreadPoolExecutor
 
 import psycopg
@@ -97,32 +97,6 @@ def test_skipping_writer_is_refused(people):
             seed(c, ws, owner, 'two', 'Five lines', 'length')
         for key in ('one', 'two'):
             seed(c, ws, owner, 'other.' + key, 'Be warm', 'other')
-
-
-@pytest.mark.needs_source('tools/collapse_answer_rules.py')
-def test_seven(people, capsys):
-    from tools.collapse_answer_rules import collapse
-    s, ws, owner, _ = people
-    with db(s) as c:
-        ids = [seed(c, ws, owner, str(i), '2 sentences' if i < 2 else 'Keep answers to two sentences')
-               for i in range(7)]
-        unknown = seed(c, ws, owner, 'unknown', 'Keep a friendly tone')
-        with c.transaction():
-            c.execute('set transaction read only')
-            collapse(c)
-        lines = capsys.readouterr().out.splitlines()
-        ours = [line for line in lines if line.split()[1] in ids + [unknown]]
-        print(*ours, sep='\n')
-        assert 'keep ' + ids[-1] + ' chat length' in ours and 'review ' + unknown in ours
-        assert {line.split()[1] for line in ours if line.startswith('end ')} == set(ids[:-1])
-        assert all(status(s, fid)[0] == 'active' for fid in ids)
-        with c.transaction():
-            collapse(c, apply=True)
-            assert c.execute("select id::text,rule_kind from public.kalmex_stated_facts where user_id=%s "
-                             "and status='active' and rule_kind is not null", (ws,)).fetchall() == [(ids[-1], 'length')]
-            assert c.execute("select count(*) from public.kalmex_stated_facts where replaced_by_id=%s "
-                             "and status='replaced'", (ids[-1],)).fetchone() == (6,)
-            raise psycopg.Rollback()
 
 
 def test_unique_index_arbitrates_simultaneous_direct_inserts(people):

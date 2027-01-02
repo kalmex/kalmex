@@ -1,4 +1,4 @@
-"""Access to stored chat summaries and admission records across the conversation cutover."""
+"""Only the author reads and writes what a chat holds: its title, its turns and its history."""
 from __future__ import annotations
 
 import uuid
@@ -21,25 +21,19 @@ def world(app_stack):
     return {'s': app_stack, 'ws': ws, 'owner': owner, 'cid': chat.json()['conversation_id']}
 
 
-def new_chat(w):
-    result = w['s'].call('POST', '/brain/v2/chats', w['owner'].token, w['ws'])
-    assert result.status_code == 201, result.text
-    return result.json()['conversation_id']
-
-
-def test_4_and_5_only_the_author_reads_and_writes_the_chat_and_its_summary(world):
+def test_only_the_author_reads_and_writes_the_chat(world):
     s, a, wa, cid = world['s'], world['owner'], world['ws'], world['cid']
     b, wb = s.owner_with_workspace('Context business B')
     m = s.sign_up()
     with db(s) as c:
         c.execute('insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, %s)',
                   (wa, m.user_id, 'member'))
-    summary = {'text': 'The order number is 48213.', 'upto': str(uuid.uuid4()), 'turns': 3}
+    title = 'Order number 48213'
     # the author writes and reads it with their own token
-    r = rest(s, 'PATCH', f'kalmex_chat_sessions?id=eq.{cid}&user_id=eq.{wa}', a.token, wa, json={'context_summary': summary})
-    assert r.status_code < 300 and r.json()[0]['context_summary']['text'] == summary['text'], r.text
-    r = rest(s, 'GET', f'kalmex_chat_sessions?select=context_summary&id=eq.{cid}', a.token, wa)
-    assert r.json() == [{'context_summary': summary}]
+    r = rest(s, 'PATCH', f'kalmex_chat_directory?id=eq.{cid}&user_id=eq.{wa}', a.token, wa, json={'title': title})
+    assert r.status_code < 300 and r.json()[0]['title'] == title, r.text
+    r = rest(s, 'GET', f'kalmex_chat_directory?select=title&id=eq.{cid}', a.token, wa)
+    assert r.json() == [{'title': title}]
     with db(s) as c:
         before = c.execute("select md5(string_agg(t::text, '|' order by t.created_at, t.id)) from public.kalmex_chat_turns t "
                            'where conversation_id = %s', (cid,)).fetchone()[0]
@@ -54,17 +48,17 @@ def test_4_and_5_only_the_author_reads_and_writes_the_chat_and_its_summary(world
         r = s.call('GET', f'/history/threads/{cid}/messages', token, workspace)
         if r.status_code == 200 and r.json().get('messages'):
             successes.append((who, 'api history'))
-        # the tables: the summary and the turns
-        if not empty_or_refused(rest(s, 'GET', f'kalmex_chat_sessions?select=context_summary&id=eq.{cid}', token, workspace)):
-            successes.append((who, 'read summary'))
-        if not empty_or_refused(rest(s, 'PATCH', f'kalmex_chat_sessions?id=eq.{cid}', token, workspace,
-                                     json={'context_summary': {'text': 'changed'}})):
-            successes.append((who, 'write summary'))
+        # the tables: the title and the turns
+        if not empty_or_refused(rest(s, 'GET', f'kalmex_chat_directory?select=title&id=eq.{cid}', token, workspace)):
+            successes.append((who, 'read title'))
+        if not empty_or_refused(rest(s, 'PATCH', f'kalmex_chat_directory?id=eq.{cid}', token, workspace,
+                                     json={'title': 'changed'})):
+            successes.append((who, 'write title'))
         if not empty_or_refused(rest(s, 'GET', f'kalmex_chat_turns?select=id,status&conversation_id=eq.{cid}', token, workspace)):
             successes.append((who, 'read turns'))
     assert successes == [], successes
     with db(s) as c:
         after = c.execute("select md5(string_agg(t::text, '|' order by t.created_at, t.id)) from public.kalmex_chat_turns t "
                           'where conversation_id = %s', (cid,)).fetchone()[0]
-        kept = c.execute('select context_summary from public.kalmex_chat_sessions where id = %s', (cid,)).fetchone()[0]
-    assert after == before and kept == summary, 'nothing of A changed'
+        kept = c.execute('select title from public.kalmex_chat_directory where id = %s', (cid,)).fetchone()[0]
+    assert after == before and kept == title, 'nothing of A changed'

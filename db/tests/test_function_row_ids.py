@@ -9,7 +9,7 @@ The same call with B's own row passes the check (so the check is not simply refu
 Functions members may call are called with B's own token; the server-only ledger functions with the
 service key acting for B (X-Kalmex-Workspace: B), the way the backend calls them.
 
-Also: members cannot call the ledger functions at all (paid calls, receipts, the work's money), the service role is bound to the workspace its request names, and
+Also: members cannot call the ledger functions at all (paid calls, receipts), the service role is bound to the workspace its request names, and
 the backend still reaches the ledger for the request's own workspace.
 """
 import json
@@ -145,33 +145,23 @@ def with_own_rows(world, fn, args):
 def still_there(world, args, fn) -> bool:
     """Do B's rows named by fn's id arguments still exist? (The controls run real calls: a delete
     function removes B's row, and a later function then answers "not found in this business".)"""
-    from db.tools.function_guards import EXISTING, EXISTING_IN, ID_ARGS
+    from db.tools.function_guards import EXISTING, ID_ARGS
     with psycopg.connect(world['s'].stack.dsn()) as c:
         for (f, n) in ID_ARGS:
             if f != fn or (f, n) not in EXISTING or args.get(n) is None:
                 continue
-            homes = EXISTING_IN.get((f, n), [ID_ARGS[(f, n)]])
+            table, column = ID_ARGS[(f, n)]
             for v in (args[n] if isinstance(args[n], list) else [args[n]]):
-                if not any(c.execute(f'select 1 from public.{table} where {column}::text = %s and user_id = %s',
-                                     (str(v), world['wb'])).fetchone() for table, column in homes):
+                if not c.execute(f'select 1 from public.{table} where {column}::text = %s and user_id = %s',
+                                 (str(v), world['wb'])).fetchone():
                     return False
     return True
 
 
 def id_cases():
-    from db import migrate
-    from db.tools.function_guards import ID_ARGS, ID_ARGS_ALSO, RETIRED_FUNCTIONS, REVIEW_FUNCTIONS
-    cases = [(fn, arg, table, column) for (fn, arg), (table, column) in sorted(ID_ARGS.items())]
-    cases += [(fn, arg, table, column) for (fn, arg), (table, column) in sorted(ID_ARGS_ALSO.items())]
-    # functions waiting for the owner's review exist only where supabase/review/ is applied
-    # a function a contract migration dropped keeps its entries for the part that made it, but this database lacks it
-    return [c for c in cases if (migrate.with_review() or c[0] not in REVIEW_FUNCTIONS) and c[0] not in RETIRED_FUNCTIONS]
-
-
-def test_a_retired_function_is_gone_from_the_database(world):
-    from db.tools.function_guards import RETIRED_FUNCTIONS
-    assert RETIRED_FUNCTIONS, 'the contract migrations dropped functions: the set reads them from supabase/migrations'
-    assert sorted(RETIRED_FUNCTIONS & set(world['funcs'])) == []
+    from db.tools.function_guards import ID_ARGS, ID_ARGS_ALSO
+    return [(fn, arg, table, column) for (fn, arg), (table, column) in sorted(ID_ARGS.items())] + [
+        (fn, arg, table, column) for (fn, arg), (table, column) in sorted(ID_ARGS_ALSO.items())]
 
 
 def test_every_id_argument_refuses_a_row_of_another_workspace(world):
@@ -211,8 +201,7 @@ def test_every_id_argument_refuses_a_row_of_another_workspace(world):
 
 def test_every_guarded_id_argument_is_tested(world):
     """No function takes an unchecked id: every uuid argument of every guarded function is either in
-    ID_ARGS / ID_ARGS_ALSO (tested above) or declared not to be a row id, and the generator refuses to
-    write the guards otherwise."""
+    ID_ARGS / ID_ARGS_ALSO (tested above) or declared not to be a row id."""
     from db.tools.function_guards import ID_ARGS, NOT_ROW_IDS, PURE, WORKSPACE_API, WORKSPACE_HEADER_ACCOUNT_API
     unchecked = []
     for fn, (names, types, _) in world['every']:
@@ -228,9 +217,9 @@ def test_every_guarded_id_argument_is_tested(world):
 
 
 def test_members_cannot_call_the_ledger_functions(world):
-    from db.tools.function_guards import RETIRED_FUNCTIONS, server_only_functions
+    from db.tools.function_guards import server_only_functions
     s, wa = world['s'], world['wa']
-    ledger = sorted(server_only_functions() - RETIRED_FUNCTIONS)
+    ledger = sorted(server_only_functions())
     problems = []
     for fn in ledger:
         names, types, can_member = world['funcs'][fn]
@@ -272,11 +261,8 @@ def test_the_removed_model_card_route_reaches_nothing(world):
 def test_a_is_unchanged(world):
     with psycopg.connect(world['s'].stack.dsn()) as c:
         after = world['plan'].checksum(c, world['wa'])
-    # every A table is untouched. The test above
-    # adds a member to A itself: with supabase/review/ applied, A's change log records that
-    # join, written by the server; nothing in it may come from B
-    changed = [t for t in after if after[t] != world['before'][t]
-               and t not in ('workspace_team_events', 'kalmex_live_notes')]
+    # every A table is untouched; the members added to A above left their notes, checked below
+    changed = [t for t in after if after[t] != world['before'][t] and t != 'kalmex_live_notes']
     assert not changed, changed
     # A's notes: the only new ones are the team.members notes of the members added to A above, one
     # per member of A at that join's commit (business-wide: no chat), written by the server; nothing else, nothing of B
@@ -295,7 +281,3 @@ def test_a_is_unchanged(world):
         to = {person for person, ref in got if ref == j}
         assert world['members_before'] | {j} <= to <= members, (j, to)
     assert world['b'].user_id not in {str(n[0]) for n in notes}, "a note of A names B"
-    with psycopg.connect(world['s'].stack.dsn()) as c:
-        by_b = c.execute("select count(*) from public.workspace_team_events where user_id = %s and "
-                         "(actor_id = %s or subject_id = %s)", (world['wa'], world['b'].user_id, world['b'].user_id)).fetchone()[0]
-    assert by_b == 0, f"{by_b} rows of A's change log name B"

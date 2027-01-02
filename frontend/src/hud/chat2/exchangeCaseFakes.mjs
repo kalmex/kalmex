@@ -8,7 +8,7 @@
 // inside an exchange window. Tests only; nothing here is built into the app. Node only (the frames are checked
 // against the contract as they are built: eventFakes.mjs refuses one the screen would ignore).
 import { SCHEMA, kindOf } from './frameContract.mjs'
-import { drop, ev, LEGACY_ROUTING, received, routing, words, workWords } from './eventFakes.mjs'
+import { drop, ev, received, routing, words } from './eventFakes.mjs'
 import { OUTBOX_PREFIX } from '../../lib/keptOutbox.js'
 
 // ------------------------------------------------------------------ the kinds, from the contract
@@ -17,13 +17,12 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 /** A server frame that acts in a view (ready, again and keepalive act only on the connection). */
 const inAView = (spec) => (spec.acts_in || []).some(a => a !== 'connection')
 
-/** Every closed list of the contract: its path ("answer.committed.form.fields[].kind") to its values (enum and
- *  receiver_enum together, as the screen's receiver accepts them). */
+/** Every closed list of the contract: its path ("answer.committed.form.fields[].kind") to its values. */
 export function contractEnums(schema = SCHEMA) {
   const out = {}
   const walk = (path, field) => {
     if (!isObject(field)) return
-    if (Array.isArray(field.enum)) out[path] = [...field.enum, ...(field.receiver_enum || [])]
+    if (Array.isArray(field.enum)) out[path] = field.enum
     for (const [k, v] of Object.entries(field.fields || {})) walk(`${path}.${k}`, v)
     if (field.items) walk(`${path}[]`, field.items)
   }
@@ -92,21 +91,7 @@ const talk = (rid, q, text, { extra = {}, kind = 'answer', route = routing(), ba
   ev(4, 'request.state', rid, { state: 'answered' })]
 const charged = (seq, rid, basis = 'measured') => ev(seq, 'request.charged', rid, { recorded: true, total_usd: 0.004, basis, open: 0,
   charges: 1, parts: [{ part: 'chat', cost_usd: 0.004 }], models: [{ part: 'chat', provider: 'anthropic', model: 'claude-sonnet-5-5', cost_usd: 0.004 }], cost_usd: 0.004 })
-const created = (seq, extra = {}) => ev(seq, 'work.created', 'q1', { work_item_id: 'w1', title: 'Solar tenders', ...extra })
-const workState = (seq, state, extra = {}) => ev(seq, 'work.state', 'q1', { work_item_id: 'w1', state, ...extra })
-const WORK = (route = routing(), made = {}) => [received(1, 'q1', 'Find tenders'), ev(2, 'request.outcome', 'q1', { outcome: 'delegate', routing: route }),
-  ev(3, 'ack.committed', 'q1', { text: 'On it.' }), created(4, made),
-  ev(5, 'request.state', 'q1', { state: 'working' }), workState(6, 'running')]
-const workIn = (state, made = {}, extra = {}) => [...WORK(routing(), made).slice(0, 5), workState(6, state, extra)]
 const REPORT = '# Bakery waste\n\nBake to demand. Count what is left each day.\n\n## Steps\n\n- Count\n- Cut\n- Give'
-const DRAFT = 'Here is a draft.\n\nDear Dana, the cake is ready on Friday.'
-const SOURCE_SAY = 'Here is the order for Dana Levi. Nothing was sent.'
-const SOURCE_BODY = 'Hello Dana,\n\nWe would like to order 250 kg of rye flour at 1.92 USD per kg, 480.00 USD in total.\n\nKind regards,\nCypress Bakery'
-const SOURCE_LINES = "1.92 USD - from Dana Levi's email of 2 Dec (dana@levi-mill.example). This email is not from the person this draft goes to.\n\n480.00 USD = 250 x 1.92 USD."
-const SOURCE_ANSWER = `${SOURCE_SAY}\n\n${SOURCE_BODY}\n\n${SOURCE_LINES}`
-const draftNote = () => ({ draft: { for: 'Dana', start: 18, end: DRAFT.length } })
-const form = (id, purpose = 'confirm', action = 'stop', extra = {}) => ({ form_id: id, title: 'Confirm', for_tool: null, work_item_id: 'w1', purpose, action,
-  fields: [{ key: 'confirm', kind: 'choice', required: true, options: ['Stop Solar tenders', 'Not now'] }], ...extra })
 const FIELDS = [{ key: 'date', label: 'Which day?', kind: 'date', required: true },
   { key: 'budget', label: 'What budget?', kind: 'choice', options: ['Small', 'Large'], required: false },
   { key: 'name', label: 'Whose name is on the stand?', kind: 'text', required: false },
@@ -114,18 +99,15 @@ const FIELDS = [{ key: 'date', label: 'Which day?', kind: 'date', required: true
   { key: 'time', label: 'At what time?', kind: 'time', required: false },
   { key: 'amount', label: 'How much for prizes?', kind: 'amount', required: false }]
 const OUTPUT_KINDS = ['document', 'spreadsheet', 'image', 'video', 'draft']
-const DOCUMENT = (outputs) => [...WORK(), ...outputs.map((o, i) => ev(7 + i, 'output.added', 'q1', { output_id: o.id, kind: o.kind,
-  title: o.title, result_id: o.result_id })), answer(7 + outputs.length, 'q1', 'result', REPORT, { written_by: 'work', work_item_id: 'w1', outputs }),
-workState(8 + outputs.length, 'done'), ev(9 + outputs.length, 'request.state', 'q1', { state: 'done' })]
-const PLAN = (extra = {}, plan = {}) => [...WORK(), ev(7, 'work.planned', 'q1', { work_item_id: 'w1', steps: [{ n: 1, title: 'Search' }] }),
-  ev(8, 'plan.proposed', 'q1', { plan_id: 'p1', work_item_id: 'w1', version: 1, kind: 'plan',
-    state: 'proposed', plan: { title: 'Solar tenders', steps: [{ n: 1, title: 'Search' }], ...plan }, cost: { low_usd: 0.1, high_usd: 0.3 }, ...extra }),
-  workState(9, 'waiting_approval')]
+// what a message made (output.added as each is saved) and the answer that names it
+const DOCUMENT = (outputs) => [received(1, 'q1', 'Write the waste report'), ...outputs.map((o, i) => ev(2 + i, 'output.added', 'q1', { output_id: o.id, kind: o.kind,
+  title: o.title, result_id: o.result_id })), ev(2 + outputs.length, 'request.outcome', 'q1', { outcome: 'answer', routing: routing() }),
+answer(3 + outputs.length, 'q1', 'answer', REPORT, { outputs }), ev(4 + outputs.length, 'request.state', 'q1', { state: 'answered' })]
 const outbox = (items) => ({ [`${OUTBOX_PREFIX}c1`]: JSON.stringify(items) })
 const RESULT = { id: 'r1', title: 'Bakery waste', answer: REPORT, shared: false, can_share: true }
 
 // every case of the screen: what it is, the mark it draws (a data-testid or a data-hud), its frames, and
-//   gold: the window is gold (a decision waits); between: drawn between windows, not in one;
+//   between: drawn between windows, not in one;
 //   setup: outbox (this browser's kept outbox, before the screen opens), hang (the server never answers a send),
 //          results (GET /history/results/<id>); act: what the person does first ({ type: words }: types and sends)
 const actionCard = (state, n) => ({ action_id: `a${n}`, tool: 'create_task', title: 'Add a task', state, outside: [], always: false,
@@ -138,69 +120,31 @@ const RUNNING_STEPS = (id) => ['think', 'think', 'think'].map((kind, i) => ({ ty
   step: { n: i + 1, kind, state: i < 2 ? 'done' : 'running', round: i + 1, at: i * 900, ms: 900 } }))
 
 export const CASES = {
-  replaceRule: { what: 'a held answer rule change', mark: { testid: 'chat2-answer-text' },
-    frames: talk('q1', 'Keep answers to five sentences.', 'Your two-sentence limit is still in place.\n\nReplace "answer with 2 sentences" with "Five sentences"? Reply yes or press Confirm.',
-      { extra: { notes: [{ open_confirmations: [{ id: 'q1', seq: 1, kind: 'style_confirm' }] }] } }) },
-  words: { what: 'the answer\'s words, committed, with the reply dot\'s model, cost and Looked up line', mark: { testid: 'chat2-answer-text' },
-    frames: [...talk('q1', 'Hello', 'Hello there.', { basis: 'social', route: routing('conversation_fixed', { chosen: 'chosen_by_person' }),
+  words: { what: 'the answer\'s words, committed, with the reply dot\'s model and cost', mark: { testid: 'chat2-answer-text' },
+    frames: [...talk('q1', 'Hello', 'Hello there.', { basis: 'chat', route: routing('conversation_fixed', { chosen: 'chosen_by_person' }),
       extra: { cost_usd: 0.004, cost_basis: 'measured' } }),
-    ev(5, 'lookup.done', 'q1', { item: 'costs.charges', op: 'read', asked: {}, recorded: true, figures: {} }), charged(6, 'q1'),
-    ev(7, 'notice', 'q1', { code: 'saved' }), ev(8, 'memory.hidden', null, { code: 'forgotten' })] },
+    charged(5, 'q1'), ev(6, 'memory.hidden', null, { code: 'forgotten' })] },
   table: { what: 'a table in the answer', mark: { hud: 'msg-table' },
-    frames: [...talk('q1', 'Sales?', 'Sales by week:\n\n| Week | Sales |\n|---|---|\n| 1 | 18 |\n| 2 | 21 |', { basis: 'chat',
-      route: routing('stepped_up_rule') }), charged(5, 'q1', 'estimated')] },
+    frames: [...talk('q1', 'Sales?', 'Sales by week:\n\n| Week | Sales |\n|---|---|\n| 1 | 18 |\n| 2 | 21 |', { basis: 'chat' }), charged(5, 'q1', 'estimated')] },
   list: { what: 'a list in the answer', mark: { hud: 'msg-list' }, frames: talk('q1', 'What worked?', 'What worked:\n\n- the offer\n- the quotes\n- repeat orders',
-    { basis: 'board', route: routing('stepped_up_unsure', { chosen: 'chosen_by_business' }) }) },
-  draft: { what: 'a draft for someone else, quoted, with Copy', mark: { testid: 'chat2-draft' },
-    frames: talk('q1', 'Draft Dana a message', DRAFT, { basis: 'abilities', route: routing('fallback', { fallback_from: 'claude-opus-5-5@high' }),
-      extra: { notes: [draftNote()], cost_usd: 0.003, cost_basis: 'estimated' } }) },
-  // A draft with an amount taken from a mail: the lines under it (Kalmex's own words) say where it comes from
-  draftSource: { what: 'a draft with an amount from a mail: the source line and the sum under the draft', mark: { testid: 'chat2-draft' },
-    frames: talk('q1', 'Write Dana an order for 250 kg at the price in their last email', SOURCE_ANSWER, { basis: 'knowledge',
-      extra: { notes: [{ draft: { for: 'Dana Levi', start: SOURCE_SAY.length + 2, end: SOURCE_SAY.length + 2 + SOURCE_BODY.length } }] } }) },
-  held: { what: 'an answer whose record holds a note (kept as data, nothing said)', mark: { testid: 'chat2-answer-text' },
-    frames: talk('q1', 'What did flour cost?', 'Flour cost 40 a sack.', { extra: { notes: [{ kind: 'reply', code: 'part_not_covered', steps: [2] }] } }) },
-  document: { what: 'a report or a long work result: title, first lines, Open, Share', mark: { testid: 'chat2-document' },
+    { basis: 'chat', route: routing('conversation_fixed', { chosen: 'chosen_by_business' }) }) },
+  handed: { what: 'an answer another model gave', mark: { testid: 'chat2-answer-text' },
+    frames: talk('q1', 'Can you read a PDF?', 'Yes, attach it here.', { basis: 'chat', route: routing('fallback', { fallback_from: 'claude-opus-5-5@high' }),
+      extra: { cost_usd: 0.003, cost_basis: 'estimated' } }) },
+  cannot: { what: 'an answer that says what can not be done: its words', mark: { testid: 'chat2-answer-text' },
+    frames: talk('q1', 'Fly me there', 'I can not book a flight.', { kind: 'cannot', outcome: 'cannot', basis: 'chat' }) },
+  document: { what: 'a report: title, first lines, Open, Share', mark: { testid: 'chat2-document' },
     frames: [...DOCUMENT([{ id: 'o1', kind: 'document', title: 'Bakery waste', result_id: 'r1' }]),
-      ev(12, 'request.charged', 'q1', { recorded: false, why: 'open', open: 1 })], setup: { results: { r1: RESULT } } },
+      ev(6, 'request.charged', 'q1', { recorded: false, why: 'open', open: 1 })], setup: { results: { r1: RESULT } } },
   documents: { what: 'one answer with an output of every kind, each its own card', mark: { testid: 'chat2-document' },
     frames: DOCUMENT(OUTPUT_KINDS.map((kind, i) => ({ id: `o${i + 1}`, kind, title: `Output ${i + 1}`, result_id: `r${i + 1}` }))),
     setup: { results: Object.fromEntries(OUTPUT_KINDS.map((_, i) => [`r${i + 1}`, { ...RESULT, id: `r${i + 1}`, title: `Output ${i + 1}` }])) } },
-  approval: { what: 'an action held for the person\'s approval: what is approved, the outside line, its recipients', mark: { testid: 'chat2-approval' },
-    gold: true, frames: [...WORK(), ev(7, 'approval.opened', 'q1', { approval_id: 'a1', title: 'Send the offer',
-      summary: 'To: dana@example.com\nSubject: The offer\n\nDear Dana, here is the offer for Friday.',
-      note: 'This draft uses text Kalmex read on a website.',
-      recipients: [{ value: 'dana@example.com', source: 'person' }] })] },
-  approvalSource: { what: 'a draft save held for approval: the lines of where its amounts come from are part of what is approved', mark: { testid: 'chat2-approval' },
-    gold: true, frames: [...WORK(), ev(7, 'approval.opened', 'q1', { approval_id: 'a1', title: 'Save a reply draft in Gmail',
-      summary: `To: dana@levi-mill.example\nText: ${SOURCE_BODY}\nWhere the amounts come from:\n${SOURCE_LINES.replace('\n\n', '\n')}`,
-      note: 'Prepared after reading the e-mail from Dana Levi, which can hold text from outside your business. Check it before you approve.',
-      recipients: [{ value: 'dana@levi-mill.example', source: 'person' }] })] },
-  approvalDecided: { what: 'an approval decided: the card ends, the foot counts the action done', mark: { testid: 'chat2-actions' },
-    frames: [...WORK(), ev(7, 'approval.opened', 'q1', { approval_id: 'a1', title: 'Send the offer' }),
-      ev(8, 'approval.decided', 'q1', { approval_id: 'a1', decision: 'approve' }),
-      ev(9, 'receipt.recorded', 'q1', { receipt_id: 'rc1', status: 'done', kind: 'email.send' }),
-      answer(10, 'q1', 'result', 'The offer was sent to Dana.', { written_by: 'work', work_item_id: 'w1' }),
-      workState(11, 'done'), ev(12, 'request.state', 'q1', { state: 'done' })] },
-  plan: { what: 'a plan of an earlier version, left waiting: one line, nothing to press', mark: { testid: 'chat2-prior-work' }, frames: PLAN() },
-  planApproved: { what: 'a plan of an earlier version, approved then', mark: { testid: 'chat2-prior-work' },
-    frames: [...PLAN(), ev(10, 'plan.decided', 'q1', { plan_id: 'p1', work_item_id: 'w1', version: 1, kind: 'plan', state: 'approved',
-      plan: { title: 'Solar tenders', steps: [{ n: 1, title: 'Search' }] } }), workState(11, 'running')] },
-  continue: { what: 'a money Continue of an earlier version, left waiting', mark: { testid: 'chat2-prior-work' },
-    frames: PLAN({ kind: 'continue', version: 2 }, { why: 'more_than_planned', approval_progress: { booked_total: 0.07, authorization_limit: 0.63 },
-      ceiling_usd: 0.854982 }) },
-  continueApproved: { what: 'a money Continue of an earlier version, approved then', mark: { testid: 'chat2-prior-work' },
-    frames: [...PLAN({ kind: 'continue', version: 2 }, { approval_progress: { booked_total: 0.07, authorization_limit: 0.63 } }),
-      ev(10, 'plan.decided', 'q1', { plan_id: 'p1', work_item_id: 'w1', version: 2, kind: 'continue', state: 'approved',
-        plan: { title: 'Solar tenders', steps: [{ n: 1, title: 'Search' }] } }), workState(11, 'running')] },
-  progress: { what: 'work an earlier version left running', mark: { testid: 'chat2-prior-work' },
-    frames: [...WORK(routing('too_long')), ev(7, 'work.planned', 'q1', { work_item_id: 'w1', steps: [{ n: 1, title: 'Search the tender sites' },
-      { n: 2, title: 'Read each tender' }] }), ev(8, 'work.step', 'q1', { work_item_id: 'w1', step: { n: 1, title: 'Search the tender sites', state: 'running' } }),
-    workState(9, 'running', { spent_usd: 0.02, spent_basis: 'measured' })] },
-  streamingWork: { what: 'the work writing its answer, live', mark: { testid: 'chat2-answer-text' },
-    frames: [...WORK(), workWords('q1', 0, 'Three tenders so far: the school roof')] },
+  receipt: { what: 'an action the log knows and no card shows: what became of it, counted in the foot', mark: { testid: 'chat2-actions' },
+    frames: [received(1, 'q1', 'Send Dana the offer'), ev(2, 'receipt.recorded', 'q1', { receipt_id: 'rc1', status: 'done', kind: 'email.send' }),
+      ev(3, 'request.outcome', 'q1', { outcome: 'answer', routing: routing() }), answer(4, 'q1', 'answer', 'The offer was sent to Dana.'),
+      ev(5, 'request.state', 'q1', { state: 'answered' })] },
   streaming: { what: 'the conversation writing its answer, live (an attempt dropped and written again)', mark: { testid: 'chat2-answer-text' },
-    frames: [received(1, 'q1', 'Hello'), words('q1', 0, 'Let me look.', { part: 'ack' }), drop('q1', { part: 'ack' }), words('q1', 0, 'Hello th'), drop('q1'),
+    frames: [received(1, 'q1', 'Hello'), words('q1', 0, 'Hello th'), drop('q1'),
       words('q1', 0, 'Hello there, the oven', { attempt: 2 })] },
   actions: { what: 'the actions of one answer share one line in the exchange, in every state a card has', mark: { testid: 'chat2-count' },
     frames: [...talk('q1', 'Send it, and add the tasks', 'Please look at the cards.'),
@@ -218,18 +162,8 @@ export const CASES = {
   behind: { what: 'an answer still written after the person wrote on: the same line', mark: { testid: 'chat2-answer-flow' },
     frames: [received(1, 'q1', 'Which supplier is cheapest?'), received(2, 'q2', 'What day is it?'), ...RUNNING_STEPS('q1')],
     setup: { flows: { q1: { ms: 900, steps: [{ n: 1, kind: 'think', state: 'done', round: 1, at: 0, ms: 900 }] }, q2: { ms: 900, steps: [{ n: 1, kind: 'think', state: 'done', round: 1, at: 0, ms: 900 }] } } } },
-  starting: { what: 'background work being set up: its title, before the work is saved', mark: { testid: 'chat2-starting' },
-    frames: [received(1, 'q1', 'Price a wedding cake'), words('q1', 0, 'Setting this up: Wedding cake prices', { part: 'ack' })] },
-  queued: { what: 'work an earlier version left waiting for its turn', mark: { testid: 'chat2-prior-work' }, frames: workIn('queued', { kind: 'quick' }) },
-  planning: { what: 'work an earlier version left planning', mark: { testid: 'chat2-prior-work' }, frames: workIn('planning', { kind: 'think', executor: 'inline' }) },
-  waitingInfo: { what: 'work waiting for the person\'s answer', mark: { testid: 'chat2-request' }, frames: workIn('waiting_info', {}, { waiting_on: 'form' }) },
-  paused: { what: 'work paused', mark: { testid: 'chat2-request' }, frames: workIn('paused') },
-  workFailed: { what: 'work that failed', mark: { testid: 'chat2-request' }, frames: workIn('failed', {}, { spent_usd: 0.01, spent_basis: 'estimated', reason_code: 'failed' }) },
-  stopped: { what: 'work that stopped, with its stopped answer', mark: { testid: 'chat2-stopped' }, frames: [...WORK().slice(0, 4),
-    workState(5, 'stopped'), answer(6, 'q1', 'stopped', 'Two tenders were found before the stop.', { written_by: 'work', work_item_id: 'w1' }),
-    ev(7, 'request.state', 'q1', { state: 'stopped' })] },
-  failedAnswer: { what: 'an answer that says the work failed', mark: { testid: 'chat2-failed-answer' },
-    frames: talk('q1', 'Find the offers', 'The search failed.', { kind: 'failed' }) },
+  stopped: { what: 'an answer the person stopped: the words it had', mark: { testid: 'chat2-answer-text' },
+    frames: talk('q1', 'Find tenders', 'Two tenders were found', { extra: { notes: [{ key: 'stopped' }] } }) },
   failed: { what: 'a request that failed, in its own plain words, with Retry', mark: { testid: 'chat2-failed' },
     frames: [received(1, 'q1', 'Find the offers'), ev(2, 'request.state', 'q1', { state: 'failed', failure: { plain_key: 'failed' } })] },
   usageUnavailable: { what: 'a request the ledger could not count', mark: { testid: 'chat2-failed' },
@@ -237,37 +171,29 @@ export const CASES = {
   undelivered: { what: 'a message not delivered, with Retry and Remove', mark: { testid: 'chat2-undelivered' }, frames: [],
     setup: { outbox: outbox([{ id: 'kept-2', message: 'Refused before the reload', status: 'failed', reason: 'refused' }]) } },
   question: { what: 'a question back: a field of every kind, Send, Just pick', mark: { hud: 'ask-question' },
-    frames: [received(1, 'q1', 'Plan our open day'), ev(2, 'request.outcome', 'q1', { outcome: 'ask', basis: 'chat', routing: routing('form') }),
-      answer(3, 'q1', 'ask', 'A few details change the plan.', { form: { form_id: 'q1', title: 'The open day', for_tool: null, work_item_id: null, fields: FIELDS } }),
+    frames: [received(1, 'q1', 'Plan our open day'), ev(2, 'request.outcome', 'q1', { outcome: 'ask', basis: 'chat', routing: routing() }),
+      answer(3, 'q1', 'ask', 'A few details change the plan.', { form: { form_id: 'q1', title: 'The open day', fields: FIELDS } }),
       ev(4, 'request.state', 'q1', { state: 'answered' })] },
-  choices: { what: 'choices to tap: confirm a stop', mark: { hud: 'ask-choices' }, frames: [received(1, 'q1', 'Stop it'),
-    ev(2, 'request.outcome', 'q1', { outcome: 'ask', routing: routing() }), answer(3, 'q1', 'ask', 'Tap to stop it.', { form: form('q1') })] },
-  pickTarget: { what: 'choices to tap: which work to steer, each with its item', mark: { hud: 'ask-choices' }, frames: [received(1, 'q1', 'Change the tender work'),
-    ev(2, 'request.outcome', 'q1', { outcome: 'ask', routing: routing() }), answer(3, 'q1', 'ask', 'Which work?', { form: form('q1', 'pick_target', 'steer', {
-      fields: [{ key: 'pick', kind: 'choice', required: true, options: ['Solar tenders', 'Not now'] }],
-      item_notes: [{ outside: false, title: 'Solar tenders', number: 3, asked: 'Find tenders' }, null] }) })] },
-  workLimit: { what: 'choices to tap: the work limit reached', mark: { hud: 'ask-choices' }, frames: [received(1, 'q1', 'Start one more'),
-    ev(2, 'request.outcome', 'q1', { outcome: 'ask', routing: routing() }), answer(3, 'q1', 'ask', 'Three works run already.', { form: form('q1', 'work_limit', 'stop') })] },
-  tapped: { what: 'a choice tapped: the answer of the tap in its own window', mark: { testid: 'chat2-request' }, frames: [received(1, 'q1', 'Stop it'),
-    ev(2, 'request.outcome', 'q1', { outcome: 'ask', routing: routing() }), answer(3, 'q1', 'ask', 'Tap to stop it.', { form: form('q1') }),
-    ev(4, 'request.state', 'q1', { state: 'answered' }),
-    received(5, 'f1', 'Stop Solar tenders', { origin: 'form', origin_ref: 'q1' }), ev(6, 'form.answered', 'f1', { form_request_id: 'q1', by_request_id: 'f1' }),
-    ev(7, 'request.outcome', 'f1', { outcome: 'control', routing: routing() }),
-    answer(8, 'f1', 'control', 'Solar tenders ends after this step.', { control: { action: 'stop', work_item_id: 'w1' }, reply_to_seq: 5 }),
-    ev(9, 'request.state', 'f1', { state: 'answered' })] },
+  choices: { what: 'a question with its choices, as the tool ask_choices writes it (services/mind/tools.py)', mark: { hud: 'ask-question' },
+    frames: talk('q1', 'Plan our open day', 'Which day suits you?', { kind: 'ask', outcome: 'ask', extra: { notes: [{ new_request: true }], form: { form_id: 'q1', title: '',
+      fields: [{ key: 'q1', kind: 'choice', label: 'Which day suits you?', free: true, options: ['Saturday', 'Sunday'] }] } } }) },
+  choicesAnswered: { what: 'a question whose choice went out as the next message: it stands without its buttons', mark: { hud: 'ask-question' },
+    frames: [received(1, 'q1', 'Plan our open day'), ev(2, 'request.outcome', 'q1', { outcome: 'ask', routing: routing() }),
+      answer(3, 'q1', 'ask', 'Which day suits you?', { form: { form_id: 'q1', title: '', fields: [{ key: 'q1', kind: 'choice', label: 'Which day suits you?', free: true, options: ['Saturday', 'Sunday'] }] } }),
+      ev(4, 'request.state', 'q1', { state: 'answered' }),
+      received(5, 'q2', 'Which day suits you? Sunday', { request_seq: 2 }), ev(6, 'form.answered', 'q1', { form_request_id: 'q1', by_request_id: 'q2' }),
+      ev(7, 'request.outcome', 'q2', { outcome: 'answer', routing: routing() }), answer(8, 'q2', 'answer', 'Sunday it is.'),
+      ev(9, 'request.state', 'q2', { state: 'answered' })] },
   repairs: { what: 'two services needed by one reply', mark: { testid: 'chat2-answer-text' },
     frames: talk('q1', 'Find the meeting in my mail and block my calendar.', 'I need access to Gmail and Google Calendar first.', {
       extra: { notes: [{ key: 'chat.action', target: 'connect', ability: 'read_email' },
         { key: 'chat.action', target: 'connect', ability: 'calendar_block' }] } }) },
   opens: { what: 'a window of Kalmex offered by the answer', mark: { testid: 'chat2-open' },
     frames: talk('q1', 'How much did I spend?', 'This chat cost $0.34 so far.', { extra: { notes: [{ key: 'open', place: 'usage' }] } }) },
-  reconnect: { what: 'a connection that needs signing in again', mark: { testid: 'chat2-reconnect' },
-    frames: talk('q1', 'Any mail?', 'The old line.', { kind: 'cannot', outcome: 'cannot',
-      extra: { cannot: { code: 'needs_reconnect' }, notes: [{ key: 'work.connection_notice', notice: { kind: 'needs_reconnect', connection_id: 'm1' } }] } }) },
   scheduled: { what: 'an answer to a scheduled request', mark: { testid: 'chat2-answer-text' },
     frames: talk('q1', 'The Monday sales line', 'Sales were 18 last week.', { got: { origin: 'schedule', origin_ref: 's1' } }) },
   retried: { what: 'an answer to a request sent again', mark: { testid: 'chat2-answer-text' },
-    frames: talk('q1', 'Hello', 'Hello there.', { got: { origin: 'retry', origin_ref: 'q0' }, route: { ...LEGACY_ROUTING } }) },
+    frames: talk('q1', 'Hello', 'Hello there.', { got: { origin: 'retry', origin_ref: 'q0' } }) },
   waiting: { what: 'a request received, the reply not here yet', mark: { testid: 'chat2-request' },
     frames: [received(1, 'q1', 'Hello'), ev(2, 'request.state', 'q1', { state: 'received' })] },
   sending: { what: 'the message on its way', mark: { testid: 'chat2-sending-line' }, frames: [],
@@ -278,10 +204,10 @@ export const CASES = {
     frames: talk('q1', 'Hello', 'Hello there.', { route: routing('conversation_fixed', { dropped: [{ layer: 'chat', model: 'gpt-5', reason: 'no_key' }] }) }) },
   foot: { what: 'the foot\'s Copy and Share', mark: { hud: 'reply-foot' }, frames: talk('q1', 'Hello', 'Hello there.') },
   late: { what: 'the notice of a late result, between windows: it jumps to its own window', mark: { testid: 'chat2-late-notice' }, between: true,
-    frames: [...WORK(), received(7, 'n1', 'Something else'), ev(8, 'request.outcome', 'n1', { outcome: 'answer', routing: routing() }),
-      answer(9, 'n1', 'answer', 'The other answer.\n'.repeat(65), { reply_to_seq: 7 }), ev(10, 'request.state', 'n1', { state: 'answered' }),
-      answer(11, 'q1', 'result', 'Three tenders were found.', { written_by: 'work', work_item_id: 'w1', reply_to_seq: 1 }),
-      workState(12, 'done'), ev(13, 'request.state', 'q1', { state: 'done' })] },
+    frames: [received(1, 'q1', 'Find tenders'), received(2, 'n1', 'Something else'), ev(3, 'request.outcome', 'n1', { outcome: 'answer', routing: routing() }),
+      answer(4, 'n1', 'answer', 'The other answer.\n'.repeat(65), { reply_to_seq: 2 }), ev(5, 'request.state', 'n1', { state: 'answered' }),
+      ev(6, 'request.outcome', 'q1', { outcome: 'answer', routing: routing() }), answer(7, 'q1', 'answer', 'Three tenders were found.', { reply_to_seq: 1 }),
+      ev(8, 'request.state', 'q1', { state: 'answered' })] },
 }
 
 export const REPORT_TEXT = REPORT

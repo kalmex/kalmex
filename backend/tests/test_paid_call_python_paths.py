@@ -3,16 +3,11 @@ provider, no network; every database is a fake.
 """
 from __future__ import annotations
 
-from tests.work_items import WORK_MODELS  # noqa: E402,F401
-
 import asyncio
-import json
 import math
 import threading
 import time
-from types import SimpleNamespace
 
-import httpx
 import pytest
 
 from services.brain import paid_call
@@ -20,15 +15,6 @@ from services.brain import paid_call
 
 def _run(coro):
     return asyncio.run(coro)
-
-
-# ------------------------------------------------------------------ The Python paths send only their own ids
-
-
-def _side_call(paid):
-    """What the meter hands the work hook: its call (here the fields the hook reads)."""
-    return SimpleNamespace(paid=paid, provider='anthropic', model='claude-opus-5-5', estimates=lambda: (0.2, 0.05),
-                           web_search=lambda: False)
 
 
 # ------------------------------------------------------------------ Every limit a caller can pass
@@ -66,28 +52,6 @@ def test_s7_a_shorter_finite_limit_is_kept():
             go_on.set()
         return time.monotonic() - t0
     assert _run(go()) < 1.5
-
-
-# ------------------------------------------------------------------ A read ends at its limit, a paid write inside
-
-
-def test_s4_outside_a_read_a_paid_write_keeps_landed_seconds(monkeypatch):
-    """The read's bound is scoped to the read: after it, a write waits LANDED_SECONDS again."""
-    monkeypatch.setattr(paid_call, 'LANDED_SECONDS', 0.4)
-
-    async def go():
-        with paid_call.within(0.05):
-            pass
-        go_on = threading.Event()
-        t0 = time.monotonic()
-        try:
-            await paid_call.landed(asyncio.to_thread(go_on.wait, 6.0))
-        except paid_call.WriteNotLanded:
-            pass
-        finally:
-            go_on.set()
-        return time.monotonic() - t0
-    assert 0.35 <= _run(go()) < 2.0
 
 
 # ------------------------------------------------------------------ Every tool-use wire

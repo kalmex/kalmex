@@ -1,36 +1,30 @@
 """Search and money for any provider: the negative suite of `kalmex_private.provider_prefixes` and
-`kalmex_private.usage_reserve_own`, and the proof that every writer of the usage ledger names the provider of the MODEL
-(migrations 20261215210000 and 20261215210100). The real database functions; no provider, no model, no network.
+`kalmex_private.usage_reserve_own`, and the proof that every writer of the usage ledger names the provider of the
+MODEL. The real database functions; no provider, no model, no network.
 
   1  provider_prefixes: no role has any right on it (every API role, every member role, another business, anon)
   2  the table's own rules: three providers, no empty prefix, one row a prefix
   3  usage_reserve_own: no API role can call it; as the server, every model kind lands under its own provider; an
      unknown model and a model-less call keep the caller's; the old server's call shape (11 arguments) works
   4  a wrong business: its own row, never a row or a replay in another business
-  5  every writer: the begin trip, the old and new ledger call, the work open; every kind of call (conversation, summary,
-     plan, work, closing, reply check, search) with a GPT or Gemini model and 'anthropic' as the caller's word
+  5  every writer: the begin trip and the ledger call; every kind of call with a GPT or Gemini model and 'anthropic' as
+     the caller's word
 """
 from __future__ import annotations
 
-import json
 import uuid
 
 import psycopg
 import pytest
 
-from db.tests.test_work_rules_db import CALL
-from db.tests.test_work_search_reserve_db import running_with
-from db.tests.test_work_spend_ledger_db import set_budget
-from db.tests.test_planner_db import inputs
 from db.tests.test_begin_trip_db import as_server
-from db.tests.test_paid_call_work_db import close_call, open_call
 from db.tests.test_request_record import as_person, call, db, rest, team  # noqa: F401
 
 ROLES = ('anon', 'authenticated', 'service_role', 'authenticator')
 MODELS = [('claude-sonnet-5-5', 'anthropic'), ('claude-haiku-5-5', 'anthropic'), ('claude-opus-5-5', 'anthropic'),
           ('gpt-6.2-sol', 'openai'), ('gpt-6.3-astra', 'openai'), ('gpt-5.6-luna', 'openai'),
           ('gemini-4-hydrogen', 'google'), ('gemini-3.8-flash', 'google')]
-KINDS = ['conversation', 'chat.summary', 'work.plan', 'work.do', 'work.close', 'agent_reply_check', 'web_search', 'work.search']
+KINDS = ['conversation', 'job', 'picture', 'web_search', 'agent_read_image', 'ai.key_test']
 RESERVE_OWN = ('kalmex_private.usage_reserve_own(uuid, uuid, text, text, text, text, text, boolean, numeric, numeric, '
                'numeric, integer, integer)')
 
@@ -182,7 +176,7 @@ def test_usage_reserve_own_a_wrong_business_gets_its_own_row_and_never_replays_o
 @pytest.mark.parametrize('kind', KINDS)
 @pytest.mark.parametrize('model,provider', [m for m in MODELS if not m[0].startswith('claude')])
 def test_the_ledger_call_of_every_kind_names_the_models_provider_not_anthropic(team, model, provider, kind):
-    """The server's own ledger call (public.reserve_kalmex_usage: summary, reply check, search, closing, plan, work and
+    """The server's own ledger call (public.reserve_kalmex_usage: the reply, a job, a picture, a search and every other paid
     the reply all go through it) with 'anthropic' as the caller's word, as the old server wrote it."""
     t = team
     with db(t['s']) as c:
@@ -203,25 +197,6 @@ def test_the_ledger_trigger_is_the_one_rule_and_names_nothing_but_the_catalogues
         assert 'claude' not in src and 'gpt' not in src and 'gemini' not in src
         assert c.execute("select count(*) from pg_trigger where tgrelid = 'public.kalmex_usage_ledger'::regclass "
                          "and tgname = 'kalmex_ledger_provider_of_model' and not tgisinternal").fetchone()[0] == 1
-
-
-@pytest.mark.parametrize('model,provider', [m for m in MODELS if not m[0].startswith('claude')])
-@pytest.mark.parametrize('usage_has_provider', [True, False])
-def test_the_work_open_names_the_models_provider_even_when_the_caller_leaves_it_out(team, model, provider, usage_has_provider):
-    """The work's own open (`kalmex_work_reserve_v2`): the usage the caller names holds no provider, or 'anthropic'; the row of a
-    work call (plan, work, closing, check, search) names the model's."""
-    t = team
-    with db(t['s']) as c:
-        wid, rid, lease = running_with(c, t, inputs())
-        set_budget(c, wid, 5)
-        x = str(uuid.uuid4())
-        usage = {'model': model, 'feature': 'work.search', 'default_cap': 150}
-        if usage_has_provider:
-            usage['provider'] = 'anthropic'
-        got = open_call(c, t['ws'], wid, lease, x, usage=usage)
-        assert got['ledger']['outcome'] == 'reserved', got
-        assert provider_of_row(c, x)[:2] == (provider, model)
-        close_call(c, t['ws'], wid, lease, x, False)
 
 
 def test_the_begin_trip_writes_the_models_provider_and_the_old_trips_claude_calls_are_unchanged(team):

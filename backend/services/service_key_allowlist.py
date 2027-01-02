@@ -6,11 +6,9 @@ scope, and every scope name starts with one of the categories below. Static and 
 db/tests/test_service_key_audit.py.
 
   migrations  the migration runner (db/migrate.py) connects to the database directly; no service key
-  job         the background job worker and loops (main.py lifespan, services.kalmex_job_worker):
+  job         the background job worker and loops (main.py lifespan, services/background/worker.py):
               no request, works for each workspace in turn inside its own workspace context
   admin       routes behind X-Admin-Token (checked by the auth gate before the route runs)
-  callback    external services calling in (a webhook): the routes listed in CALLBACKS below, each reviewed
-              one by one. There is none today
   startup     process start-up housekeeping (stale-run reaping, warm-ups) before any request
   vault       the encrypted values of the request's own workspace (VAULT_FUNCTIONS below), which the
               backend decrypts on the server to USE a key. Members and admins never
@@ -39,23 +37,12 @@ db/tests/test_service_key_audit.py.
               (services/supabase_client.py, LedgerRequest; the database binds the call to the
               workspace in the X-Kalmex-Workspace header).
 
-A callback
-------------------------------------------------------------------------------------
-An external caller has no person's token, so a callback cannot run under the row rules the way a person's request
-does. A new one may use the service key only after a review, on two conditions (db/tests/test_callback_callers.py
-calls each one unverified):
-
-  1. it verifies its caller (a signature or a shared secret) before it reads or writes any data, and fails closed when
-     the secret is not configured;
-  2. it writes only into the workspace the verified caller belongs to, and never takes the workspace from input it has
-     not verified.
 """
 from __future__ import annotations
 
 CATEGORIES = {
     'job': 'background job worker and loops',
     'admin': 'admin routes behind X-Admin-Token',
-    'callback': 'verified external callbacks (CALLBACKS)',
     'startup': 'process start-up housekeeping',
     'ledger': "server-only ledger functions, for the request's own workspace only",
     'vault': "the encrypted keys of the request's own workspace, decrypted on the server to use them",
@@ -73,15 +60,8 @@ CATEGORIES = {
 # SignInStateRequest is built only in services/security_login.py (backend/tests/test_login_lock.py).
 LOGIN_FUNCTIONS = frozenset({'kalmex_password_state'})
 
-# The test site's access password count: service role only, reached only through
-# GateCountRequest (services/supabase_client.py), built only in the test site's own gate, which sends one visitor
-# address key and no business. Counted as 'gate:kalmex_gate_try'.
-GATE_FUNCTIONS = frozenset({'kalmex_gate_try'})
-
 # The ledger functions: callable by the service role only (db/tools/function_guards.py reads this list).
 LEDGER_FUNCTIONS = frozenset({
-    # the phones a business notifies: only members still signed in with the registering session
-    'kalmex_push_targets',
     # the usage ledger: every paid call is reserved and settled, for the running business only
     'reserve_kalmex_usage', 'settle_kalmex_usage',
     # the model router: the request log and each provider's model list are written by the server only, so nobody forges
@@ -124,10 +104,10 @@ APPROVAL_FUNCTIONS = frozenset({'kalmex_chat_approval_propose_v2', 'kalmex_chat_
 # forget's state, the row's time, who could see the fact, the forgetter's reach). Service role only, so a person's
 # token never reads another person's chat text through the scan and never passes rows to hide; inside a person's
 # request the backend reaches them through a client that calls only these functions and only for the request's own
-# workspace (ServerFunctionRequest, category 'forget'). Scope names: forget:kalmex_forget_scan_page,
+# workspace (ServerFunctionRequest, category 'forget'). Scope names: forget:kalmex_forget_scan_page_v2,
 # forget:kalmex_forget_hide, forget:kalmex_forget_scan_close (the category
 # prefix of every scope name is a colon).
-FORGET_FUNCTIONS = frozenset({'kalmex_forget_scan_page', 'kalmex_forget_scan_page_v2', 'kalmex_forget_hide', 'kalmex_forget_scan_close',
+FORGET_FUNCTIONS = frozenset({'kalmex_forget_scan_page_v2', 'kalmex_forget_hide', 'kalmex_forget_scan_close',
                               'kalmex_forget_abort'})
 
 WORK_FUNCTIONS = frozenset({
@@ -138,16 +118,12 @@ WORK_FUNCTIONS = frozenset({
     # role's lease and the first call's month reservation), for the signed-in person the route names; the function
     # checks that person is the chat's author and a member, and takes the cap and the model from the server's data
     'kalmex_front_begin',
-    # the research a work read, kept under its answer. A quick work runs inside the person's request, where the
-    # person's token may not write it, so it was kept only for the long works of the worker. The function checks the
-    # business, the chat and the request itself.
-    'kalmex_research_keep',
 })
 
 # Functions only a job calls, never a person's request (also service role only).
 SERVER_ONLY_FUNCTIONS = frozenset({
     'kalmex_recovery_expire',
-    'kalmex_outbox_due', 'kalmex_outbox_claim', 'kalmex_outbox_repair', 'kalmex_chat_erase_due', 'kalmex_chat_erase_file_status',
+    'kalmex_chat_erase_due', 'kalmex_chat_erase_file_status',
 })
 
 # The job worker's own functions: service role only, they take no business and serve the
@@ -185,10 +161,6 @@ WORKER_FUNCTIONS = frozenset({
     'kalmex_task_entries_due',
 })
 
-# route -> how the caller is verified before any data access, and which workspace it writes into (none is left)
-CALLBACKS: dict[str, dict[str, str]] = {}
-
-
 class UnreviewedServiceScope(RuntimeError):
     pass
 
@@ -207,11 +179,8 @@ def check_scope(name: str) -> None:
         raise UnreviewedServiceScope(f'{name!r}: not an approval function')
     if category == 'forget' and name.split(':', 1)[1] not in FORGET_FUNCTIONS:
         raise UnreviewedServiceScope(f'{name!r}: not a forget scan function')
-    if category in ('admin', 'callback'):
+    if category == 'admin':
         from services.auth import ROUTE_RULES
-        method_path = name.split(':', 1)[1]
-        rule = ROUTE_RULES.get(method_path)
-        if not rule or rule['kind'] != category:
-            raise UnreviewedServiceScope(f'{name!r}: route is not a reviewed {category} route')
-        if category == 'callback' and method_path not in CALLBACKS:
-            raise UnreviewedServiceScope(f'{name!r}: callback is not reviewed in CALLBACKS')
+        rule = ROUTE_RULES.get(name.split(':', 1)[1])
+        if not rule or rule['kind'] != 'admin':
+            raise UnreviewedServiceScope(f'{name!r}: route is not a reviewed admin route')

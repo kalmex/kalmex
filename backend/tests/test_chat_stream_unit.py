@@ -25,7 +25,7 @@ def test_the_registry_checks_kinds_and_the_view_says_who_may_decide():
         stuck = chat_approvals.view({**row, 'status': 'approved', 'decided_at': '2000-01-01T00:00:00+00:00'}, 'p1')
         assert stuck['state'] == 'unknown'
     finally:
-        chat_approvals.unregister('unit.test')
+        chat_approvals.HANDLERS.pop('unit.test')
     gone = chat_approvals.view({'id': 'a2', 'author_id': 'p1', 'kind': 'nobody.handles', 'status': 'pending',
                                 'expires_at': '2999-01-01T00:00:00+00:00'}, 'p1')
     assert not gone['can_decide']                          # no handler: nothing could run it

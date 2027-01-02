@@ -27,7 +27,6 @@ dist-ssr
 .env
 .env.local
 .env.production
-.vercel
 .env*
 presentation-check/
 # The examples carry names only, never values - keep them tracked despite the .env* rule above.

@@ -16,7 +16,6 @@ from typing import Any, Literal, Mapping, Sequence, Union
 
 from services.ai.sealed import ModelText, ReleasedText, seal_tree
 
-FINISH_REASONS = ('stop', 'length', 'tool_calls')
 TOOL_CHOICES = ('auto', 'none', 'required')
 
 
@@ -107,9 +106,6 @@ class Tool:
     description: str
     parameters: Mapping[str, Any]    # JSON Schema of the arguments object
     strict: bool = False             # ask the provider to guarantee schema-valid arguments
-    # stream the arguments as they are generated (Anthropic `eager_input_streaming`: no per-parameter buffering, so
-    # the provider no longer validates them; the caller parses and validates). Sent only by the Anthropic adapter
-    eager: bool = False
 
 
 @dataclass(frozen=True)
@@ -150,12 +146,6 @@ class Request:
     # catalog says so); a mapping = sent exactly as given ({'type': 'between_tools'}); the empty mapping = no thinking
     # field at all. The client refuses a type the model's catalog entry does not accept (catalog `thinking_types`)
     thinking: Mapping[str, Any] | None = None
-    # the conversation role's wire: every content block is reported as it starts,
-    # its tool input as it streams and its end, then the stop reason (StreamEvent block_start, tool_input, block_end,
-    # stop); the provider's answer is never retried inside the client (each attempt is the caller's, with its own
-    # call id); and a stop reason or tool input the caller judges itself (refusal, unparseable input) still ends in a
-    # done event carrying the usage, so the call can be settled at its measured cost
-    outcome_wire: bool = False
 
 
 @dataclass(frozen=True)
@@ -196,6 +186,7 @@ class Response:
     cost_usd: float | None = None
     first_token_seconds: float | None = None
     total_seconds: float = 0.0
+    cut_call: bool = False      # the output limit cut a tool call in the middle: it is not among tool_calls
     provider_data: Any = None   # what the provider sent beside the answer that is not part of the conversation (Google: groundingMetadata)
 
     def __post_init__(self):
@@ -206,31 +197,15 @@ class Response:
 
 @dataclass(frozen=True)
 class StreamEvent:
-    # block_start, tool_input, block_end, stop and usage come only for a Request with outcome_wire (Anthropic); usage:
-    # the provider's counts as they stand (its input, cached reads and writes from the message's start) and
-    # `streamed_bytes`, the bytes of every piece the model has streamed so far (text, tool input and thinking), so a
-    # call the caller cancels mid-stream is settled at no less than it was billed
     # search: the company's own search looked for these words, or read this page
-    type: Literal['text', 'tool_call', 'done', 'block_start', 'tool_input', 'block_end', 'stop', 'usage', 'search']
-    text: str = ''           # text: a text piece; search: the words or the address; tool_input: a piece of the tool input JSON; stop: the stop reason
+    type: Literal['text', 'tool_call', 'done', 'search']
+    text: str = ''           # text: a text piece; search: the words or the address
     tool_call: ToolCall | None = None
     response: Response | None = None
-    block: str = ''          # block_start: the tool name of a tool block, else the block type (text, thinking)
-    usage: Mapping | None = None   # usage: the provider's raw usage counts
-    kind: str = ''           # block_start: the block type (tool_use, text, thinking, redacted_thinking)
 
     def __post_init__(self):
-        # a stop event carries the provider's stop code: plain when it is one of the codes (a closed value, checked
-        # here at birth), sealed otherwise
-        if self.type in SEALED_EVENTS and not (self.type == 'stop' and isinstance(self.text, str) and self.text in STOP_CODES):
+        if self.type == 'text':                 # the model wrote it
             object.__setattr__(self, 'text', _sealed(self.text))
-
-
-# the stream events whose text the model wrote (a text piece, a piece of tool input JSON, the stop reason it ended on)
-SEALED_EVENTS = ('text', 'tool_input', 'stop')
-# the providers' own stop codes (Anthropic's stop_reason values the outcome wire reads)
-STOP_CODES = frozenset({'end_turn', 'max_tokens', 'stop_sequence', 'tool_use', 'pause_turn', 'refusal',
-                        'model_context_window_exceeded'})
 
 
 def _sealed(text):

@@ -127,7 +127,6 @@ def begin(backend, google, person, ws, email, label) -> dict:
 def test_5_crash_between_callback_and_save(crash):
     s, google, backend, work = crash
     person, ws = s.owner_with_workspace('Crash')
-    h.enable(s, ws)
     email = f'crash-{uuid.uuid4().hex[:6]}@example.test'
     h.account(google, email)
     kills = []
@@ -218,9 +217,6 @@ def test_5_crash_between_callback_and_save(crash):
               'return_route_lines_redacted': len(re.findall(r'GET /connections/oauth/return\?(?=\S*code=\[REDACTED\])'
                                                             r'(?=\S*state=\[REDACTED\])', log_text))}
     print('\n[connections] test 5:', json.dumps(report, default=str))
-    h.evidence('test-5-crash-during-connect.json', {
-        'what': 'test 5: the backend process killed 3 times between the provider callback and the token save, then a retry',
-        'report': report, 'pass': True})
     assert all(k['connected_or_absent'] for k in kills), kills
     assert r.status_code == 200 and retry['outcome'] == 'connected' and retry['connected_or_absent'], retry
     assert len(retry['connections']) == 1

@@ -48,7 +48,7 @@ export function RecoveryCodes({ codes, onDone }) {
       </div>
       <Hint>{t('sec.codes.once')}</Hint>
       <WindowFoot plain away={<QuietButton onClick={copy}>{t('sec.codes.copy')}</QuietButton>}>
-        <Button variant="main" vanish={false} onClick={onDone}>{t('sec.codes.saved')}</Button>
+        <Button variant="main" onClick={onDone}>{t('sec.codes.saved')}</Button>
       </WindowFoot>
     </div>
   )
@@ -118,7 +118,7 @@ export function TwoStepSteps({ onDone, onCancel, required = false, hasWay = fals
     <div>
       <Text>{required ? t('sec.setup.leadRequired') : t('sec.setup.lead')}</Text>
       <WindowFoot plain away={passkeys ? <QuietButton disabled={busy} onClick={usePasskey}>{t('sec.setup.usePasskey')}</QuietButton> : null}>
-        <Button variant="main" vanish={false} disabled={busy} onClick={useApp}>{t('sec.setup.useApp')}</Button>
+        <Button variant="main" disabled={busy} onClick={useApp}>{t('sec.setup.useApp')}</Button>
       </WindowFoot>
       {!passkeys ? <Note>{t('sec.setup.noPasskeys')}</Note> : null}
       <Problems key={tries} items={problems} />
@@ -231,7 +231,7 @@ export function TwoStepChallenge({ factors, onVerified, onExit, onSessionEnded, 
       ) : null}
       {passkey && !recovery ? (
         <Cluster>
-          <Button variant={app ? 'secondary' : 'main'} vanish={false} disabled={busy} onClick={withPasskey}>{t('sec.confirm.passkey')}</Button>
+          <Button variant={app ? 'secondary' : 'main'} disabled={busy} onClick={withPasskey}>{t('sec.confirm.passkey')}</Button>
         </Cluster>
       ) : null}
       {recovery ? (

@@ -68,7 +68,7 @@ async def refusal_response(request: Request, exc: StarletteHTTPException) -> JSO
 
 
 async def refusal_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
-    # Validation errors can include the rejected input, including a key or invite token, and their messages are
+    # Validation errors can include the rejected input, including a key or a sign-in code, and their messages are
     # English: the body names only the failing field and the error type.
     fields = [{'loc': [str(p) for p in error['loc'][:2]], 'type': error['type']} for error in exc.errors()]
     return JSONResponse(status_code=422, content={'detail': fields, 'code': 'request_invalid'})

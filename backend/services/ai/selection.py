@@ -26,19 +26,16 @@ skipped for a minute in this process (`paused`, reason `paused`) for the kinds t
 `pauses.handover_kinds`), unless skipping it leaves no model at all (then it is tried anyway: a skip that only fails
 the request helps nobody). A request whose model pauses while it runs hands over (`handover`): the same order again
 over the same one read, without the models that paused, to a model of the same class as the one that paused (a reply
-never hands over to a heavy model), within the person's allowance, Kalmex's recommendation of another provider first.
+never hands over to a heavy model) the person may run, Kalmex's recommendation of another provider first.
 
 How members are limited, checked when the request runs, never only when the pick was saved: owners and admins
-are not limited; a member's pick must pass the business's allowance for K:
-`only_default` (also the rule while the business set none) nothing but what the
-business default gives, `default_or_cheaper` a model whose typical cost for K is not higher than the reference's (an
-unknown cost is never cheaper), `any` every model that can run, `list` the ticked models. The role is the database's
+are not limited; a member runs what the business default gives and nothing else. The role is the database's
 answer for the signed-in person (kalmex_private.my_role), never a field of a request.
 
 Effort is the kind's (catalogue/kinds.json `effort`), fitted to what the model offers; never a person's choice.
 
 The inputs come from ONE database round trip with the person's own token (kalmex_model_choice_inputs): the three
-levels' values this person may read, the allowance, the role, the names of the provider keys held (never a value), the
+levels' values this person may read, the role, the names of the provider keys held (never a value), the
 provider list's status of the candidate models and, for the conversation, the begin trip's list. A caller that holds
 the chat's record passes its `model_choice_inputs` as `read` (the memory record of the tests keeps the same rules).
 """
@@ -51,8 +48,6 @@ from typing import Any, Callable, Mapping, Sequence
 from services.ai import catalog
 
 LEVELS = ('chat', 'person', 'business')
-MODES = ('only_default', 'default_or_cheaper', 'any', 'list')
-NO_ALLOWANCE = 'only_default'          # before an owner or admin sets anything
 MANAGERS = ('owner', 'admin')
 # the routing record's `chosen`: who chose the model that ran
 CHOSEN = {'chat': 'chosen_by_person', 'person': 'chosen_by_person', 'business': 'chosen_by_business', 'kalmex': None}
@@ -89,7 +84,6 @@ class Inputs:
     role: str | None = None
     chat_author: bool = False
     values: dict = field(default_factory=dict)          # level -> model or None
-    allowance: Mapping | None = None
     key_names: frozenset = frozenset()
     listed: frozenset = frozenset()                     # providers whose list was read at least once
     lists: dict = field(default_factory=dict)           # provider -> {model: status}
@@ -105,7 +99,7 @@ class Inputs:
             lists.setdefault(str(provider), {})[str(model)] = str(status)
         answer = got.get('answer_models')
         return cls(role=got.get('role'), chat_author=bool(got.get('chat_author')),
-                   values={level: got.get(level) for level in LEVELS}, allowance=got.get('allowance'),
+                   values={level: got.get(level) for level in LEVELS},
                    key_names=frozenset(str(k) for k in got.get('keys') or ()),
                    listed=frozenset(str(p) for p in got.get('listed') or ()), lists=lists,
                    answer_models=tuple(answer) if answer is not None else None,
@@ -113,7 +107,7 @@ class Inputs:
 
     @property
     def limited(self) -> bool:
-        """A member: their own picks are limited by the business's allowance (owners and admins are not)."""
+        """A member: they run what the business default gives (owners and admins may run every model)."""
         return self.role not in MANAGERS
 
 
@@ -184,8 +178,8 @@ def recommendation(kind: str, inputs: Inputs, *, cat: catalog.Catalogue | None =
     """Kalmex's recommendation: the first recommended model, in the catalogue's provider order, that
     can run here and is ready for the kind; and the recommended models skipped, with why. In a handover (design
     Part 8) another provider's recommendation comes before the paused model's own provider's, and only a model of
-    the paused model's class can take over. `allow`: whether this person may run a candidate (the
-    allowance); a candidate it refuses is skipped as not_allowed. When none of them can run (this key does not list the one
+    the paused model's class can take over. `allow`: whether this person may run a candidate; a
+    candidate it refuses is skipped as not_allowed. When none of them can run (this key does not list the one
     model of its company, say), another model of the kind's class does: a key that works answers. A recommended model that
     only paused is waited for instead."""
     cat = cat or catalog.default()
@@ -225,26 +219,13 @@ def given(kind: str, inputs: Inputs, *, cat: catalog.Catalogue | None = None, on
     return inputs.values.get('business') or recommendation(kind, inputs, cat=cat, on=on, avail=avail)[0]
 
 
-def allowed(model: str, kind: str, inputs: Inputs, reference: str | None, *, cat: catalog.Catalogue | None = None,
-            on: date | None = None, instead_of: tuple[str, str, str] | None = None) -> bool:
-    """May this person run `model` for the kind (5.3)? `reference`: what the business gives (its
-    default, else Kalmex's recommendation)."""
+def allowed(model: str, inputs: Inputs, reference: str | None, instead_of: tuple[str, str, str] | None = None) -> bool:
+    """May this person run `model` for the kind? `reference`: what the business gives (its default, else Kalmex's
+    recommendation). `instead_of`: the business default the recommendation path dropped, with why."""
     if not inputs.limited or (reference is not None and model == reference):
         return True
-    cat = cat or catalog.default()
-    rule = dict(inputs.allowance or {})
-    mode = rule.get('mode') if rule.get('mode') in MODES else NO_ALLOWANCE
-    if mode == 'any':
-        return True
-    if mode == 'list' and model in (rule.get('models') or ()):
-        return True
-    if mode == 'default_or_cheaper' and reference is not None:
-        mine, theirs = cat.typical_cost(model, kind, on), cat.typical_cost(reference, kind, on)
-        if mine is not None and theirs is not None and mine <= theirs:
-            return True
     # Only the recommendation path supplies evidence of a business default dropped for no_key.
-    return (mode == 'only_default' and reference is not None
-            and instead_of == ('business', inputs.values.get('business'), 'no_key')
+    return (reference is not None and instead_of == ('business', inputs.values.get('business'), 'no_key')
             and reference == inputs.values.get('business'))
 
 
@@ -280,7 +261,7 @@ def decide(kind: str, inputs: Inputs | Mapping, *, cat: catalog.Catalogue | None
         if model.startswith(OWN):                       # the person's own model: its hook (resolve, `local`) was asked before this order
             continue
         why = why_not(model, kind, inputs, cat=cat, avail=avail, paused=paused)
-        if why is None and not allowed(model, kind, inputs, reference, cat=cat, on=on):
+        if why is None and not allowed(model, inputs, reference):
             why = 'not_allowed'
         if why is None and not same_class(model, handover_from, cat=cat, on=on):
             why = 'other_class'
@@ -290,40 +271,15 @@ def decide(kind: str, inputs: Inputs | Mapping, *, cat: catalog.Catalogue | None
     instead_of = next((row for row in dropped if row[0] == 'business' and row[2] == 'no_key'), None)
 
     def allow(model: str) -> bool:
-        return allowed(model, kind, inputs, reference, cat=cat, on=on,
-                       instead_of=instead_of if handover_from is None else None)
+        return allowed(model, inputs, reference, instead_of if handover_from is None else None)
 
     kalmex, kalmex_skipped = recommendation(kind, inputs, cat=cat, on=on, avail=avail, paused=paused,
                                             handover_from=handover_from, allow=allow)
-    allowance_mode = (inputs.allowance or {}).get('mode')
-    if kalmex is None and inputs.limited and allowance_mode in ('list', 'default_or_cheaper'):
-        alternate = _cheapest_allowed(kind, inputs, reference, cat=cat, on=on, avail=avail, paused=paused,
-                                      handover_from=handover_from)
-        if alternate is not None:
-            return _choice(kind, alternate, 'allowance', dropped + kalmex_skipped, cat, inputs)
     if kalmex is None:
         return Choice(kind, None, None, None, None, tuple(dropped + kalmex_skipped), inputs)
     # Kalmex's own pick skipped as paused is kept too: the reply names the model that was not answering
     said = [x for x in kalmex_skipped if x[2] == 'paused']
-    # An explicit allowance can permit the recommendation after a different business-default failure.
-    # Commit it through that allowance so it does not claim the database's no-key exception.
-    layer = 'kalmex'
-    if (inputs.limited and reference == inputs.values.get('business') and reference is not None
-            and instead_of is None and kalmex != reference):
-        layer = 'allowance'
-    return _choice(kind, kalmex, layer, dropped + said, cat, inputs)
-
-
-def _cheapest_allowed(kind: str, inputs: Inputs, reference: str | None, *, cat: catalog.Catalogue,
-                      on: date | None, avail, paused: frozenset, handover_from: str | None) -> str | None:
-    eligible = []
-    for model in candidates(kind, cat):
-        if (why_not(model, kind, inputs, cat=cat, avail=avail, paused=paused) is None
-                and same_class(model, handover_from, cat=cat, on=on)
-                and allowed(model, kind, inputs, reference, cat=cat, on=on)):
-            cost = cat.typical_cost(model, kind, on)
-            eligible.append((cost if cost is not None else float('inf'), model))
-    return min(eligible)[1] if eligible else None
+    return _choice(kind, kalmex, 'kalmex', dropped + said, cat, inputs)
 
 
 def _choice(kind: str, model: str, layer: str, dropped: list, cat: catalog.Catalogue, inputs=None) -> Choice:
@@ -331,23 +287,19 @@ def _choice(kind: str, model: str, layer: str, dropped: list, cat: catalog.Catal
 
 
 FOLLOWS = {'search': 'conversation', 'jobs': 'conversation'}
-"""The kinds without a model of their own until somebody picks one: the model of the conversation does that work too (owner,
-25 Dec 2026: "as default make the chosen model to search the web"). A model that can not do it (one on this computer, Google's
+"""The kinds without a model of their own until somebody picks one: the model of the conversation does that work too. A model that can not do it (one on this computer, Google's
 while its search is switched off) leaves it to Kalmex's recommendation for the kind."""
 
 
 def following(choice: Choice, lead: Choice, *, cat: catalog.Catalogue | None = None) -> Choice:
     """`choice` of a kind of FOLLOWS nobody chose a model for, on the conversation's model `lead` where that one can do the work."""
     cat = cat or catalog.default()
-    if choice.layer not in (None, 'kalmex', 'allowance') or choice.inputs is None or not lead.model or lead.local:
+    if choice.layer not in (None, 'kalmex') or choice.inputs is None or not lead.model or lead.local:
         return choice
     if why_not(lead.model, choice.kind, choice.inputs, cat=cat, avail=_availability(choice.inputs)) is not None:
         return choice
-    if choice.inputs.limited:                               # a member: their own pick only where this kind allows it too
-        rule = (choice.inputs.allowance or {}).get('mode')
-        given_to_them = lead.layer not in ('chat', 'person') and rule not in ('list', 'default_or_cheaper')
-        if not given_to_them and not allowed(lead.model, choice.kind, choice.inputs, given(choice.kind, choice.inputs, cat=cat), cat=cat):
-            return choice
+    if lead.layer in ('chat', 'person') and not allowed(lead.model, choice.inputs, given(choice.kind, choice.inputs, cat=cat)):
+        return choice                                       # a member's own pick: only what the business gives for this kind
     return replace(choice, model=lead.model, provider=lead.provider, effort=effort(lead.model, choice.kind, cat), layer='conversation')
 
 
@@ -388,7 +340,7 @@ def resolve(kind: str, *, client=None, workspace: str | None = None, chat: str |
         choice = decide(kind, inputs, cat=cat, on=on)
         if skipped:
             choice = replace(choice, dropped=skipped + tuple(choice.dropped))
-    if kind in FOLLOWS and choice.layer in (None, 'kalmex', 'allowance'):
+    if kind in FOLLOWS and choice.layer in (None, 'kalmex'):
         choice = following(choice, resolve(FOLLOWS[kind], client=client, workspace=workspace, chat=chat, read=read, cat=cat, on=on,
                                            paused=paused if paused else None), cat=cat)
     return choice
@@ -398,7 +350,7 @@ def handover(choice: Choice, failed=(), *, cat: catalog.Catalogue | None = None,
     """The model a request hands over to when its model (`choice.model`) paused while it ran: the same
     order again over the request's own read (no second read), without `failed` (every model that paused in this
     request) and the models the skip mark holds; only a model of the paused model's class; at the chat and person
-    levels only what the person may use (the allowance, as for any request). No model: a Choice without one, and the
+    levels only what the person may use. No model: a Choice without one, and the
     request fails with its plain line.
 
     An answer names every model of a company in `failed` when that company's account refused it (a pause names only the
@@ -449,7 +401,7 @@ def refusal(kind: str, model: str, level: str, inputs: Inputs | Mapping, *, cat:
         return 'cannot_run'
     if level != 'business':
         reference = given(kind, inputs, cat=cat, on=on, avail=avail)
-        if not allowed(model, kind, inputs, reference, cat=cat, on=on):
+        if not allowed(model, inputs, reference):
             return 'not_allowed'
     return None
 
@@ -473,14 +425,5 @@ def current(kind: str, *, chat: str | None = None, client=None, workspace: str |
 
 
 # the request log's chosen_by (ai_request_log, kalmex_ai_request_record) for each layer of a choice
-LOGGED = {'chat': 'request', 'person': 'request', 'business': 'job_type', 'kalmex': 'default', 'allowance': 'default',
+LOGGED = {'chat': 'request', 'person': 'request', 'business': 'job_type', 'kalmex': 'default',
           'conversation': 'default'}
-
-
-def describe(choice: Choice, cat: catalog.Catalogue | None = None) -> dict:
-    """A choice as the registry's read shows it (settings.models): the model, its label and provider, who chose it,
-    and what was skipped."""
-    cat = cat or catalog.default()
-    return {'kind': choice.kind, 'model': choice.model,
-            'label': (cat.entry(choice.model) or {}).get('label') if choice.model else None,
-            'provider': choice.provider, 'layer': choice.layer, 'dropped': choice.dropped_list()}

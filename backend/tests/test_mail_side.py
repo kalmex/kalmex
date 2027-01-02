@@ -1,4 +1,4 @@
-"""A Hebrew or Arabic mail starts at the right, with its signs at the end (seen in use, 27 Dec 2026: Gmail showed it from the left)."""
+"""A Hebrew or Arabic mail starts at the right, with its signs at the end (Gmail showed it from the left)."""
 import base64
 
 from services.connectors import gmail

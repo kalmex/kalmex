@@ -1,4 +1,4 @@
-import { refusal, refusalKey, refusalOf } from '../backend/refusal.js'
+import { refusalKey, refusalOf } from '../backend/refusal.js'
 // The open business's connected accounts, through the shell's backend client (it names
 // the person and the open business on every request).
 //
@@ -160,13 +160,6 @@ export function offersReconnect(item) {
   return !!item && item.status === 'needs_reconnect'
 }
 
-/** The chat's notices that get a Reconnect button: lost access only (kind needs_reconnect), once per connection. */
-export function reconnectNotices(notices) {
-  const seen = new Set()
-  return (notices || []).filter((n) => n && n.kind === 'needs_reconnect' && n.connection_id && !seen.has(n.connection_id)
-    && seen.add(n.connection_id))
-}
-
 // what the return page tells the Connections window, which opens after it. The notice keeps a code, never the
 // rendered sentence: the window may open later in another language, and says it in the language shown then.
 export const NOTICE_KEY = 'kalmex.connections.notice'
@@ -176,7 +169,7 @@ export const RETURN_CODES = ['return_no_answer', 'return_other_business']
 // Only the code is kept and each has its own sentence; the backend's text is never kept or shown (English only, and
 // for a server set-up problem its raw words). An unknown code says the generic failed sentence.
 export const FAILURE_CODES = ['expired', 'state', 'other_business', 'other_account', 'account_taken', 'own_app_refused', 'label', 'gone', 'not_found', 'not_configured',
-  'unknown_provider', 'needs_role', 'coming_soon']
+  'unknown_provider', 'needs_role', 'connections_off']
 
 /** True for a failure code Kalmex has a sentence for. */
 export function knownFailure(code) {

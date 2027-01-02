@@ -9,8 +9,8 @@ import React from 'react'
 import { act, create } from 'react-test-renderer'
 import * as S from './requestState.js'
 import { followChat } from './requestStream.js'
-import { byTestId, feed, loadColumn, memoryStorage, routeAnswer, shown, testClock } from './deliveryFakes.mjs'
-import { LEGACY_ROUTING, ev, received, routing, words, workWords } from './eventFakes.mjs'
+import { byTestId, feed, loadColumn, memoryStorage, routeAnswer, testClock } from './deliveryFakes.mjs'
+import { ev, received, routing, words } from './eventFakes.mjs'
 import { problems } from './frameContract.mjs'
 import { observeReplay } from '../orb/replaySignal.js'
 import { signalFromChat } from '../orb/chatSignal.js'
@@ -21,27 +21,31 @@ const ME = 'p1'
 const fold = (frames, s = S.initialState()) => frames.reduce((x, f) => S.reduce(x, f).state, s)
 const answer = (seq, rid, kind, text, extra = {}) => ev(seq, 'answer.committed', rid, { kind, text, text_chars: text.length,
   notes: [], links: [], outputs: [], option: '', cost_usd: null, ...extra })
-const confirmForm = (rid, labels) => ({ form_id: rid, title: 'Confirm', for_tool: null, work_item_id: 'w1', purpose: 'confirm',
-  action: 'stop', fields: [{ key: 'confirm', kind: 'choice', required: true, options: labels }] })
-const workCreated = (seq, rid, title = 'Solar tenders') => ev(seq, 'work.created', rid, { work_item_id: 'w1', kind: 'long', title, executor: 'worker', budget_usd: 2 })
-const workState = (seq, rid, state, stopping = false) => ev(seq, 'work.state', rid, { work_item_id: 'w1', state, stopping, reason_code: null, spent_usd: 0, budget_usd: 2, executor: 'worker' })
-const working = (rid = 'q1') => [received(1, rid, 'Find tenders'), ev(2, 'request.outcome', rid, { outcome: 'delegate', routing: routing() }),
-  ev(3, 'ack.committed', rid, { text: 'On it.' }), workCreated(4, rid), ev(5, 'request.state', rid, { state: 'working' }), workState(6, rid, 'running')]
-const ask = (rid = 'q1', seq = 1) => [received(seq, rid, 'Stop it'), ev(seq + 1, 'request.outcome', rid, { outcome: 'ask', routing: routing('conversation_fixed', { tainted: true }) }),
-  answer(seq + 2, rid, 'ask', 'This came from text Kalmex read. Tap to stop it.', { form: confirmForm(rid, ['Stop Solar tenders']) })]
+// a question as the tool ask_choices writes it
+const ask = (rid = 'q1', seq = 1) => [received(seq, rid, 'Plan our open day'), ev(seq + 1, 'request.outcome', rid, { outcome: 'ask', routing: routing() }),
+  answer(seq + 2, rid, 'ask', 'Which day suits you?', { form: { form_id: rid, title: '', fields: [
+    { key: 'q1', kind: 'choice', label: 'Which day suits you?', free: true, options: ['Saturday', 'Sunday'] }] } }), ev(seq + 3, 'request.state', rid, { state: 'answered' })]
 
 // ------------------------------------------------------------------ the reducer
 
-test('form.answered naming a running or a failed request keeps its view; Stop and Retry stay', () => {
-  const run = fold([...working(), ev(7, 'form.answered', 'q9', { form_request_id: 'q1', by_request_id: 'q9' })])
-  assert.equal(S.viewOf(run, 'q1', { me: ME }), 'working')
-  assert.equal(S.workStoppable(run.work[run.requests.q1.workItemId]), true)
-  const failed = fold([received(1, 'q1', 'Hi'), ev(2, 'request.state', 'q1', { state: 'failed', failure: { plain_key: 'failed' } }),
-    ev(3, 'form.answered', 'q9', { form_request_id: 'q1', by_request_id: 'q9' })])
-  assert.equal(S.viewOf(failed, 'q1', { me: ME }), 'failed')
-  // it still ends the open choice ask it names
-  const asked = fold([...ask(), ev(4, 'form.answered', 'q9', { form_request_id: 'q1', by_request_id: 'q9' })])
-  assert.equal(S.viewOf(asked, 'q1', { me: ME, tapped: new Set(['q1']) }), 'answered')
+test('form.answered naming a request being written or a failed one keeps its view; it closes the question it names', () => {
+  const closes = seq => ev(seq, 'form.answered', 'q9', { form_request_id: 'q1', by_request_id: 'q9' })
+  const writing = fold([received(1, 'q1', 'Hi'), words('q1', 0, 'Hel'), closes(2)])
+  assert.equal(S.viewOf(writing, 'q1'), 'words')
+  assert.equal(S.canStopAnswer(writing, 'q1', { me: ME }), true)
+  const failed = fold([received(1, 'q1', 'Hi'), ev(2, 'request.state', 'q1', { state: 'failed', failure: { plain_key: 'failed' } }), closes(3)])
+  assert.equal(S.viewOf(failed, 'q1'), 'failed')
+  const asked = fold(ask())
+  assert.equal(S.questionOf(asked, 'q1', { me: ME }).canPick, true)
+  assert.equal(S.questionOf(fold([closes(5)], asked), 'q1', { me: ME }).canPick, false)
+})
+
+test('a question is open again when the message that answered it failed before any outcome', () => {
+  const answering = [...ask(), received(5, 'q9', 'Saturday', { request_seq: 2 }), ev(6, 'form.answered', 'q1', { form_request_id: 'q1', by_request_id: 'q9' })]
+  assert.equal(S.formOpen(fold(answering), 'q1'), false)
+  assert.equal(S.formOpen(fold([...answering, ev(7, 'request.state', 'q9', { state: 'failed', failure: { plain_key: 'failed' } })]), 'q1'), true)
+  assert.equal(S.formOpen(fold([...answering, ev(7, 'request.outcome', 'q9', { outcome: 'answer', routing: routing() }),
+    ev(8, 'request.state', 'q9', { state: 'failed', failure: { plain_key: 'failed' } })]), 'q1'), false, 'it was answered, then it failed')
 })
 
 test('a second answer.committed at a higher seq never replaces the first', () => {
@@ -51,25 +55,15 @@ test('a second answer.committed at a higher seq never replaces the first', () =>
   assert.equal(s.cursor, 5)
 })
 
-test('the work\'s words are never drawn before the work runs (waiting, words, decided)', () => {
-  for (const pre of [[received(1, 'q1', 'Hi')], [received(1, 'q1', 'Hi'), words('q1', 0, 'Hel')],
-    [received(1, 'q1', 'Hi'), ev(2, 'request.outcome', 'q1', { outcome: 'delegate', routing: routing() })]]) {
-    const s0 = fold(pre)
-    const s = fold([workWords('q1', 0, 'Found 3')], s0)
-    assert.deepEqual(s, s0)
-  }
-  assert.equal(fold([workWords('q1', 0, 'Found 3')], fold(working())).live.q1.text, 'Found 3')
-})
-
 test('characters are counted as the database counts them (code points)', () => {
-  const title = 'x'.repeat(79) + '\u{1F600}'          // 80 characters, 81 UTF-16 units
-  assert.equal(title.length, 81)
-  const created = workCreated(4, 'q1', title)
-  assert.deepEqual(problems(created, 'receiver'), [], 'the JS contract reader')
-  const s = fold([...working().slice(0, 3), created])
+  const plain_key = 'x'.repeat(63) + '\u{1F600}'          // 64 characters, 65 UTF-16 units
+  assert.equal(plain_key.length, 65)
+  const failed = ev(4, 'request.state', 'q1', { state: 'failed', failure: { plain_key } })
+  assert.deepEqual(problems(failed, 'receiver'), [], 'the JS contract reader')
+  const s = fold([received(1, 'q1', 'Hi'), failed])
   assert.equal(s.ignored, 0)
-  assert.equal(s.work.w1.title, title)
-  const tooLong = { ...created, seq: 5, data: { ...created.data, title: title + 'x' } }   // 81 characters: out on purpose
+  assert.equal(s.requests.q1.failure.plain_key, plain_key)
+  const tooLong = { ...failed, seq: 5, data: { state: 'failed', failure: { plain_key: plain_key + 'x' } } }   // 65 characters: out on purpose
   assert.notDeepEqual(problems(tooLong, 'receiver'), [])
   assert.equal(fold([tooLong], s).ignored, 1)
   // a text frame of 100,001 emoji is 100,001 characters: in the contract
@@ -114,17 +108,7 @@ test('a text frame over 200,000 characters is counted and closes those words; no
   assert.equal(state.ignored, 1)
   assert.equal(state.live.q1, undefined)
   assert.equal(state.requests.q1.answer.text, long + 'y', 'the committed answer is drawn later')
-  assert.equal(S.viewOf(state, 'q1', { me: ME }), 'answered')
-})
-
-test('the live legacy writer\'s outcome (reason old_runtime) is applied, with no dot', () => {
-  const s = fold([received(1, 'q1', 'Hi'), ev(2, 'request.outcome', 'q1', { outcome: 'answer', routing: { ...LEGACY_ROUTING } })])
-  assert.equal(s.ignored, 0)
-  assert.equal(S.viewOf(s, 'q1', { me: ME }), 'decided')
-  const end = fold([answer(3, 'q1', 'answer', 'Hello there.')], s)
-  assert.equal(S.whyOf(end.requests.q1), null)
-  // a sender may never send it
-  assert.notDeepEqual(problems(ev(2, 'request.outcome', 'q1', { outcome: 'answer', basis: null, routing: routing('old_runtime') }), 'sender'), [])
+  assert.equal(S.viewOf(state, 'q1'), 'answered')
 })
 
 test('a drop never turns the orb\'s writing off while words are being written; between attempts it reads, never stands by', () => {
@@ -179,13 +163,12 @@ async function screen({ onPost = () => 202, onStop = () => 200 } = {}) {
   const push = (frames) => act(async () => { stream.push(frames); await clock.settle() })
   return { ui, clock, calls, push }
 }
-const hostParent = (node) => { let n = node.parent; while (n && typeof n.type !== 'string') n = n.parent; return n }
 
-test('the dot keeps its small size in the reply foot row (the approved price dot), under the answer and under the ack', async () => {
+test('the dot keeps its small size in the reply foot row (the approved price dot), under every answer', async () => {
   const { ui, push } = await screen()
   await push([received(1, 'q1', 'Hi'), ev(2, 'request.outcome', 'q1', { outcome: 'answer', routing: routing() }), answer(3, 'q1', 'answer', 'Hello.'),
-    received(4, 'q2', 'Find tenders', { request_seq: 2 }), ev(5, 'request.outcome', 'q2', { outcome: 'delegate', routing: routing('stepped_up_rule') }),
-    ev(6, 'ack.committed', 'q2', { text: 'On it.', reply_to_seq: 2 })])
+    received(4, 'q2', 'Find tenders', { request_seq: 2 }), ev(5, 'request.outcome', 'q2', { outcome: 'answer', routing: routing('fallback') }),
+    answer(6, 'q2', 'answer', 'None today.', { reply_to_seq: 2 })])
   const dots = byTestId(ui, 'chat2-why')
   assert.equal(dots.length, 2)
   // The dot is the 44px price dot (.chat-cost-dot), in the reply's foot row (a flex row,
@@ -203,48 +186,18 @@ test('the dot keeps its small size in the reply foot row (the approved price dot
   assert.ok(pops.length === 1 && pops[0].findAll(x => x === why[0]).length === 1, 'the why words are in the popover of the dot')
 })
 
-test('a legacy answer is drawn with no dot', async () => {
-  const { ui, push } = await screen()
-  await push([received(1, 'q1', 'Hi'), ev(2, 'request.outcome', 'q1', { outcome: 'answer', routing: { ...LEGACY_ROUTING } }),
-    answer(3, 'q1', 'answer', 'Hello there.', { option: 'model-x', cost_usd: 0.0012 }), ev(4, 'request.state', 'q1', { state: 'answered' })])
-  assert.ok(shown(ui).includes('Hello there.'))
-  assert.equal(byTestId(ui, 'chat2-why').length, 0)
-  assert.equal(byTestId(ui, 'chat2-request')[0].props['data-view'], 'answered')
-})
-
-test('a tap answered 409 ends as "Already answered." with no failure line; a double tap posts once', async () => {
-  const { ui, calls, push, clock } = await screen({ onPost: (b) => (b.origin === 'form' ? 409 : 202) })
+test('a chosen answer goes out as one message that names its question; the question then shows what was chosen, without buttons', async () => {
+  const { ui, calls, push, clock } = await screen()
   await push(ask())
-  const button = byTestId(ui, 'chat2-choice')[0]
-  await act(async () => { button.props.onClick(); button.props.onClick(); await clock.settle() })
-  await act(async () => clock.pass(5000))
-  const taps = calls.filter(c => c.body?.origin === 'form')
-  assert.equal(taps.length, 1, 'one post')
-  assert.equal(byTestId(ui, 'chat2-already-answered').length, 1)
-  assert.equal(byTestId(ui, 'chat2-undelivered').length, 0)
-  assert.equal(byTestId(ui, 'chat2-choice').length, 0)
-  assert.equal(byTestId(ui, 'chat2-request').find(r => r.props['data-request-id'] === 'q1').props['data-view'], 'answered')
-})
-
-test('"Sent" only once the tap is posted; held behind a busy message it says "Sending"', async () => {
-  let busy = true
-  const { ui, calls, push, clock } = await screen({ onPost: (b) => (b.origin !== 'form' && busy ? { status: 429, retryAfter: 30 } : 202) })
-  await push(ask())
-  // a message the server refuses as busy is held in the outbox ahead of the tap
-  const input = byTestId(ui, 'chat2-input')[0]
-  await act(async () => input.props.onChange({ target: { value: 'And another thing' } }))
-  await act(async () => { byTestId(ui, 'chat2-send')[0].props.onClick({}); await clock.settle() })
-  assert.equal(calls.filter(c => c.path.endsWith('/requests')).length, 1, 'the message was posted and refused as busy')
-  await act(async () => { byTestId(ui, 'chat2-choice')[0].props.onClick(); await clock.settle() })
-  const formPosts = () => calls.filter(c => c.body?.origin === 'form').length
-  assert.equal(formPosts(), 0, 'the tap waits behind the held message')
-  assert.equal(byTestId(ui, 'chat2-choice-sent').length, 0, 'never "Sent" before the post')
-  assert.equal(byTestId(ui, 'chat2-choice-sending').length, 1)
-  assert.equal(byTestId(ui, 'chat2-choice').length, 0, 'no second tap')
-  busy = false
-  await act(async () => clock.pass(31000))
-  assert.equal(formPosts(), 1)
-  assert.equal(byTestId(ui, 'chat2-choice-sending').length, 0)
-  assert.equal(byTestId(ui, 'chat2-choice-sent').length, 1)
-  assert.equal(byTestId(ui, 'chat2-request').find(r => r.props['data-request-id'] === 'q1').props['data-view'], 'tapped')
+  await act(async () => byTestId(ui, 'chat2-ask-option')[1].props.onClick())
+  await act(async () => { byTestId(ui, 'chat2-ask-send')[0].props.onClick(); await clock.settle() })
+  assert.equal(byTestId(ui, 'chat2-ask-send').length, 0, 'one press, one message')
+  const posts = calls.filter(c => c.path.endsWith('/requests')).map(c => c.body)
+  assert.deepEqual(posts.map(({ id: _id, ...body }) => body),
+    [{ message: 'Which day suits you? Sunday', ask_reply: { question: 'q1', rows: ['q1'], pick: false } }], 'one post')
+  const row = () => byTestId(ui, 'chat2-request').find(r => r.props['data-request-id'] === 'q1')
+  const chosen = () => ({ options: byTestId(ui, 'chat2-ask-option').length, said: row().findAll(n => typeof n.type === 'string' && n.children.includes('Sunday')).length, view: row().props['data-view'] })
+  assert.deepEqual(chosen(), { options: 0, said: 1, view: 'answered' })
+  await push([received(5, posts[0].id, posts[0].message, { request_seq: 2 }), ev(6, 'form.answered', 'q1', { form_request_id: 'q1', by_request_id: posts[0].id })])
+  assert.deepEqual(chosen(), { options: 0, said: 1, view: 'answered' })
 })

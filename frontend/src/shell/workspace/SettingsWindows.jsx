@@ -8,8 +8,7 @@ import { countryChoices, IssueRow, PhoneField, useFieldIssue } from './FormField
 //   Connections        one row per service: a state and one Connect or Manage button; no raw token or id fields
 //   AI keys            one row per provider: name, state (Set ...1234 or Not set), Add key or Replace;
 //                      a key goes encrypted into this business's vault and is never shown again
-//   Advanced           only with the flag `advanced_settings` (off for customers): every connection
-//                      setting of the server by its name, and who receives the reports
+//   Advanced           only with the flag `advanced_settings` (docs/self-host/SETTINGS.md): every connection setting of the business
 // Every panel is a form of kit form rows (a fixed label column, one control column); every choice is one
 // dropdown; one sticky Save bar per panel, shown only when something changed. Deleting a business is not
 // here: it lives beside the business in the Businesses window's switcher. Every member reads the settings;
@@ -24,7 +23,6 @@ import { PictureField } from '../../hud/chat2/UserPicture.jsx'
 import BrainStats from './BrainStats.jsx'
 import { useWorkspace } from './WorkspaceProvider.jsx'
 import { LanguageChoice, Problems } from '../ui/pieces.jsx'
-import { markOf } from './marks.js'
 import { applySettings } from './settingsClient.js'
 import { browserHints, countryZones, currencyOf, detectPlace, mainZone, pickerZone, resolvePlace, zoneCity } from './regions.js'
 import { currencyRows as rowsOf } from './currencyRows.js'
@@ -169,15 +167,14 @@ function ProfilePanel({ view, canChange, onSaved, onBack, onClose }) {
   // that country writes them; under each other on a phone), the region where the country uses one, the country last
   const rows = addressRows(draft.address_country)
   const pair = rows.filter((k) => k === 'city' || k === 'postal_code')
-  const pairLabel = t(`ws.settings.address.pair.${pair[0] === 'city' ? `city_${postalWord(draft.address_country)}` : 'postal_city'}`)
+  const pairLabel = pair[0] === 'city' ? t(`ws.settings.address.pair.city_${postalWord(draft.address_country)}`) : t('ws.settings.address.pair.postal_city')
   const addressBlock = rows.filter((k) => k !== pair[1]).map((k) => {
     if (k === pair[0]) return <FormRow key="pair" label={pairLabel} split={pair[0] === 'city' ? true : 'end'} data-address="city-postal" note={draft.name.trim() && addressProblems(address()).includes('city') && <Problems items={problems.slice(0, 1)} />}>{pair.map(addressInput)}</FormRow>
     if (k === 'country') {
       return (
         <FormRow key={k} label={fieldName(k)} data-address={k} note={addressProblems(address()).includes('country') && <Problems items={problems.slice(-1)} />}>
           <Choice label={fieldName(k)} value={draft.address_country} options={countryRows} onChange={(v) => set('address_country', v)} disabled={!canChange}
-            empty={t('ws.settings.notSet')} searchAfter={0} searchLabel={t('ws.settings.address.countrySearch')} noMatch={t('ws.settings.noMatch')}
-            more={(n) => t('ws.settings.more', { count: n })} data-choice="address-country" />
+            empty={t('ws.settings.notSet')} searchAfter={0} searchLabel={t('ws.settings.address.countrySearch')} noMatch={t('ws.settings.noMatch')} data-choice="address-country" />
         </FormRow>
       )
     }
@@ -195,7 +192,7 @@ function ProfilePanel({ view, canChange, onSaved, onBack, onClose }) {
           {row('about')}
           <FormRow label={t('ws.settings.business.industry')}>
             <Choice label={t('ws.settings.business.industry')} value={draft.industry} options={industryOptions} onChange={(v) => set('industry', v)}
-              disabled={!canChange || busy} empty={t('ws.settings.notSet')} searchLabel={t('ws.settings.industrySearch')} noMatch={t('ws.settings.noMatch')} more={(n) => t('ws.settings.more', { count: n })} data-choice="industry" />
+              disabled={!canChange || busy} empty={t('ws.settings.notSet')} searchLabel={t('ws.settings.industrySearch')} noMatch={t('ws.settings.noMatch')} data-choice="industry" />
           </FormRow>
           <FormRow label={t('ws.settings.business.team_size')}>
             <Choice label={t('ws.settings.business.team_size')} value={draft.team_size} options={teamSizes} onChange={(v) => set('team_size', v)}
@@ -267,7 +264,7 @@ function RegionPanel({ view, canChange, onSaved, onBack, onClose }) {
     const s = view?.settings || {}
     const country = options?.countries?.includes(s.country) ? s.country : ''
     return { timezone: s.timezone || '', country, currency: s.currency,
-      language: s.language || 'en', week_start: s.week_start || 'monday', weekChosen: false,
+      week_start: s.week_start || 'monday', weekChosen: false,
       region_city: s.region_city || null }
   }, [view, options])
   const { draft, set, setDraft, dirty, discard, saved, setSaved, typed } = useDraft(loaded, canChange)
@@ -321,13 +318,11 @@ function RegionPanel({ view, canChange, onSaved, onBack, onClose }) {
     setBusy(true)
     setProblems([])
     try {
-      // The Region form uses the business currency for reports.
-      const changes = { report_currency: null }
+      const changes = {}
       if (place.zone && (place.zone !== loaded.timezone || place.country !== loaded.country)) changes.timezone = place.zone
       if (draft.region_city?.id !== loaded.region_city?.id) changes.region_city = draft.region_city
       if (place.country !== loaded.country) changes.country = place.country || null
       if (value.currency !== loaded.currency) changes.currency = value.currency
-      if (draft.language !== loaded.language) changes.language = draft.language
       if (draft.weekChosen) changes.week_start = draft.week_start
       const v = await client.saveRegionSettings(changes)
       applySettings(v); onSaved(v); setSaved(true); setEditing(false); return true
@@ -351,8 +346,7 @@ function RegionPanel({ view, canChange, onSaved, onBack, onClose }) {
           <>
             <FormRow label={t('ws.settings.placeCountry')} id="region-place-country">
               <Choice label={t('ws.settings.placeCountry')} value={place.country} options={countryRows} onChange={pickCountry}
-                empty={t('ws.settings.notSet')} searchAfter={0} searchLabel={t('ws.settings.placeCountrySearch')} noMatch={t('ws.settings.noMatch')}
-                more={(n) => t('ws.settings.placeCountryMore', { count: n })} data-choice="place-country" />
+                empty={t('ws.settings.notSet')} searchAfter={0} searchLabel={t('ws.settings.placeCountrySearch')} noMatch={t('ws.settings.noMatch')} data-choice="place-country" />
             </FormRow>
             {zoneRows.length > 1 ? (
               <FormRow label={t('ws.settings.placeZone')}>
@@ -361,7 +355,7 @@ function RegionPanel({ view, canChange, onSaved, onBack, onClose }) {
                     region_city: d.region_city?.timezone === z ? d.region_city : null,
                     currency: value.currency, week_start: value.week,
                   }))}
-                  empty={t('ws.settings.notSet')} noMatch={t('ws.settings.noMatch')} more={(n) => t('ws.settings.more', { count: n })} data-choice="place-zone" />
+                  empty={t('ws.settings.notSet')} noMatch={t('ws.settings.noMatch')} data-choice="place-zone" />
               </FormRow>
             ) : null}
             {place.country ? <RegionCityChoice key={place.country} country={place.country} city={draft.region_city}
@@ -370,10 +364,9 @@ function RegionPanel({ view, canChange, onSaved, onBack, onClose }) {
         ) : null}
         <FormRow label={t('ws.settings.currency')}>
           <Choice label={t('ws.settings.currency')} value={value.currency} options={currencyRows} onChange={(v) => set('currency', v)} disabled={!canChange || busy}
-            searchAfter={0} searchLabel={t('ws.settings.currencySearch')} noMatch={t('ws.settings.noMatch')} more={(n) => t('ws.settings.more', { count: n })} data-choice="currency" />
+            searchAfter={0} searchLabel={t('ws.settings.currencySearch')} noMatch={t('ws.settings.noMatch')} data-choice="currency" />
         </FormRow>
-        <LanguageChoice showSoon={false} label={t('ws.settings.language')} value={draft.language}
-          onChange={(v) => set('language', v)} disabled={!canChange || busy} data-choice="language" />
+        <LanguageChoice label={t('ws.settings.language')} data-choice="language" />
         <FormRow label={t('ws.settings.weekStart')}>
           <Choice label={t('ws.settings.weekStart')} value={value.week} options={weekRows} disabled={!canChange || busy}
             onChange={(v) => setDraft((d) => ({ ...d, week_start: v, weekChosen: true }))} data-choice="week-start" />
@@ -486,49 +479,27 @@ export function KeyDialog({ item, busy, onStore, onRemove, onClose }) {
         {where ? <DocumentLink href={'https://' + KEY_PAGES[where]}>{t('ws.settings.key.get')}</DocumentLink> : null}
         <WindowFoot remove={item.set ? { label: t('ws.settings.key.remove'), ask: t('ws.settings.key.ask'), yes: t('ws.settings.key.remove'), no: t('ws.settings.key.keep'),
           onConfirm: () => onRemove(item.name), disabled: !!busy } : undefined}>
-          <Button variant="main" type="submit" vanish={false} disabled={!value.trim() || !!busy}>{busy === `store:${item.name}` ? t('ws.settings.key.storing') : t('ws.settings.key.save')}</Button>
+          <Button variant="main" type="submit" disabled={!value.trim() || !!busy}>{busy === `store:${item.name}` ? t('ws.settings.key.storing') : t('ws.settings.key.save')}</Button>
         </WindowFoot>
       </form>
     </Dialog>
   )
 }
 
-/** The old owner setup, whole, behind the flag: every raw setting by its group, and who receives the reports. */
-function AdvancedPanel({ view, conns, canChange, rowProps, onSaved, onBack, onClose }) {
+/** Every connection setting of the business by its group: what has no window of its own (the keys of the search companies, and which of
+ *  them is asked first) is set here. */
+function AdvancedPanel({ conns, canChange, rowProps, onBack, onClose }) {
   const { t } = useTranslation()
-  const { settings: client } = useWorkspace()
-  const loaded = useMemo(() => ({ recipients: ((view && view.settings && view.settings.report_recipients) || []).join(', ') }), [view])
-  const { draft, set, dirty, discard, saved, setSaved, typed } = useDraft(loaded, canChange)
-  const [problems, setProblems] = useState([])
-  const [busy, setBusy] = useState(false)
   const groups = []
   for (const item of (conns && conns.connections) || []) {
     const g = groups.find((x) => x.name === item.group)
     if (g) g.items.push(item); else groups.push({ name: item.group, items: [item] })
   }
-  async function save(e) {
-    e?.preventDefault()
-    if (busy || !canChange || !dirty) return false
-    setBusy(true); setProblems([])
-    try { const v = await client.saveSettings({ report_recipients: draft.recipients }); onSaved(v); setSaved(true); return true }
-    catch (err) { setProblems([refusalOf(t, err, 'refusal.fallback.reportSettings')]) } finally { setBusy(false) }
-  }
   const raw = useRawDraft(rowProps)
-  async function saveAll() {
-    const reportsSaved = !dirty || await save()
-    return await raw.saveAll() && reportsSaved
-  }
-  const exit = useFormExit(canChange && (dirty || raw.dirty), busy || rowProps.busy, saveAll, onClose, onBack, typed)
+  const exit = useFormExit(canChange && raw.dirty, rowProps.busy, raw.saveAll, onClose, onBack)
   return (
     <Window id="settings-advanced" title={t('ws.settings.cat.advanced')} onBack={exit.back} onClose={exit.close}>
       {exit.prompt}
-      <form noValidate aria-label={t('ws.settings.reports')} onSubmit={save} data-settings-panel="advanced">
-        <FormRow label={t('ws.settings.recipients')} note={t('ws.settings.recipientsHint')}>
-          <Field label={t('ws.settings.recipients')} name="recipients" value={draft.recipients} disabled={!canChange || busy} onChange={(e) => set('recipients', e.target.value)} />
-        </FormRow>
-        <Problems items={problems} />
-        {canChange ? <SaveBar dirty={dirty} busy={busy} saved={saved} onDiscard={() => { discard(); setProblems([]) }} /> : null}
-      </form>
       {conns && !groups.length && <Note>{t('ws.settings.noConnections')}</Note>}
       <Menu label={t('ws.settings.cat.advanced')} data-testid="connection-sections">
         {groups.map((g) => (

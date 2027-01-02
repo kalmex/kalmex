@@ -60,28 +60,12 @@ def parse(text):
     return delimiter, names, rows
 
 
-def document(row, columns=None):
-    """Keep parsed columns server-side. Only complete records go into the preview."""
-    from services.agent.source_text import SourceText
+def columns(row) -> dict:
+    """{handle: the column it stands for} of a table attached to a chat, for `aggregate`."""
     pid = str(row['id'])
-    text = row['pages'][0]['text']
-    delimiter, names, rows = parse(text)
+    delimiter, names, rows = parse(row['pages'][0]['text'])
     prefix = int(hashlib.sha256(pid.encode()).hexdigest()[:16], 16)
-    handles = {f'c{prefix}_{i + 1}': name for i, name in enumerate(names)}
-    parsed = {key: (pid, delimiter, names, rows, i) for i, key in enumerate(handles)}
-    if columns is not None:
-        columns.update(parsed)
-    preview = io.StringIO()
-    writer = csv.writer(preview, delimiter=delimiter)
-    ends = []
-    for record in rows[:20]:
-        writer.writerow(record)
-        if preview.tell() > 3000:
-            break
-        ends.append(preview.tell())
-    return SourceText(pid, row['name'], 'attachment', 'extracted', preview.getvalue()[:ends[-1] if ends else 0],
-                      attachment=pid, csv_info={'columns': handles, 'rows': len(rows)}, csv_columns=parsed,
-                      record_ends=tuple(ends), file_version=hashlib.sha256(text.encode()).hexdigest())
+    return {f'c{prefix}_{i + 1}': (pid, delimiter, names, rows, i) for i in range(len(names))}
 
 
 _data = currencies()
@@ -89,21 +73,6 @@ _codes = set(_data['codes']) | set(CURRENCIES)
 _units = {**_data['signs'], **{s: codes[0] for s, codes in _data['shared_signs'].items()},
           **{info['sign']: code for code, info in CURRENCIES.items()}, **{code: code for code in _codes}}
 _unit = re.compile(r'(?<![A-Za-z])(' + '|'.join(map(re.escape, sorted(_units, key=len, reverse=True))) + r')(?![A-Za-z])')
-
-
-def format_references(text, refs):
-    """A calculated reference already includes the full unit, even when that unit is empty."""
-    from services.agent import figures
-    marks = [m for m in figures._marks(text, figures._money_grammar('en')) if m.currencies]
-    for ref in reversed(refs):
-        start, end = ref.span()
-        for mark in marks:
-            if mark.end <= start and not text[mark.end:start].strip():
-                start = mark.at
-            elif mark.at >= end and not text[end:mark.at].strip():
-                end = mark.end
-        text = text[:start] + ref.group() + text[end:]
-    return text
 
 
 def number(text, delimiter):
@@ -173,3 +142,20 @@ def aggregate(expression, columns):
                   'avg': lambda xs: (sum(xs) / len(xs)).quantize(Decimal('0.000001'), rounding=ROUND_HALF_UP)}[op](values)
     return dict(got, result=format(result, 'f') if isinstance(result, Decimal) else str(result),
                 currency=next(iter(units)) if units and op != 'count' else None)
+
+
+_WORD = re.compile(r'\S+')
+
+
+def cut(text, limit: int) -> str:
+    """`text` in at most `limit` characters: cut between two words, and never beside a number, so a cut shows no part of an amount
+    ("1 200 euros" stands whole or not at all)."""
+    text = str(text or '')
+    if len(text) <= limit:
+        return text
+    words = list(_WORD.finditer(text, 0, limit + 200))
+    for before, after in reversed(list(zip(words, words[1:]))):
+        if before.end() <= limit and not any(map(str.isdigit, before[0] + after[0])):
+            return text[:before.end()]
+    number = next((w for w in words if 0 < w.start() < limit < w.end() and any(map(str.isdigit, w[0]))), None)
+    return text[:number.start()].rstrip() if number else text[:limit]

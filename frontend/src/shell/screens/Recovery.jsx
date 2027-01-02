@@ -30,7 +30,7 @@ export default function Recovery() {
     <Window id="recovery" title={t('ws.recovery.tab.recovery')}
       onBack={onBack} onClose={onClose}>
     <Stack>
-      <Cluster><Button variant="ghost" vanish={false} disabled={busy} onClick={load}>{t('ws.recovery.refresh')}</Button></Cluster>
+      <Cluster><Button variant="ghost" disabled={busy} onClick={load}>{t('ws.recovery.refresh')}</Button></Cluster>
       {failed ? <Note>{t('ws.recovery.failed')}</Note> : null}
       {saved ? <Note>{t('ws.recovery.saved')}</Note> : null}
       {!enabled ? <Note>{t('ws.recovery.unavailable')}</Note> : <Panel>

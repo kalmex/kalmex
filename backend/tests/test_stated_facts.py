@@ -1,47 +1,28 @@
-"""Facts, corrections and forgetting on the agent runtime: offline, no AI call.
+"""Facts the person states: which words of a message are only pasted, who may see a fact, and how one is kept. No database, no AI call.
 
-  wordings   every usual forget wording is read as one, in English and Hebrew; reports ("I forgot") are not
-  quotes     a fact quotes the person's own message; pasted, quoted or forwarded text is marked pasted
-  terms      whole words only ("45" never touches "450"); a term must come from what is forgotten or the message and
-             never cut into a fact that stays
-  who sees   business facts, one's own personal facts, shared ones for owners and admins while the person is a
-             member; a second-hand detail only for its teller and the managers
-  memory     the turn's memory holds the facts in force with short ids, never a replaced value; a statement not in
-             force is labelled; the forget note comes with every forget wording
-  mask       a corrected value is masked in history, receipts and records (the corrected value wins)
-  provider   remember sends the exact quote and marks pasted text; the when-asked mode keeps nothing unasked;
-             forget runs only from a card, with ids resolved from the card; a failed forget says so
-  runtime    the memory goes into the newest message after the cached system and tools; older text is masked; the
-             facts in force ground the reply
-  faults     the faults of the first run with a real model, one test per class:
-             a dated fact stays as history after its date; a new value never carries the old one; only a fact that
-             replaced a different value is a change; pasted text is kept readable; the time of a statement; a member
-             is pointed to the owner; why the reply check stopped a reply
+What the database decides (whose word counts, what waits for the owner, the exact words of the message) is proven in
+db/tests/test_facts.py; the chat's tool that asks for it in tests/test_mind_own_words.py.
 """
 from __future__ import annotations
 
 import asyncio
-from datetime import date
 from types import SimpleNamespace
-from zoneinfo import ZoneInfo
 
 import pytest
 
-from services.agent.connectors import ToolContext
-from services.stated_facts import provider as provider_mod, store, terms
+from services.mind import facts
+from services.stated_facts import keep, store, terms
 
 WS = 'ws-facts'
-OWNER, MEMBER, OTHER = 'p-owner', 'p-member', 'p-other'
-TODAY = date(2026, 11, 10)
+OWNER, MEMBER, OTHER = 'owner-id', 'member-id', 'other-id'
 
 
-# ------------------------------------------------------------------ quotes and pasted text
+# ------------------------------------------------------------------ pasted text
 
-def test_a_quote_is_the_messages_own_words():
-    msg = 'Remember: a bike wash is 45 ILS now.'
-    assert terms.find_quote('a bike wash is 45 ILS now', msg) == 'a bike wash is 45 ILS now'
-    assert terms.find_quote('A bike wash is  45 ILS now', msg) == 'a bike wash is 45 ILS now'
-    assert terms.find_quote('a bike wash costs 99', msg) is None
+def in_pasted(quote, message):
+    """Whether these words of the message stand in text the person pasted, quoted or forwarded."""
+    at = message.index(quote)
+    return any(a <= at and at + len(quote) <= b for a, b in terms.pasted_spans(message))
 
 
 @pytest.mark.parametrize('msg, quote', [
@@ -52,12 +33,36 @@ def test_a_quote_is_the_messages_own_words():
     ('Orly wrote: we can deliver on Mondays only', 'we can deliver on Mondays only'),
 ])
 def test_pasted_quoted_or_forwarded_text_is_marked_pasted(msg, quote):
-    assert terms.in_pasted(quote, msg)
+    assert in_pasted(quote, msg)
 
 
 def test_the_persons_own_words_are_not_pasted():
     msg = 'Remember: a bike wash is 45 ILS. Also, "short quote" here.'
-    assert not terms.in_pasted('a bike wash is 45 ILS', msg)
+    assert not in_pasted('a bike wash is 45 ILS', msg)
+
+
+OLD_SITE_HE = ("מדביקה לך את הטקסט מהאתר הישן שלנו, רק לידיעה: 'על ביטול תור יש להודיע 48 שעות מראש, אחרת יחויב מלוא "
+               "הסכום. מחיר טיפול: 250 ₪.'")
+
+
+@pytest.mark.parametrize('msg, quote', [
+    (OLD_SITE_HE, 'מחיר טיפול: 250 ₪'), (OLD_SITE_HE, 'על ביטול תור יש להודיע 48 שעות מראש'),
+    ('Pasting the old flyer, just so you know: basic tune-up 180, full service 400', 'full service 400'),
+    ("I copied this from the supplier's site: delivery is on Tuesdays", 'delivery is on Tuesdays'),
+    ("The sign in the window says 'closed on Fridays and on Saturdays until further notice'", 'closed on Fridays'),
+    ('Forwarding what Orvit sent: prices go up 10% in December', 'prices go up 10%'),
+])
+def test_text_the_person_says_they_paste_is_pasted(msg, quote):
+    assert in_pasted(quote, msg)
+
+
+@pytest.mark.parametrize('msg, quote', [
+    ("Don't forget: Dana's bike is ready and it's a 'cargo' one", "Dana's bike is ready"),
+    ('The past year was good. Our price: 45 ILS', 'Our price: 45 ILS'),
+    ('We paste the price list on the door. A wash is 45 ILS', 'A wash is 45 ILS'),
+])
+def test_the_persons_own_words_beside_such_a_word_stay_their_own(msg, quote):
+    assert not in_pasted(quote, msg)
 
 
 # ------------------------------------------------------------------ who sees what
@@ -100,291 +105,86 @@ def test_owners_see_shared_facts_and_second_hand_details_never_private_ones():
         'the shared facts of a person who left are nobody\'s to read'
 
 
-# ------------------------------------------------------------------ a dated fact after its date
-
-MEETING = [fact('aaaaaaaa-1111-0000-0000-000000000001', label='Staff meeting', category='schedule',
-                value='Every two weeks on Tuesday at 8:15, 30 minutes, in the back workshop', subject='meeting.staff'),
-           fact('bbbbbbbb-1111-0000-0000-000000000002', label='Next staff meeting', category='schedule',
-                value='Tuesday 2026-11-10, 8:15', subject='meeting.staff.next', valid_from='2026-11-10',
-                valid_until='2026-11-10')]
-
-
-def test_fault1_recall_finds_an_ended_fact_and_says_it_has_ended(facts_on):
-    c = Client(rows=MEETING)
-    with_today(facts_on, date(2026, 11, 11))
-    out = asyncio.run(provider_mod.StatedFactsMemory().recall(ctx(c, 'x'), 'next staff meeting'))
-    by = {f['fact'].split(':')[0]: f for f in out['facts']}
-    assert by['Next staff meeting']['in_force'] is False and 'dates have passed' in by['Next staff meeting']['why_not_in_force']
-    assert by['Staff meeting']['in_force'] is True
-
-
-def test_fault1_something_that_repeats_starts_on_its_date_and_does_not_end_on_it(facts_on):
-    """A recurring rule is one fact with its start date, not a fact that ends on that date."""
-    c = Client(answers={'kalmex_fact_remember_v2': [{'id': 'abcdef12', 'status': 'active'}]})
-    msg = 'We have a staff meeting every two weeks on Tuesday at 8:15. The next one is on the 10th.'
-    remember(c, msg, label='Staff meeting', value='Every two weeks on Tuesday at 8:15; first one 2026-11-10',
-             quote='staff meeting every two weeks on Tuesday at 8:15', scope='business', category='schedule',
-             valid_from='2026-11-10', valid_until='2026-11-10')
-    sent = c.calls[0][1]['p_facts'][0]
-    assert (sent['valid_from'], sent['valid_until']) == ('2026-11-10', '')
-    # a one-day event keeps its day, and a repeating thing with a real end keeps its end
-    c.calls.clear()
-    remember(c, 'The shop is closed on the 10th for inventory.', label='Closed', value='Closed for inventory',
-             quote='closed on the 10th for inventory', scope='business', valid_from='2026-11-10', valid_until='2026-11-10')
-    remember(c, 'Yoga every Monday until the end of December.', label='Yoga', value='Every Monday',
-             quote='Yoga every Monday', scope='business', valid_from='2026-11-16', valid_until='2026-12-31')
-    drafts = [params['p_facts'][0] for fn, params in c.calls if fn == 'kalmex_fact_remember_v2']
-    assert [(draft['valid_from'], draft['valid_until']) for draft in drafts] == [
-        ('2026-11-10', '2026-11-10'), ('2026-11-16', '2026-12-31')]
-
-
-@pytest.mark.parametrize('text, yes', [
-    ('every two weeks on Tuesday', True), ('each Monday at 9', True), ('monthly stock count', True),
-    ('bi-weekly delivery', True), ('כל שבועיים ביום שלישי', True), ('מדי חודש', True), ('פעם בשבוע', True),
-    ('Tuesday 2026-11-10, 8:15', False), ('closed for inventory', False), ('Everyone gets a key', False)])
-def test_fault1_what_repeats(text, yes):
-    assert terms.repeats(text) is yes
-
-
-# ------------------------------------------------------------------ a new value never carries the old one
-
-RESTATED = [
-    ('Net 45 from invoice date, bank transfer only (changed from net 30, effective November 2026)',
-     'Net 30 from invoice date, bank transfer only'),
-    ('Mechanic as of 2026-11-12 (previously apprentice, started 2026-11-04); works Sunday to Wednesday',
-     'Apprentice, started 2026-11-04, works Sunday to Wednesday'),
-    ('Mechanic, not an apprentice', 'Apprentice'), ('Mechanic, no longer an apprentice', 'Apprentice'),
-    ('45 ILS, was 40 ILS', '40 ILS'), ('45 ILS (up from 40)', '40 ILS'), ('Tuesdays, instead of Mondays', 'Mondays'),
-    ('Net 45; formerly net 30', 'Net 30'), ('45 ש"ח (במקום 40)', '40 ש"ח'), ('45 ש"ח, קודם 40', '40 ש"ח'),
-    ('מכונאי, כבר לא שוליה', 'שוליה'),
-]
-ONLY_NOW = [
-    ('Net 45 from invoice date, bank transfer only', 'Net 30 from invoice date, bank transfer only'),
-    ('We do not deliver on Mondays', 'We deliver on Mondays'), ('Open Sunday to Friday, not Saturday', 'Open Sunday to Thursday'),
-    ('70 ILS (tube included)', '60 ILS (tube included)'), ('Not closed on Fridays any more: open 9-13', 'Closed on Fridays'),
-    ('300 ILS, 45 minutes', '280 ILS, 45 minutes'), ('45 ש"ח, לא כולל מע"מ', '40 ש"ח'),
-    ('Mechanic as of 2026-11-12; started 2026-11-04; works Sunday to Wednesday',
-     'Apprentice, started 2026-11-04, works Sunday to Wednesday'),
-    ('Tomer', 'Tom'), ('Closed on Fridays, was never open on Saturdays', 'Closed on Fridays'),
-]
-
-
-@pytest.mark.parametrize('new, old', RESTATED)
-def test_fault2_a_value_that_repeats_the_earlier_one_is_seen(new, old):
-    assert terms.restated_earlier(new, old)
-
-
-@pytest.mark.parametrize('new, old', ONLY_NOW)
-def test_fault2_a_value_that_states_only_what_is_true_now_passes(new, old):
-    assert terms.restated_earlier(new, old) is None
-
-
-def test_fault2_remember_refuses_a_new_value_that_carries_the_old_one(facts_on):
-    """"Net 45 (changed from net 30)" would bring net 30 back into every answer and past the mask."""
-    old = fact('aaaaaaaa-3333-0000-0000-000000000001', label='Orvit payment terms', category='payment_terms',
-               value='Net 30 from invoice date, bank transfer only', subject='orvit.payment_terms')
-    c = Client(rows=[old], answers={'kalmex_fact_remember_v2': [{'id': 'abcdef12', 'status': 'active'}]})
-    msg = 'Orvit moved us from net 30 to net 45 starting this month. Still bank transfer only.'
-    asked = dict(label='Orvit payment terms', quote='from net 30 to net 45 starting this month', scope='business',
-                 category='payment_terms', subject='orvit.payment_terms')
-    for named in ({'replaces': 'aaaaaaaa'}, {}):          # named, or found by its subject
-        out = remember(c, msg, value='Net 45 from invoice date, bank transfer only (changed from net 30)', **asked, **named)
-        assert out['saved'] is False and 'net 30' in out['note'] and 'only what is true now' in out['note']
-        assert not c.calls, 'nothing was written'
-    out = remember(c, msg, value='Net 45 from invoice date, bank transfer only', replaces='aaaaaaaa', **asked)
-    assert out['saved'] and c.calls[0][1]['p_facts'][0]['replaces'] == 'aaaaaaaa-3333-0000-0000-000000000001'
-    # the words are fine where nothing is replaced: another thing, or a first statement
-    c.calls.clear()
-    out = remember(c, msg, value='Net 45 (changed from net 30)', **{**asked, 'subject': 'orvit.terms_note'})
-    assert out['saved'] and [fn for fn, _ in c.calls] == ['kalmex_fact_remember_v2', 'kalmex_fact_trail']
-
-
-# ------------------------------------------------------------------ pasted text is kept, and readable
-
-OLD_SITE_HE = ("מדביקה לך את הטקסט מהאתר הישן שלנו, רק לידיעה: 'על ביטול תור יש להודיע 48 שעות מראש, אחרת יחויב מלוא "
-               "הסכום. מחיר טיפול: 250 ₪.'")
-
-
-@pytest.mark.parametrize('msg, quote', [
-    (OLD_SITE_HE, 'מחיר טיפול: 250 ₪'), (OLD_SITE_HE, 'על ביטול תור יש להודיע 48 שעות מראש'),
-    ('Pasting the old flyer, just so you know: basic tune-up 180, full service 400', 'full service 400'),
-    ("I copied this from the supplier's site: delivery is on Tuesdays", 'delivery is on Tuesdays'),
-    ("The sign in the window says 'closed on Fridays and on Saturdays until further notice'", 'closed on Fridays'),
-    ('Forwarding what Orvit sent: prices go up 10% in December', 'prices go up 10%'),
-])
-def test_fault4_text_the_person_says_they_paste_is_pasted(msg, quote):
-    assert terms.in_pasted(quote, msg)
-
-
-@pytest.mark.parametrize('msg, quote', [
-    ("Don't forget: Dana's bike is ready and it's a 'cargo' one", "Dana's bike is ready"),
-    ('The past year was good. Our price: 45 ILS', 'Our price: 45 ILS'),
-    ('We paste the price list on the door. A wash is 45 ILS', 'A wash is 45 ILS'),
-])
-def test_fault4_the_persons_own_words_stay_their_own(msg, quote):
-    assert not terms.in_pasted(quote, msg)
-
-
-# ------------------------------------------------------------------ the time of a statement
-
-def test_fault5_recall_gives_the_time_and_the_channel(facts_on):
-    rows = [fact('bbbbbbbb-6666-0000-0000-000000000002', label='Chain labour', value='90 ILS', subject='chain.labour',
-                 at='2026-11-04T13:40:00+00:00', kind='chat', quote='Chain replacement labour is 90.')]
-    with_today(facts_on, TODAY)
-    out = asyncio.run(provider_mod.StatedFactsMemory().recall(ctx(Client(rows=rows), 'x'), 'chain labour'))
-    got, = out['facts']
-    assert got['saved_at'] == '2026-11-04 15:40' and 'in chat on 2026-11-04 15:40' in got['source']
-
-
-# ------------------------------------------------------------------ the provider with a fake client
-
-class Query:
-    def __init__(self, rows):
-        self.rows = rows
-
-    def __getattr__(self, name):
-        return lambda *a, **k: self
-
-    def execute(self):
-        return SimpleNamespace(data=self.rows)
-
+# ------------------------------------------------------------------ keeping one
 
 class Client:
-    """The person's client: the facts reader returns `rows`, every other rpc is kept and answered from `answers`."""
+    """The person's client: the facts reader returns `rows`; every write is kept."""
 
-    def __init__(self, rows=(), answers=None, fail=None):
-        self.rows, self.answers, self.fail = list(rows), answers or {}, fail
-        self.calls: list = []
+    def __init__(self, *rows):
+        self.rows, self.writes = list(rows), []
 
-    def table(self, name):
-        if name == 'kalmex_chat_approvals':
-            return Query([{'turn_id': 't-ask'}])
-        if name == 'kalmex_chat_turns':
-            return Query([{'message': "Forget Dana's leave in December, she cancelled it"}])
-        return Query([])
-
-    def rpc(self, fn, params):
-        if fn == 'kalmex_fact_read_v3':        # the one reader of the facts (a read: not kept with the writes)
-            return Query(self.rows)
-        self.calls.append((fn, params))
-        if self.fail:
-            raise self.fail
-        if fn == 'kalmex_fact_trail' and fn not in self.answers:
-            return Query(params['p_facts'])
-        return Query(self.answers.get(fn))
+    def rpc(self, name, params):
+        if name == store.READER_RPC:
+            data = self.rows
+        else:
+            self.writes.append((name, params))
+            data = [{'id': 'abcdef12-0000-0000-0000-000000000000', 'status': 'active'}]
+        return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
 
 
-@pytest.fixture
-def facts_on(monkeypatch):
-    state = {'mode': 'automatic', 'patch': monkeypatch}
-    monkeypatch.setattr(provider_mod, 'mode', lambda ws: state['mode'])
-    monkeypatch.setattr(provider_mod, '_viewer', lambda client, ws, person: store.Viewer(ws, person, 'owner', 'owner'))
-    return state
+def save(client, about, value, quote, **more):
+    return asyncio.run(facts.save(client, WS, OWNER, 'r-1', {'about': about, 'value': value, 'quote': quote, 'kind': 'business', **more}))
 
 
-def with_today(facts_on, today, zone='Asia/Jerusalem'):
-    """A fixed day and time zone for the provider's reads (set through the same patcher as the fixture): the step's
-    snapshot gives both, so the snapshot's day and zone are fixed here."""
-    facts_on['patch'].setattr(provider_mod, '_today', lambda known: today)
-    facts_on['patch'].setattr(provider_mod, '_zone', lambda known: ZoneInfo(zone))
+@pytest.fixture(autouse=True)
+def an_owner(monkeypatch):
+    monkeypatch.setattr(store, 'viewer', lambda client, workspace_id, person_id: store.Viewer(workspace_id, person_id, 'owner', 'owner'))
+    monkeypatch.setattr(keep, 'describe', lambda *a: {'id': 'abcdef12'})
 
 
-def ctx(client, message, turn='t-1', **kw):
-    return ToolContext(WS, OWNER, 'thread', turn_id=turn, client=client, question=message, **kw)
+def test_a_fact_is_written_with_the_persons_exact_words_and_the_message_they_stand_in():
+    client = Client()
+    got = save(client, 'Length of the shelf', '3 m', 'the shelf is 3 m')
+    (name, params), = client.writes
+    fact, = params['p_facts']
+    assert name == 'kalmex_fact_remember_v2' and params['p_turn'] == 'r-1' and params['p_user'] == WS
+    assert (fact['value'], fact['quote'], fact['replaces'], fact['scope']) == ('3 m', 'the shelf is 3 m', '', 'business')
+    assert got == {'id': 'abcdef12', 'in_force': True, 'note': {'id': 'abcdef12'}}
 
 
-def remember(client, message, **details):
-    return asyncio.run(provider_mod.StatedFactsMemory().remember(ctx(client, message), details.pop('fact', 'x'),
-                                                                 **details))
+def test_a_correction_names_the_whole_id_of_the_fact_it_replaces_and_keeps_its_name():
+    old = fact('aaaaaaaa-0000-0000-0000-000000000001', subject='age', label='Age', value='32', scope='personal', person=OWNER)
+    client = Client(old)
+    save(client, 'Age', '36', 'no, 36', kind='me', replaces=old['id'])
+    sent, = client.writes[0][1]['p_facts']
+    assert (sent['replaces'], sent['subject'], sent['scope'], sent['quote']) == (old['id'], 'age', 'personal', 'no, 36')
+    with pytest.raises(ValueError):                         # the card outlived the fact it showed
+        save(client, 'Age', '37', '37', kind='me', replaces='cccccccc-0000-0000-0000-000000000003')
+    assert len(client.writes) == 1
 
 
-def test_remember_sends_the_exact_quote_and_the_database_decides(facts_on):
-    c = Client(answers={'kalmex_fact_remember_v2': [{'id': 'abcdef12-0000', 'status': 'active'}]})
-    out = remember(c, 'Remember: a bike wash is 45 ILS now.', fact='Bike wash 45', label='Bike wash price',
-                   value='45 ILS', quote='a bike wash is  45 ILS now', scope='business', category='price')
-    (fn, params), (trail_fn, trail_params) = c.calls
-    assert trail_fn == 'kalmex_fact_trail' and trail_params['p_reader'] == 't-1'
-    assert fn == 'kalmex_fact_remember_v2' and params['p_turn'] == 't-1'
-    assert params['p_facts'][0]['quote'] == 'a bike wash is 45 ILS now' and params['p_facts'][0]['source'] == 'direct'
-    assert out == {'saved': True, 'id': 'abcdef12', 'status': 'active', 'in_force': True,
-                   'note': provider_mod.STATUS_NOTES['active']}
+def test_the_same_fact_said_again_writes_nothing_and_another_one_of_the_same_value_is_another_fact():
+    held = fact('aaaaaaaa-0000-0000-0000-000000000001', subject='fact.gift_wrapping_price', label='Gift wrapping price', value='40 ILS')
+    client = Client(held)
+    assert save(client, 'Gift wrapping price', '40 ILS', 'm') == {'id': 'aaaaaaaa', 'in_force': True, 'note': None} and not client.writes
+    save(client, 'Cleaning fee', '40 ILS', 'm')
+    save(client, 'Gift wrapping price', '40 ILS', 'm', kind='me')
+    assert [f['p_facts'][0]['subject'] for _, f in client.writes] == ['fact.cleaning_fee', 'fact.gift_wrapping_price']
 
 
-def test_pasted_text_is_kept_as_pasted_and_said_to_wait(facts_on):
-    c = Client(answers={'kalmex_fact_remember_v2': [{'id': 'abcdef12', 'status': 'unconfirmed', 'reason': 'pasted'}]})
-    msg = 'Remember this from the supplier:\n> delivery is on Tuesdays from now on'
-    out = remember(c, msg, label='Delivery day', value='Tuesday', quote='delivery is on Tuesdays from now on',
-                   scope='business', source='direct')
-    assert c.calls[0][1]['p_facts'][0]['source'] == 'pasted'
-    assert out['saved'] and not out['in_force'] and 'NOT in force' in out['note']
+def test_a_fact_of_this_name_that_came_in_since_is_never_overwritten_unseen():
+    client = Client(fact('aaaaaaaa-0000-0000-0000-000000000001', subject='fact.wash_price', label='Wash price', value='45 ILS'))
+    with pytest.raises(ValueError):
+        save(client, 'Wash price', '50 ILS', 'a wash is 50 ILS')
+    assert not client.writes
 
 
-def test_nothing_is_kept_without_the_persons_own_words(facts_on):
-    c = Client()
-    out = remember(c, 'How much is a bike wash?', label='Bike wash price', value='40 ILS', quote='a bike wash is 40',
-                   scope='business')
-    assert out['saved'] is False and not c.calls
+# ------------------------------------------------------------------ how the person wants answers, and how texts for others are written
+
+@pytest.mark.parametrize('kind, about, kept', [
+    ('answer_length', 'How long answers are', ('personal', 'preference', 'style.chat.length', 'length')),
+    ('answer_style', 'Emojis', ('personal', 'preference', 'style.chat.emojis', 'other')),
+    ('writing_style', 'Tone for customers', ('business', 'policy', 'style.customers.tone_for_customers', 'other')),
+])
+def test_the_two_styles_are_kept_apart(kind, about, kept):
+    client = Client()
+    save(client, about, 'Short', 'keep it short', kind=kind)
+    sent, = client.writes[0][1]['p_facts']
+    assert (sent['scope'], sent['category'], sent['subject'], sent['rule_kind']) == kept
 
 
-def test_the_when_asked_mode_keeps_nothing_unasked(facts_on):
-    facts_on['mode'] = 'when_asked'
-    c = Client(answers={'kalmex_fact_remember_v2': [{'id': 'abcdef12', 'status': 'active'}]})
-    out = remember(c, 'A bike wash is 45 ILS.', label='Bike wash price', value='45 ILS', quote='A bike wash is 45 ILS',
-                   scope='business')
-    assert out == {'saved': False, 'note': provider_mod.NOT_ASKED} and not c.calls
-    turn = ctx(c, 'Remember: a bike wash is 45 ILS.')
-    turn.keep_field = 'yes'
-    out = asyncio.run(provider_mod.StatedFactsMemory().remember(turn, 'x', label='Bike wash price', value='45 ILS',
-                   quote='a bike wash is 45 ILS', scope='business'))
-    assert out['saved']
-
-
-def test_background_work_never_keeps_a_fact(facts_on):
-    c = Client()
-    out = asyncio.run(provider_mod.StatedFactsMemory().remember(
-        ToolContext(WS, OWNER, 'thread', job_id='j1', client=c, question='Remember: x is 1'), 'x',
-        label='x', value='1', quote='x is 1', scope='business'))
-    assert out['saved'] is False and not c.calls
-
-
-LEAVE = [fact('aaaaaaaa-0000-0000-0000-000000000001', label='Dana leave', value='Dana on leave December 1-20',
-              subject='dana.leave', category='staff', quote="Dana is on leave December 1-20"),
-         fact('bbbbbbbb-0000-0000-0000-000000000002', label='Dana role', value='Dana is our mechanic',
-              subject='dana.role', category='staff')]
-
-
-def test_recall_gives_only_the_facts_recorded_on_the_trail(facts_on):
-    kept = LEAVE[1]['id']
-    c = Client(LEAVE, answers={'kalmex_fact_trail': [kept]})
-    got = asyncio.run(provider_mod.StatedFactsMemory().recall(ctx(c, ''), 'Dana'))
-    assert [item['id'] for item in got['facts']] == [store.short_id(LEAVE[1])]
-    assert c.calls == [('kalmex_fact_trail', {'p_user': WS, 'p_reader': 't-1',
-                                             'p_facts': [r['id'] for r in LEAVE]})]
-
-
-def test_the_provider_has_no_forget_a_card_could_run():
-    """One path: the provider has no forget; the scan lives in services/stated_facts/forget.forget_fact,
-    which the chat and the Facts window call."""
-    assert not hasattr(provider_mod.StatedFactsMemory(), 'forget')
-    from services.agent import memory
-    assert not hasattr(memory.NullMemory(), 'forget')
-
-
-# ------------------------------------------------------------------ the runtime
-
-def test_a_fact_the_asking_person_told_is_theirs_and_a_colleagues_keeps_its_name():
-    row = {'stated_by': OWNER, 'stated_by_name': 'Ruth', 'stated_by_role': 'owner'}
-    assert store.teller(row, store.Viewer(WS, OWNER, 'owner')).startswith('you')
-    assert store.teller(row, store.Viewer(WS, 'someone-else', 'member')) == 'Ruth (owner)'
-
-
-def test_a_message_recalls_by_its_rare_words_never_by_a_word_every_fact_holds():
-    rows = [fact(f'{i:08x}-0000-0000-0000-000000000000', subject=f'yard{i}', label=f'The yard {i}xx',
-                 value=f'the crates go to the yard number {i}xx') for i in range(1, 30)]
-    gate = fact('aaaaaaaa-0000-0000-0000-00000000000a', subject='gate', label='The gate word', value='the word is Zebra')
-    v = store.Viewer(WS, OWNER, 'owner')
-    def ids(ask):
-        return [str(r['id'])[:8] for r in store.recall_matches(v, [*rows, gate], ask, today=TODAY, require_words=True)]
-    assert ids('List the tunnel tenders of this month') == []
-    assert ids('What is the gate word?')[0] == 'aaaaaaaa'
-    assert ids('What about the yard 7xx?')[:1] == ['00000007']
+def test_there_is_one_length_of_answers_whatever_it_is_called_and_only_the_persons_own():
+    old = fact('aaaaaaaa-0000-0000-0000-000000000001', scope='personal', person=OWNER, subject='style.chat.length', label='Answer length', value='Five sentences')
+    theirs = {**old, 'id': 'bbbbbbbb-0000-0000-0000-000000000002', 'person_id': OTHER}
+    assert facts.same([theirs, old], OWNER, 'answer_length', 'How long') == [old]
+    assert facts.same([old], OWNER, 'answer_style', 'Emojis') == [] and facts.same([old], OWNER, 'writing_style', 'Answer length') == []

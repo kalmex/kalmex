@@ -87,12 +87,12 @@ def brain(**more):
     return loop.Brain(SimpleNamespace(model='gpt-6.2-sol', provider='openai', effort=None, local=None), lambda p: 'k', 'w', 'p', 'chat:1', **more)
 
 
-def ask(who, monkeypatch, sent=True, fails=None):
+def ask(who, monkeypatch, sent=True, fails=None, room=1000):
     """One call of the loop at a stand-in of the company. -> what it was given"""
     given = {}
 
     async def stream_events(request, *, progress=None, **more):
-        given.update(more)
+        given.update(more, room=request.max_output_tokens)
         progress.sent = sent
         if fails:
             raise fails
@@ -100,7 +100,7 @@ def ask(who, monkeypatch, sent=True, fails=None):
     monkeypatch.setattr('services.ai.client.stream_events', stream_events)
 
     async def go():
-        async for _ in who.stream(ai.Request(model='gpt-6.2-sol', messages=(ai.Message.user('word ' * 4000),), max_output_tokens=1000)):
+        async for _ in who.stream(ai.Request(model='gpt-6.2-sol', messages=(ai.Message.user('word ' * 4000),), max_output_tokens=room)):
             pass
         await asyncio.gather(*(c.settled for c in who.calls))
     asyncio.run(go())
@@ -110,13 +110,62 @@ def ask(who, monkeypatch, sent=True, fails=None):
 def test_a_job_holds_what_a_message_holds_and_the_ledger_knows_what_the_text_really_costs(monkeypatch):
     held, _ = ledger_of(monkeypatch)
 
-    async def free(usd):
-        pass
+    async def free(usd, least):
+        assert 0 < least <= usd
     ask(brain(), monkeypatch)
     ask(brain(feature='job', before_call=free), monkeypatch)
     chat, job = held
     assert chat['estimate'] == job['estimate']
     assert 0 < chat['input_estimate'] < chat['estimate'] / 2        # charged when nobody says how the call ended
+
+
+@pytest.mark.parametrize('limit', ['the month', 'the job'])
+@pytest.mark.parametrize('left, room', [('enough for all of it', loop.MAX_TOKENS), ('enough for the smaller', loop.LESS_TOKENS), ('less than that', None)])
+def test_what_was_possible_with_the_smaller_room_is_not_refused_for_the_larger(monkeypatch, limit, left, room):
+    held, settled = ledger_of(monkeypatch)
+    ask(brain(), monkeypatch, room=loop.MAX_TOKENS)
+    ask(brain(), monkeypatch, room=loop.LESS_TOKENS)
+    large, small = (h['estimate'] for h in held)
+    most = {'enough for all of it': large, 'enough for the smaller': (large + small) / 2, 'less than that': small / 2}[left]
+    held.clear()
+    settled.clear()
+    plain, least = ledger.reserve, []
+
+    def reserve(**given):
+        if given['estimate'] > most and limit == 'the month':
+            raise ledger.SpendingCapReached('The monthly AI budget is used up')
+        return plain(**given)
+    monkeypatch.setattr(ledger, 'reserve', reserve)
+
+    async def before_call(usd, needs):
+        least.append(needs)
+        if usd > most:
+            raise money.JobLimit()
+    who = brain(before_call=before_call) if limit == 'the job' else brain()
+    if room is None:
+        with pytest.raises(money.JobLimit if limit == 'the job' else money.NoBudget):
+            ask(who, monkeypatch, room=loop.MAX_TOKENS)
+        assert not held and not who.calls
+        return
+    assert ask(who, monkeypatch, room=loop.MAX_TOKENS)['room'] == room
+    assert [h['estimate'] for h in held] == [large if room == loop.MAX_TOKENS else small] and len(settled) == 1, 'held once, for what was asked'
+    assert set(least) <= {small}, 'a job keeps back what its next calls need, not what they may take'
+
+
+def test_only_the_first_room_gives_way(monkeypatch):
+    """More room was asked for because less did not do: with less, the same would be paid again and cut again."""
+    def reserve(**_):
+        raise ledger.SpendingCapReached('The monthly AI budget is used up')
+    asked = []
+    monkeypatch.setattr(ledger, 'reserve', lambda **given: asked.append(given) or reserve())
+    with pytest.raises(money.NoBudget):
+        ask(brain(), monkeypatch, room=loop.MORE_TOKENS)
+    assert len(asked) == 1
+
+
+def test_every_model_can_write_the_most_that_is_asked_for():
+    from services.ai import catalog
+    assert min(m['max_output_tokens'] for m in catalog.data()['models'].values()) >= loop.MORE_TOKENS
 
 
 def test_background_work_never_takes_the_connections_of_the_chat(monkeypatch):

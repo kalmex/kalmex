@@ -124,11 +124,11 @@ def test_4_missing_key_is_said_and_never_switched(biz):
         with fake.installed():
             with pytest.raises(router.ModelUnavailable) as refused:
                 send(ws, model='gpt-6.1-sol')
-        body = refused.value.to_dict()
-        assert body['code'] == 'model_unavailable' and body['model'] == 'gpt-6.1-sol' and body['reason'] == 'no_key'
-        assert 'GPT 6.1 Sol' in body['detail'], body
+        said = refused.value
+        assert said.code == 'model_unavailable' and said.model == 'gpt-6.1-sol' and said.reason == 'no_key'
+        assert 'GPT 6.1 Sol' in said.message, said
         assert fake.messages == [] and fake.requests == [], 'a request went out'
-        print(f"\n[router] test 4: {body['detail']}")
+        print(f"\n[router] test 4: {said.message}")
     finally:
         r = s.call('PUT', '/workspace/connections', owner.token, ws,
                    json={'values': {'OPENAI_API_KEY': KEYS['OPENAI_API_KEY']}})
@@ -140,10 +140,13 @@ def test_6_daily_model_list_new_and_retired(biz):
     from services.ai import model_lists, router, selection
     s, owner, ws = biz['s'], biz['owner'], biz['ws']
     fake = FakeProviders()
-    with fake.installed():
-        report = asyncio.run(model_lists.daily())
-    assert report[ws]['providers'].keys() == {'anthropic', 'openai', 'google'}, report[ws]
-    assert all(p['ok'] for p in report[ws]['providers'].values()), report[ws]
+
+    def daily():
+        with fake.installed(), _job(ws):
+            return asyncio.run(model_lists.refresh(ws))
+    report = daily()
+    assert report['providers'].keys() == {'anthropic', 'openai', 'google'}, report
+    assert all(p['ok'] for p in report['providers'].values()), report
     view = s.call('GET', '/ai/models', owner.token, ws).json()
     assert 'job_types' not in view and 'smart_router' not in view, sorted(view)
     shown = {p: sorted(m['id'] for m in view['models'] if m['provider'] == p and m['state'] != 'retired')
@@ -155,9 +158,7 @@ def test_6_daily_model_list_new_and_retired(biz):
     fake.add_model('anthropic', 'claude-sonnet-5-7')
     fake.drop_model('anthropic', 'claude-sonnet-5-5')
     fake.drop_model('openai', 'gpt-6-luna')
-    with fake.installed():
-        report = asyncio.run(model_lists.daily())
-    mine = report[ws]
+    mine = daily()
     assert mine['providers']['anthropic']['new'] == ['claude-sonnet-5-7'], mine
     assert mine['providers']['anthropic']['retired'] == ['claude-sonnet-5-5'], mine
     assert 'moves' not in mine, mine
@@ -187,21 +188,6 @@ def test_7_the_old_job_type_routes_are_gone(biz):
                                ('POST', '/ai/run', {'job_type': 'chat', 'prompt': 'hi', 'model': 'claude-opus-5-5'})):
         r = s.call(method, path, owner.token, ws, **({'json': body} if body is not None else {}))
         assert r.status_code in (404, 405), (method, path, r.status_code, r.text)
-
-
-@pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_function_guards_part_4_is_current(new_db):
-    """Part 4 of db/tools/function_guards.py (after the chat part): the router's three server-only
-    functions get new public guards (their bodies are in kalmex_private), rebuilt from a database built up
-    to the router migration."""
-    from db import migrate
-    from db.tools import function_guards
-    part = next(p for p in function_guards.PARTS if p.out.name.startswith('20261026120100'))
-    _, dsn = new_db
-    migrate.apply_release(dsn, shim=True, log=lambda *_: None, until=part.until)
-    assert part.functions() == {'kalmex_ai_request_record', 'kalmex_ai_models_store', 'kalmex_ai_choice_move'}
-    assert function_guards.build(dsn, part) == part.out.read_text(encoding='utf-8'), \
-        f'rerun: python -m db.tools.function_guards --part {part.number} --dsn <a database built up to {part.until}>'
 
 
 def _silent_client(seconds=5.0):

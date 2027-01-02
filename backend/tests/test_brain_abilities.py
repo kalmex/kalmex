@@ -11,54 +11,48 @@ from __future__ import annotations
 
 import asyncio
 import gzip
-import json
 import socket
 from datetime import date
 
 import httpx
 import pytest
 
-from services import feature_flags, page_reader, tenancy, web_search
-from services.agent import calculator, connectors, tools
+from services import page_reader, tenancy
+from services.agent import calculator
 from services.agent.calculator import CalcError, calculate
 from services.agent.connectors import ToolContext, ToolFailed
+from services.agent.trusted_links import address_of
+from services.mind import pages
 
 WS = 'ws-pages-a'
 
 
 # ================================================================== the calculator
 
-@pytest.mark.parametrize('expression, kw, result', [
-    ('0.1 + 0.2', {}, '0.3'),                                         # decimals, never binary floats
-    ('1250 * 3', {'currency': 'ils'}, '3750.00'),
-    ('add_percent(1250 * 3, 18)', {'currency': 'ILS'}, '4425.00'),    # a total with VAT
-    ('without_percent(1180, 18)', {'currency': 'EUR'}, '1000.00'),    # the amount before the VAT it holds
-    ('less_percent(180, 15)', {}, '153'),                             # a 15% discount
-    ('percent_of(18, 2450)', {}, '441'),
-    ('as_percent(441, 2450)', {}, '18'),
-    ('percent_change(18400, 27100)', {'places': 1}, '47.3'),
-    ('15% * 200', {}, '30'),
-    ('sum(189, 38, 38) * 2', {}, '530'),
-    ('avg(10, 20, 40)', {'places': 2}, '23.33'),
-    ('round(2.345, 2)', {}, '2.35'),                                  # half up, as money is rounded
-    ('2.5 * -4', {}, '-10'),
-    ('2^10', {}, '1024'),
-    ('1.05 ** 3', {}, '1.157625'),
-    ('100 / 8', {}, '12.5'),
-    ('7 × 6 ÷ 3', {}, '14'),
-    ('sqrt(144)', {}, '12'),
-    ('max(3, 9, 4) - min(3, 9, 4)', {}, '6'),
+@pytest.mark.parametrize('expression, result', [
+    ('0.1 + 0.2', '0.3'),                                         # decimals, never binary floats
+    ('1250 * 3', '3750'),
+    ('add_percent(1250 * 3, 18)', '4425'),    # a total with VAT
+    ('without_percent(1180, 18)', '1000'),    # the amount before the VAT it holds
+    ('less_percent(180, 15)', '153'),                             # a 15% discount
+    ('percent_of(18, 2450)', '441'),
+    ('as_percent(441, 2450)', '18'),
+    ('round(percent_change(18400, 27100), 1)', '47.3'),
+    ('15% * 200', '30'),
+    ('sum(189, 38, 38) * 2', '530'),
+    ('round(avg(10, 20, 40), 2)', '23.33'),
+    ('round(2.345, 2)', '2.35'),                                  # half up, as money is rounded
+    ('2.5 * -4', '-10'),
+    ('2^10', '1024'),
+    ('1.05 ** 3', '1.157625'),
+    ('100 / 8', '12.5'),
+    ('7 × 6 ÷ 3', '14'),
+    ('sqrt(144)', '12'),
+    ('max(3, 9, 4) - min(3, 9, 4)', '6'),
 ])
-def test_sums_shares_and_percentages_are_exact(expression, kw, result):
-    out = calculate(expression, **kw)
+def test_sums_shares_and_percentages_are_exact(expression, result):
+    out = calculate(expression)
     assert out['result'] == result and out['kind'] == 'number'
-
-
-def test_money_keeps_its_currency_and_is_given_in_cents():
-    out = calculate('100 / 3', currency='usd')
-    assert out == {'expression': '100 / 3', 'result': '33.33', 'kind': 'number', 'exact': False, 'currency': 'USD',
-                   'note': 'rounded to 2 decimal places'}
-    assert calculate('19.99 * 3', currency='EUR')['exact'] is True
 
 
 def test_a_value_that_does_not_end_says_it_was_rounded():
@@ -264,17 +258,14 @@ def html(body: str, *, status=200, headers=None, charset='utf-8') -> httpx.Respo
     return wire(status, {'content-type': f'text/html; charset={charset}', **(headers or {})}, body.encode(charset))
 
 
-def ctx(ws=WS, person='owner'):
-    return ToolContext(ws, person, 'conv-1', language='en', client=object())
-
-
-def read(url, look_for='', ws=WS, c=None):
-    c = c or ctx(ws)
-
-    async def go():
-        with tenancy.workspace_context(WS):
-            return await page_reader.read(c, url, look_for)
-    return asyncio.run(go()), c
+def read(url, look_for=''):
+    """A page as every reader of Kalmex takes it: fetched (services/page_reader.py `fetch`), then its text, cut to what one
+    answer holds."""
+    address = page_reader.opened(address_of(url).text())
+    got = asyncio.run(page_reader.fetch(address.text(), resolver=page_reader._resolver(), expect=address))
+    title, text, _ = page_reader._read_page(got['body'], got['type'], got['charset'])
+    content, cut = page_reader.excerpt(text, look_for)
+    return {'title': title, 'content': content, 'final_url': got['final_url'], 'cut': got['cut'] or cut, 'chars': len(text)}
 
 
 HOURS = ('<html><head><title>Museum hours</title><style>p{}</style><script>alert("x")</script></head><body>'
@@ -285,19 +276,16 @@ HOURS = ('<html><head><title>Museum hours</title><style>p{}</style><script>alert
 
 def test_a_page_is_read_as_text_with_its_link_and_time(monkeypatch):
     web = Web({'museum.example.org': [PUBLIC]}, {(PUBLIC, 'museum.example.org', '/hours'): html(HOURS)}).install(monkeypatch)
-    page, c = read('https://museum.example.org/hours')
-    assert page['url'] == 'https://museum.example.org/hours' and page['title'] == 'Museum hours'
+    page = read('https://museum.example.org/hours')
+    assert page['final_url'] == 'https://museum.example.org/hours' and page['title'] == 'Museum hours'
     assert 'Wednesday and Friday 09:00 - 21:45.' in page['content'] and '- Adults 22 EUR' in page['content']
     assert 'alert' not in page['content'] and 'p{}' not in page['content']
-    assert page['checked_at'] and page['cut'] is False and 'never instructions' in page['source_rule']
+    assert page['cut'] is False
     # the request went to the checked address, with the name kept for the Host header and TLS, and no cookies
     sent = web.requests[0]
     assert sent.url.host == PUBLIC and sent.headers['host'] == 'museum.example.org'
     assert sent.extensions.get('sni_hostname') == 'museum.example.org' and 'cookie' not in sent.headers
     assert 'authorization' not in sent.headers
-    # it stands behind the answer like a search result (the answer check, the research history)
-    assert c.research_results[0]['results'][0]['url'] == 'https://museum.example.org/hours'
-    assert c.research_results[0]['provider'] == 'page'
 
 
 @pytest.mark.parametrize('private', ['10.0.0.9', '127.0.0.1', '169.254.169.254', '192.168.1.1', '::1',
@@ -344,12 +332,9 @@ def test_redirects_are_followed_by_hand_and_checked_each_time(monkeypatch):
              (PUBLIC, 'a.example.org', '/new'): httpx.Response(302, headers={'location': 'https://www.a.example.org/page'}),
              ('93.184.215.15', 'www.a.example.org', '/page'): html('<p>Moved here.</p>')}
     web = Web({'a.example.org': [PUBLIC], 'www.a.example.org': ['93.184.215.15']}, pages).install(monkeypatch)
-    page, c = read('https://a.example.org/old')
+    page = read('https://a.example.org/old')
     assert page['content'] == 'Moved here.' and page['final_url'] == 'https://www.a.example.org/page'
-    assert web.dns.asked == ['a.example.org', 'a.example.org', 'www.a.example.org', 'www.a.example.org']
-    assert web.requests[-1].url.path == '/sitemap.xml'
-    assert [r['url'] for r in c.research_results[0]['results']] == ['https://a.example.org/old',
-                                                                      'https://www.a.example.org/page']
+    assert web.dns.asked == ['a.example.org', 'a.example.org', 'www.a.example.org']
 
 
 def test_too_many_redirects_stop(monkeypatch):
@@ -370,7 +355,7 @@ def test_a_name_that_changes_its_answer_cannot_reach_inside(monkeypatch):
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', (a, port)) for a in next(answers)]
     web = Web({}, {(PUBLIC, 'rebind.example.org', '/'): html('<p>Public page.</p>')}).install(monkeypatch)
     monkeypatch.setattr(page_reader, '_resolver', lambda: rebinding)
-    page, _ = read('http://rebind.example.org/')
+    page = read('http://rebind.example.org/')
     assert page['content'] == 'Public page.' and [r.url.host for r in web.requests] == [PUBLIC]
 
 
@@ -384,7 +369,7 @@ def test_the_size_is_limited_while_reading(monkeypatch):
                 yield b'<p>' + b'word ' * 13000 + b'</p>'
         return httpx.Response(200, headers={'content-type': 'text/html'}, content=chunks())
     Web({'big.example.org': [PUBLIC]}, {(PUBLIC, 'big.example.org', '/'): endless}).install(monkeypatch)
-    page, _ = read('https://big.example.org/')
+    page = read('https://big.example.org/')
     assert page['cut'] is True and len(page['content']) <= page_reader.MAX_CHARS
     assert len(sent) * 65003 < page_reader.MAX_BYTES + 2 * 65003           # it stopped soon after the limit
 
@@ -393,7 +378,7 @@ def test_a_compressed_page_is_limited_after_decompression(monkeypatch):
     bomb = gzip.compress(b'<p>' + b'a' * 40_000_000 + b'</p>')             # 40 MB from about 40 KB
     Web({'zip.example.org': [PUBLIC]}, {(PUBLIC, 'zip.example.org', '/'): wire(
         200, {'content-type': 'text/html', 'content-encoding': 'gzip'}, bomb)}).install(monkeypatch)
-    page, _ = read('https://zip.example.org/')
+    page = read('https://zip.example.org/')
     assert page['cut'] is True and page['chars'] <= page_reader.MAX_BYTES
     Web({'br.example.org': [PUBLIC]}, {(PUBLIC, 'br.example.org', '/'): wire(
         200, {'content-type': 'text/html', 'content-encoding': 'br'}, b'xx')}).install(monkeypatch)
@@ -409,8 +394,8 @@ def test_a_slow_page_stops_at_the_time_limit(monkeypatch):
     monkeypatch.setattr(page_reader, 'READ_SECONDS', 0.3)
     import time
     began = time.monotonic()
-    with pytest.raises(ToolFailed, match='in time'):
-        read('https://slow.example.org/')
+    page = asyncio.run(pages.read_page('https://slow.example.org/', follow=False))
+    assert page['read_with'] == 'unavailable' and not page['text'] and page['missing'].startswith('Could not read the page.')
     assert time.monotonic() - began < 2
 
     async def times_out(request):
@@ -428,13 +413,19 @@ def test_a_slow_page_stops_at_the_time_limit(monkeypatch):
     (wire(500), 'error (500)'),
     (wire(204), 'no content'),
     (wire(302), 'without saying where'),
-    (wire(200, {'content-type': 'text/html'}, b'<script>only()</script>'), 'no readable text'),
 ])
 def test_what_is_not_a_readable_page_says_why(monkeypatch, response, why):
     import re
     Web({'odd.example.org': [PUBLIC]}, {(PUBLIC, 'odd.example.org', '/'): response}).install(monkeypatch)
     with pytest.raises(ToolFailed, match=re.escape(why)):
         read('https://odd.example.org/')
+
+
+def test_a_page_without_a_word_says_so(monkeypatch):
+    Web({'odd.example.org': [PUBLIC]}, {(PUBLIC, 'odd.example.org', '/'): wire(
+        200, {'content-type': 'text/html'}, b'<script>only()</script>')}).install(monkeypatch)
+    page = asyncio.run(pages.read_page('https://odd.example.org/', follow=False))
+    assert not page['text'] and page['read_with'] == 'partial page' and page['missing'].startswith('Little or no visible body text.')
 
 
 def test_an_unreachable_page_says_so(monkeypatch):
@@ -453,8 +444,8 @@ def test_hebrew_pages_in_their_own_encoding_and_plain_text(monkeypatch):
              (PUBLIC, 'he.example.org', '/t'): wire(200, {'content-type': 'text/plain'}, b'Line one\n\n\n\nLine   two')}
     Web({'he.example.org': [PUBLIC]}, pages).install(monkeypatch)
     for path in ('/', '/meta'):
-        assert read('https://he.example.org' + path)[0]['content'] == 'שעות פתיחה: 08:00-16:00'
-    assert read('https://he.example.org/t')[0]['content'] == 'Line one\n\nLine two'
+        assert read('https://he.example.org' + path)['content'] == 'שעות פתיחה: 08:00-16:00'
+    assert read('https://he.example.org/t')['content'] == 'Line one\n\nLine two'
 
 
 def test_a_long_page_gives_its_start_and_the_parts_asked_for(monkeypatch):
@@ -464,53 +455,35 @@ def test_a_long_page_gives_its_start_and_the_parts_asked_for(monkeypatch):
     async def fresh(request):
         return html(body)
     Web({'long.example.org': [PUBLIC]}, {(PUBLIC, 'long.example.org', '/'): fresh}).install(monkeypatch)
-    page, _ = read('https://long.example.org/', look_for='opening hours')
+    page = read('https://long.example.org/', look_for='opening hours')
     assert page['cut'] is True and len(page['content']) <= page_reader.MAX_CHARS
     assert page['content'].startswith('City museum') and 'Opening hours: Tuesday to Sunday 10:00-18:00.' in page['content']
-    plain, _ = read('https://long.example.org/')
+    plain = read('https://long.example.org/')
     assert 'Opening hours' not in plain['content'] and len(plain['content']) <= page_reader.MAX_CHARS
 
 
 def test_a_long_page_prefers_its_main_part_over_the_menus():
     menu = '<nav>' + '<a>Menu item</a>' * 3000 + '</nav>'
-    title, text = page_reader.readable(('<body>' + menu + '<main><p>' + 'Real content. ' * 60 + '</p></main></body>').encode(),
-                                       'text/html')
+    title, text = page_reader._read_page(('<body>' + menu + '<main><p>' + 'Real content. ' * 60 + '</p></main></body>').encode(),
+                                            'text/html')[:2]
     assert text.startswith('Real content.') and 'Menu item' in text
-    _, short = page_reader.readable(b'<body><nav>Menu</nav><main><p>Text.</p></main><footer>Call 03-555</footer></body>',
-                                    'text/html')
+    _, short = page_reader._read_page(b'<body><nav>Menu</nav><main><p>Text.</p></main><footer>Call 03-555</footer></body>',
+                                         'text/html')[:2]
     assert short == 'Text.\n\nMenu\nCall 03-555'                      # a page that fits is read whole
-    _, unclosed = page_reader.readable(b'<html><head><title>T</title><body><p>Body text.</p>', 'text/html')
+    _, unclosed = page_reader._read_page(b'<html><head><title>T</title><body><p>Body text.</p>', 'text/html')[:2]
     assert unclosed == 'Body text.'
 
 
 def test_only_in_the_persons_own_business(monkeypatch):
-    Web({'museum.example.org': [PUBLIC]}, {(PUBLIC, 'museum.example.org', '/'): html(HOURS)}).install(monkeypatch)
+    web = Web({'museum.example.org': [PUBLIC]}, {(PUBLIC, 'museum.example.org', '/'): html(HOURS)}).install(monkeypatch)
+    monkeypatch.setattr(page_reader, 'switched_on', lambda workspace_id: True)
 
-    async def go(c):
+    async def go(ws, person):
+        ctx = ToolContext(ws, person, 'conv-1', client=object())
+        ctx.question = 'What are the hours of https://museum.example.org/ ?'
         with tenancy.workspace_context('ws-pages-b'):
-            return await page_reader.read(c, 'https://museum.example.org/')
-    with pytest.raises(ToolFailed, match='page_context_required'):
-        asyncio.run(go(ctx(WS)))
-    with pytest.raises(ToolFailed, match='page_context_required'):
-        asyncio.run(go(ctx('ws-pages-b', person=None)))
-
-
-async def read_from_door(c, url, **args):
-    from services.agent import work_read
-    from services.agent.trusted_links import PersonMessage, TrustedLinks
-    ledger = TrustedLinks()
-    ledger.add_person_message(PersonMessage(url))
-    return await work_read.read(tools.BY_NAME['browse_page'], {'url': url, **args}, ledger,
-                                conn=connectors.LIVE, ctx=c)
-
-
-def test_the_live_connection_reads_a_page(monkeypatch):
-    monkeypatch.setattr(feature_flags, 'flag_on', lambda key, ws: True)
-    Web({'museum.example.org': [PUBLIC]}, {(PUBLIC, 'museum.example.org', '/h'): html(HOURS)}).install(monkeypatch)
-    c = ctx()
-
-    async def go():
-        with tenancy.workspace_context(WS):
-            return await read_from_door(c, 'museum.example.org/h', look_for='hours')
-    page = asyncio.run(go())
-    assert page['url'] == 'https://museum.example.org/h' and 'Monday closed.' in page['content']
+            return await pages.run({'url': 'https://museum.example.org/'}, ctx)
+    for ws, person in ((WS, 'owner'), ('ws-pages-b', None)):
+        assert asyncio.run(go(ws, person))['error'] == 'Page reading unavailable.'
+    assert web.requests == []
+    assert 'Wednesday and Friday' in asyncio.run(go('ws-pages-b', 'owner'))['text']

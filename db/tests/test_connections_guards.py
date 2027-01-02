@@ -1,31 +1,4 @@
-"""The generated guards of the connection framework's functions are current.
-
-The bodies are created in kalmex_private by migration 20261026180000; their guards (the workspace and every row
-id, db/tools/function_guards.py, a "private" part) by 20261026180100. One more function follows
-the same way (20261026210000, the role check a disconnect asks before the provider revoke, and its guard
-20261026210100), one more (20261207120000, a permission one service lost, server only,
-and its guard 20261207120100) and one more (20261213020000 with its guard 20261213020100). Rebuilt
-from a database built up to each body migration, each guard migration must equal the
-file in the repository; and no connection function a person may call is left without the workspace guard.
-"""
-import pytest
-
-
-def _part(name='20261026180100'):
-    from db.tools import function_guards
-    return next(p for p in function_guards.PARTS if p.out.name.startswith(name))
-
-
-@pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-@pytest.mark.parametrize('name', ['20261026180100', '20261026210100', '20261207120100', '20261213020100'])
-def test_connection_function_guards_are_current(new_db, name):
-    from db import migrate
-    from db.tools import function_guards
-    part = _part(name)
-    _, dsn = new_db
-    migrate.apply_release(dsn, shim=True, log=lambda *_: None, until=part.until)
-    assert function_guards.build(dsn, part) == part.out.read_text(encoding='utf-8'), \
-        f'rerun: python -m db.tools.function_guards --part {part.number} --dsn <a database built up to {part.until}>'
+"""No connection function a person may call is without the check of the business, and the server's own are the server's only."""
 
 
 def test_every_connection_function_is_guarded_and_the_server_ones_are_server_only(new_db):

@@ -10,7 +10,7 @@ import { refusalOf } from '../backend/refusal.js'
 //                                            [{ kind, honoured, quick, levels, values, recommended, reference, resolved,
 //                                            rows: { model: { why, ready, refused, warnings } },
 //                                            quick_models }], models: [{ id, label, provider, class, prices, cost,
-//                                            speed, best_at, context_tokens, measured_on }] }
+//                                            speed, context_tokens, measured_on }] }
 //   client.pick(level, kind, model, chat) -> { level, kind, model, saved } (chat: this chat's pick, its author; person:
 //                                            my default; business: owners and admins); a refusal throws its code
 //   client.unpick(level, kind, chat)      -> back to the default of the level above

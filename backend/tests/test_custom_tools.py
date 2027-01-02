@@ -50,9 +50,10 @@ def test_one_file_is_the_whole_tool(folder):
 
 
 SAY = """
-from services.agent import custom_tools, kinds, tools
-print([t.name for t in tools.CATALOG if t.custom], 'post' in kinds.KINDS, custom_tools.check_lines(),
-      [s.name for s in tools.CATALOG if s.custom and s.kind == 'read'], custom_tools.BROKEN)
+from services.agent import custom_tools, kinds
+from services.mind import tools
+print([t.name for t in tools.offered() if t.name not in tools.TOOLS], 'post' in kinds.KINDS, custom_tools.check_lines(),
+      [t.wire_name for t in custom_tools.TOOLS if t.does == 'reads'], custom_tools.BROKEN)
 """
 
 
@@ -120,19 +121,14 @@ def test_the_guide_shows_the_very_files_the_tests_run():
 
 
 @inside
-def test_a_tool_without_its_setting_is_said_as_that_and_not_offered():
+def test_a_tool_without_its_setting_is_said_as_that_and_does_nothing():
     from services.agent import connectors, tool_context
-    from services.brain import abilities
     ctx = tool_context.build('w', 'p', 'c', client=object())
-    missing = ct.absent()
-    assert list(missing) == ['custom_team_note'], 'the shop has its address, the channel has none'
+    assert {t.wire_name: ct.missing_settings(t) for t in ct.TOOLS} == {'custom_order_status': [], 'custom_team_note': ['TEAM_WEBHOOK_URL']}, \
+        'the shop has its address, the channel has none'
     with pytest.raises(connectors.NotConnected):
-        asyncio.run(ct.act(next(t for t in ct.TOOLS if t.does == 'acts'), {}, 'k', ctx))
-    rows = {r['key']: r for r in abilities.derive({
-        'owner': True, 'modes': {}, 'paused': False, 'absent': sorted(missing), 'flags': {}, 'connections': []})}
-    assert rows['custom_order_status']['status'] == 'yes' and rows['custom_order_status']['label'] == 'order status'
-    assert rows['custom_team_note']['reason_code'] == 'not_set_up'
-    assert 'not set up' in abilities.WORDS[rows['custom_team_note']['way_forward_key']]
+        asyncio.run(connectors.act('custom_team_note', {'channel': 'workshop', 'text': 'At 9.'}, 'k', ctx))
+    assert any('TEAM_WEBHOOK_URL' in str(line) for line in ct.check_lines())
 
 
 @inside
@@ -160,9 +156,3 @@ def test_the_loop_offers_both_and_says_before_any_card_what_is_missing(monkeypat
 def test_no_rule_makes_a_custom_post_automatic():
     from services.agent import kinds
     assert kinds.effective_modes({'post': 'auto'})['post'] == 'ask' and not kinds.KINDS['post'].standing
-
-
-@inside
-def test_what_a_tool_returns_is_outside_information():
-    from services.agent import outside
-    assert outside.is_outside('custom_order_status')

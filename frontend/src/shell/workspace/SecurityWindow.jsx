@@ -22,7 +22,7 @@ function Ask({ id, title, what, yes, busy, onYes, onClose }) {
     <Dialog id={id} title={title} onClose={onClose} data-testid={`${id}-dialog`}>
       <Text>{what}</Text>
       <WindowFoot plain away={<QuietButton onClick={onClose}>{t('ws.biz.cancel')}</QuietButton>}>
-        <Button variant="main" vanish={false} disabled={busy} aria-busy={busy ? 'true' : undefined} onClick={onYes}>{yes}</Button>
+        <Button variant="main" disabled={busy} aria-busy={busy ? 'true' : undefined} onClick={onYes}>{yes}</Button>
       </WindowFoot>
     </Dialog>
   )
@@ -92,7 +92,7 @@ export function SecurityWindow({ place }) {
                     <TableRow key={f.id}>
                       <span data-wrap="">{factorLabel(f, t, when)}</span>
                       {second && (!required || factors.length > 1)
-                        ? <Button variant="ghost" vanish={false} disabled={!!busy} onClick={() => setAsking({ remove: f })}>{t('sec.twoStep.remove')}</Button>
+                        ? <Button variant="ghost" disabled={!!busy} onClick={() => setAsking({ remove: f })}>{t('sec.twoStep.remove')}</Button>
                         : <span />}
                     </TableRow>
                   ))}
@@ -101,11 +101,11 @@ export function SecurityWindow({ place }) {
               {adding ? (
                 <TwoStepSteps hasWay={factors.length > 0} onCancel={() => setAdding(false)} onDone={() => { setAdding(false); load() }} />
               ) : (!factors.length || second) ? (
-                <Cluster><Button variant={factors.length ? 'secondary' : 'main'} vanish={false} onClick={() => setAdding(true)}>{factors.length ? t('sec.twoStep.add') : t('sec.twoStep.turnOn')}</Button></Cluster>
+                <Cluster><Button variant={factors.length ? 'secondary' : 'main'} onClick={() => setAdding(true)}>{factors.length ? t('sec.twoStep.add') : t('sec.twoStep.turnOn')}</Button></Cluster>
               ) : <Note>{t('sec.twoStep.confirmFirst')}</Note>}
               {factors.length && second && !adding ? (
                 <FormRow label={t('sec.codes.title')}
-                  action={<Button variant="ghost" vanish={false} disabled={!!busy} onClick={() => setAsking('codes')}>{t('sec.codes.new')}</Button>}>
+                  action={<Button variant="ghost" disabled={!!busy} onClick={() => setAsking('codes')}>{t('sec.codes.new')}</Button>}>
                   <Text>{t('sec.codes.left', { count: (state && state.recovery_codes_left) || 0 })}</Text>
                 </FormRow>
               ) : null}
@@ -148,7 +148,7 @@ export function SecurityWindow({ place }) {
             ))}
           </Table>
           </> : null}
-          <Cluster><Button variant="secondary" vanish={false} onClick={() => setAsking('everywhere')}>{t('sec.everywhere.button')}</Button></Cluster>
+          <Cluster><Button variant="secondary" onClick={() => setAsking('everywhere')}>{t('sec.everywhere.button')}</Button></Cluster>
         </Window>
         {asking === 'everywhere' ? (
           <Ask id="everywhere" title={t('sec.everywhere.button')} what={t('sec.everywhere.ask')} yes={t('sec.everywhere.yes')} busy={!!busy}

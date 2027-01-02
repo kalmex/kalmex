@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import vm from 'node:vm'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import React from 'react'
@@ -25,7 +26,7 @@ async function bundle(contents, fakes = {}) {
       // a fake replaces every relative import whose last path part is one of the names ('../../lib/backend')
       const names = Object.keys(fakes)
       if (!names.length) return
-      b.onResolve({ filter: /^\.\.?\// }, (a) => {
+      b.onResolve({ filter: /^\.\.?\/|^react-i18next$/ }, (a) => {
         const last = a.path.split('/').pop()
         return names.includes(last) ? { path: last, namespace: 'fake' } : undefined
       })
@@ -48,62 +49,32 @@ function load(code, extra = {}) {
   return { mod: module.exports, listeners }
 }
 
+const WORDS = JSON.parse(readFileSync(new URL('../../shell/i18n/locales/en.json', import.meta.url), 'utf8'))
+const FAKE_WORDS = `const words = ${JSON.stringify(Object.fromEntries(Object.entries(WORDS).filter(([k]) => /^(update|app)\./.test(k))))}
+export const useTranslation = () => ({ t: (key, vars = {}) => words[key].replace(/{{(\\w+)}}/g, (_, name) => vars[name]) })`
+
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)) })
 const text = (tree) => JSON.stringify(tree.toJSON())
 
 // ------------------------------------------------------------------ the please-update screen
 
 test('the please-update screen is built from kit parts and says exactly what to do', async () => {
-  const code = await bundle(`export { default as UpdateRequired } from './UpdateRequired.jsx'; export { updateWords } from './updateWords.js'`)
-  const { mod } = load(code)
-  const answer = { status: 'update_required', title: 'Please update Kalmex', platform: 'ios', version: '1.0.0',
-    minimum_version: '1.2.0', update_url: 'https://apps.apple.com/app/kalmex/id000000000',
-    message: 'This version of the Kalmex app (1.0.0) no longer works with Kalmex. Version 1.2.0 or newer is needed. Update it from the App Store to carry on. Nothing you have saved is lost.' }
-  const html = renderToStaticMarkup(React.createElement(mod.UpdateRequired, { answer }))
+  const { mod } = load(await bundle(`export { default as UpdateRequired } from './UpdateRequired.jsx'`, { 'react-i18next': FAKE_WORDS }))
+  const draw = answer => renderToStaticMarkup(React.createElement(mod.UpdateRequired, { answer }))
+  let html = draw({ status: 'update_required', version: '1.0.0', minimum_version: '1.2.0' })
   for (const part of ['k-page', 'k-page--screen', 'k-section', 'k k-panel', 'k-chip k-chip--needs', 'k k-btn k-btn--main', 'k-lead', 'k-note', 'k-waves']) {
     assert.ok(html.includes(part), `missing kit part ${part}`)
   }
   assert.ok(html.includes('Please update Kalmex'))
-  assert.ok(html.includes('no longer works with Kalmex'))
-  assert.ok(html.includes('Update the app'))
+  assert.match(html, /Reload it to get the new version/)
+  assert.ok(html.includes('Reload Kalmex'))
   assert.ok(html.includes('Your version: 1.0.0. Needed: 1.2.0 or newer.'))
   assert.ok(html.includes('role="status"') && html.includes('aria-live="assertive"'))
   assert.equal((html.match(/k-btn--main/g) || []).length, 1, 'one main action per screen')
   assert.ok(!/style=/.test(html), 'no inline styles')
-  assert.ok(html.includes('dir="ltr"') && html.includes('lang="en"'))
-  // local words when the server sends none
-  assert.equal(mod.updateWords({ platform: 'android' }).action, 'Update the app')
-  assert.match(mod.updateWords({ platform: 'android' }).message, /Google Play/)
-  assert.equal(mod.updateWords({ platform: 'web' }).action, 'Reload Kalmex')
-  assert.match(mod.updateWords({}).message, /Reload it/)
-})
-
-test('the please-update screen speaks Hebrew right to left, on its own part of the page', async () => {
-  const code = await bundle(`export { default as UpdateRequired } from './UpdateRequired.jsx'; export * from './updateWords.js'`)
-  const { mod } = load(code)
-  assert.equal(mod.pickLanguage(['he-IL', 'en-US']), 'he')
-  assert.equal(mod.pickLanguage(['fr-FR', 'iw']), 'he')
-  assert.equal(mod.pickLanguage(['fr-FR', 'de']), 'en')
-  assert.equal(mod.pickLanguage([]), 'en')
-  const page = (chosen, lang) => ({ documentElement: { lang, getAttribute: (k) => (k === 'data-kalmex-lang' ? chosen : null) } })
-  assert.deepEqual([...mod.languageCandidates(page('he', 'en'), { languages: ['en-GB'], language: 'en-GB' })],
-    ['he', 'en-GB', 'en-GB', 'en'])
-  // the page's fixed lang="en" never hides a Hebrew browser
-  assert.equal(mod.pickLanguage(mod.languageCandidates(page(null, 'en'), { languages: ['he-IL', 'en'] })), 'he')
-  // local Hebrew words with the server's English answer (an older server), then the server's Hebrew answer
-  const english = { platform: 'ios', version: '1.0.0', minimum_version: '1.2.0', lang: 'en', title: 'Please update Kalmex',
-    message: 'This version of the Kalmex app (1.0.0) no longer works with Kalmex.' }
-  let html = renderToStaticMarkup(React.createElement(mod.UpdateRequired, { answer: english, lang: 'he' }))
-  assert.ok(html.includes('dir="rtl"') && html.includes('lang="he"'))
-  assert.ok(html.includes('נא לעדכן את Kalmex'), 'Hebrew title')
-  assert.ok(html.includes('לעדכון האפליקציה'), 'Hebrew action')
-  assert.ok(!html.includes('no longer works'), 'no English words in a Hebrew screen')
-  const hebrew = { ...english, lang: 'he', title: 'server title in Hebrew', message: 'server message in Hebrew' }
-  html = renderToStaticMarkup(React.createElement(mod.UpdateRequired, { answer: hebrew, lang: 'he' }))
-  assert.ok(html.includes('server message in Hebrew') && html.includes('server title in Hebrew'))
-  for (const part of ['k-page', 'k k-panel', 'k-chip k-chip--needs', 'k k-btn k-btn--main', 'k-lead', 'k-note']) {
-    assert.ok(html.includes(part), `missing kit part ${part}`)
-  }
+  // what the release itself says wins
+  html = draw({ version: '1.0.0', title: 'A new Kalmex', message: 'The chat was rebuilt.' })
+  assert.ok(html.includes('A new Kalmex') && html.includes('The chat was rebuilt.') && !html.includes('Please update Kalmex'))
 })
 
 test('the release screens write no colors, glass, shapes or styles of their own (kit screen guard)', async () => {
@@ -126,7 +97,7 @@ async function gate() {
 async function renderGate(VersionGate, check) {
   let tree
   await act(async () => {
-    tree = create(React.createElement(VersionGate, { check, app: { platform: 'ios', version: '1.0.0' } },
+    tree = create(React.createElement(VersionGate, { check, version: '1.0.0' },
       React.createElement('main', null, 'the app')))
   })
   await settle()
@@ -138,13 +109,12 @@ test('an outdated app gets the please-update screen instead of the app', async (
   const asked = []
   const tree = await renderGate(VersionGate, async (args) => {
     asked.push(args)
-    return { status: 'update_required', minimum_version: '1.2.0', platform: 'ios', version: '1.0.0' }
+    return { status: 'update_required', minimum_version: '1.2.0', version: '1.0.0' }
   })
   assert.match(text(tree), /update screen/)
   assert.doesNotMatch(text(tree), /the app/)
   assert.equal(asked[0].base, 'https://api.kalmex.test')
-  assert.deepEqual(asked[0].app, { platform: 'ios', version: '1.0.0' })
-  assert.ok(['en', 'he'].includes(asked[0].lang), 'the check names the language to answer in')
+  assert.equal(asked[0].version, '1.0.0')
   await act(async () => tree.unmount())
 })
 
@@ -154,7 +124,7 @@ test('the app shows at once and stays when the server says ok, says nothing or f
   const pending = new Promise((r) => { release = r })
   let tree
   await act(async () => {
-    tree = create(React.createElement(VersionGate, { check: () => pending, app: { platform: 'web', version: '1' } },
+    tree = create(React.createElement(VersionGate, { check: () => pending, version: '1' },
       React.createElement('main', null, 'the app')))
   })
   assert.match(text(tree), /the app/)          // not waiting for the server
@@ -180,7 +150,7 @@ async function flagged(answer) {
   const calls = []
   const { mod } = load(code)
   mod.setFlagFetcher(async (path) => { calls.push(path); if (answer instanceof Error) throw answer; return answer })
-  function FlagState({ flag }) { return mod.useFlag(flag).state }
+  function FlagState({ flag }) { return mod.useFlag(flag).on ? 'on' : 'off' }
   return { FlagState, calls }
 }
 
@@ -188,16 +158,16 @@ function show(FlagState, flag) {
   return React.createElement(FlagState, { flag })
 }
 
-test('a feature shows only where its flag is on, and "coming soon" where it says so', async () => {
-  const ok = { ok: true, status: 200, json: async () => ({ flags: { new_inbox: 'on', voice_notes: 'coming_soon' } }) }
+test('a feature shows only where its switch is on', async () => {
+  const ok = { ok: true, status: 200, json: async () => ({ flags: { new_inbox: 'on' } }) }
   const { FlagState, calls } = await flagged(ok)
   let tree
   await act(async () => {
-    tree = create(React.createElement('div', null, show(FlagState, 'new_inbox'), show(FlagState, 'voice_notes'), show(FlagState, 'hidden_one')))
+    tree = create(React.createElement('div', null, show(FlagState, 'new_inbox'), show(FlagState, 'hidden_one')))
   })
   await settle()
-  assert.deepEqual(tree.toJSON().children, ['on', 'coming_soon', 'off'])
-  assert.deepEqual(calls, ['/flags'])     // three screens, one request
+  assert.deepEqual(tree.toJSON().children, ['on', 'off'])
+  assert.deepEqual(calls, ['/flags'])     // two screens, one request
   await act(async () => tree.unmount())
 })
 

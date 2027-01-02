@@ -175,6 +175,12 @@ def test_a_member_never_changes_or_forgets_another_members_personal_fact(world):
     for fn, params in forgets(x, f['private']):
         assert not allowed(rpc(s, fn, {'p_user': wa, **params}, x, wa)), fn
     assert status(s, f['private'])[0] == 'active', "y's fact is still there"
+    # one they shared with the business stays theirs: its owners and admins read it and change nothing
+    for manager in (w['a'], w['d']):
+        assert rpc(s, 'kalmex_fact_correct', {'p_user': wa, 'p_fact': f['shared'], 'p_value': 'fish'}, manager, wa).status_code >= 400
+        for fn, params in forgets(manager, f['shared']):
+            assert not allowed(rpc(s, fn, {'p_user': wa, **params}, manager, wa)), fn
+    assert status(s, f['shared'])[0] == 'active', "y's shared fact is still there"
 
 
 def test_a_member_never_forgets_the_owners_business_fact(world):

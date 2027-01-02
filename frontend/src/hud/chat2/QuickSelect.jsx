@@ -109,13 +109,13 @@ export function QuickSelect({ backend, chat, view, onRead, instead = null, onAll
   const current = (kind) => (kind === 'conversation' && instead?.chosen) || (kindOf(view, kind) || {}).resolved?.model
   if (ai && ai.state === 'no_key') {
     return ai.can_add_key
-      ? <Button variant="main" compact vanish={false} data-testid="chat-add-key-button" onClick={() => onAll?.()}>{t('hud.ai.chat.addAi')}</Button>
+      ? <Button variant="main" compact data-testid="chat-add-key-button" onClick={() => onAll?.()}>{t('hud.ai.chat.addAi')}</Button>
       : <span data-testid="chat-no-ai"><Hint>{t('hud.ai.chat.noAi')}</Hint><Hint>{t('hud.ai.chat.askOwner')}</Hint></span>
   }
   return (
     <>
       <span data-hud="model-choice">
-      <Button ref={button} variant="ghost" compact vanish={false} aria-expanded={open ? 'true' : 'false'}
+      <Button ref={button} variant="ghost" compact aria-expanded={open ? 'true' : 'false'}
         aria-haspopup="dialog" title={words.text} aria-label={words.aria} data-testid="chat-model" data-line-data="business" disabled={!view}
         onClick={() => { if (!open) { onRead(); setDone(false) } setOpen(v => !v) }}><Data of="business">{words.text}</Data></Button>
       {instead && words.instead ? <span data-testid="chat-model-instead"><Chip state="needs"><Data of="business">{words.instead}</Data></Chip></span>
@@ -129,7 +129,7 @@ export function QuickSelect({ backend, chat, view, onRead, instead = null, onAll
               <Note>{confirm.line}</Note>
               <WindowFoot plain away={<QuietButton disabled={busy} onClick={() => setConfirm(null)}>
                   {t('models.quick.keep', { model: labelOf(view, current(confirm.kind)) })}</QuietButton>}>
-                <Button variant="main" vanish={false} disabled={busy}
+                <Button variant="main" disabled={busy}
                   onClick={() => save(confirm.reset ? reset : confirm.mine ? useMine : () => pick(confirm.kind, confirm.model))}>
                   {t(confirm.mine ? 'ws.ai.local.warnConfirm' : 'models.quick.switch')}</Button>
               </WindowFoot>
@@ -140,7 +140,7 @@ export function QuickSelect({ backend, chat, view, onRead, instead = null, onAll
                 <div role="group" aria-label={words.aria} data-testid="chat-model-instead-note">
                   <Note>{t('models.quick.insteadWhy', { chosen: labelOf(view, instead.chosen), model: labelOf(view, instead.model),
                     why: t(`models.dropped.${DROPPED_REASONS.includes(instead.why) ? instead.why : 'other'}`) })}</Note>
-                  {instead.can ? <Button variant="main" vanish={false} disabled={busy} data-testid="chat-model-from-now"
+                  {instead.can ? <Button variant="main" disabled={busy} data-testid="chat-model-from-now"
                     onClick={() => save(instead.save)}>{t('models.quick.fromNow', { model: labelOf(view, instead.model) })}</Button> : null}
                 </div>
               ) : null}

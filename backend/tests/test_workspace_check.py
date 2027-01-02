@@ -10,31 +10,23 @@ from services import workspace_check as sc
 
 
 class Fake(sc.Sources):
-    optional = frozenset(sc.OPTIONAL)
-
-    def __init__(self, workspace='business-a', plan='core', enabled=True):
+    def __init__(self, workspace='business-a'):
         super().__init__(workspace)
-        self.tier, self.enabled, self.calls = plan, enabled, []
+        self.calls = []
 
     def available(self, key):
         return True
 
-    async def plan(self):
-        return self.tier
-
-    async def hosted_enabled(self):
-        return self.enabled
-
     def __getattribute__(self, name):
-        if name in sc.CORE + sc.HOSTED + sc.OPTIONAL:
+        if name in sc.CORE:
             async def probe():
                 self.calls.append((self.workspace, name))
-                return sc.Result(sc.PASS, days=12, balance=30)
+                return sc.Result(sc.PASS)
             return probe
         return super().__getattribute__(name)
 
 
-@pytest.mark.parametrize('key', sorted(set(sc.CORE + sc.HOSTED + sc.OPTIONAL)))
+@pytest.mark.parametrize('key', sc.CORE)
 @pytest.mark.parametrize('outcome', ['pass', 'fail', 'timeout', 'exception', 'invalid'])
 def test_every_line_pass_failure_timeout_and_safe_error(monkeypatch, key, outcome):
     monkeypatch.setattr(sc, 'TIMEOUT', .01)
@@ -55,21 +47,12 @@ def test_every_line_pass_failure_timeout_and_safe_error(monkeypatch, key, outcom
         assert 'providers' not in row
 
 
-@pytest.mark.parametrize('plan,enabled,expected', [
-    ('core', True, set(sc.CORE) | {'provider_balance'}),
-    ('lite', True, set(sc.HOSTED) | {'credits', 'payment'}),
-    ('pro', True, set(sc.HOSTED) | {'credits', 'payment'}),
-    ('pro', False, set(sc.CORE) | {'provider_balance'}),
-])
-def test_plan_flag_and_source_presence(plan, enabled, expected):
-    fake = Fake(plan=plan, enabled=enabled)
+def test_every_line_runs_for_the_business_of_the_request():
+    fake = Fake()
     result = asyncio.run(sc.run('business-a', sources=fake))
-    assert {r['key'] for r in result['results']} == expected
+    assert {r['key'] for r in result['results']} == set(sc.CORE)
     assert result['verdict'] == 'clear'
     assert all(ws == 'business-a' for ws, _ in fake.calls)
-    fake.optional = frozenset()
-    result = asyncio.run(sc.run('business-a', sources=fake))
-    assert not set(sc.OPTIONAL) & {r['key'] for r in result['results']}
 
 
 @pytest.mark.parametrize('state', ['fail', 'unknown', 'timeout'])
@@ -78,7 +61,7 @@ def test_whole_run_is_bounded_and_never_closes_unchecked(monkeypatch, state):
     monkeypatch.setattr(sc, 'TIMEOUT', .01)
     class Unhealthy(Fake):
         def __getattribute__(self, name):
-            if name in sc.CORE + sc.HOSTED + sc.OPTIONAL:
+            if name in sc.CORE:
                 async def probe():
                     if state == 'timeout':
                         await asyncio.sleep(5)
@@ -88,7 +71,7 @@ def test_whole_run_is_bounded_and_never_closes_unchecked(monkeypatch, state):
     start = time.monotonic()
     result = asyncio.run(sc.run('business-a', sources=Unhealthy()))
     assert time.monotonic() - start < 1, 'the checks must run concurrently'
-    assert len(result['results']) == len(sc.CORE) + 1
+    assert len(result['results']) == len(sc.CORE)
     assert result['verdict'] == 'fault'
     assert all(r['state'] != 'pass' for r in result['results'])
 

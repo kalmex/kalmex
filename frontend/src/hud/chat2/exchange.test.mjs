@@ -3,7 +3,7 @@
 // reading the source. The kinds of answer part come from the data contract (read
 // by exchangeCaseFakes.mjs contractKinds): a kind no case carries fails here. Every case is drawn here through the real
 // screen (ChatScreen.jsx with its own runtime, react-test-renderer) for its structure (one window per request, the
-// question as its title, gold only while a decision waits), and in a real browser by the exchange.browser.*.test.mjs files (exchangeBrowser.mjs), which fail
+// question as its title), and in a real browser by the exchange.browser.*.test.mjs files (exchangeBrowser.mjs), which fail
 // on any element inside a window whose computed style draws a box (and open every popover and dialog a case can
 // open). The screen's receiver (requestState.js ENUMS) equals the contract's closed lists.
 import test, { afterEach } from 'node:test'
@@ -12,7 +12,6 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { byTestId, chatScreen, memoryStorage, type } from './deliveryFakes.mjs'
 import { answerAfterDocument, firstLines } from './documents.js'
 import { CASES, REPORT_TEXT as REPORT, carried, contractEnums, contractKinds, valuesAt } from './exchangeCaseFakes.mjs'
-import { drop, ev } from './eventFakes.mjs'
 import { SCHEMA } from './frameContract.mjs'
 import { ENUMS } from './requestState.js'
 
@@ -74,8 +73,6 @@ for (const [name, c] of Object.entries(CASES)) {
       assert.equal(title.length, 1)
       assert.equal(title[0].findAll(n => isHost(n) && n.props['data-testid'] === 'chat2-message').length, 1, 'the question is the title')
     }
-    // gold glass only while an approval or a plan waits
-    assert.equal(at.some(w => /\bk-glass--gold\b/.test(classOf(w))), !!c.gold, 'gold only while a decision waits')
   })
 }
 
@@ -146,7 +143,7 @@ test('Copy link of a result already shared copies its link without sharing it ag
   assert.deepEqual(await copyLink({ shared: true, can_share: false }, () => ({ id: 'r1', shared: true })), [['copy', LINK]])
 })
 
-test('a work that made a separate document keeps its words above the card', async () => {
+test('an answer that made a separate document keeps its words above the card', async () => {
   const s = await screen()
   s.backend.json = resultRead({ shared: true, can_share: false })
   const frames = CASES.document.frames.map(f => (f.type === 'answer.committed' ? { ...f, data: { ...f.data, text: 'I wrote the report.', text_chars: 19 } } : f))
@@ -189,7 +186,7 @@ test('every kind of answer part the contract names is carried by a case (the kin
   const missing = [...kinds.keys()].filter(k => !got.has(k))
   assert.deepEqual(missing, [], 'a kind of answer part with no case: add its case to exchangeCaseFakes.mjs CASES')
   // the contract's own kinds are many and named: events, closed lists and the open parts
-  for (const k of ['event answer.committed', 'answer.committed.kind=result', 'open draft', 'open approval_summary', 'plan.proposed.kind=continue']) {
+  for (const k of ['event answer.committed', 'answer.committed.kind=ask', 'open repair', 'request.charged.why=open']) {
     assert.ok(kinds.has(k), k)
   }
 })
@@ -209,11 +206,11 @@ test('every open part of the contract names an event of the contract and a path 
 })
 
 test('a kind is found in the frames that carry it, and only there (the reader of the kinds)', () => {
-  assert.ok(carried(CASES.continue.frames).has('plan.proposed.kind=continue'))
-  assert.ok(!carried(CASES.plan.frames).has('plan.proposed.kind=continue'))
+  assert.ok(carried(CASES.document.frames).has('request.charged.why=open'))
+  assert.ok(!carried(CASES.words.frames).has('request.charged.why=open'))
   assert.ok(carried(CASES.question.frames).has('answer.committed.form.fields[].kind=amount'))
-  assert.ok(carried(CASES.reconnect.frames).has('open connection_notice'))
-  assert.ok(!carried(CASES.words.frames).has('open connection_notice'))
+  assert.ok(carried(CASES.repairs.frames).has('open repair'))
+  assert.ok(!carried(CASES.words.frames).has('open repair'))
   assert.deepEqual(valuesAt({ a: [{ b: 1 }, { b: 2 }, {}] }, 'a[].b'), [1, 2])
 })
 
@@ -234,16 +231,4 @@ test('exchange browser tests take computed styles through the settled reader', (
   const helper = readFileSync(new URL('exchangeBrowser.mjs', directory), 'utf8')
   const directEvaluation = /\.evaluate(?:Handle)?\(\s*(?:pageCheck|sizeCheck|containersNow)\b/
   assert.equal(helper.match(directEvaluation)?.[0], undefined, 'use the settled style reader in the browser helper')
-})
-
-test('work being set up: one line at a time; the stored line takes its place, a dropped one leaves nothing', async () => {
-  const s = await drawCase(CASES.starting)
-  assert.equal(byTestId(s.ui, 'chat2-starting').length, 1)
-  assert.equal(byTestId(s.ui, 'chat2-answer').length, 0, 'it is a state, not an answer')
-  await s.push([drop('q1', { part: 'ack' })])
-  assert.equal(byTestId(s.ui, 'chat2-starting').length, 0)
-  const again = await drawCase(CASES.starting)
-  await again.push([ev(2, 'ack.committed', 'q1', { text: 'Working on this in the background: Wedding cake prices. The result will appear here.', reply_to_seq: 1 })])
-  assert.equal(byTestId(again.ui, 'chat2-starting').length, 0)
-  assert.equal(byTestId(again.ui, 'chat2-ack').length, 1)
 })

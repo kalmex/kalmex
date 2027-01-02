@@ -18,11 +18,8 @@ export const config = Object.freeze({
   authKey,
   /** True when the sign-in service address and key are known. */
   authReady: Boolean(authUrl && authKey),
-  /** Test languages (a longer marker language and a right-to-left one) are only offered in dev and test builds. */
-  testLanguages: !env.PROD || env.VITE_TEST_LANGS === '1',
-  /** Test-only reply timing diagnostics. On in dev and test builds and where the build sets
-   *  VITE_KALMEX_TEST_TOOLS=1 (the staging build); off in the launch build, which leaves the variable unset. */
-  testTools: !env.PROD || env.VITE_KALMEX_TEST_TOOLS === '1',
-  /** The backend the HUD talks to. */
-  backendWs: local ? `${origin.replace(/^http/, 'ws')}/api` : env.VITE_BACKEND_WS_URL || 'ws://localhost:8000/ws/chat'
+  /** A development or test build: the browser tests drive the orb's states in it (hud/HudScreen.jsx). */
+  testBuild: !env.PROD || env.VITE_TEST_LANGS === '1',
+  /** The server's web address, without a slash at its end. */
+  backendUrl: local ? `${origin}/api` : (env.VITE_BACKEND_URL || 'http://localhost:8000').replace(/\/+$/, '')
 })

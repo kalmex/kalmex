@@ -1,7 +1,6 @@
-// The Kalmex interface kit (packages/kalmex-ui) for this app: ONE place that reaches into
-// the package, so screens import kit parts from here and a later switch to the "@kalmex/ui" package
-// name changes only this file. The kit's settings and parts styles (tokens.css, kit.css) are loaded
-// once in main.jsx.
+// Parts of the interface kit (packages/kalmex-ui) by their files, for the chat, the history and the please-update screen;
+// the other screens import "@kalmex/ui/react". Both are the same files (kit-alias.mjs). The kit's styles (tokens.css,
+// kit.css) are loaded once in main.jsx.
 import { useCallback, useRef } from 'react'
 import { frameAll, unframe } from '../../../packages/kalmex-ui/src/js/frame.js'
 
@@ -9,14 +8,13 @@ export {
   Data, Button, IconButton, Chip, Dot, useOverlayFocus, Field, Label, Title, Text, Lead, Note, Hint, Meta,
   Page, Section, Stack, Cluster, Bar, List, Panel, Window, Menu, MenuItem, Table, TableRow, KeyValue,
 } from '../../../packages/kalmex-ui/src/react/parts.jsx'
-export { QuietButton, WindowFoot, Segments, Segment } from '../../../packages/kalmex-ui/src/react/SmallWindow.jsx'
+export { QuietButton, Segments, Segment } from '../../../packages/kalmex-ui/src/react/SmallWindow.jsx'
 // the stage's moving waves, for a screen that takes over the whole page (the please-update screen)
 export { StageBackground } from '../../../packages/kalmex-ui/src/react/StageBackground.jsx'
 
-// The edge light of the kit parts inside one screen. The app does not mount the whole kit (its
-// settings module would also take over every other animation and size on the page), so a screen
-// built from kit parts puts this ref on its root: every ".k" part inside is framed now and when it
-// appears later, and released when the screen goes away.
+// The edge light of the kit parts inside one screen that may stand without KalmexProvider (the please-update screen does).
+// The screen puts this ref on its root: every ".k" part inside is framed now and when it appears later, and released when
+// the screen goes away.
 export function useKitFrames() {
   const stop = useRef(null)
   return useCallback(node => {

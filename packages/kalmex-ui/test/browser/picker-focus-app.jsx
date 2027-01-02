@@ -17,7 +17,7 @@ function Probe() {
     <Button data-before>Before</Button>
     <Choice label="Short choice" data-picker="short" value="" options={actions} onChange={(v) => setChosen("short " + v)} />
     <Choice label="Searchable choice" data-picker="search" value="Two" options={options} searchAfter={3} onChange={(v) => setChosen("search " + v)} />
-    <Choice label="Rolling choice" data-picker="roll" value="Two" options={options} roll={3} onChange={(v) => setChosen("roll " + v)} />
+    <Choice label="Chosen choice" data-picker="chosen" value="Two" options={actions} onChange={(v) => setChosen("chosen " + v)} />
     <Button ref={anchor} data-picker="popover" onClick={() => setOpen(true)}>Action menu</Button>
     {open && <Popover anchor={anchor.current} label="Action menu" onClose={() => setOpen(false)}>
       <Menu label="Actions">{rows("popover", (v) => { setChosen(v); setOpen(false); })}</Menu>

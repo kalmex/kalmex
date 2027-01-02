@@ -11,7 +11,6 @@ function query(params) {
   return s ? `?${s}` : ''
 }
 
-import { visitResult } from '../components/history/useResultVisit.js'
 import { readJson } from '../shell/backend/readJson.js'
 import { chatOutcome, itemOutcome, restoreChat } from './chatOutcome.js'
 
@@ -25,9 +24,6 @@ export function createHistoryApi(backend) {
   const json = (path, init) => backend.json(`/history${path}`, init)
   const id = value => encodeURIComponent(value)
   return {
-    sources: (chat, request, signal) => backend.json(`/brain/v2/chats/${id(chat)}/state${query({ proof: request })}`, { signal }),
-    // what the work of this message had found when it ended without its result
-    found: (chat, request, signal) => backend.json(`/brain/v2/chats/${id(chat)}/state${query({ found: request })}`, { signal }),
     listThreads: ({ scope = 'all', offset = 0, limit = 20 } = {}, signal) => read(`/threads${query({ scope, offset, limit })}`, signal),
     resume: signal => read('/resume', signal),
     // opening one chat: its head, or why it cannot be opened (lib/chatOutcome.js, the one reader for every screen)
@@ -36,12 +32,10 @@ export function createHistoryApi(backend) {
     // one page of a thread: the newest page without `before`, an older one with the cursor of the page
     // before it (`next_before`)
     messagesPage: (thread, before = null, limit = 25, signal) => read(`/threads/${id(thread)}/messages${query({ before, limit })}`, signal),
-    threadResults: (thread, signal) => read(`/threads/${id(thread)}/results`, signal),
     shareThread: (thread, shared) => json(`/threads/${id(thread)}/share`, post({ shared: !!shared })),
     listResults: ({ scope = 'all', offset = 0, limit = 20 } = {}, signal) => read(`/results${query({ scope, offset, limit })}`, signal),
     // reopen a saved result: what was delivered when the work finished; no model is called. The one reader of a
     // Result by its id (a chat item: lib/chatOutcome.js itemOutcome): { state: 'open', value } or the one outcome
-    visitResult: work => visitResult(backend, work),
     openResult: (result, signal) => itemOutcome(read(`/results/${id(result)}`, signal)),
     shareResult: (result, shared) => json(`/results/${id(result)}/share`, post({ shared: !!shared })),
     // no retry here: History is read only; a reply that did not finish is retried in the chat itself, on the runtime

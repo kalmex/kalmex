@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { SCREEN_FILES, screenSource } from './screenSource.mjs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { applyEvent, applyText, columnRows, confirmationOf, initialState, reduce } from './requestState.js'
+import { applyEvent, applyText, columnRows, initialState, reduce } from './requestState.js'
 import { BUDGET, createOutbox, followChat } from './requestStream.js'
 import { REACH_PATH } from '../../lib/serverReach.js'
 import { testClock } from './deliveryFakes.mjs'      // a clock the test moves (the outbox's time is its budget's)
@@ -16,48 +16,21 @@ import { ev } from './eventFakes.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
-test('server pointers keep the latest open confirmation on its own row for its author only', () => {
-  const rule = { id: 'q1', seq: 1, kind: 'style_confirm' }
-  const forget = { id: 'q3', seq: 5, kind: 'forget_confirm' }
-  let state = initialState()
-  function reply(seq, id, refs, author = 'p1') {
-    state = applyEvent(state, ev(seq, 'request.received', id, { author_id: author, message: 'Question' }))
-    state = applyEvent(state, ev(seq + 1, 'answer.committed', id, { kind: 'answer', text: 'Reply',
-      reply_to_seq: seq, notes: refs.length ? [{ open_confirmations: refs }] : [] }))
-  }
-  reply(1, 'q1', [rule])
-  let pending = applyEvent(state, ev(3, 'request.received', 'q2', { author_id: 'p1', message: 'Confirm' }))
-  assert.equal(confirmationOf(pending, 'q1', 'p1'), null)
-  pending = applyEvent(pending, ev(4, 'request.outcome', 'q2', { outcome: 'answer' }))
-  assert.equal(confirmationOf(pending, 'q1', 'p1'), null)
-  reply(3, 'q2', [rule])
-  assert.equal(confirmationOf(state, 'q1', 'p2'), null)
-  assert.equal(confirmationOf(state, 'q2', 'p1'), null)
-  assert.deepEqual(confirmationOf(state, 'q1', 'p1'), { question: 'q1', kind: rule.kind })
-  reply(5, 'q3', [rule, forget])
-  reply(7, 'q4', [], 'p2')
-  assert.equal(confirmationOf(state, 'q1', 'p1'), null)
-  assert.deepEqual(confirmationOf(state, 'q3', 'p1'), { question: 'q3', kind: forget.kind })
-  reply(9, 'q5', [rule])
-  assert.equal(confirmationOf(state, 'q3', 'p1'), null)
-  assert.equal(confirmationOf(state, 'q1', 'p1').kind, rule.kind)
-  reply(11, 'q6', [])
-  assert.equal(confirmationOf(state, 'q1', 'p1'), null)
-})
-
+// a message answered only after the next one, with the document it made
+const CHARGED = { recorded: true, total_usd: 0.01, basis: 'measured', open: 0, charges: 1, parts: [], models: [] }
 const STORY = [
   ev(1, 'request.received', 'q1', { message: 'Find the tenders', origin: 'person', request_seq: 1 }),
-  ev(2, 'request.outcome', 'q1', { outcome: 'delegate', routing: { conversation: null } }),
-  ev(3, 'ack.committed', 'q1', { text: 'I am on it.', reply_to_seq: 1 }),
-  ev(4, 'work.created', 'q1', { work_item_id: 'w1', kind: 'long', title: 'Solar tenders', executor: 'worker' }),
-  ev(5, 'request.state', 'q1', { state: 'working' }),
-  ev(6, 'request.received', 'q2', { message: 'And the weather?', origin: 'person', request_seq: 2 }),
-  ev(7, 'request.outcome', 'q2', { outcome: 'answer' }),
-  ev(8, 'answer.committed', 'q2', { kind: 'answer', text: 'Sunny.', outputs: [] }),
-  ev(9, 'request.state', 'q2', { state: 'answered' }),
-  ev(10, 'output.added', 'q1', { output_id: 'o1', kind: 'document', title: 'Tenders', result_id: 'r1' }),
-  ev(11, 'answer.committed', 'q1', { kind: 'result', text: 'Three tenders.', outputs: [{ id: 'o1', kind: 'document', title: 'Tenders', result_id: 'r1' }] }),
-  ev(12, 'request.state', 'q1', { state: 'done' }),
+  ev(2, 'action.opened', 'q1', { action_id: 'a1', tool: 'create_task', title: 'Task', fields: [], outside: [], always: false, state: 'waiting', result: null }),
+  ev(3, 'action.changed', 'q1', { action_id: 'a1', tool: 'create_task', title: 'Task', fields: [], outside: [], always: false, state: 'done', result: null }),
+  ev(4, 'request.received', 'q2', { message: 'And the weather?', origin: 'person', request_seq: 2 }),
+  ev(5, 'request.outcome', 'q2', { outcome: 'answer' }),
+  ev(6, 'answer.committed', 'q2', { kind: 'answer', text: 'Sunny.', outputs: [] }),
+  ev(7, 'request.state', 'q2', { state: 'answered' }),
+  ev(8, 'request.charged', 'q2', CHARGED),
+  ev(9, 'output.added', 'q1', { output_id: 'o1', kind: 'document', title: 'Tenders', result_id: 'r1' }),
+  ev(10, 'answer.committed', 'q1', { kind: 'answer', text: 'Three tenders.', outputs: [{ id: 'o1', kind: 'document', title: 'Tenders', result_id: 'r1' }] }),
+  ev(11, 'request.state', 'q1', { state: 'answered' }),
+  ev(12, 'request.charged', 'q1', CHARGED),
 ]
 const fold = (events, state = initialState()) => events.reduce((s, e) => reduce(s, e).state, state)
 
@@ -66,8 +39,8 @@ test('the story is really applied: no event ignored, both requests drawn (a test
   assert.equal(s.ignored, 0)
   assert.equal(s.cursor, 12)
   assert.deepEqual(s.order, ['q1', 'q2'])
-  assert.equal(s.requests.q1.ack, 'I am on it.')
-  assert.equal(s.work.w1.title, 'Solar tenders')
+  assert.equal(s.requests.q1.actions[0].state, 'done')
+  assert.equal(s.outputs.o1.title, 'Tenders')
   assert.equal(columnRows(s).length, 3)
 })
 
@@ -86,7 +59,7 @@ test('the answer is drawn only from answer.committed; a late answer stands under
   const rows = columnRows(s)
   assert.deepEqual(rows.map(r => [r.key, !!r.answerHere, !!r.late]), [['q1', true, false], ['q2', true, false], ['q1:late', false, true]])
   assert.equal(rows.filter(r => r.request.id === 'q1' && r.answerHere).length, 1)
-  // no other source draws an answer: a receipt or an approval never becomes one
+  // no other source draws an answer: a receipt never becomes one
   const more = fold([ev(13, 'receipt.recorded', 'q2', { receipt_id: 'x', kind: 'draft', summary: 'an answer?' })], s)
   assert.equal(more.requests.q2.answer.text, 'Sunny.')
 })
@@ -104,34 +77,6 @@ test('text is applied only at its offset; a gap asks for a reconnect; committed 
   const done = fold([ev(2, 'request.outcome', 'q1', { outcome: 'answer' }), ev(3, 'answer.committed', 'q1', { kind: 'answer', text: 'Hello there.' })], r.state)
   assert.equal(done.live.q1, undefined)
   assert.equal(applyText(done, { type: 'text', request_id: 'q1', part: 'answer', at: 0, text: 'late words' }).state, done)
-})
-
-test('after a hand-off the ack is drawn once: late words of the conversation never come back under it', () => {
-  // a frame order the server can send: the conversation's words sent again at 0 after the ack
-  const ack = 'I will search the tenders now.'
-  const feed = [
-    ev(1, 'request.received', 'r1', { message: 'Find tenders', request_seq: 1 }),
-    { type: 'text', request_id: 'r1', part: 'answer', by: 'conversation', at: 0, text: ack },
-    ev(2, 'request.outcome', 'r1', { outcome: 'delegate' }),
-    ev(3, 'ack.committed', 'r1', { text: ack }),
-    ev(4, 'work.created', 'r1', { work_item_id: 'w1', title: 'Solar tenders' }),
-    ev(5, 'request.state', 'r1', { state: 'working' }),
-    { type: 'text', request_id: 'r1', part: 'answer', by: 'conversation', at: 0, text: ack },
-    { type: 'text', request_id: 'r1', part: 'answer', at: 0, text: ack },           // a frame without its writer
-  ]
-  let s = initialState()
-  for (const f of feed) s = reduce(s, f).state
-  const row = columnRows(s)[0]
-  assert.equal(row.request.ack, ack)
-  assert.equal(row.live, null)
-  assert.equal(row.request.answer, undefined)
-  // the work's own words are drawn under the ack from their start, and end with its answer
-  s = reduce(s, { type: 'text', request_id: 'r1', part: 'answer', by: 'work', at: 0, text: 'Found 3' }).state
-  assert.equal(columnRows(s)[0].live.text, 'Found 3')
-  s = reduce(s, { type: 'text', request_id: 'r1', part: 'answer', by: 'work', at: 7, text: ' tenders' }).state
-  assert.equal(columnRows(s)[0].live.text, 'Found 3 tenders')
-  s = reduce(s, ev(6, 'answer.committed', 'r1', { kind: 'result', text: 'Found 3 tenders.', written_by: 'work' })).state
-  assert.equal(columnRows(s)[0].live, null)
 })
 
 function sseResponse(frames, { hold = false, signal = null } = {}) {
@@ -345,8 +290,7 @@ test('every word of the new chat comes from the translation file, and only kit p
   for (const [, key] of src.matchAll(/t\('(hud\.chat2\.[\w.]+)'/g)) {
     assert.ok(en[key] || en[`${key}_other`], `missing ${key}`)
   }
-  // the rows are kit parts only; the composer and the price dot are the approved design's own
-  // elements, copied from the old panel (ChatScreen.jsx) and the cost card (rows/ReplyDot.jsx)
+  // the rows are kit parts only; the composer (ChatScreen.jsx) and the price dot (rows/ReplyDot.jsx) are elements of their own
   for (const file of SCREEN_FILES.filter(f => f.startsWith('rows/') && f !== 'rows/ReplyDot.jsx')) {
     assert.doesNotMatch(screenSource(file), /<button|<div[^>]*onClick|<input|<textarea/, file)
   }

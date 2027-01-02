@@ -4,8 +4,6 @@ tests do not already hold. Offline: no model, no provider, no network; every dat
 """
 from __future__ import annotations
 
-from tests.work_items import WORK_MODELS  # noqa: E402,F401
-
 import asyncio
 import threading
 from types import SimpleNamespace
@@ -135,24 +133,6 @@ def test_r4_the_limit_is_read_at_each_call_and_a_caller_may_only_shorten_it(monk
     _run(timed(seconds=0.2))
     assert waits == pytest.approx([0.2] * 3)
     assert paid_call.LANDED_SECONDS == 5.0 and issubclass(paid_call.WriteNotLanded, TimeoutError)
-
-
-class _SettleHangs:
-    """A work database whose reserve answers and whose end step (the settle) never answers."""
-    ws = 'ws-p5'
-
-    def __init__(self):
-        self.go = threading.Event()
-        self.calls = []
-
-    def open_call(self, wid, lease, call_id, call):
-        self.calls.append(('reserve', call_id))
-        return {'reservation_id': 'res-1', 'amount_usd': 0.1, 'h_now': 0, 'estimate_usd': 0.1}
-
-    def close_call(self, wid, lease, call_id, sent, reason=''):
-        self.calls.append(('settle', call_id, sent))
-        self.go.wait(6.0)
-        return {}
 
 
 # ------------------------------------------------------------------ A dict inside a tool argument

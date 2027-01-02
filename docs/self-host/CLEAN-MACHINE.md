@@ -9,11 +9,11 @@ Run once each on Windows, macOS and Linux. Start with Docker and Compose v2 alre
 3. Run `docker compose ps` and confirm only web is published on loopback. Check the logs with `docker compose logs --no-color | docker compose exec -T backend python -m tools.self_host.check_logs`. Expect **Generated secrets in first-run logs: none**.
 4. Follow the README's [backup, restore and upgrade steps](../../README.md#backup-restore-and-upgrade). Use `.\kalmex.cmd` on Windows or `sh ./kalmex` on macOS and Linux. Take a backup named `baseline`, upgrade to the next unpacked release, and confirm the verified safety backup and saved chat. Stop that project, start a fresh project from another unpacked folder whose `.env` has a different `COMPOSE_PROJECT_NAME` and the same absolute `KALMEX_BACKUP_DIR`, and restore `baseline`. Confirm the verified restore safety backup, then sign in to check the chat and send a reply with the restored key.
 
-## Automated Linux acceptance
+## With a fake key
 
-The disposable automated run uses the test overlay and a fake key. Use a separate Compose project for this run.
+This run uses the test overlay and a stand-in for the AI company, so it costs nothing. Use a separate Compose project for it.
 
-## Start on macOS or Linux
+### Start on macOS or Linux
 
 Open Terminal on macOS with Docker Desktop running, or a shell on Linux with Docker Engine running. In the unpacked archive, run:
 

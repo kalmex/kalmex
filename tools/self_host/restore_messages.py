@@ -1,6 +1,7 @@
 """Public messages shared by maintenance, the installer and the recovery guide."""
 import json
 from pathlib import Path
+import re
 import sys
 
 CATALOG = json.loads(Path(__file__).with_name('restore_message_catalog.json').read_text(encoding='utf-8'))
@@ -24,6 +25,7 @@ VERSION = text('version')
 ARCHIVE = text('archive')
 CONTENTS = text('contents')
 INSTALLATION = text('installation')
+BACKUP_ROWS = text('backup_rows')
 NEWER = text('newer')
 FINISHED = text('finished')
 UNDONE = text('undone')
@@ -54,6 +56,9 @@ DOCKER_FAILED = text('docker_failed')
 DOCKER_UNAVAILABLE = text('docker_unavailable')
 DB_START_FAILED = text('db_start_failed')
 PORT_BUSY = text('port_busy')
+OTHER_RUNNING = text('other_running')
+NO_BACKUP = text('no_backup')
+BACKUP_THERE = text('backup_there')
 PORT_INVALID = text('port_invalid')
 UPGRADE_SOURCE = text('upgrade_source')
 UPGRADE_NAME = text('upgrade_name')
@@ -61,6 +66,9 @@ FOLDER_FOREIGN = text('folder_foreign')
 SERVICE_RECOVERY = text('service_recovery')
 INSTALLATION_MISSING = text('installation_missing')
 PROVISION_FAILED = text('provision_failed')
+ROWS_KEPT = text('rows_kept')
+WORK_KEPT = text('work_kept')
+DATABASE_NEWER = text('database_newer')
 PASSWORD_CHANGED = text('password_changed')
 PASSWORDS_DIFFER = text('passwords_differ')
 PASSWORD_NO_ACCOUNT = text('password_no_account')
@@ -108,8 +116,23 @@ def emit(message, *, file=None, flush=False):
     print(message, file=file, flush=flush)
 
 
-def emit_message(message_id, **values):
-    print(text(message_id).format(**values))
+def emit_message(message_id, *, file=None, **values):
+    print(text(message_id).format(**values), file=file)
+
+
+# What a container may fill into its sentence: the names and words of our own migrations, never a row, an address or a password.
+FILLED = {'table': r'[a-z_]+\.[a-z_]+', 'rows': r'\d+', 'why': r'[\w ,()./-]+'}
+
+
+def last_said(log, *known):
+    """(the sentence, what stands in it) of the one of these a container's log ends with; else None."""
+    for message in known:
+        seen, parts = set(), re.split(r'\{(\w+)\}', message)
+        for n in range(1, len(parts), 2):
+            parts[n], _ = (f'(?P={parts[n]})' if parts[n] in seen else f'(?P<{parts[n]}>{FILLED[parts[n]]})'), seen.add(parts[n])
+        if found := re.search(''.join(re.escape(part) if n % 2 == 0 else part for n, part in enumerate(parts)) + r'\Z', log.strip()):
+            return message, found.groupdict()
+    return None
 
 
 def emit_refusal(refusal):

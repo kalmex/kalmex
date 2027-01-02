@@ -2,102 +2,47 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet } from 'react-router-dom'
-import { Data, Page, Section, Label, Hint, List, Button, Cluster, Choice, FormRow, Stack, StageBackground, Icon, Menu, MenuItem, Popover } from '@kalmex/ui/react'
-import { enabledLanguages, languageOf, saveLanguage } from '../i18n/index.js'
+import { Page, Label, Hint, Button, Choice, FormRow, StageBackground, Icon, Popover } from '@kalmex/ui/react'
 import { entranceArmed } from '../../hud/entrance/entrance.js'
 
-/** Every language choice of the app, as one kit form row (the registry). With two or more
- *  enabled languages it is the kit's Choice of them. With one it still shows, so people see where the
- *  language is chosen: the current language with the globe, in the kit's disabled look (aria-disabled: it
- *  never opens but stays focusable), and the note "More languages coming soon" under it, which the control
- *  names for screen readers. note: the row's own note, kept before that line. */
-export function LanguageChoice({ label, value, onChange, disabled, note, showSoon = true, ...rest }) {
+/** Which language Kalmex speaks, as a form row. It is English, so the control only shows it: the globe and the name in the
+ *  kit's disabled look (aria-disabled: it never opens but stays focusable). `soon`: a note under it, which the control
+ *  names for screen readers, says that more languages are coming. */
+export function LanguageChoice({ label, soon = false, ...rest }) {
   const { t } = useTranslation()
   const noteId = useId()
-  const languages = enabledLanguages()
-  const options = languages.map((l) => ({ value: l.code, label: l.native, lang: l.code, dir: l.dir, words: l.code }))
-  if (languages.length > 1) {
-    return (
-      <FormRow label={label} note={note} {...rest}>
-        <Choice label={label} value={value} options={options} onChange={onChange} disabled={disabled} icon="globe" data-language-switch="" />
-      </FormRow>
-    )
-  }
-  const now = languageOf(value) || languages[0]
-  const shown = now ? [{ value, label: now.native, lang: now.code, dir: now.dir }] : []
-  const soon = showSoon ? t('app.languageSoon') : null
-  const help = note && soon ? `${note} ${soon}` : note || soon
+  const language = t('language.name')
   return (
-    <FormRow label={label} note={help} noteId={noteId} data-language-soon={soon ? '' : undefined} {...rest}>
-      <Choice label={t('app.languageNow', { label, language: now ? now.native : value })} value={value} options={shown} icon="globe"
-        aria-disabled="true" aria-describedby={help ? noteId : undefined} data-language-switch="" />
+    <FormRow label={label} note={soon ? t('app.languageSoon') : null} noteId={noteId} data-language-soon={soon ? '' : undefined} {...rest}>
+      <Choice label={t('app.languageNow', { label, language })} value="en" options={[{ value: 'en', label: language }]} icon="globe"
+        aria-disabled="true" aria-describedby={soon ? noteId : undefined} data-language-switch="" />
     </FormRow>
   )
 }
 
-/** The person's own language of the app (LanguageChoice). The choice is kept in this browser and, when
- *  `save` is given (a signed-in person), with the person, so it follows them to every business. */
-export function LanguageSwitch({ save }) {
-  const { t, i18n } = useTranslation()
-  const current = String(i18n.language || '').split('-')[0]
-  const change = (code) => {
-    if (code === current) return
-    saveLanguage(code); i18n.changeLanguage(code)
-    if (save) save(code).catch(() => {})
-  }
-  return <LanguageChoice label={t('app.language')} value={current} onChange={change} data-language-choice="" />
+/** The language of the app, on the sign-in screens and the phone. */
+export function LanguageSwitch() {
+  const { t } = useTranslation()
+  return <LanguageChoice label={t('app.language')} soon data-language-choice="" />
 }
 
-/** The person's own language as a compact corner button (the desktop HUD, next to Log out): the globe and
- *  the language's code. With two or more enabled languages it opens a menu of them
- *  (the registry decides). With one it is the kit's disabled look (aria-disabled,
- *  still focusable) and, when focused or pressed, shows a small note "More languages coming soon" in a kit
- *  popover on its own row, before it (in the empty top bar, never over a window; visible text, not a hover
- *  tooltip; Escape or a click outside closes it). */
-export function LanguageButton({ save }) {
-  const { t, i18n } = useTranslation()
+/** The same as a compact corner button (the computer's main screen, next to Log out): the globe and the language's code, in
+ *  the kit's disabled look. Focused or pressed it shows the note on its own row, before it (in the empty top bar, never
+ *  over a window; visible text, not a hover tooltip; Escape or a click outside closes it). */
+export function LanguageButton() {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const anchor = useRef(null)
-  const languages = enabledLanguages()
-  const current = String(i18n.language || '').split('-')[0]
-  const now = languageOf(current) || languages[0]
-  // the language's short name, from its own words file (EN, HE)
-  const code = t('language.code')
-  const one = languages.length < 2
-  const name = now ? now.native : current
-  const change = (lang) => {
-    setOpen(false)
-    if (lang === current) return
-    saveLanguage(lang); i18n.changeLanguage(lang)
-    if (save) save(lang).catch(() => {})
-  }
-  if (one) {
-    return (
-      <>
-        <Button ref={anchor} variant="ghost" compact vanish={false} aria-disabled="true" data-language-button="" data-testid="language-btn"
-          aria-label={t('app.languageButtonSoon', { label: t('app.language'), language: name })}
-          onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onClick={() => setOpen(true)}>
-          <Icon name="globe" />{code}
-        </Button>
-        {open ? (
-          <Popover anchor={anchor.current} onClose={() => setOpen(false)} side="start" role="note" label={t('app.language')} data-language-note="">
-            <Hint>{t('app.languageSoon')}</Hint>
-          </Popover>
-        ) : null}
-      </>
-    )
-  }
   return (
     <>
-      <Button ref={anchor} variant="ghost" compact vanish={false} aria-haspopup="menu" aria-expanded={String(open)} data-language-button="" data-testid="language-btn"
-        aria-label={t('app.languageNow', { label: t('app.language'), language: name })} onClick={() => setOpen((v) => !v)}>
-        <Icon name="globe" />{code}
+      <Button ref={anchor} variant="ghost" compact aria-disabled="true" data-language-button="" data-testid="language-btn"
+        aria-label={t('app.languageButtonSoon', { label: t('app.language'), language: t('language.name') })}
+        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onClick={() => setOpen(true)}>
+        <Icon name="globe" />{t('language.code')}
       </Button>
       {open ? (
-        <Popover anchor={anchor.current} onClose={() => setOpen(false)} grow="start" label={t('app.language')} data-language-menu="">
-          <Menu label={t('app.language')}>
-            {languages.map((l) => <MenuItem key={l.code} pressed={l.code === current} onClick={() => change(l.code)} data-row={l.code}><span lang={l.code} dir={l.dir}>{l.native}</span></MenuItem>)}
-          </Menu>
+        <Popover anchor={anchor.current} onClose={() => setOpen(false)} side="start" role="note" label={t('app.language')} data-language-note="">
+          <Hint>{t('app.languageSoon')}</Hint>
         </Popover>
       ) : null}
     </>
@@ -125,7 +70,7 @@ export function Labelled({ label, children }) {
 }
 
 // The refusal display parts live in their own module (refusal.jsx); the shell's screens reach them here too.
-export { Problems, Refusal, RefusalText, toastRefusal } from './refusal.jsx'
+export { Problems, Refusal, RefusalText } from './refusal.jsx'
 
 /** While the app reads the stored session or loads a screen. Right after a log-in (the entrance is armed)
  *  the screen stays the bare background, so nothing flashes between the log-in's fold and the entrance. */

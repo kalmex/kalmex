@@ -1,11 +1,7 @@
 """Which workspace the running code works for, in requests and in background jobs.
 
-An API request's workspace is set by the auth gate (services/auth.py). A background job sets it
-itself, once per workspace it works on:
-
-    from services.tenancy import for_each_workspace
-
-    await for_each_workspace('ai_model_lists', refresh)      # refresh(workspace_id)
+An API request's workspace is set by the auth gate (services/auth.py), a background job's by the job worker
+(services/background/worker.py).
 
 Each workspace has its own settings (services/workspace_settings.py: time zone, currency, language,
 report recipients) and its own connections (services/connections.py: accounts, addresses, and keys
@@ -18,7 +14,7 @@ import logging
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Awaitable, Callable, Optional
+from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +51,27 @@ def current_workspace() -> Optional[WorkspaceContext]:
 
 # ------------------------------------------------------------------ every run carries its author
 
+def member_role(client, workspace_id: str, person_id: str) -> str | None:
+    """The person's role in the business now (None: not a member). A person's own token cannot read workspace_members:
+    the hosted database grants the signed-in role no SELECT on it. With a person's token the role
+    comes from the team list, the guarded function every member may call. A server's client (a background job's) has
+    no signed-in person, so the team list refuses it; the membership is then read with the server's own client
+    (get_supabase() outside a request: the job's bound client, or the trusted scope's), never with the client handed
+    in, and never while serving a person's request."""
+    try:
+        rows = client.rpc('kalmex_workspace_members', {'p_workspace': str(workspace_id)}).execute().data or []
+    except Exception:  # noqa: BLE001 - no signed-in person: a server's client
+        rows = None
+    if rows is not None:
+        return next((str(r['role']) for r in rows if str(r.get('user_id')) == str(person_id) and r.get('role')), None)
+    from services import supabase_client
+    if supabase_client.in_request():
+        return None
+    rows = (supabase_client.get_supabase().table('workspace_members').select('role').eq('workspace_id', workspace_id)
+            .eq('user_id', person_id).limit(1).execute().data or [])
+    return (rows[0].get('role') if rows else None) or None
+
+
 def author_role_now(workspace_id: str, author_id: Optional[str], client=None) -> Optional[str]:
     """The role a run's author holds in the business now (owner, admin, member): the one reader of it, for work
     in jobs and repeated requests. No author: None. Not readable, or no longer a member: 'member',
@@ -62,7 +79,6 @@ def author_role_now(workspace_id: str, author_id: Optional[str], client=None) ->
     if not author_id:
         return None
     try:
-        from services.stated_facts.provider import _viewer
         if callable(client) and not hasattr(client, 'table'):
             client = client()               # a reader of the client, called here so a missing one reads as unknown
         if client is None:
@@ -71,7 +87,11 @@ def author_role_now(workspace_id: str, author_id: Optional[str], client=None) ->
                 client = get_supabase()
             except Exception:  # noqa: BLE001 - no server client here: the membership read below then fails to member
                 client = None
-        return str(_viewer(client, str(workspace_id), str(author_id)).role or 'member')
+        from services.auth import principal
+        who = principal()
+        if who is not None and str(who.workspace_id) == str(workspace_id) and str(who.person_id) == str(author_id):
+            return who.role or 'member'
+        return member_role(client, str(workspace_id), str(author_id)) or 'member'
     except Exception as exc:  # noqa: BLE001 - unknown: the least, who grants nothing
         logger.warning("the role of a run's author was not read (%s)", type(exc).__name__)
         return 'member'
@@ -114,20 +134,3 @@ async def active_workspaces() -> list[WorkspaceContext]:
         members = _service_db().table('workspace_members').select('workspace_id').execute().data or []
         return [WorkspaceContext(ws) for ws in sorted({str(m['workspace_id']) for m in members})]
     return await asyncio.to_thread(read)
-
-
-async def for_each_workspace(job: str, fn: Callable[[str], Awaitable]) -> dict:
-    """Run fn(workspace_id) once per workspace, each in its own workspace context with its settings
-    and keys loaded; one workspace's failure never stops the others. Returns {workspace_id:
-    result or the error text}."""
-    from services import connections
-    out: dict = {}
-    for ws in await active_workspaces():
-        with workspace_context(ws.workspace_id):
-            try:
-                await connections.warm(ws.workspace_id, keys=True)
-                out[ws.workspace_id] = await fn(ws.workspace_id)
-            except Exception as exc:  # noqa: BLE001 - one business must not stop the rest
-                logger.error('%s failed for one workspace: %s', job, exc)
-                out[ws.workspace_id] = f'error: {exc}'
-    return out

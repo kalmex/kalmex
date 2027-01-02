@@ -12,7 +12,7 @@
     raises inside a request.
   - inside a trusted scope (`service_scope(name)`): the service key, which
     passes the row rules. The reviewed uses are listed in services/service_key_allowlist.py: the
-    background job worker and loops, admin routes (X-Admin-Token) and verified external callbacks.
+    background job worker and loops, and admin routes (X-Admin-Token).
   - inside one background job (`bound_job(workspace_id)`, set by the job worker, the job worker): the
     service key bound to the job's own business (services/background/job_client.py): every table call
     is narrowed to that business, every row written is stamped with it, every function call carries it,
@@ -50,7 +50,7 @@ _client_lock = Lock()
 _operation_client = ContextVar('kalmex_operation_database', default=None)
 # set by the auth gate for the length of one API request (a RequestAccess); None outside requests
 _request_access: ContextVar['RequestAccess | None'] = ContextVar('kalmex_request_access', default=None)
-# the name of the trusted scope the code runs in ('job:...', 'admin:...', 'callback:...', 'startup')
+# the name of the trusted scope the code runs in ('job:...', 'admin:...', 'startup')
 _service_scope: ContextVar[str | None] = ContextVar('kalmex_service_scope', default=None)
 # set by the job worker for the length of one job: the business that job works for
 _job_binding: ContextVar[str | None] = ContextVar('kalmex_job_binding', default=None)
@@ -109,24 +109,8 @@ def _shared_user_http():
     return _user_http
 
 
-class _AuthFacade:
-    """`client.auth` for a scoped client: token checks work, account administration does not."""
-
-    def __init__(self, url: str, key: str):
-        self._url, self._key = url, key
-
-    def get_user(self, jwt: str | None = None):
-        from supabase_auth import SyncGoTrueClient
-        return SyncGoTrueClient(url=f'{self._url}/auth/v1', headers={'apikey': self._key},
-                                http_client=_shared_user_http()).get_user(jwt)
-
-    @property
-    def admin(self):
-        raise ServiceKeyInRequest('account administration needs the service key; run it as a job')
-
-
 class ScopedClient:
-    """The supabase client surface (table, from_, rpc, schema, storage, auth.get_user) bound to one
+    """The supabase client surface (table, from_, rpc, schema, storage) bound to one
     caller: the person's access token and active workspace, or the anonymous key alone."""
 
     def __init__(self, url: str, key: str, access_token: str | None = None, workspace_id: str | None = None):
@@ -139,7 +123,6 @@ class ScopedClient:
             self.headers['X-Kalmex-Workspace'] = workspace_id
         self._postgrest = None
         self._storage = None
-        self.auth = _AuthFacade(self.supabase_url, key)
 
     @property
     def postgrest(self):
@@ -177,8 +160,7 @@ class ScopedClient:
             # database checks again; server-only too
             return ServerFunctionRequest(fn, params or {}, self.workspace_id, category='forget')
         if fn in WORK_FUNCTIONS and self.access_token:
-            # the work engine of the request (leases, plan versions, the engine's update, reservations, actions,
-            # the work's answer): server-only too, each with the engine's lease
+            # the begin of a request with its lease and its reservation, and the text read from a picture: server-only too
             return ServerFunctionRequest(fn, params or {}, self.workspace_id, category='work')
         return self.postgrest.rpc(fn, params or {}, count, head, get)
 
@@ -196,8 +178,8 @@ class ScopedClient:
 
 
 class LedgerRequest:
-    """One call of a server-only ledger function (spending, receipts, guide history, mission
-    progress) made while serving a person's request: with the service role, but only for a function
+    """One call of a server-only ledger function (spending, receipts)
+    made while serving a person's request: with the service role, but only for a function
     of LEDGER_FUNCTIONS and only for the request's own workspace. The database binds the call to the
     workspace sent in X-Kalmex-Workspace (kalmex_private.require_workspace_access), and every row id
     the call names must belong to it. Counted as the reviewed scope 'ledger:<function>'."""
@@ -224,37 +206,14 @@ class LedgerRequest:
         return client.rpc(self.fn, self.params).execute()
 
 
-class GateCountRequest:
-    """The test site's access password count: one try of one visitor address key, counted and
-    decided in the database (GATE_FUNCTIONS, kalmex_gate_try), so every backend process shares it and a restart keeps
-    it. Names no business. Counted as 'gate:<function>'. Built only in the test site's own gate."""
-
-    def __init__(self, address_key: str):
-        if not isinstance(address_key, str) or not re.fullmatch(r'[0-9a-f:./]{1,64}', address_key):
-            raise ValueError('the gate count takes an address key only')
-        self.address_key = address_key
-
-    def execute(self, wrong: bool):
-        from postgrest import SyncPostgrestClient
-        from services.service_key_allowlist import GATE_FUNCTIONS
-        (fn,) = GATE_FUNCTIONS
-        url, key = os.getenv('SUPABASE_URL'), os.getenv('SUPABASE_SERVICE_ROLE_KEY')
-        if not url or not key:
-            raise RuntimeError('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set')
-        _count(f'gate:{fn}')
-        client = SyncPostgrestClient(f'{url.rstrip("/")}/rest/v1', http_client=_shared_user_http(), headers={
-            'apikey': key, 'Authorization': f'Bearer {key}'})
-        return client.rpc(fn, {'p_address': self.address_key, 'p_wrong': bool(wrong)}).execute()
-
-
 class SignInStateRequest:
     """The password sign-in server-role call: read the wrong-password count of one account
     (LOGIN_FUNCTIONS, kalmex_password_state) for tries left and the countdown. The route never reserves a try. The
-    one writer is kalmex_private.password_try, reached by the auth service's password hook in mode "hook", and after
-    a wrong password through `after_wrong_password` in mode "route" (in mode "hook" only for an address without an
-    account, where no hook runs). The worker uses the same RPC for a bounded clean-up batch. Takes only the account's
-    64-character hash and names no business (the database refuses a call that does). Counted as 'login:<function>'.
-    Built only in services/security_login.py (backend/tests/test_login_lock.py checks it)."""
+    one writer is kalmex_private.password_try, reached by the auth service's password hook, and through
+    `after_wrong_password` for an address without an account, where no hook runs. The worker uses the same RPC for a
+    bounded clean-up batch. Takes only the account's 64-character hash and names no business (the database refuses a
+    call that does). Counted as 'login:<function>'. Built only in services/security_login.py
+    (backend/tests/test_login_lock.py checks it)."""
 
     def __init__(self, account_hash: str):
         if not isinstance(account_hash, str) or not re.fullmatch(r'[0-9a-f]{64}', account_hash):
@@ -263,17 +222,15 @@ class SignInStateRequest:
 
     @classmethod
     def prune(cls) -> int:
-        return cls._execute({'p_account': None, 'p_wrong': None, 'p_prune': True}).data
+        return cls._execute({'p_account': None, 'p_wrong': False, 'p_prune': True}).data
 
     def status(self):
-        return self._execute({'p_account': self.account_hash, 'p_wrong': None, 'p_prune': False})
+        return self._execute({'p_account': self.account_hash, 'p_wrong': False, 'p_prune': False})
 
-    def after_wrong_password(self, mode: str):
-        """The auth service said "wrong password": in mode "route" this try is counted here; in mode "hook" only an
-        address without an account is (the hook counted the rest)."""
-        if mode not in ('hook', 'route'):
-            raise ValueError('unknown password count mode')
-        return self._execute({'p_account': self.account_hash, 'p_wrong': mode, 'p_prune': False})
+    def after_wrong_password(self):
+        """The auth service said "wrong password": counted here only for an address without an account (the hook counted
+        the rest)."""
+        return self._execute({'p_account': self.account_hash, 'p_wrong': True, 'p_prune': False})
 
     @staticmethod
     def _execute(params):
@@ -388,8 +345,7 @@ def in_request() -> bool:
 
 @contextmanager
 def service_scope(name: str):
-    """Run trusted work with the service key: a background job, an admin route or a verified
-    external callback. `name` must match an entry of services/service_key_allowlist.py."""
+    """Run trusted work with the service key: a background job or an admin route. `name` must match an entry of services/service_key_allowlist.py."""
     from services.service_key_allowlist import check_scope
     check_scope(name)
     if name == WORKER_SCOPE and _worker_key.get() not in _worker_keys:

@@ -1,4 +1,4 @@
-// Test 7: the kit's parts on the HUD are the kit's, exactly. The copied HUD keeps its own look, but its
+// The kit's parts on the HUD are the kit's, exactly. The HUD has a look of its own, but its
 // base font and resets must never reach a kit part: the welcome window (its title, text, More
 // button and main action) is compared, computed style by computed style, with the same markup on a page
 // that has only the kit's own CSS. Then every kit text on the HUD (windows and notices) is measured
@@ -120,7 +120,7 @@ test('a kit window on the HUD renders exactly as on the kit\'s own page, and the
   await newPerson(page)
   await welcome(page)
   const hud = await compareWithKit(page, 'hud')
-  // the kit's type, not the copied page's: Sora 300 text, the kit's body color, the main action's own type
+  // the kit's type, not the HUD's: Sora 300 text, the kit's body color, the main action's own type
   expect(hud.text['font-family']).toMatch(/Sora/)
   expect(hud.text['font-weight']).toBe('300')
   expect(hud['main action']['font-family']).toMatch(/Sora/)

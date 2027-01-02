@@ -3,18 +3,7 @@ from __future__ import annotations
 
 import base64
 import binascii
-import logging
 import re
-
-
-logger = logging.getLogger(__name__)
-
-
-SEARCH_TOOLS = ('web_search', 'google_search')
-CUSTOM_TOOL_TYPES = ('function', 'custom')
-# Google's server tools are named by their key, not a type
-GOOGLE_SEARCH_KEYS = ('google_search', 'google_search_retrieval', 'googleSearch', 'googleSearchRetrieval')
-GOOGLE_OTHER_KEYS = ('url_context', 'urlContext', 'code_execution', 'codeExecution')
 # content parts whose billed tokens are not their bytes in the body: pictures (billed from their
 # pixels), documents (billed per page), files by reference and uploads (billed from what the provider holds)
 PICTURE_TYPES = ('image', 'image_url', 'input_image')
@@ -27,25 +16,6 @@ ARGUMENT_TYPES = ('tool_use', 'server_tool_use')       # Anthropic: their `input
 ARGUMENT_SUFFIX = '_tool_use'                           # and every other tool-use block (`mcp_tool_use`)
 ARGUMENT_HOLDERS = ('functionCall', 'function_call')    # Google: the call (its `args`)
 _PDF_PAGE = re.compile(rb'/Type\s*/Page(?![A-Za-z])')
-
-
-def server_tools(body: dict) -> tuple[int, bool]:
-    """(the searches the call's server-side search tools may run, whether it declares another server tool)."""
-    from services.usage import prices
-    searches, other = 0, False
-    unnamed = int(prices.defaults()['searches_per_tool'])     # a search tool that names no limit (the meter's own allowance)
-    for tool in body.get('tools') or []:
-        if not isinstance(tool, dict):
-            continue
-        kind = str(tool.get('type') or '')
-        if kind and kind not in CUSTOM_TOOL_TYPES:
-            if any(s in kind for s in SEARCH_TOOLS):
-                searches += int(tool.get('max_uses') or body.get('max_tool_calls') or unnamed)
-            else:
-                other = True
-        searches += unnamed * sum(1 for k in tool if k in GOOGLE_SEARCH_KEYS)
-        other = other or any(k in tool for k in GOOGLE_OTHER_KEYS)
-    return searches, other
 
 
 CACHE_MARKS = ('cache_control', 'prompt_cache_options', 'prompt_cache_breakpoint')   # Anthropic's, OpenAI's two
@@ -72,12 +42,6 @@ def cache_lifetime(body: dict) -> str:
     if any(mark.get('ttl') and mark['ttl'] not in shorts for mark in marks):
         return 'long'
     return 'short' if marks else ''
-
-
-def unseen_input(value) -> bool:
-    """Whether a request body holds input the provider bills by something other than its bytes here."""
-    _body, parts = unseen_parts(value)
-    return bool(parts['pictures'] or parts['pages'] or parts['whole'])
 
 
 def _pdf_pages(data) -> int:
@@ -140,13 +104,3 @@ def unseen_parts(value):
             return {'type': kind}
         return {k: (x if k == 'tools' or k in ARGUMENT_HOLDERS else walk(x)) for k, x in v.items()}
     return walk(value), parts
-
-
-def context_window(model: str) -> int | None:
-    """The model's whole input window from the price data (services/ai/models.json context_tokens), or None."""
-    try:
-        from services.ai import catalog
-        got = ((catalog.data().get('models') or {}).get(model) or {}).get('context_tokens')
-        return int(got) if got else None
-    except Exception:  # noqa: BLE001 - a model the data cannot place has no recorded window
-        return None

@@ -120,7 +120,7 @@ async def list_facts(view: str = Query(default='all'), limit: int = Query(defaul
     if view not in VIEWS:
         raise Refused(422, 'request_invalid', f"view: one of {', '.join(VIEWS)}")
     from services.registry import reads
-    from services.stated_facts import mode, store
+    from services.stated_facts import store
 
     def read():
         rows = store.read(_db(), _viewer(who), statuses=store.REVIEW)
@@ -128,8 +128,7 @@ async def list_facts(view: str = Query(default='all'), limit: int = Query(defaul
     rows, threads = await asyncio.to_thread(read)
     cut = rows.cut
     today = (await asyncio.to_thread(_snapshot, who)).today()
-    rules = await asyncio.to_thread(reads.settings_answer_rules, _db(), who.workspace_id, 'list',
-                                    who=who, rows=rows, today=today)
+    rules = await asyncio.to_thread(reads.settings_answer_rules, who.workspace_id, who=who, rows=rows, today=today)
     by_id = {str(r['id']): r for r in rows}
     rows = [r for r in rows if r['status'] in ('active', 'unconfirmed', 'forgotten')]
     if view == 'business':
@@ -144,8 +143,7 @@ async def list_facts(view: str = Query(default='all'), limit: int = Query(defaul
     page = rows[offset:offset + limit]
     return {'facts': [_shape(r, who, threads, today, by_id) for r in page], 'total': len(rows), 'cut': cut,
             'next_offset': offset + limit if offset + limit < len(rows) else None,
-            'mode': mode(who.workspace_id),
-            'can_confirm': who.has_role('admin'), 'today': today.isoformat(), 'answer_rules': rules.get('rows', [])}
+            'can_confirm': who.has_role('admin'), 'today': today.isoformat(), 'answer_rules': rules}
 
 
 @router.get('/{fact_id}')

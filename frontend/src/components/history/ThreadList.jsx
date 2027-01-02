@@ -6,7 +6,7 @@
 // the server's words), with its Try again, like the results list.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { formatWhen, t as text } from '../../lib/historyThread'
+import { formatWhen } from '../../lib/historyThread'
 import { Button, Data, Hint, ListLink, Note, Stack } from '../../lib/kit'
 import { ChatTitle } from './ChatTitle.jsx'
 import { useLive } from '../../live/useLive.js'
@@ -16,9 +16,8 @@ import { useReadSignal } from '../../shell/backend/useReadSignal.js'
 import { Refusal } from '../../shell/ui/refusal.jsx'
 import { usePlaceState } from '../../shell/places/Places.jsx'
 
-export function ThreadList({ api, active, onBack, scope, lang, onOpen, href }) {
+export function ThreadList({ api, active, onBack, scope, onOpen, href }) {
   const { t } = useTranslation()
-  const L = (k, v) => text(k, v, lang)
   const [state, setState] = useState({ threads: [], next: 0, loading: true })
   const [refused, setRefused] = useState(null)
   const reads = useReadSignal(active)
@@ -65,20 +64,20 @@ export function ThreadList({ api, active, onBack, scope, lang, onOpen, href }) {
     if (active && pendingRefresh.current && !state.loading) reread()
   }, [active, reread])
   if (refused) return <Refusal value={refused} look="chip">
-    {onBack && <Button variant="ghost" onClick={onBack}>{L('back')}</Button>}
-    {state.retryOffset != null && <Button variant="ghost" onClick={() => load(state.retryOffset)}>{L('tryAgain')}</Button>}
+    {onBack && <Button variant="ghost" onClick={onBack}>{t('history.back')}</Button>}
+    {state.retryOffset != null && <Button variant="ghost" onClick={() => load(state.retryOffset)}>{t('history.tryAgain')}</Button>}
   </Refusal>
-  if (!state.loading && !state.threads.length) return <Note>{L('empty')}</Note>
+  if (!state.loading && !state.threads.length) return <Note>{t('history.empty')}</Note>
   return (
     <Stack>
-      <Stack aria-label={L(scope)}>
+      <Stack aria-label={t(`history.${scope}`)}>
         {state.threads.map(th => <ListLink key={th.id} href={href({ thread: th.id, tab: scope })}
           onClick={e => onOpen(th.id, e)} data-thread={th.id}
-          title={<ChatTitle title={th.title} lang={lang} />}
-          meta={<><Data of="business">{formatWhen(th.last_message_at, lang)}</Data>{' - '}{th.shared ? L('sharedChip') : L('privateChip')}</>} />)}
+          title={<ChatTitle title={th.title} />}
+          meta={<><Data of="business">{formatWhen(th.last_message_at)}</Data>{' - '}{th.shared ? t('history.sharedChip') : t('history.privateChip')}</>} />)}
       </Stack>
-      {state.loading && <Hint role="status">{L('loading')}</Hint>}
-      {!state.loading && state.next != null && <Button variant="ghost" onClick={() => load(state.next)}>{L('loadEarlier')}</Button>}
+      {state.loading && <Hint role="status">{t('history.loading')}</Hint>}
+      {!state.loading && state.next != null && <Button variant="ghost" onClick={() => load(state.next)}>{t('history.loadEarlier')}</Button>}
     </Stack>
   )
 }

@@ -9,22 +9,23 @@
 // /history                         the chat history: chats and saved results
 // /connections/return              back from a provider's sign-in: finish the connection
 //
-// Providers, outside in: the sign-in client, the kit (settings per person, toast, captions, language),
+// Providers, outside in: the sign-in client, the kit (language, device settings, toast),
 // the workspace (and its country's formats), the router.
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { TasksScreen } from './workspace/TasksScreen.jsx'
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { KalmexProvider, useKalmex, StageBackground, WindowLayer } from '@kalmex/ui/react'
+import { KalmexProvider, useKalmex, WindowLayer } from '@kalmex/ui/react'
 import { config } from './config.js'
 import { PHONE } from './phone.js'
 import { createAuthClient } from './auth/authClient.js'
-import { backendBaseFrom, createBackend } from './backend/backendClient.js'
+import { createBackend } from './backend/backendClient.js'
 // an outdated app sees "please update" first; flags read through the shell's backend
 import WebUpdate from '../hud/WebUpdate.jsx'
 import VersionGate from '../components/release/VersionGate.jsx'
 import { setFlagFetcher } from '../lib/flags.js'
 import { serverAnswers } from '../lib/serverReach.js'
+import { later } from '../lib/pageFile.js'
 import { AuthProvider, useAuth } from './auth/AuthProvider.jsx'
 import { WorkspaceProvider, useWorkspace } from './workspace/WorkspaceProvider.jsx'
 // what a person is doing in the chat, outside both layouts; a small module, no HUD code
@@ -48,17 +49,17 @@ import ResetNew from './screens/ResetNew.jsx'
 import { AuthCallback, NotMe } from './screens/SocialSignIn.jsx'
 
 // The HUD (orb, waves, three.js) loads only once someone is signed in, so the sign-in pages stay light.
-const HudScreen = lazy(() => import('../hud/HudScreen.jsx'))
+const HudScreen = later(() => import('../hud/HudScreen.jsx'))
 // the chat history, opened from the Businesses window
-const History = lazy(() => import('./screens/History.jsx'))
-const Recovery = lazy(() => import('./screens/Recovery.jsx'))
+const History = later(() => import('./screens/History.jsx'))
+const Recovery = later(() => import('./screens/Recovery.jsx'))
 // the phone's chat screen: the chat fills the screen, no orb
-const PhoneChat = lazy(() => import('./workspace/PhoneChat.jsx'))
+const PhoneChat = later(() => import('./workspace/PhoneChat.jsx'))
 
-const auth = createAuthClient({ url: config.authUrl, key: config.authKey, backendUrl: backendBaseFrom(config.backendWs) })
+const auth = createAuthClient({ url: config.authUrl, key: config.authKey, backendUrl: config.backendUrl })
 // every backend request names the person (token) and the open business
-const backend = createBackend({ auth, base: backendBaseFrom(config.backendWs) })
-// useFlag() and <Flagged> (hooks/useFlag.js, components/release/Flagged.jsx) work in every shell screen
+const backend = createBackend({ auth, base: config.backendUrl })
+// useFlag() (hooks/useFlag.js) works in every shell screen
 setFlagFetcher((path, init) => backend.request(path, init))
 
 /** The kit for the signed-in person, speaking the app's language. */
@@ -66,25 +67,13 @@ function Kit({ children }) {
   const { user } = useAuth()
   const { t, i18n } = useTranslation()
   const messages = useMemo(() => kitMessages(t), [t, i18n.language]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { document.title = t('app.name') }, [t, i18n.language])
   return (
-    <KalmexProvider person={user ? user.id : 'anon'} messages={messages}>
-      <LanguageToKit />
+    <KalmexProvider person={user ? user.id : 'anon'} lang={i18n.language} messages={messages}>
       <OnlineNotice />
       {children}
     </KalmexProvider>
   )
-}
-
-/** The kit sets the page language and direction (right to left mirrors everything) from the person's
- *  settings; the page title comes from the translation file too. */
-function LanguageToKit() {
-  const { t, i18n } = useTranslation()
-  const { prefs, setPrefs } = useKalmex()
-  useEffect(() => {
-    if (prefs && prefs.lang !== i18n.language) setPrefs({ lang: i18n.language, dir: 'auto' })
-  }, [prefs, i18n.language, setPrefs])
-  useEffect(() => { document.title = t('app.name') }, [t, i18n.language])
-  return null
 }
 
 // the sign-in screens: their forms say "you are offline" themselves when a step cannot go through

@@ -163,8 +163,8 @@ def _seed(conn, ws, owner, rows_sql, params):
         {rows_sql}""", {'ws': ws, 'owner': owner, **params})
 
 
-def test_k5_an_old_fact_in_force_survives_a_cap_of_newer_replaced_values(app_stack, monkeypatch):
-    from services.stated_facts import provider, store
+def test_k5_an_old_fact_in_force_survives_a_cap_of_newer_replaced_values(app_stack):
+    from services.stated_facts import store
     from services.supabase_client import RequestAccess
 
     s = app_stack
@@ -185,7 +185,6 @@ def test_k5_an_old_fact_in_force_survives_a_cap_of_newer_replaced_values(app_sta
                    '2026-01-01'::timestamptz, %(owner)s, 'owner', 'active', null""", {})
         founded = conn.execute("select id::text from public.kalmex_stated_facts where user_id = %s "
                                "and subject = 'shop.founded'", (wa,)).fetchone()[0]
-    monkeypatch.setattr(provider, 'mode', lambda ws: 'automatic')
     listed = s.call('GET', '/facts', a.token, wa).json()
     assert {f['value'] for f in listed['facts']} == {'In 1987', 'Soup'}
     assert listed['total'] == 2 and listed['cut'] is True
@@ -200,8 +199,7 @@ def test_k5_an_old_fact_in_force_survives_a_cap_of_newer_replaced_values(app_sta
 
 
 @pytest.mark.parametrize('n,cut', [(5000, False), (5001, True)])
-def test_k6_the_cap_boundary(app_stack, monkeypatch, n, cut):
-
+def test_k6_the_cap_boundary(app_stack, n, cut):
     s = app_stack
     a, wa = s.owner_with_workspace(f'Boundary {n}')
     with db(s) as conn:
@@ -226,8 +224,7 @@ def test_k6_the_cap_boundary(app_stack, monkeypatch, n, cut):
     assert labels
 
 
-def test_k7_a_members_own_newest_fact_is_kept_when_another_member_fills_the_cap(app_stack, monkeypatch):
-
+def test_k7_a_members_own_newest_fact_is_kept_when_another_member_fills_the_cap(app_stack):
     s = app_stack
     a, wa = s.owner_with_workspace('Two members')
     x, y = s.sign_up(), s.sign_up()

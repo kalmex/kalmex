@@ -57,7 +57,7 @@ export function LocalSetup({ client, away, saved, folding, onSaved }) {
       {chosen && here ? <UseAs L={L} choice={choice} foot={false} /> : null}
       {choice.warning ? <WarnFoot L={L} choice={choice} /> : (
         <WindowFoot plain away={away}>
-          <Button variant="main" type="submit" vanish={false} disabled={!saved || !!busy || folding}>{t('selfHost.open')}</Button>
+          <Button variant="main" type="submit" disabled={!saved || !!busy || folding}>{t('selfHost.open')}</Button>
         </WindowFoot>
       )}
     </div>

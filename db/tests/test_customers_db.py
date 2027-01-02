@@ -113,7 +113,7 @@ def test_a_business_cannot_touch_the_others_customer_in_the_database(world):
 
 
 def test_the_chat_reader_sees_only_its_business(world):
-    """services.customers is what search_crm and the planner call, with the person's own client."""
+    """services.customers is what the chat's tool asks, with the person's own client."""
     from services import customers
     s, a, wa, b, wb = (world[k] for k in ('s', 'a', 'wa', 'b', 'wb'))
     client = _client(s, a, wa)
@@ -324,20 +324,19 @@ def test_the_data_export_finds_the_table_and_a_business_erase_takes_the_rows(app
 
 
 def test_customer_listing_sizes_kind_filter_and_identity(app_stack):
-    from services.agent.connectors import _crm
-    from services.agent.tool_context import ToolContext
+    from services import customers
     s = app_stack
     owner, ws = s.owner_with_workspace('Fictional Cedar')
-    ctx = ToolContext(ws, owner.user_id, '', client=_client(s, owner, ws))
+    client = _client(s, owner, ws)
     for n in range(16):
         if n:
             add(s, owner, ws, name=f'Entry {n:02}', kind='companies' if n % 2 else 'families')
         if n in (0, 1, 2, 10, 11, 15):
-            listing = _crm(ctx, '')
+            listing = customers.find(client, ws, '')
             assert (listing['shown'], listing['total']) == (min(10, n), n)
             assert [r['name'] for r in listing['matches']] == [f'Entry {i:02}' for i in range(n, max(n-10, 0), -1)]
     assert listing['kind_counts'] == {'companies': 8, 'families': 7}
-    assert _crm(ctx, 'Entry 03')['total'] == 1
+    assert customers.find(client, ws, 'Entry 03')['total'] == 1
     assert names(api(s, owner, ws, 'GET', params={'kind': 'companies', 'q': 'Entry 1'})) == [
         'Entry 01', 'Entry 11', 'Entry 13', 'Entry 15']
     with as_person(s, owner, ws) as conn:
@@ -355,28 +354,6 @@ def test_local_phone_and_refusal(world):
     for field, reason in [('email', 'form'), ('phone', 'digits')]:
         response = api(s, a, ws, 'POST', json={'name': 'Other', field: 'nonsense'}).json()
         assert (response['field'], response['reason']) == (field, reason)
-
-
-@pytest.mark.needs_source('supabase/migrations/20261231100000_customer_details.sql')
-def test_existing_phone_conversion(app_stack):
-    from pathlib import Path
-    from services.phones import DIALING_CODES
-    s = app_stack
-    owner, ws = s.owner_with_workspace('Fictional Ash')
-    migration = Path(__file__).parents[2] / 'supabase/migrations/20261231100000_customer_details.sql'
-    sql = migration.read_text(encoding='utf-8')
-    assert json.loads(sql.split("codes jsonb := '")[1].split("'")[0]) == DIALING_CODES
-    with psycopg.connect(s.stack.dsn()) as conn:
-        conn.execute("insert into public.workspace_settings (user_id,country,business) values (%s,'IL',%s) "
-                     "on conflict (user_id) do update set country='IL', business=excluded.business",
-                     (ws, json.dumps({'phone': '025550100', 'about': 'Store'})))
-        conn.execute("insert into public.kalmex_customers (user_id,name,phone) values "
-                     "(%s,'Test','025550100 x12'),(%s,'Second','+1 416 555 0101')", (ws, ws))
-        conn.execute(sql[sql.index('do $$'):])
-        assert conn.execute('select phone from public.kalmex_customers where user_id=%s order by name',
-                            (ws,)).fetchall() == [('+14165550101',), ('+97225550100 ext 12',)]
-        assert conn.execute('select business from public.workspace_settings where user_id=%s',
-                            (ws,)).fetchone()[0] == {'phone': '+97225550100', 'about': 'Store'}
 
 
 def test_the_phone_of_the_business_is_kept_in_one_form(app_stack):

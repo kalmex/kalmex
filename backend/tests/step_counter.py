@@ -1,7 +1,6 @@
 """The step counter: a runtime proof beside the text guard.
 
-A step (a chat turn, a work run, a resumed run, an old turn with its voice hand-off or fast lane, an old job, an
-approved card, the facts window) runs inside `counting()`. The counter sees, while the step runs:
+A step (a chat turn, an approved card, the facts window) runs inside `counting()`. The counter sees, while the step runs:
 
   snapshots      every call of business_context.read, recent or unavailable (the step's snapshot makers); a maker
                  called by another maker (a failed read answering unavailable) is the same snapshot
@@ -10,7 +9,7 @@ approved card, the facts window) runs inside `counting()`. The counter sees, whi
                  fresh or _read, clock.workspace_timezone
   clock reads    every datetime.now, utcnow, today and date.today in the step's modules, by the module's own name for the
                  class (STAMPS lists the record stamps that are no business clock: a stored UTC instant, an age)
-  consumers      every ToolContext and truth Scope made: its `now` must be the snapshot's instant
+  consumers      every ToolContext made: its `now` must be the snapshot's instant
 
 `Counted.problems()` lists what breaks the rule: more than one snapshot or instant, a Region road outside the
 snapshot, a clock read outside the snapshot and the stamps, a consumer on another instant. A test asserts it is empty.
@@ -31,7 +30,6 @@ WATCHED = ('services.brain', 'services.agent', 'services.stated_facts', 'service
 STAMPS = {
     'services.brain.record': ('expire', 'take_lease', 'lease', 'renew'),   # stored instants, lease windows
     'services.agent.autonomy': ('*',),                      # the pause window's look-back (UTC)
-    'services.agent.store': ('_now',),                      # the memory store's stored instants
     'services.agent.weather': ('*',),                       # weather: on the open list
 }
 SNAPSHOT_MAKERS = ('read', 'unavailable')
@@ -144,7 +142,6 @@ def _counting(monkeypatch):
     from services import business_context, workspace_settings
     from services.agent import connectors
     from services.background import clock
-    from services.agent.evidence import ladder
     from services.registry import reads
     counted = Counted()
 
@@ -214,15 +211,6 @@ def _counting(monkeypatch):
             counted.consumers.append(('ToolContext', self.now, self.business.now()))
     monkeypatch.setattr(connectors.ToolContext, '__init__', tool_init)
 
-    real_scope = ladder.Scope.__init__
-
-    def scope_init(self, *a, **kw):
-        real_scope(self, *a, **kw)
-        if self.now is not None:
-            snapshot = counted.instants[-1] if counted.instants else None
-            counted.consumers.append(('truth Scope', self.now, snapshot))
-    monkeypatch.setattr(ladder.Scope, '__init__', scope_init)
-
     cdt, cd = _counting_classes(counted)
     for name, module in list(sys.modules.items()):
         if not isinstance(module, ModuleType) or not name.startswith(WATCHED):
@@ -232,7 +220,3 @@ def _counting(monkeypatch):
         if getattr(module, 'date', None) is _date:
             monkeypatch.setattr(module, 'date', cd)
     yield counted
-
-
-def same_instant(a, b) -> bool:
-    return a is not None and b is not None and a == b

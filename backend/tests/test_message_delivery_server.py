@@ -20,7 +20,6 @@ import pytest
 from fastapi import HTTPException
 from postgrest.exceptions import APIError, generate_default_error_message
 
-from services.brain import stream
 from services.brain.record import FAULTS, UNKNOWN, DbRecord, RecordRefused, fault_class, refusal
 from tests.memory_record import MemoryRecord
 
@@ -182,8 +181,7 @@ class DataApi:
             return m.live(p['p_request'], p['p_part'], p['p_text'], p['p_by'], lease=p.get('p_lease'),
                           attempt=p.get('p_attempt'))
         if fn == 'kalmex_request_outcome_v4':
-            assert p['p_lease'] == 'lease'
-            return m.outcome(p['p_request'], p['p_outcome'])
+            return m.outcome(p['p_request'], p['p_outcome'], p['p_lease'])
         if fn == 'kalmex_request_fail':
             return m.fail(p['p_request'], p['p_failure'], lease=p.get('p_lease'))
         raise AssertionError(fn)
@@ -367,17 +365,17 @@ def test_row_writer_calls_an_outcome_whose_reply_was_lost_keeps_its_stored_answe
     api = DataApi(memory)
     record = DbRecord(api, 'ws-memory', 'c-commit')
     rid = str(uuid.uuid4())
-    memory.begin(rid, 'What is two plus two?')
+    lease = memory.front_begin(rid, 'What is two plus two?', holder='writer')['lease']
     api.fail(gateway(502), True)
     with pytest.raises(RecordRefused) as lost:
-        record.outcome(rid, {'outcome': 'answer', 'answer': {'text': 'Four.'}}, lease='lease')
+        record.outcome(rid, {'outcome': 'answer', 'answer': {'text': 'Four.'}}, lease=lease)
     assert lost.value.code == 'retry'
     assert memory.request(rid)['state'] == 'answered'
     with pytest.raises(RecordRefused) as refused:
         record.fail(rid, {'code': 'failed'})
     assert refused.value.code == 'state'
     with pytest.raises(RecordRefused) as second:
-        record.outcome(rid, {'outcome': 'answer', 'answer': {'text': 'Five.'}}, lease='lease')
+        record.outcome(rid, {'outcome': 'answer', 'answer': {'text': 'Five.'}}, lease=lease)
     assert second.value.code == 'one_answer'
     assert memory.answers[rid]['text'] == 'Four.' and len(memory.answers) == 1
 
@@ -390,11 +388,11 @@ def test_row_writer_calls_neither_the_outcome_nor_the_fail_landed_the_nudge_take
     api = DataApi(memory)
     record = DbRecord(api, 'ws-memory', 'c-neither')
     rid = str(uuid.uuid4())
-    memory.begin(rid, 'What is two plus two?')
+    lease = memory.front_begin(rid, 'What is two plus two?', holder='writer')['lease']
     api.fail(gateway(503), False)
     api.fail(httpx.ConnectError('refused'), False)
     with pytest.raises(RecordRefused):
-        record.outcome(rid, {'outcome': 'answer', 'answer': {'text': 'Four.'}}, lease='lease')
+        record.outcome(rid, {'outcome': 'answer', 'answer': {'text': 'Four.'}}, lease=lease)
     with pytest.raises(RecordRefused):
         record.fail(rid, {'code': 'failed'})
     assert memory.request(rid)['state'] == 'received'

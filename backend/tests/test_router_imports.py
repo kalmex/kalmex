@@ -112,24 +112,6 @@ check(f"every name imported from our own modules exists ({checked} imports check
 for line in bad[:20]:
     print("   ⚠", line)
 
-# ── AND THE EXACT SHAPE THAT CAUSED THE OUTAGE ──────────────────────────────────────────────────
-# current_user is the one every authed router needs, and the wrong home for it is an outage rather
-# than a 500 on one route.
-auth_names = offered_by("services.auth")
-check("current_user lives in services.auth", "current_user" in auth_names)
-check("...and routers.auth does not offer it, which is why the wrong import is fatal",
-      "current_user" not in offered_by("routers.auth"))
-
-money_src = io.open(os.path.join(ROOT, "routers", "money.py"), encoding="utf-8").read()
-check("the rate route imports it from the right place",
-      "from services.auth import current_user" in money_src)
-
-# ── AND MAIN REGISTERS WHAT IT IMPORTS ──────────────────────────────────────────────────────────
-# A router that is written, imported and never registered answers 404 - which is how the panel spent
-# an afternoon falling back to shekels (2026-08-29). Cheaper to assert than to notice.
-main_src = io.open(os.path.join(ROOT, "main.py"), encoding="utf-8").read()
-check("the rate route is registered on the app", "money_router.router" in main_src)
-
 print(f"\n{PASS} passed, {FAIL} failed")
 if FAIL:
     sys.exit(1)

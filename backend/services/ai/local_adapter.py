@@ -129,7 +129,7 @@ class LocalAdapter(Adapter):
 
     def _build_ollama(self, request: Request, *, stream: bool, options: dict):
         """Ollama's own /api/chat: its /v1 endpoint cannot set the context size, and its default is smaller than the
-        chat's prompt, so a prompt would be cut silently (measured 13 Dec 2026: 8,620 tokens). The call names num_ctx,
+        chat's prompt, so a prompt would be cut silently (measured: 8,620 tokens). The call names num_ctx,
         switches thinking off and keeps the model loaded."""
         messages: list[dict] = []
         system = ''.join(p.text for p in system_parts(request))
@@ -347,7 +347,7 @@ class _Think:
     """Takes the model's thinking out of its text: a <think> block that a model writes into the answer is never part
     of it (a piece may end inside a tag, so a partial tag waits for the next piece). A model whose template opened the block
     itself writes only the end of it: all that came before was thinking too, also what was given on already. `gone` says so,
-    and whoever kept those pieces throws them away (qwen3.5:9b, seen in use, 27 Dec 2026)."""
+    and whoever kept those pieces throws them away (qwen3.5:9b does this)."""
 
     def __init__(self):
         self.inside, self.held, self.gone = False, '', False
@@ -388,40 +388,6 @@ class _Think:
         return left
 
 
-def complete_order(name: str, arguments):
-    """The form of a work order (`delegate`) a small model left incomplete, completed the careful way (measured 13 Dec
-    2026 on a 9B model: 9 of 32 right decisions to start work were lost because `acts` was missing or named a read).
-    `acts` is the closed list of what may go outside, so a missing one is empty (the work may do nothing outside), and a
-    name that only reads is dropped. Any other unknown name may be an act the person asked for: it is dropped too and the
-    work becomes planned work, whose plan the person sees first. Mode, title and brief are never filled in: a reply
-    without them stays broken. Any other call and any other value is returned as it came."""
-    if name != 'delegate':
-        return arguments
-    try:
-        args = json.loads(arguments) if isinstance(arguments, str) else arguments
-    except ValueError:
-        return arguments
-    if not isinstance(args, dict):
-        return arguments
-    from services.brain.work_tools import OUTWARD_ABILITIES, READ_ABILITIES
-    from services.agent.tools import BY_NAME
-    args = dict(args)
-    acts = args.get('acts')
-    if isinstance(acts, str):
-        acts = [w.strip(' "\'') for w in acts.strip('[] ').split(',')]
-    acts = [a for a in (acts if isinstance(acts, list) else []) if a not in (None, '')]
-    known = [a for a in acts if isinstance(a, str) and a in OUTWARD_ABILITIES]
-    reads = [a for a in acts if isinstance(a, str) and a not in known
-             and (a in READ_ABILITIES or (a in BY_NAME and not BY_NAME[a].outward))]
-    if len(known) + len(reads) < len(acts) and args.get('mode') == 'quick':
-        args['mode'] = 'think'
-    args['acts'] = list(dict.fromkeys(known))
-    for key, kind in (('say', str), ('needs', dict)):
-        if key in args and not isinstance(args[key], kind):
-            args.pop(key)
-    return args
-
-
 class _OllamaStream(StreamState):
     """Ollama's /api/chat, one JSON object a line: text pieces, whole tool calls, then a last object with the counts.
     On the outcome wire (the conversation) a tool call is a block of its own: its start, its input, its end; then the
@@ -432,7 +398,6 @@ class _OllamaStream(StreamState):
         self.texts: list[str] = []
         self.calls: list[ToolCall] = []
         self.think = _Think()
-        self.streamed = 0
         self.model = ''
         self.reason = ''
         self.usage = Usage()
@@ -460,30 +425,20 @@ class _OllamaStream(StreamState):
         message = ev.get('message') if isinstance(ev.get('message'), dict) else {}
         out: list[StreamEvent] = []
         content = str(message.get('content') or '')
-        self.streamed += len(content.encode('utf-8'))
         said = self.think.feed(content)
         if self.think.forgotten():
             self.texts.clear()
         out += self._text(said)
-        wire = self.request.outcome_wire
         for i, raw in enumerate(message.get('tool_calls') or []):
             if not isinstance(raw, dict):
                 continue
             fn = raw.get('function') if isinstance(raw.get('function'), dict) else {}
-            if wire:
-                fn = {**fn, 'arguments': complete_order(str(fn.get('name') or ''), fn.get('arguments'))}
             call = tool_call(self.adapter, f'call_{len(self.calls)}', str(fn.get('name') or ''), fn.get('arguments'),
                              truncated=False)
             if call is None:
                 continue
             self.waiting = False
             self.calls.append(call)
-            if wire:
-                out.append(StreamEvent('block_start', block=call.name, kind='tool_use'))
-                text = fn['arguments'] if isinstance(fn.get('arguments'), str) else json.dumps(fn.get('arguments') or {}, ensure_ascii=False)
-                self.streamed += len(text.encode('utf-8'))
-                out.append(StreamEvent('tool_input', text=text))
-                out.append(StreamEvent('block_end'))
             out.append(StreamEvent('tool_call', tool_call=call))
         if ev.get('done'):
             out += self._text(self.think.end())
@@ -492,14 +447,6 @@ class _OllamaStream(StreamState):
             if self.adapter._prompt_cut(self.usage.input_tokens):
                 raise self.adapter._too_small()
             self.finished = True
-            if wire:
-                out.append(StreamEvent('usage', usage={'input_tokens': self.usage.input_tokens,
-                                                       'output_tokens': self.usage.output_tokens,
-                                                       'streamed_bytes': self.streamed, 'final': True}))
-                stop = 'tool_use' if self.calls else 'max_tokens' if self.reason == 'length' else 'end_turn'
-                out.append(StreamEvent('stop', text=stop))
-        elif wire and (content or message.get('tool_calls')):
-            out.append(StreamEvent('usage', usage={'streamed_bytes': self.streamed}))
         return out
 
     def result(self) -> Response:

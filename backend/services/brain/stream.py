@@ -5,16 +5,14 @@ A connection gets, in order:
   2. every stored event with seq > after, in seq order (a reload, after=0, gets the newest REPLAY_LIMIT), each with
      its long text filled in from its row when the event left it there;
   3. for every request of the chat that is writing right now, one text frame at offset 0 with its whole text so far;
-  4. live: new events as they are stored, and text frames from the offset the connection already has. Every text
-     frame names its writer (`by`: the conversation before the outcome, the work while it runs). Once the connection
-     has sent the commit of a writer's words (request.outcome / ack.committed for the conversation, answer.committed
-     or an end state for both) it never sends that writer's words of that request again, from memory or from the
-     record: the committed text is the only copy after it. Words in memory are sent only while the record says their
-     writer still writes (the conversation's while the request is received, the work's while it is working), as read
-     before the events at this connection's latest poll, so a connection that starts after the commit never gets them
-     either; the writer stops saving before it commits and ends its words right after, and the database keeps no
-     live words of a committed part. A connection that has read every stored event sends this process's new words at
-     once when it is woken, before its next reads, so a slow database never holds them until after the commit.
+  4. live: new events as they are stored, and text frames from the offset the connection already has. Once the
+     connection has sent the commit of the words of a request (request.outcome, answer.committed or an end state) it
+     never sends live words of that request again, from memory or from the record: the committed text is the only copy
+     after it. Words in memory are sent only while the record says the request is still received, as read before the
+     events at this connection's latest poll, so a connection that starts after the commit never gets them either; the
+     writer stops saving before it commits and ends its words right after, and the database keeps no live words of a
+     committed answer. A connection that has read every stored event sends this process's new words at once when it is
+     woken, before its next reads, so a slow database never holds them until after the commit.
 Text written
      by this process is sent from memory (LiveText); text written by another process or the worker is read from the
      record (kalmex_requests.live_text). A read every POLL_ACTIVE seconds while a request of the chat is open, every
@@ -39,7 +37,8 @@ POLL_ACTIVE = 0.25
 POLL_IDLE = 2.0
 WINDOW = 60.0
 KEEPALIVE = 15.0
-SAVE_EVERY = 0.3
+
+
 OPEN_EVERY = 0.1            # while a read of the database runs: how often what opens now is looked for
 
 
@@ -48,9 +47,8 @@ OPEN_EVERY = 0.1            # while a read of the database runs: how often what 
 class LiveText:
     """The words one request is writing in this process, by part; followers of the chat are woken on every change."""
 
-    def __init__(self, request_id: str, conversation_id: str, by: str = 'conversation'):
+    def __init__(self, request_id: str, conversation_id: str):
         self.request_id, self.conversation_id = str(request_id), str(conversation_id)
-        self.by = by                     # the conversation (before the outcome) or the work (while it runs)
         self.part = 'answer'
         self.text = ''
         self.key: tuple[int, int] | None = None     # (generation, attempt) of the conversation role's words; None: no key
@@ -106,11 +104,11 @@ _live: dict[str, LiveText] = {}
 _waiters: dict[str, list[tuple[asyncio.AbstractEventLoop, asyncio.Event]]] = {}
 
 
-def live_start(request_id: str, conversation_id: str, by: str = 'conversation') -> LiveText:
+def live_start(request_id: str, conversation_id: str) -> LiveText:
     with _lock:
         live = _live.get(str(request_id))
-        if live is None or live.ended or live.by != by:
-            live = _live[str(request_id)] = LiveText(request_id, conversation_id, by)
+        if live is None or live.ended:
+            live = _live[str(request_id)] = LiveText(request_id, conversation_id)
         return live
 
 
@@ -255,31 +253,30 @@ async def follow(record, conversation_id: str, after: int = 0, *, window: float 
         cursor = newest - REPLAY_LIMIT
     cursor = min(cursor, newest)
     yield ev.ready(newest)
-    # (request, writer) -> [key, part, characters this connection has]: key (generation, attempt) of the
-    # conversation role's words,
-    # None for a writer without a key and for the work. A newer key than the one sent: the new key's words
+    # request -> [key, part, characters this connection has]: key (generation, attempt) of the conversation role's words,
+    # None for a writer without a key. A newer key than the one sent: the new key's words
     # from offset 0, which take the place of the old ones; an older key is never sent (an old writer's words never come back). The same
     # key with fewer characters than sent is that key's drop (the role's LiveText.drop here, its leased drop save in
     # the record for another process): a drop of the key once, and its words never come back
-    sent: dict[tuple[str, str], list] = {}
+    sent: dict[str, list] = {}
     dropped: set[tuple[str, tuple]] = set()      # (request, key) this connection sent a drop of
-    closed: set[tuple[str, str]] = set()        # (request, writer) whose words this connection has seen committed
+    closed: set[str] = set()        # the requests whose words this connection has seen committed
 
     def text_frames(parts: list[dict]):
         frames = []
         for p in parts:
-            rid, by = p['request_id'], p['by']
-            if (rid, by) in closed:
+            rid = p['request_id']
+            if rid in closed:
                 continue                       # committed: the committed text stands, its words never come back
-            key = p.get('key') if by == 'conversation' else None
+            key = p.get('key')
             text = p.get('text') or ''
-            have = sent.get((rid, by))
+            have = sent.get(rid)
             if key is not None and (rid, key) in dropped:
                 continue                       # a dropped key's words never come back
             if have is not None and have[0] == key and key is not None and len(text) < have[2]:
                 frames.append(ev.drop_frame(rid, have[1], generation=key[0], attempt=key[1]))
                 dropped.add((rid, key))
-                sent[(rid, by)] = [key, have[1], 0]
+                sent[rid] = [key, have[1], 0]
                 continue
             if have is not None and have[0] != key:
                 if (key or (0, 0)) < (have[0] or (0, 0)):
@@ -296,52 +293,44 @@ async def follow(record, conversation_id: str, after: int = 0, *, window: float 
             at = have[2] if have is not None else 0
             if len(text) > at:
                 extra = {'generation': key[0], 'attempt': key[1]} if key is not None else {}
-                frames.append(ev.text_frame(rid, p['part'], at, text[at:], by=by, **extra))
-                sent[(rid, by)] = [key, p['part'], len(text)]
+                frames.append(ev.text_frame(rid, p['part'], at, text[at:], **extra))
+                sent[rid] = [key, p['part'], len(text)]
             elif have is None and key is not None:
-                sent[(rid, by)] = [key, p['part'], 0]
+                sent[rid] = [key, p['part'], 0]
         return frames
 
     def closing_drops(event: dict) -> list[dict]:
         """Before the event that commits or ends the conversation's words of a request: a drop of the key this
-        connection still shows words of, unless the commit keeps them (outcome answer for part answer, delegate for
-        part ack: the committed text replaces them). So a drop the role sent just before its commit reaches this
-        screen even when this connection read the commit first."""
+        connection still shows words of, unless the commit keeps them (an answer: the committed text replaces them). So a
+        drop the role sent just before its commit reaches this screen even when this connection read the commit first."""
         rid, t, d = str(event.get('request_id') or ''), event['type'], event.get('data') or {}
-        have = sent.get((rid, 'conversation'))
-        if not rid or have is None or have[0] is None or have[2] <= 0 or (rid, 'conversation') in closed:
+        have = sent.get(rid)
+        if not rid or have is None or have[0] is None or have[2] <= 0 or rid in closed:
             return []
-        if t == 'request.outcome':
-            kept = {'answer': 'answer', 'delegate': 'ack'}.get(d.get('outcome'))
-        elif t in ('ack.committed', 'answer.committed') or (t == 'request.state' and d.get('state') != 'received'):
-            kept = 'ack' if t == 'ack.committed' else 'answer' if t == 'answer.committed' else None
-        else:
+        if t == 'answer.committed' or (t == 'request.outcome' and d.get('outcome') == 'answer'):
             return []
-        if kept == have[1]:
+        if t != 'request.outcome' and (t != 'request.state' or d.get('state') == 'received'):
             return []
         dropped.add((rid, have[0]))
-        sent[(rid, 'conversation')] = [have[0], have[1], 0]
+        sent[rid] = [have[0], have[1], 0]
         return [ev.drop_frame(rid, have[1], generation=have[0][0], attempt=have[0][1])]
 
     def committed(event: dict) -> None:
         rid, t, state = str(event.get('request_id') or ''), event['type'], (event.get('data') or {}).get('state')
         if not rid:
             return
-        if t in ('request.outcome', 'ack.committed') or (t == 'request.state' and state == 'working'):
-            closed.add((rid, 'conversation'))
-        elif t == 'answer.committed' or (t == 'request.state' and state not in ('received', 'working')):
-            closed.update({(rid, 'conversation'), (rid, 'work')})
+        if t in ('request.outcome', 'answer.committed') or (t == 'request.state' and state != 'received'):
+            closed.add(rid)
 
     def memory() -> dict:
         """This process's words, as they stand now (LiveText.snapshot): never a word added after its commit began. A
-        connection sends them only while it has not sent that writer's commit (`closed`) and the record still showed
-        the writer writing at its latest read, so they always come before the commit on a connection."""
+        connection sends them only while it has not sent the request's commit (`closed`) and the record still showed
+        the request open at its latest read, so they always come before the commit on a connection."""
         out = {}
         for x in (live_in(cid) if local else ()):
             snap = x.snapshot()
             if snap is not None:
-                out[x.request_id] = {'request_id': x.request_id, 'part': snap[0], 'text': snap[1], 'by': x.by,
-                                     'key': snap[2]}
+                out[x.request_id] = {'request_id': x.request_id, 'part': snap[0], 'text': snap[1], 'key': snap[2]}
         return out
 
     doing: dict[str, tuple] = {}               # request -> the tools this connection said run now, and what opens
@@ -358,14 +347,14 @@ async def follow(record, conversation_id: str, after: int = 0, *, window: float 
 
     stepped: dict = {}                         # steps -> the newest change of them this connection said
     caught_up = False                          # every stored event up to the newest read once
-    writing: dict[str, str] = {}               # request -> its writer, as the record showed it at the last read
+    writing: set[str] = set()                  # the requests still open, as the record showed them at the last read
     with _Waiter(cid) as waiter:
         quiet_since = time.monotonic()
         last_byte = time.monotonic()
         while True:
             # words this process writes go out as soon as they come, before the reads below, so a slow
             # database never holds them back until after their commit. Only on a connection that has read every stored
-            # event (what it has not read yet comes first), of a writer the record still showed writing at this
+            # event (what it has not read yet comes first), of a request the record still showed open at this
             # connection's last read and whose commit this connection has not sent (memory(), text_frames).
             mine = memory()
             if caught_up:
@@ -376,7 +365,7 @@ async def follow(record, conversation_id: str, after: int = 0, *, window: float 
                     for step in news:
                         yield {'type': 'step', 'request_id': x.name, 'step': step}
                         last_byte = quiet_since = time.monotonic()
-                for frame in text_frames([m for m in mine.values() if writing.get(m['request_id']) == m['by']]):
+                for frame in text_frames([m for m in mine.values() if m['request_id'] in writing]):
                     yield frame
                     last_byte = quiet_since = time.monotonic()
             # One database snapshot. For in-memory records, read writers first so a
@@ -398,7 +387,7 @@ async def follow(record, conversation_id: str, after: int = 0, *, window: float 
                 batch = await asyncio.to_thread(record.events_after, cursor)
             # every open request the record showed is in the events read after it (a request and its request.received
             # are one transaction), so once those are sent its words may follow
-            writing = {p['request_id']: 'conversation' if p.get('state') == 'received' else 'work' for p in stored}
+            writing = {p['request_id'] for p in stored}
             if batch:
                 for e in await asyncio.to_thread(_filled, record, batch):
                     cursor = e['seq']
@@ -417,13 +406,13 @@ async def follow(record, conversation_id: str, after: int = 0, *, window: float 
             for p in stored:
                 if not p.get('part') or p['request_id'] in mine_now:
                     continue                   # nothing saved, or this process writes it: its memory is newer
-                # the record keeps the conversation's words only before the outcome and the work's only while it runs
+                # the record keeps the words only before the outcome
                 key = ((int(p['generation']), int(p['attempt']))
                        if p.get('generation') is not None and p.get('attempt') is not None else None)
-                parts.append({**p, 'by': writing[p['request_id']], 'key': key})
-            # words in memory taken before the reads, of a writer the record still shows writing (a connection that
+                parts.append({**p, 'key': key})
+            # words in memory taken before the reads, of a request the record still shows open (a connection that
             # starts after a commit or a failure written elsewhere never gets them)
-            parts += [m for m in mine.values() if writing.get(m['request_id']) == m['by']]
+            parts += [m for m in mine.values() if m['request_id'] in writing]
             for frame in text_frames(parts):
                 yield frame
                 last_byte = quiet_since = time.monotonic()
@@ -440,8 +429,8 @@ async def follow(record, conversation_id: str, after: int = 0, *, window: float 
 # ------------------------------------------------------------------ the state the stream builds (GET .../state)
 
 def initial_state() -> dict:
-    return {'cursor': 0, 'requests': {}, 'order': [], 'work': {}, 'approvals': {}, 'receipts': {}, 'outputs': {},
-            'notices': [], 'actions': {}}
+    return {'cursor': 0, 'requests': {}, 'order': [], 'receipts': {}, 'outputs': {},
+            'actions': {}}
 
 
 def apply(state: dict, event: dict) -> dict:
@@ -449,8 +438,8 @@ def apply(state: dict, event: dict) -> dict:
     same reducer as frontend/src/hud/chat2/requestState.js."""
     if not ev.is_durable(event) or event['seq'] <= state['cursor']:
         return state
-    s = {**state, 'cursor': event['seq'], 'requests': dict(state['requests']), 'work': dict(state['work']),
-         'approvals': dict(state['approvals']), 'receipts': dict(state['receipts']),
+    s = {**state, 'cursor': event['seq'], 'requests': dict(state['requests']),
+         'receipts': dict(state['receipts']),
          'outputs': dict(state['outputs']), 'order': list(state['order'])}
     rid, d, t = event.get('request_id'), event.get('data') or {}, event['type']
     req = dict(s['requests'].get(rid) or {}) if rid else None
@@ -461,35 +450,12 @@ def apply(state: dict, event: dict) -> dict:
             s['order'].append(rid)
     elif t == 'request.outcome':
         req.update(outcome=d.get('outcome'), basis=d.get('basis'), routing=d.get('routing'))
-    elif t == 'ack.committed':
-        req['ack'] = d.get('text')
     elif t == 'answer.committed':
-        req['answer'] = {k: d.get(k) for k in ('kind', 'text', 'written_by', 'work_item_id', 'form', 'control', 'cannot',
+        req['answer'] = {k: d.get(k) for k in ('kind', 'text', 'written_by', 'form', 'cannot',
                                                'notes', 'links', 'outputs', 'option', 'cost_usd', 'reply_to_seq')}
         req['answer_seq'] = event['seq']
     elif t == 'request.state':
         req.update(state=d.get('state'), failure=d.get('failure'))
-    elif t in ('work.created', 'work.state', 'work.planned', 'work.step'):
-        wid = d.get('work_item_id')
-        w = dict(s['work'].get(wid) or {'id': wid, 'request_id': rid, 'steps': {}})
-        if t == 'work.created':
-            w.update(kind=d.get('kind'), title=d.get('title'), executor=d.get('executor'),
-                     budget_usd=d.get('budget_usd'), state=w.get('state') or 'queued')
-            req['work_item_id'] = wid
-        elif t == 'work.state':
-            w.update({k: d.get(k) for k in ('state', 'stopping', 'reason_code', 'budget_usd', 'executor',
-                                            'waiting_on')})
-        elif t == 'work.planned':
-            w['steps'] = {str(x['n']): dict(x) for x in d.get('steps') or []}
-        else:
-            step = d.get('step') or {}
-            w['steps'] = {**w.get('steps', {}), str(step.get('n')): dict(step)}
-        s['work'][wid] = w
-    elif t in ('approval.opened', 'approval.decided'):
-        aid = d.get('approval_id')
-        prior = s['approvals'].get(aid) or {}
-        if not (t == 'approval.opened' and (prior.get('closed_reason') or prior.get('state') not in (None, 'pending'))):
-            s['approvals'][aid] = {'request_id': rid, **({} if d.get('closed_reason') else prior), **d}
     elif t == 'receipt.recorded':
         s['receipts'][d.get('receipt_id')] = {**d, 'request_id': rid}
     elif t == 'output.added':
@@ -501,12 +467,8 @@ def apply(state: dict, event: dict) -> dict:
         s['actions'] = dict(sorted(cards.items(), key=lambda c: (asked[c[1]['request_id']], c[1].get('place') is None, c[1].get('place') or 0)))
     elif t == 'form.answered':
         req['form_answered_by'] = d.get('by_request_id')
-    elif t == 'notice':
-        s['notices'] = (state['notices'] + [d])[-20:]
     elif t == 'request.charged':
         req['charge'] = dict(d)                       # the newest stands (a late settle writes a second one)
-    elif t == 'lookup.done':
-        req['lookups'] = list(req.get('lookups') or []) + [dict(d)]
     if rid and req is not None:
         s['requests'][rid] = req
     return s

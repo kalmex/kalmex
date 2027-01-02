@@ -19,7 +19,10 @@ export function createChatKeep(initial = {}) {
       const entries = [...values].filter(([key, value]) => key.startsWith('writing:') && value)
       const drafts = entries.filter(([, value]) => value.draft).map(([key, value]) => [key, { draft: value.draft }])
       if (values.get('draft')) drafts.push(['draft', values.get('draft')], ['draftChat', values.get('draftChat')])
-      return { drafts, attached: [...values].some(([key, value]) => key.startsWith('pictures:') && value?.length) }
+      return { drafts, attached: [...values].some(([key, value]) => key.startsWith('pictures:') && value?.length),
+        // the words of a form that was left open, and answers picked but not sent: they do not go along
+        forms: [...values].some(([key, value]) => value && (/^place:.*:draft$/.test(key)
+          || /^ask:.*:given$/.test(key) && Object.keys(value).length && !values.get(key.replace(/given$/, 'sent')))) }
     },
     has: (name) => values.has(name),
     get: (name) => values.get(name),

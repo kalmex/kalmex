@@ -13,7 +13,7 @@ import httpx
 import psycopg
 import pytest
 
-from db.tests import chat_fakes, chat_stream_fakes
+from db.tests import chat_fakes, chat_state
 from db.tests.chat_stream_fakes import KEYS, recorded_list
 
 OPUS, SONNET, UNKNOWN = 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-9'
@@ -131,12 +131,13 @@ def test_it_is_chosen_answers_with_tools_and_costs_what_its_page_says(shop, mode
     cid, rid, before = api.post('/brain/v2/chats').json()['conversation_id'], str(uuid.uuid4()), len(claude.asked)
     assert api.post(f'/brain/v2/chats/{cid}/requests', json={'id': rid, 'message': 'What is 2 + 2, and what is on my list?'}).status_code == 202
     for _ in range(150):
-        request = api.get(f'/brain/v2/chats/{cid}/state').json()['requests'][rid]
+        request = chat_state.of(api.headers, cid)['requests'][rid]
         if request['state'] != 'received':
             break
         time.sleep(0.1)
     assert claude.refused == [] and request['state'] == 'answered', (claude.refused, request)
     asked = claude.asked[before:]
+    from services.mind import loop
     assert [b['model'] for b in asked] == [model] * 3, 'two rounds with tools and the answer, no other model took over'
     assert {b['thinking']['type'] for b in asked} == {'adaptive'} and {b['output_config']['effort'] for b in asked} == {'low'}
     with psycopg.connect(shop['s'].stack.dsn(), autocommit=True) as c:
@@ -149,7 +150,7 @@ def test_it_is_chosen_answers_with_tools_and_costs_what_its_page_says(shop, mode
     assert [r[:3] for r in rows] == [('anthropic', 'settled', 'measured')] * 3
     assert {r[3] for r in rows} == {of_page(model)}, 'to the cent what the page says for these tokens'
     out = PAGE[model][4]
-    assert all(r[4] > Decimal(8000 * out) / 1_000_000 for r in rows), 'held: the whole answer it may write, and what was sent'
+    assert all(r[4] > Decimal(loop.MAX_TOKENS * out) / 1_000_000 for r in rows), 'held: the whole answer it may write, and what was sent'
 
 
 def test_the_stand_in_refuses_what_the_pages_say_is_refused():

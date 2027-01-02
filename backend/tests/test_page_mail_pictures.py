@@ -1,59 +1,12 @@
-"""The pictures of a web page (listed, never read by themselves) and of an e-mail (listed with
-the text; remote ones fetched only when one mail is read, never for a search or a list)."""
+"""The pictures of an e-mail: told with its text, none of them fetched."""
 from __future__ import annotations
 
 import asyncio
 import base64
-import socket
 from types import SimpleNamespace
-
-import httpx
-import pytest
 
 from services import page_reader
 from services.connectors import gmail
-from tests.pictures_fakes import jpeg
-
-
-def _page(html: str):
-    return page_reader._read_page(html.encode(), 'text/html')[2]
-
-
-def test_a_page_lists_its_main_pictures_largest_first_at_most_five_without_logos_or_points():
-    imgs = ''.join(f'<img src="/p{i}.jpg" width="{300 + i * 10}" height="400" alt="photo {i}">' for i in range(8))
-    html = ('<html><body><nav><img src="/nav.jpg" width="900" height="900"></nav><main><p>Text of the page, long enough.</p>'
-            + imgs + '<img src="/logo.png" width="900" height="900"><img src="/dot.gif" width="1" height="1">'
-            '<img src="/small.jpg" width="150" height="150"></main></body></html>')
-    listed = page_reader.listed_pictures(_page(html), 'https://shop.example/page')
-    assert [p['address'].rsplit('/', 1)[1] for p in listed] == ['p7.jpg', 'p6.jpg', 'p5.jpg', 'p4.jpg', 'p3.jpg']
-    assert listed[0]['alt'] == 'photo 7'
-
-
-def test_a_page_with_text_returns_the_list_and_fetches_no_picture(monkeypatch):
-    html = (b'<html><body><main><p>' + b'A long paragraph of real text. ' * 10 + b'</p>'
-            b'<img src="/a.jpg" width="800" height="600" alt="the dish"></main></body></html>')
-    seen = []
-
-    async def handle(request):
-        seen.append(request.url.path)
-        return httpx.Response(200, stream=httpx.ByteStream(html), headers={'content-type': 'text/html'})
-
-    monkeypatch.setattr(page_reader, '_client', lambda: httpx.AsyncClient(transport=httpx.MockTransport(handle)))
-    monkeypatch.setattr(page_reader, '_resolver', lambda: lambda host, port, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', port))])
-    monkeypatch.setattr(page_reader, 'switched_on', lambda _: True)
-    from services import tenancy
-    from services.agent import connectors
-    ctx = connectors.ToolContext('ws', 'person', 'chat', client=object())
-    with tenancy.workspace_context('ws'):
-        page = asyncio.run(page_reader.read(ctx, 'https://cafe.example/menu'))
-    assert page['pictures'] == [{'address': 'https://cafe.example/a.jpg', 'alt': 'the dish'}]
-    assert 'pictures on this page' in page['pictures_note']
-    assert seen == ['/menu', '/sitemap.xml'], 'no picture was requested'
-
-
-def test_a_page_without_pictures_has_no_list():
-    html = '<html><body><main><p>Only words here.</p></main></body></html>'
-    assert page_reader.listed_pictures(_page(html), 'https://x.example/') == []
 
 
 # ------------------------------------------------------------------ e-mail
@@ -127,59 +80,9 @@ def test_search_and_list_fetch_nothing_remote(monkeypatch):
     assert 'pictures' not in view and calls == []
 
 
-def test_one_mail_reads_embedded_then_remote_pictures_and_forty_remote_ones_are_capped(monkeypatch):
-    fetched = []
-
-    async def fetch(url, **kw):
-        fetched.append((url, kw.get('ctx') is not None))
-        return {'final_url': url, 'type': 'image/jpeg', 'body': jpeg(), 'cut': False, 'charset': ''}
-
-    async def picture(ctx, **kw):
-        return SimpleNamespace(text='Sale 50')
-    monkeypatch.setattr(page_reader, 'fetch', fetch)
-    monkeypatch.setattr('services.agent.source_text.picture', picture)
-    view = {'_picture_parts': [], '_remote_pictures': [
-        {'address': f'https://cdn.example/p{i}.jpg', 'alt': f'a{i}'} for i in range(12)]}
-    got = asyncio.run(gmail.read_pictures(SimpleNamespace(language='en'), 'c1:m1', view))
-    read = [g for g in got if 'printed_text' in g]
-    assert len(read) == gmail.PICTURES['max_read'] == len(fetched), 'only the first five are fetched'
-    assert all(g.get('not_read') for g in got[5:]) and len(got) == 12
-
-
-def test_a_remote_picture_to_a_private_address_is_not_read(monkeypatch):
-    async def fetch(url, **kw):
-        raise page_reader.PageRefused('private', 'refused')
-    monkeypatch.setattr(page_reader, 'fetch', fetch)
-    view = {'_picture_parts': [], '_remote_pictures': [{'address': 'https://10.0.0.1/a.jpg', 'alt': 'x'}]}
-    got = asyncio.run(gmail.read_pictures(SimpleNamespace(language='en'), 'c1:m1', view))
-    assert got == [{'alt': 'x', 'address': 'https://10.0.0.1/a.jpg', 'not_read': 'it could not be fetched'}]
-
-
 def test_remote_address_protection_is_page_readers_own():
     assert page_reader.picture_address('http://127.0.0.1/a.jpg') in (None, 'http://127.0.0.1/a.jpg')
     assert page_reader.picture_address('javascript:alert(1)') is None
-
-
-def test_twenty_embedded_pictures_are_one_budget_with_the_remote_ones_and_the_rest_are_not_read(monkeypatch):
-    reads, fetched = [], []
-
-    async def picture(ctx, **kw):
-        reads.append(kw['label'])
-        await asyncio.sleep(0)
-        return SimpleNamespace(text='x')
-
-    async def fetch(url, **kw):
-        fetched.append(url)
-        raise AssertionError('a remote picture was fetched while the mail has more own pictures than the budget')
-    monkeypatch.setattr('services.agent.source_text.picture', picture)
-    monkeypatch.setattr(page_reader, 'fetch', fetch)
-    parts = [{'kind': 'embedded', 'name': f'e{i}.png', 'type': 'image/png', 'cid': f'c{i}', 'attachment_id': None,
-              'data': _b64(jpeg())} for i in range(20)]
-    view = {'_picture_parts': parts, '_remote_pictures': [{'address': 'https://cdn.example/a.jpg', 'alt': 'a'}]}
-    got = asyncio.run(gmail.read_pictures(SimpleNamespace(language='en'), 'c1:m1', view))
-    assert len(reads) == gmail.PICTURES['max_read'] and fetched == []
-    assert len(got) == 21 and sum('printed_text' in g for g in got) == 5
-    assert all(g['not_read'] == 'not read yet' for g in got[5:])
 
 
 def test_a_storage_address_with_o_in_it_and_a_soundtrack_are_pictures_but_a_tracker_is_not():

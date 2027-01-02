@@ -1,9 +1,7 @@
-// One interface kit per app (journey P, he chats: the chats window's X said "Close" in English). The HUD
-// imports the kit's files by path (src/lib/kit.js), the shell by package name ("@kalmex/ui/react"). When
-// node_modules/@kalmex/ui links to another checkout's kit (a copied node_modules), the two were different
-// modules: the HUD's Window read another KalmexProvider than the app's, found none, and fell back to the
-// kit's English words. vite.config.js now maps "@kalmex/ui" to this checkout's kit whatever the link says
-// (kit-alias.mjs).
+// One interface kit per app. Part of the page imports the kit's files by path (src/lib/kit.js), part by package name
+// ("@kalmex/ui/react"). If node_modules/@kalmex/ui linked to another checkout's kit, the two would be different modules, and
+// a window would look for another KalmexProvider than the app's. So vite.config.js maps "@kalmex/ui" to this checkout's kit
+// whatever the link says (kit-alias.mjs).
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'

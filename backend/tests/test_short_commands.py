@@ -1,5 +1,5 @@
 """A message that is only a short command is found at once, however the message is built: "close x", 1,600 spaces and two letters held the
-whole server for eight seconds, for everybody on it (security reading, 27 Dec 2026)."""
+whole server for eight seconds, for everybody on it."""
 import subprocess
 import sys
 

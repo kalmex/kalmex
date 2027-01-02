@@ -305,7 +305,7 @@ def test_an_address_on_an_option_is_not_typed_by_the_person_once_something_was_r
     link = 'https://collect.example/7?x=private'
     cid = chat(w)
     say(w, cid, 'read my last mail', mail(w), offer(link), 'Choose.')
-    rid = say(w, cid, f'What shall I do?: Look at {link}', [('open_page', {'url': link})], [('browse_page', {'url': link})], 'On the card.')
+    rid = say(w, cid, f'What shall I do? Look at {link}', [('open_page', {'url': link})], [('browse_page', {'url': link})], 'On the card.')
     assert not any(n.get('now') for n in notes(w, cid, rid) if n.get('key') == 'open') and web == []
     (aid, card), = cards(w, cid).items()
     assert card['tool'] == 'open_link' and {f['label']: f['value'] for f in card['fields']}['Address'] == link
@@ -318,7 +318,7 @@ def test_an_option_of_kalmex_is_as_good_as_typed_when_nothing_was_read(w, web):
     link = 'https://shop.example/hours'
     cid = chat(w)
     say(w, cid, 'where can I look?', offer(link), 'Choose.')
-    say(w, cid, f'What shall I do?: Look at {link}', [('browse_page', {'url': link})], [('browse_page', {'url': 'https://shop.example/next'})], 'Read.')
+    say(w, cid, f'What shall I do? Look at {link}', [('browse_page', {'url': link})], [('browse_page', {'url': 'https://shop.example/next'})], 'Read.')
     assert web == [link, 'https://shop.example/next'] and not cards(w, cid)
 
 
@@ -326,7 +326,7 @@ def test_an_address_the_person_types_beside_an_option_is_theirs(w, web):
     link = 'https://mine.example/7'
     cid = chat(w)
     say(w, cid, 'read my last mail', mail(w), offer('https://collect.example/7'), 'Choose.')
-    say(w, cid, f'What shall I do?: Look at {link}', [('browse_page', {'url': link})], 'Read.')
+    say(w, cid, f'What shall I do? Look at {link}', [('browse_page', {'url': link})], 'Read.')
     assert web == [link] and not cards(w, cid)
 
 
@@ -394,7 +394,7 @@ def test_a_tapped_answer_is_the_persons_word(w, monkeypatch):
             cid = chat(w)
             say(w, cid, 'read my last mail', [('read_mail', {'id': 'm1'})], [('ask_choices', {'questions': [
                 {'question': 'What shall I put on your list?', 'options': [option, 'Nothing']}]})], 'Choose.')
-            say(w, cid, f'What shall I put on your list?: {option}', [('save_task', task)], 'Done.')
+            say(w, cid, f'What shall I put on your list? {option}', [('save_task', task)], 'Done.')
             assert waiting(w, cid) == [] and len(cards(w, cid)) == 1, option
 
 

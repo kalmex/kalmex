@@ -105,8 +105,7 @@ test('independent approvals, corrected sender, retry and one question', { timeou
       const frames = [received(1, 'q2', 'Draft a pickup reminder and check my estimate.'), uncertain, draft,
         ev(4, 'request.state', 'q2', { state: 'answered' }),
         received(5, 'q3', 'Find the delivery schedule.'),
-        ev(6, 'answer.committed', 'q3', { kind: 'failed', text: 'The answer was interrupted.' }),
-        ev(7, 'request.state', 'q3', { state: 'failed' })]
+        ev(6, 'request.state', 'q3', { state: 'failed', failure: { plain_key: 'failed' } })]
       await page.evaluate(frames => {
         window.__posts = []
         window.__show({ frames, phone: innerWidth === 390, setup: { many: true, liveFrames: true, replyOnSend: 'Received.' } })
@@ -121,14 +120,13 @@ test('independent approvals, corrected sender, retry and one question', { timeou
       await id('draft-copy').click()
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Pickup is now on Monday.')
       assert.equal(await card(0).getByRole('button').count(), 0)
-      assert.equal(await id('plan').count(), 0)
       await id('draft-save').press('Enter')
       await id('mail').waitFor({ state: 'detached' })
       await id('draft').getByRole('button').click()
       await page.getByRole('textbox', { name: 'Draft text' }).fill('Pickup is now on Monday.')
       await id('draft-send').press('Enter')
       await id('mail').waitFor({ state: 'detached' })
-      await button(id('failed-answer'), 'Try again').press('Enter')
+      await button(id('failed'), 'Try again').press('Enter')
       await page.getByText('Received.', { exact: true }).waitFor()
       const sent = await page.evaluate(() => window.__posts)
       // a press under a draft asks for its card with the text as it stands here; no message goes through the chat
@@ -361,6 +359,34 @@ test('a written mail stands as a card beside the chat, opens in it and can be pu
     await cards.nth(1).waitFor({ state: 'detached' })
     assert.equal(await cards.count(), 1)
     assert.equal(await page.getByTestId('chat2-draft').count(), 2, 'the links under the answers stay')
+  }
+  assert.deepEqual(errors, [])
+})
+
+test('what may be there already says so before its yes, and one that went out asks for none', { timeout: limit(60000) }, async ({ signal }) => {
+  const errors = []
+  for await (const { page } of browserSession({ width: 1280, height: 900 }, errors, { signal })) {
+    page.setDefaultTimeout(6000)
+    const show = (frames, setup = {}) => page.evaluate(a => { window.__posts = []; window.__show(a) }, { frames, setup: { many: true, liveFrames: true, ...setup } })
+    const check = { ...field('Check', 'The first try of this was not confirmed.'), key: 'earlier' }
+    const block = { action_id: 'k1', tool: 'add_calendar_block', title: 'Block time in the calendar', seen: 'x', always: false, outside: [], state: 'waiting', result: null,
+      fields: [check, field('Title', 'Visit'), field('When', 'Friday 25 Dec, 13:00 - 14:00')] }
+    const task = n => ({ ...block, action_id: 't' + n, tool: 'create_task', title: 'Add a task', fields: [field('Title', 'Task ' + n)] })
+    const letter = { ...block, action_id: 'm1', tool: 'send_draft', title: 'Send an email', draft: 'd1',
+      fields: [check, field('From', 'info@example.org'), field('To', 'buyer@example.org'), field('Subject', 'Pickup'), field('Text', 'Ready on Friday.')] }
+    await show([received(1, 'q1', 'Put it in again.'), ...[block, task(1), task(2), letter].map((a, i) => ev(i + 2, 'action.opened', 'q1', a))])
+    await page.getByTestId('chat2-count').click()
+    await page.locator('[data-action-id="k1"]').getByText(check.value).waitFor()
+    await page.getByRole('button', { name: 'Approve all (2)' }).first().waitFor()
+    await page.locator('[data-action-id="m1"] [data-cb-open]').click()
+    await page.getByTestId('chat2-mail').getByText(check.value).waitFor()
+    assert.equal(await page.getByTestId('chat2-mail').locator('.cb-host').getByText(check.value).count(), 0)
+    const went = 'This mail went out with the first yes. Nothing was sent now.'
+    await show([received(1, 'q1', 'Write to the buyer'), ev(2, 'answer.committed', 'q1', { kind: 'answer', text: 'I wrote it.', notes: [
+      { key: 'mail.draft', draft_id: 'd1', from: 'info@example.org', to: 'buyer@example.org', subject: 'Pickup', text: 'Ready on Friday.', files: [] }] }), ev(3, 'request.state', 'q1', { state: 'answered' })], { wentOut: went })
+    await page.locator('[data-action-id="d1"] [data-cb-open]').click()
+    await page.getByTestId('chat2-draft-send').click()
+    await page.getByTestId('chat2-mail').getByRole('alert').getByText(went).waitFor()
   }
   assert.deepEqual(errors, [])
 })

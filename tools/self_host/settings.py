@@ -5,7 +5,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'backend'))
+from services.feature_flags import SWITCHES
 from services.runtime_settings import SETTINGS, WEB, BACKGROUND
+
+ON_AT_FIRST = {'agent_web_search', 'agent_page_reading', 'connections', 'soft_delete'}      # the rows of a new database
+
+
+def switch(key, on):
+    return ('docker compose exec db psql -h 127.0.0.1 -U postgres -c "insert into kalmex_feature_flags (key, enabled, everyone) '
+            f"values ('{key}', {on}, {on}) on conflict (key) do update set enabled = {on}, everyone = {on}\"")
 
 
 def inputs(program):
@@ -28,6 +36,19 @@ def guide():
         name = s.name + (' or ' + s.alias if s.alias else '')
         need = 'Required' if s.required else 'Optional override' if s.default else 'Optional'
         rows.append(f"| {name} | {', '.join(s.programs)} | {need} | {s.effect} | {s.how} |")
+    rows += ['', '## Switches', '', 'A switch is on or off for the whole installation. It is a row in the database, not a setting of the environment.',
+             '', '| Switch | At first | When it is on |', '|---|---|---|']
+    rows += [f"| {key} | {'on' if key in ON_AT_FIRST else 'off'} | {what} |" for key, what in SWITCHES.items()]
+    rows += ['', 'In a Docker installation this line switches one on:', '', '```sh', switch('advanced_settings', 'true'), '```', '',
+             'The same line with `false` switches it off:', '', '```sh', switch('advanced_settings', 'false'), '```', '',
+             'Wait 15 seconds, then load Kalmex anew in the browser. If the change does not show, load it once more.',
+             '', '## Sign-in with Google or Apple', '',
+             'The sign-in page shows a button for each of the two that the sign-in service knows. None is set up by the installer. Give the service `auth` these settings '
+             'in `compose.override.yaml` (for Apple the same names with `APPLE`):',
+             '', '```yaml', 'services:', '  auth:', '    environment:', '      GOTRUE_EXTERNAL_GOOGLE_ENABLED: "true"',
+             '      GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID: "..."', '      GOTRUE_EXTERNAL_GOOGLE_SECRET: "..."',
+             '      GOTRUE_EXTERNAL_GOOGLE_REDIRECT_URI: "<address of Kalmex>/supabase/auth/v1/callback"', '```', '',
+             'Register the same redirect address at the provider. The project has not tried this with a real provider.']
     return chr(10).join(rows) + chr(10)
 
 

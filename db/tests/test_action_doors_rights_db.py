@@ -1,15 +1,14 @@
-"""Who may see and undo what through the Action log, what a stopped work's list tells, and that a chat deleted for good takes its
-mail drafts along: attacks on the real routes and database."""
+"""Who may see and undo what through the Action log, and that a chat deleted for good takes its mail drafts along: attacks on
+the real routes and database."""
 from __future__ import annotations
 
-import json
 import uuid
 
 import pytest
 
 from db.tests.test_actions_registry_db import window
 from db.tests.test_registry_costs_rights import client_of
-from db.tests.test_request_record import as_person, begin, call, db, new_chat, team  # noqa: F401
+from db.tests.test_request_record import begin, db, new_chat, team  # noqa: F401
 
 pytestmark = pytest.mark.isolation
 
@@ -35,11 +34,6 @@ def key_of(c, fid, kind='kept'):
 def value_in_force(c, ws, subject):
     return [r[0] for r in c.execute("select value from public.kalmex_stated_facts where user_id=%s and subject=%s and status='active'",
                                     (ws, subject)).fetchall()]
-
-
-def ended(c, rid, state='failed'):
-    c.execute("update public.kalmex_requests set state=%s, finished_at=now(), failure='{\"code\":\"x\",\"plain_key\":\"x\"}' where id=%s", (state, rid))
-    c.execute("update public.kalmex_chat_turns set status='failed' where id=%s", (rid,))
 
 
 def test_undo_rules_under_change_and_race(team):
@@ -86,7 +80,7 @@ def test_direct_calls_open_nothing_of_others(team):
                 r = s.rpc('kalmex_action_facts', who, p_ws, p_user=p_ws, p_events=[ka, kb], p_for_model=model)
                 assert '6666' not in r.text and '7777' not in r.text
         r = s.rpc('kalmex_actions_registry_v4', who, ws, p_user=ws, p_from=None, p_to=None, p_limit=50, p_error_codes={},
-                  p_for_model=False, p_work_ids=None, p_keys=[ka, kb, r1])
+                  p_for_model=False, p_keys=[ka, kb, r1])
         assert ka not in r.text and kb not in r.text and cid not in r.text, 'at most the time and the end of the action'
         path = f'/brain/v2/chats/{cid}/requests/{r1}/facts/{b}/undo'
         r = s.call('POST', path, who.token, ws)
@@ -118,32 +112,3 @@ def test_a_deleted_chat_takes_its_mail_drafts_with_it(team):
         r = s.call('DELETE', f'/chats/{cid}/erase', owner.token, ws)
         assert r.status_code == 200, r.text
         assert left() == {stays}
-
-
-def test_what_a_stopped_work_found_is_told_to_its_readers_only_and_its_mails_to_its_author(team):
-    from services.vault import seal_resume
-
-    from db.tests.test_registry_work_db import quick_item
-    t = team
-    s, ws, owner, member, admin, other = t['s'], t['ws'], t['owner'], t['member'], t['admin'], t['other']
-    cid = new_chat(s, member, ws)
-    with db(s) as c:
-        wid, rid = quick_item(c, member, ws, cid, 'Look for a locksmith')
-        cp = {'research': [{'searched': True, 'query': 'locksmith', 'results': [{'url': 'https://example.com/a', 'title': 'Locks'}]}],
-              'messages': [{'parts': [{'t': 'result', 'id': 'x', 'name': 'read_email', 'content': json.dumps(
-                  {'source_tool': 'read_email', 'available': True, 'data': {'message': {'id': 'box:1', 'subject': 'Secret subject'}}})}]}]}
-        c.execute("update public.kalmex_work_items set state='stopped', finished_at=now(), checkpoint=%s where id=%s",
-                  (json.dumps(seal_resume(ws, 'work', str(wid), 'checkpoint', cp)), wid))
-        ended(c, rid, 'stopped')
-
-        def found(who, workspace=ws, chat=cid):
-            r = s.call('GET', f'/brain/v2/chats/{chat}/state?found={rid}', who.token, workspace)
-            return r.status_code, r.text
-        assert 'locksmith' in found(member)[1]
-        for who in (owner, admin):
-            assert found(who)[0] == 404
-            mine = new_chat(s, who, ws)
-            assert 'locksmith' not in found(who, chat=mine)[1]
-        assert found(other)[0] in (403, 404) and found(other, t['other_ws'])[0] == 404
-        c.execute('update public.kalmex_chat_directory set shared_at=now() where id=%s', (cid,))
-        assert 'locksmith' in found(admin)[1] and 'Secret subject' not in found(admin)[1]

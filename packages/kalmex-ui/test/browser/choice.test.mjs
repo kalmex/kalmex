@@ -29,7 +29,7 @@ for (const [w, h] of SIZES) for (const dir of ["ltr", "rtl"]) {
   test(`every list opens beside its field, never over it, inside the screen (${w}x${h} ${dir})`, async () => {
     const page = await browser.newPage({ viewport: { width: w, height: h } });
     await page.goto(pathToFileURL(join(RESULTS, `choice-${dir}.html`)).href);
-    for (const id of ["top-long", "mid-short", "low-long", "low-roll"]) {
+    for (const id of ["top-long", "mid-short", "low-long"]) {
       await page.locator(`[data-testid="${id}"] button`).first().click();
       await page.locator("[data-k-pop]").waitFor();
       await page.waitForTimeout(150);

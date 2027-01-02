@@ -123,24 +123,8 @@ export const MOTION_SCHEMA = {
   b: ["--k-light-speed-2", "number", 0.012],
   aHover: ["--k-light-speed-hover", "number", 0.11],
   bHover: ["--k-light-speed-2-hover", "number", 0.075],
-  spinStart: ["--k-spin-start", "number", 0.4],
-  accel: ["--k-spin-accel", "number", 5],
-  max: ["--k-spin-max", "number", 2.2],
-  travel: ["--k-spin-travel", "number", 0.6],
-  timeout: ["--k-spin-timeout", "time", 1600],
   pressMs: ["--k-press-ms", "time", 120],
-  toastMs: ["--k-toast-ms", "time", 2300],
-  captionMs: ["--k-caption-ms", "time", 6000]
-};
-
-export const DECK_SCHEMA = {
-  cols: ["--k-deck-cols", "number", 12],
-  row: ["--k-deck-row", "length", 66],
-  gap: ["--k-deck-gap", "length", 16],
-  stackBelow: ["--k-deck-stack-below", "length", 680],
-  minW: ["--k-deck-min-w", "number", 2],
-  minH: ["--k-deck-min-h", "number", 1],
-  maxH: ["--k-deck-max-h", "number", 8]
+  toastMs: ["--k-toast-ms", "time", 2300]
 };
 
 export const BACKGROUND_SCHEMA = {

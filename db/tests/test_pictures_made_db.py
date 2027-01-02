@@ -5,7 +5,6 @@ from __future__ import annotations
 import time
 
 import httpx
-import psycopg
 import pytest
 
 from db.tests.test_mind_db import a_new_minute as a_new_minute, chat, say, sql, state  # noqa: PLC0414

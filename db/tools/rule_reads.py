@@ -11,7 +11,7 @@ columns). Each function the rule calls is there too, by its id:
   security definer          runs as its owner: what it reads is not the person's to read (a kalmex_private helper)
   security invoker, SQL     runs as the person: its body is read the same way (PostgreSQL parses it, BEGIN ATOMIC)
   security invoker, other   runs as the person, but PostgreSQL keeps no parse of a PL/pgSQL body: reported, and
-                            db/tests/test_staging_grants.py evaluates every rule as the signed-in person, which runs it
+                            db/tests/test_browser_role_rights.py evaluates every rule as the signed-in person, which runs it
   C and internal            the server's own code: reads no table
 
 A view the rule reads is checked like a table; one that runs as the person (security_invoker) is read through too.

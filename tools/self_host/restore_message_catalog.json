@@ -44,6 +44,11 @@
     "group": "backup",
     "states": ["installed"]
   },
+  "backup_rows": {
+    "text": "Backup refused: it holds data this version has no place for, and nothing was changed. Restore it with the version it came from. See docs/self-host/RECOVERY.md#backup-rows.",
+    "group": "backup",
+    "states": ["installed"]
+  },
   "newer": {
     "text": "This backup is from a newer Kalmex. Install that version first. See docs/self-host/RECOVERY.md#newer.",
     "group": "backup",
@@ -175,7 +180,7 @@
     "states": ["any"]
   },
   "docker_failed": {
-    "text": "Docker operation failed. See docs/self-host/RECOVERY.md#docker-failed.",
+    "text": "Docker operation failed. Check that Docker runs and, for a first start or an upgrade, that this computer reaches the internet. See docs/self-host/RECOVERY.md#docker-failed.",
     "group": "host",
     "states": ["any"]
   },
@@ -224,6 +229,21 @@
     "group": "host",
     "states": ["installed"]
   },
+  "other_running": {
+    "text": "Kalmex already runs at {origin}, but it is {running} and not {own}, the version of this folder. To change over, run docker compose stop and then kalmex up here. See docs/self-host/RECOVERY.md#other-running.",
+    "group": "host",
+    "states": ["any"]
+  },
+  "no_backup": {
+    "text": "There is no backup named {name}, and nothing was changed. There is: {names}. See docs/self-host/RECOVERY.md#no-backup.",
+    "group": "host",
+    "states": ["any"]
+  },
+  "backup_there": {
+    "text": "There is a backup named {name} already, and nothing was changed. Choose another name. See docs/self-host/RECOVERY.md#backup-there.",
+    "group": "host",
+    "states": ["any"]
+  },
   "already_running": {
     "text": "Kalmex is already running at {origin}",
     "group": "host",
@@ -241,6 +261,21 @@
   },
   "provision_failed": {
     "text": "Database preparation failed. See docs/self-host/RECOVERY.md#provision-failed.",
+    "group": "startup",
+    "states": ["installed"]
+  },
+  "rows_kept": {
+    "text": "The update did not start, and nothing was changed: {table} holds data that the new version has no place for (rows: {rows}). To go on with the version you had, run kalmex up in its folder. To update:\n1. Look at the rows: docker compose exec db psql -h localhost -U postgres -c \"select * from {table}\"\n2. Save them: docker compose exec db psql -h localhost -U postgres -c \"\\copy {table} to /tmp/rows.csv csv header\"\n3. Fetch the file: docker compose cp db:/tmp/rows.csv rows.csv\n4. Empty the table: docker compose exec db psql -h localhost -U postgres -c \"delete from {table}\"\n5. Run kalmex up in the new folder. If you went on with the version you had, start the upgrade again. See docs/self-host/RECOVERY.md#rows-kept.",
+    "group": "startup",
+    "states": ["installed"]
+  },
+  "work_kept": {
+    "text": "The update did not start, and nothing was changed: {why} To go on with the version you had, run kalmex up in its folder. See docs/self-host/RECOVERY.md#work-kept.",
+    "group": "startup",
+    "states": ["installed"]
+  },
+  "database_newer": {
+    "text": "This Kalmex is older than its data, which a newer version has upgraded, and it was not started. Nothing was changed. Run kalmex up in the folder of the newer version. See docs/self-host/RECOVERY.md#database-newer.",
     "group": "startup",
     "states": ["installed"]
   },

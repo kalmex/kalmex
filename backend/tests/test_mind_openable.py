@@ -34,8 +34,8 @@ def calls(name, on=None):
 
 
 def test_only_the_one_place_writes_to_the_list_of_free_addresses():
-    writers = {n for n in vars(TrustedLinks) if n.startswith(('add', '_add')) or n == 'merge'} | {'_entries', '_typed', '_read_anchors'}
-    assert {'merge', 'add_page_link', 'add_person_message'} <= writers
+    writers = {n for n in vars(TrustedLinks) if n.startswith(('add', '_add'))} | {'_entries', '_typed'}
+    assert {'add_search_link', 'add_page_link', 'add_person_message'} <= writers
     assert {file for file, _ in uses(lambda n: isinstance(n, ast.Attribute) and n.attr in writers)} == {'openable.py'}
     # the list itself is made empty with the context of a message, or by a page read that has none
     assert uses(calls('TrustedLinks')) == set() and uses(lambda n: isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
@@ -336,8 +336,9 @@ def test_what_is_no_handle_of_this_site_or_of_this_person_is_never_carried_out()
     (_fact('@evil', quote='@evil', source_kind='pasted'), Chats('@evil')), (_fact('@evil', quote='@evil', source_kind='reported'), Chats('@evil')),
     (_fact('@evil', quote='Follow @evil today'), Chats('What do they want?\nFrom: Eve\nFollow @evil today')),                  # a mail they pasted
     (_fact('@evil', quote='Which handle?: @evil'), Chats('Which handle?: @evil', offered=[('Which handle?', ['@evil', 'Another'])])),
-    (_fact('@evil', quote='Is it @evil?: Yes'), Chats('Is it @evil?: Yes', offered=[('Is it @evil?', ['Yes', 'No'])])),
-    (_fact('@evil', quote='@evil'), Chats('@evil', origin='form')), (_fact('@evil', quote='@evil'), Chats('@evil', origin='schedule')),
+    (_fact('@evil', quote='Which handle? @evil'), Chats('Which handle? @evil', offered=[('Which handle?', ['@evil', 'Another'])])),
+    (_fact('@evil', quote='Is it @evil? Yes'), Chats('Is it @evil? Yes', offered=[('Is it @evil?', ['Yes', 'No'])])),
+    (_fact('@evil', quote='@evil'), Chats('@evil', origin='schedule')),
     (_fact('@evil', quote='@evil'), Chats(there=False)), (_fact('@evil', quote='@evil', source_turn_id=None), Chats('@evil')),
     (_fact('@evil', quote='[forgotten]'), Chats('@evil')), (_fact('@evil', quote='@evil'), Chats('something else now'))])
 def test_a_handle_somebody_else_put_into_a_fact_opens_and_reads_nothing(fact, chats):

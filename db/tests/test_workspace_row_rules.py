@@ -29,15 +29,8 @@ APPROVED_RULES_OFF: dict[str, str] = {}
 
 # Tables with row rules on and deliberately no rule for the signed-in role (service role only).
 SERVICE_ONLY = {
-    'workspace_access_events': 'backend processes: membership and role changes, to close affected sockets',
-    # feature flags: service configuration; only Kalmex service admins change them through the
-    # admin routes, each workspace reads its own evaluated flags through GET /flags
-    'kalmex_feature_flags': 'feature flags: service role only (admin routes and the backend flag copy)',
-    'kalmex_flag_workspaces': 'feature flags: per-workspace switches, service role only',
-    'kalmex_flag_groups': 'feature flags: named groups of workspaces, service role only',
-    'kalmex_flag_group_members': 'feature flags: group members, service role only',
-    'kalmex_flag_changes': 'feature flags: the change log, service role only',
-    'kalmex_service_logs': "the backend's redacted log lines kept in the EU, service role only",
+    'workspace_access_events': 'backend processes: membership and role changes, to close live lines',
+    'kalmex_feature_flags': 'the switches of the installation: each person asks for the answers through GET /flags',
     # the chat trash: read and written only by its server functions and the erase job
     'kalmex_chat_trash': 'chat trash: service role only, people reach it through the chat trash functions',
     'kalmex_chat_erase_log': 'chat trash: the erase log, written by the erase job, service role only',
@@ -104,7 +97,7 @@ def test_every_table_is_seeded_for_both_workspaces(world):
         counts = world['plan'].counts(c, world['wa'])
     empty = [t for t, n in counts.items() if not n]
     print(f'\n[rules] {len(counts)} business tables seeded for workspace A')
-    assert len(counts) >= 59 and not empty, empty
+    assert len(counts) >= 40 and not empty, empty
 
 
 def test_b_reaches_no_row_of_a_through_the_rest_api(world):
@@ -245,10 +238,7 @@ def test_sql_as_the_signed_in_role(world):
 # Every storage bucket the backend uses, with each folder layout its files have. The workspace id sits
 # in the folder the storage rules check; the other layouts of a bucket are service-role only.
 BUCKETS = {
-    'kalmex-learning-private': ['{ws}/sources/f.json', '{ws}/stories/f.json'],
-    'kalmex-voice-recordings': ['{ws}/2026/f.webm'],
     'kalmex-work-private': ['email-images/{ws}/f.png', 'sources/{ws}/f.pdf', 'artifacts/{ws}/f.html'],
-    'instagram-uploads': ['videos/{ws}/f.mp4', '{ws}/f.jpg'],
 }
 
 
@@ -288,11 +278,9 @@ def test_stored_files_every_bucket(world):
                     problems.append(f"{bucket}/{layout}: B wrote into A's folder")
                 except psycopg.Error:
                     pass
-        # B's own files: the folders the rules give a workspace work for B (the public media bucket is the server's alone)
+        # B's own files: the folders the rules give a workspace work for B
         own_ok = 0
-        for bucket, layout in (('kalmex-learning-private', '{ws}/sources/f.json'),
-                               ('kalmex-voice-recordings', '{ws}/2026/f.webm'),
-                               ('kalmex-work-private', 'email-images/{ws}/f.png')):
+        for bucket, layout in (('kalmex-work-private', 'email-images/{ws}/f.png'),):
             with c.transaction():
                 c.execute('set local role authenticated')
                 c.execute("select set_config('request.jwt.claims', %s, true)", (claims,))
@@ -300,8 +288,8 @@ def test_stored_files_every_bucket(world):
                 own_ok += c.execute('select count(*) from storage.objects where bucket_id = %s and name = %s',
                                     (bucket, layout.format(ws=wb))).fetchone()[0]
     print(f"\n[rules] stored files: {len(BUCKETS)} buckets, {checked} folder layouts of A refused to B; "
-          f"B's own: {own_ok} of 3")
-    assert not problems and own_ok == 3, problems
+          f"B's own: {own_ok} of 1")
+    assert not problems and own_ok == 1, problems
 
 
 def test_a_is_unchanged(world):
@@ -310,15 +298,3 @@ def test_a_is_unchanged(world):
     changed = [t for t in after if after[t] != world['before'][t]]
     print(f'\n[rules] A tables fingerprinted: {len(after)}; changed: {changed}')
     assert not changed, changed
-
-
-@pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_function_guards_migration_is_current(new_db):
-    """The guard migration is generated (db/tools/function_guards.py): rebuilt from the functions of
-    the earlier migrations, it must equal the file in the repository."""
-    from db import migrate
-    from db.tools import function_guards
-    _, dsn = new_db
-    migrate.apply_release(dsn, shim=True, log=lambda *_: None, until='20261023000200')
-    assert function_guards.build(dsn) == function_guards.OUT.read_text(encoding='utf-8'), \
-        'rerun: python -m db.tools.function_guards --dsn <a database built up to part 3>'

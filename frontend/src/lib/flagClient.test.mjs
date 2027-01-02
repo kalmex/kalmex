@@ -1,8 +1,8 @@
-// Feature flags in the web app: one request for everyone, kept for a minute, and off whenever
+// The switches in the web app: one request for everyone, kept for a minute, and off whenever
 // the answer is missing or broken.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createFlagClient, parseFlags, stateOf, TTL_MS } from './flagClient.js'
+import { createFlagClient, isOn, parseFlags, TTL_MS } from './flagClient.js'
 
 function response(body, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => (typeof body === 'function' ? body() : body) }
@@ -23,18 +23,14 @@ function harness(answers) {
   return { client, calls, tick: (ms) => { clock += ms } }
 }
 
-test('the answer is read leniently: only on and coming soon count, anything else is off', () => {
-  assert.deepEqual(parseFlags({ flags: { new_inbox: 'on', voice: 'coming_soon', old: 'off', Bad: 'on', x: true } }),
-    { new_inbox: 'on', voice: 'coming_soon' })
+test('the answer is read leniently: only on counts, anything else is off', () => {
+  assert.deepEqual(parseFlags({ flags: { soft_delete: 'on', later: 'soon', old: 'off', Bad: 'on', x: true } }), { soft_delete: 'on' })
   for (const junk of [null, undefined, 'x', [], { flags: [] }, { flags: 'on' }, { nope: {} }]) {
     assert.deepEqual(parseFlags(junk), {})
   }
-  const flags = { a_flag: 'on', b_flag: 'coming_soon' }
-  assert.equal(stateOf(flags, 'a_flag'), 'on')
-  assert.equal(stateOf(flags, 'b_flag'), 'coming_soon')
-  assert.equal(stateOf(flags, 'missing'), 'off')
-  assert.equal(stateOf(null, 'a_flag'), 'off')
-  assert.equal(stateOf(flags, 'toString'), 'off')
+  const flags = { a_flag: 'on' }
+  assert.equal(isOn(flags, 'a_flag'), true)
+  for (const [got, key] of [[flags, 'missing'], [null, 'a_flag'], [flags, 'toString']]) assert.equal(isOn(got, key), false)
 })
 
 test('every screen asking at once shares one request, and the copy is kept for a minute', async () => {
@@ -61,7 +57,7 @@ test('no answer, an error answer or a broken answer: every flag is off, nothing 
     const { client } = harness([answer])
     const flags = await client.load()
     assert.deepEqual(flags, {})
-    assert.equal(stateOf(flags, 'new_inbox'), 'off')
+    assert.equal(isOn(flags, 'new_inbox'), false)
     assert.equal(client.snapshot().ready, true)
     assert.equal(client.snapshot().ok, false)
   }

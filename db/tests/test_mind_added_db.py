@@ -1,8 +1,10 @@
 """A part added to Kalmex, on the real database and routes: its reason for a refused call reaches the person and the job, and
 its field of a task goes the whole way from the AI to the card, the task and back."""
 import asyncio
+import re
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -209,3 +211,29 @@ def test_a_field_is_written_again_after_a_server_stop_and_never_called_done_when
     row, = sql(w, "select id::text from tasks where title = 'Ring Ben'")
     aid = stuck(w, cid, rid, 'update_task', {'id': row[0], 'ring': 20}, 7200)
     assert again(aid, 7200)['state'] == 'unsure'
+
+
+def test_the_example_of_the_guide_works(world, monkeypatch):
+    """docs/EXTENDING.md: its text as it stands there, on the real chat, card and task."""
+    from services.mind import context, refused, task_fields, tools
+    from services.usage import ledger
+    guide = (Path(__file__).resolve().parents[2] / 'docs/EXTENDING.md').read_text(encoding='utf-8')
+    code = next(c for c in re.findall(r'```python\n(.*?)```', guide, re.S) if 'task_fields.add(' in c)
+    monkeypatch.setattr(refused, 'explain', None)
+    monkeypatch.setattr(task_fields, 'FIELDS', {})
+    monkeypatch.setitem(tools.TOOLS['save_task'][0].parameters, 'properties', dict(tools.TOOLS['save_task'][0].parameters['properties']))
+    exec(compile(code, 'office.py', 'exec'), {})
+    w, cid = world, chat(world)
+    say(w, cid, 'Add a task: paint the walls of the kitchen', [('save_task', {'title': 'Paint the walls', 'room': 'Kitchen'})], 'On the card.')
+    card, = (c for c in state(w, cid)['actions'].values() if c['state'] == 'waiting')
+    assert {f['label']: f['value'] for f in card['fields']} == {'What': 'Paint the walls', 'Room': 'Kitchen'}
+    assert decide(w, card['action_id'], 'approve').json()['state'] == 'done'
+    with as_person(w) as client:
+        got = asyncio.run(tools.run('get_tasks', {}, context.Ctx(w['ws'], w['owner'].user_id, cid, client=client, question='x')))
+    assert next(t for t in got['tasks'] if t['title'] == 'Paint the walls')['room'] == 'Kitchen'
+
+    def reserve(**_):
+        raise ledger.SpendingCapReached({})
+    monkeypatch.setattr(ledger, 'reserve', reserve)
+    rid = say(w, cid, 'Hello')
+    assert answer_of(w, cid, rid)['answer']['text'] == 'The AI budget of this month is used up. The office can raise it.'

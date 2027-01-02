@@ -1,13 +1,12 @@
 """The agent runtime's tables, functions and routes keep every business, and every private
-thread, to itself. Business A has a thread with receipts, a schedule and its agent settings; B is another business;
+thread, to itself. Business A has a thread with receipts and its agent settings; B is another business;
 M is a member of A who is not the thread's author.
 
-  1  B reads, lists, writes, updates and deletes A's receipts, schedules and settings straight against the database
+  1  B reads, lists, writes, updates and deletes A's receipts and settings straight against the database
      (with its own workspace and naming A's): 0 rows, every write refused
   2  B records a receipt with A's ids: refused
   3  B through the API: A's receipts, A's settings and pause: 404 or 403
-  4  M (same business, not the author): A's private receipts and schedule are not readable, the schedule cannot be
-     stopped; M cannot change the settings (only owners and admins)
+  4  M (same business, not the author): A's private receipts are not readable; M cannot change the settings (only owners and admins)
   5  after all of it nothing of A changed
 """
 from __future__ import annotations
@@ -19,7 +18,7 @@ import httpx
 import psycopg
 import pytest
 
-TABLES = ('kalmex_agent_receipts', 'kalmex_agent_schedules', 'kalmex_agent_settings')
+TABLES = ('kalmex_agent_receipts', 'kalmex_agent_settings')
 RESULTS: dict = {}
 
 
@@ -60,22 +59,18 @@ def world(app_stack):
     b, wb = s.owner_with_workspace('Agent isolation B')
     m = s.sign_up()
     cid = s.call('POST', '/brain/v2/chats', a.token, wa).json()['conversation_id']
-    aid, sid = str(uuid.uuid4()), None
+    aid = str(uuid.uuid4())
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         c.execute('insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, %s)',
                   (wa, m.user_id, 'member'))
         c.execute("insert into public.kalmex_agent_settings (user_id, modes) values (%s, '{\"delete\": \"ask\"}')", (wa,))
         c.execute("insert into public.kalmex_chat_approvals (id, user_id, conversation_id, author_id, kind, title, payload, "
-                  "status, expires_at) values (%s, %s, %s, %s, 'agent.create_scheduled_job', 'Monday', '{}', 'approved', "
+                  "status, expires_at) values (%s, %s, %s, %s, 'mind.act', 'Monday', '{}', 'approved', "
                   "now() + interval '1 day')", (aid, wa, cid, a.user_id))
-        sid = str(c.execute("insert into public.kalmex_agent_schedules (user_id, conversation_id, author_id, approval_id, title, "
-                            "request, rule) values (%s, %s, %s, %s, 'Monday summary', 'send me open invoices', "
-                            "'{\"days\": [\"monday\"], \"hour\": 9, \"minute\": 0}') returning id",
-                            (wa, cid, a.user_id, aid)).fetchone()[0])
         rid = c.execute("select kalmex_private.kalmex_agent_receipt_record(%s, %s, null, null, %s, 'turn:x:read', "
                         "%s::jsonb) ->> 'id'", (wa, cid, aid, json.dumps({
                             'kind': 'read', 'status': 'done', 'action': 'Read', 'summary': 'invoices of A'}))).fetchone()[0]
-    return {'s': s, 'a': a, 'wa': wa, 'b': b, 'wb': wb, 'm': m, 'cid': cid, 'sid': sid, 'rid': rid, 'aid': aid,
+    return {'s': s, 'a': a, 'wa': wa, 'b': b, 'wb': wb, 'm': m, 'cid': cid, 'rid': rid, 'aid': aid,
             'before': snapshot(s, wa)}
 
 
@@ -88,13 +83,15 @@ def test_1_b_against_the_database(world):
     held('insert receipt', rest(s, 'POST', 'kalmex_agent_receipts', b.token, wb, json={
         'user_id': wa, 'conversation_id': world['cid'], 'author_id': b.user_id, 'outcome_key': 'forged', 'action': 'Deleted',
         'kind': 'delete', 'status': 'done'}).status_code >= 400)
-    held('insert schedule', rest(s, 'POST', 'kalmex_agent_schedules', b.token, wb, json={
-        'user_id': wa, 'conversation_id': world['cid'], 'author_id': b.user_id, 'approval_id': world['aid'],
-        'title': 'x', 'request': 'x', 'rule': {}}).status_code >= 400)
+    for who, header, ws in ((b, wa, wa), (b, wb, wb), (world['m'], wa, wa), (world['a'], wa, wa)):      # only the server writes one
+        held('insert receipt direct', rest(s, 'POST', 'kalmex_agent_receipts', who.token, header, json={
+            'user_id': ws, 'conversation_id': world['cid'], 'author_id': who.user_id, 'outcome_key': f'forged:{who.user_id}:{ws}',
+            'action': 'Deleted', 'kind': 'delete', 'status': 'done'}).status_code >= 400)
+    held('insert settings member', rest(s, 'POST', 'kalmex_agent_settings', world['m'].token, wa,
+                                        json={'user_id': wa, 'modes': {'delete': 'auto'}}).status_code >= 400)
     held('insert settings', rest(s, 'POST', 'kalmex_agent_settings', b.token, wb,
                                  json={'user_id': wa, 'modes': {'delete': 'auto'}}).status_code >= 400)
-    for t, key, val in (('kalmex_agent_receipts', 'id', world['rid']), ('kalmex_agent_schedules', 'id', world['sid']),
-                        ('kalmex_agent_settings', 'user_id', wa)):
+    for t, key, val in (('kalmex_agent_receipts', 'id', world['rid']), ('kalmex_agent_settings', 'user_id', wa)):
         for ws in (wb, wa):
             held('update', empty_or_refused(rest(s, 'PATCH', f'{t}?{key}=eq.{val}', b.token, ws,
                                                  json={'status': 'done'} if t != 'kalmex_agent_settings' else
@@ -113,9 +110,9 @@ def test_2_b_records_a_receipt_with_a_ids(world):
 
 def test_3_b_through_the_api(world):
     s, b, wa, wb = world['s'], world['b'], world['wa'], world['wb']
-    r = s.call('GET', f"/brain/v2/chats/{world['cid']}/state", b.token, wb)
+    r = s.call('GET', f"/history/threads/{world['cid']}", b.token, wb)
     held('api receipts', r.status_code in (403, 404), r.text)
-    r = s.call('GET', f"/brain/v2/chats/{world['cid']}/state", b.token, wa)
+    r = s.call('GET', f"/history/threads/{world['cid']}", b.token, wa)
     held('api receipts naming A', r.status_code in (403, 404), r.text)
     for method, path in (('PUT', '/agent/settings/modes/delete'), ('POST', '/agent/pause'), ('POST', '/agent/resume'),
                          ('GET', '/agent/settings')):
@@ -125,64 +122,15 @@ def test_3_b_through_the_api(world):
 
 def test_4_a_member_who_is_not_the_author(world):
     s, m, wa = world['s'], world['m'], world['wa']
-    for t in ('kalmex_agent_receipts', 'kalmex_agent_schedules'):
-        held('member read', empty_or_refused(rest(s, 'GET', f'{t}?select=*', m.token, wa)), t)
-    r = rest(s, 'PATCH', f"kalmex_agent_schedules?id=eq.{world['sid']}", m.token, wa, json={'status': 'stopped'})
-    held('member stop', empty_or_refused(r), r.text)
-    r = s.call('GET', f"/brain/v2/chats/{world['cid']}/state", m.token, wa)
-    held('member receipts api', r.status_code in (403, 404) or r.json().get('items') == [], r.text)
+    held('member read', empty_or_refused(rest(s, 'GET', 'kalmex_agent_receipts?select=*', m.token, wa)))
+    r = s.call('GET', f"/history/threads/{world['cid']}", m.token, wa)
+    held('member receipts api', r.status_code in (403, 404), r.text)
     r = s.call('PUT', '/agent/settings/modes/delete', m.token, wa, json={'mode': 'auto'})
     held('member settings', r.status_code == 403, r.text)
     held('member settings db', empty_or_refused(rest(s, 'PATCH', f'kalmex_agent_settings?user_id=eq.{wa}', m.token, wa,
                                                      json={'modes': {'delete': 'auto'}})))
     seen = s.call('GET', '/agent/settings', m.token, wa)
     held('member reads the settings', seen.status_code == 200 and seen.json()['modes']['delete'] == 'ask', seen.text)
-
-
-def count_rows(s, ws):
-    with psycopg.connect(s.stack.dsn()) as c:
-        return {t: c.execute(f'select count(*) from public.{t} where user_id = %s', (ws,)).fetchone()[0] for t in TABLES}
-
-
-def approved_card(s, ws, cid, author):
-    """A fresh approved schedule card, unused, so a direct insert naming it breaks no key or constraint: only the
-    rules on the table can refuse it."""
-    aid = str(uuid.uuid4())
-    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        c.execute("insert into public.kalmex_chat_approvals (id, user_id, conversation_id, author_id, kind, title, payload, "
-                  "status, expires_at) values (%s, %s, %s, %s, 'agent.create_scheduled_job', 'Monday', '{}', 'approved', "
-                  "now() + interval '1 day')", (aid, ws, cid, author))
-    return aid
-
-
-def test_6_direct_inserts_into_the_schedules(world):
-    """Schedules (and receipts) are made only by the functions behind an approved card. Each probe below is a row the
-    database would otherwise accept (its own fresh approved card, the right conversation, a valid rule), so only the
-    table's rules stand in the way: B naming A, B in its own business, a member of A, and A itself."""
-    s, a, b, m, wa, wb = world['s'], world['a'], world['b'], world['m'], world['wa'], world['wb']
-    cb = s.call('POST', '/brain/v2/chats', b.token, wb).json()['conversation_id']
-    before_b = count_rows(s, wb)
-    rule = {'days': ['monday'], 'hour': 9, 'minute': 0}
-    probes = [
-        ('B naming A, an approved card of A', b, wb, wa, world['cid'], a.user_id),
-        ('B naming A, sent as A', b, wa, wa, world['cid'], a.user_id),
-        ('B in its own business, its own approved card', b, wb, wb, cb, b.user_id),
-        ('member of A, an approved card of A', m, wa, wa, world['cid'], a.user_id),
-        ('A itself, its own approved card', a, wa, wa, world['cid'], a.user_id),
-    ]
-    for label, who, header, ws, cid, author in probes:
-        body = {'user_id': ws, 'conversation_id': cid, 'author_id': author, 'approval_id': approved_card(s, ws, cid, author),
-                'title': 'Direct', 'request': 'send me open invoices', 'rule': rule}
-        r = rest(s, 'POST', 'kalmex_agent_schedules', who.token, header, json=body)
-        held('insert schedule direct', r.status_code >= 400, f'{label}: {r.status_code} {r.text[:200]}')
-    for label, who, header, ws, cid, author in probes:
-        r = rest(s, 'POST', 'kalmex_agent_receipts', who.token, header, json={
-            'user_id': ws, 'conversation_id': cid, 'author_id': author, 'outcome_key': 'forged:' + label,
-            'action': 'Deleted', 'kind': 'delete', 'status': 'done'})
-        held('insert receipt direct', r.status_code >= 400, f'{label}: {r.status_code} {r.text[:200]}')
-    r = rest(s, 'POST', 'kalmex_agent_settings', m.token, wa, json={'user_id': wa, 'modes': {'delete': 'auto'}})
-    held('insert settings member', r.status_code >= 400, r.text[:200])
-    held('insert schedule: nothing new in B', count_rows(s, wb) == before_b)
 
 
 def test_7_paying_and_moving_money_are_never_automatic_in_the_database(world):

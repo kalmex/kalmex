@@ -1,9 +1,6 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Data, Button, Chip, Cluster, Hint, Menu, MenuFold, SectionHead, Stack, Table, TableRow } from '@kalmex/ui/react'
-import { ResultView } from '../chat2/rows/OpenRows.jsx'
-import { FoundSoFar } from '../chat2/SearchProof.jsx'
-import { useWorkspace } from '../../shell/workspace/WorkspaceProvider.jsx'
 import { useLive } from '../../live/useLive.js'
 import { useWorkRecord } from './workRecord.js'
 import { refusalOf } from '../../shell/backend/refusal.js'
@@ -12,78 +9,40 @@ import { formatMoneyByKind, formatDateTime } from '../../lib/format.js'
 import { CheckProgress } from '../../shell/workspace/CheckProgress.jsx'
 import { noticeWords } from '../../shell/workspace/checkLine.js'
 
-
-function costText(t, row, open) {
-  if (row.cost_usd == null) return row.open ? t('hud.work.notSettled') : ''
-  const value = formatMoneyByKind('cost', row.cost_usd, 'USD')
-  const amount = row.basis === 'estimated' ? `${value} (${t('ws.use.estimated')})` : value
-  const key = open ? 'hud.work.costSoFar' : 'hud.work.cost'
-  const text = row.open ? `${t(key, { amount })} ${t('hud.work.partOpen')}` : t(key, { amount })
-  // a finished work shows the amount that was approved beside what it really cost: the record's own figure
-  // (budget_usd, the approval it ran under), never computed here
-  if (open || row.budget_usd == null) return text
-  return `${text} ${t('hud.work.ofApproved', { approved: formatMoneyByKind('approval', row.budget_usd, 'USD') })}`
-}
-
-import { actionText, outcomeWord } from '../chat2/actionText.js'
-
 function Row({ row, busy, onStop, onOpenChat, fold }) {
   const { t } = useTranslation()
-  const { backend } = useWorkspace()
   const life = row.stateWord
-  const line = actionText(row.state, null, { ...row, control: life.control })
   // the title is the model's words and the time the record's: data, marked as such (never a line of the words files)
-  const name = row.readable ? (row.title ? <Data of="model">{row.title}</Data>
-    : t('hud.work.untitled'))
-    : t('hud.work.blind')
-  const at = row.step_now || Math.min((row.steps_done || 0) + (life.open ? 1 : 0), row.steps_total || 0)
-  const step = row.readable && row.steps_total ? t('hud.work.step', { n: at, total: row.steps_total }) : ''
-  const cost = row.readable ? costText(t, row, life.open) : ''
+  const name = row.title ? <Data of="model">{row.title}</Data> : t('hud.work.untitled')
   const stopKey = `stop:${row.work_item_id}`
-  const stop = row.job && line.stop && life.stoppable && onStop
+  const stop = row.job && row.can_stop && onStop
     ? <Button variant="ghost" compact disabled={busy === stopKey} aria-busy={busy === stopKey ? 'true' : undefined}
       data-testid="work-stop" onClick={() => onStop(row)}>{t('hud.work.stop')}</Button> : null
-  const chat = line.chatLink && onOpenChat ? <Button variant="ghost" compact data-testid="work-open-chat"
+  const chat = row.chat && onOpenChat ? <Button variant="ghost" compact data-testid="work-open-chat"
     onClick={() => onOpenChat(row.chat, row.request)}>{t('hud.work.openChat')}</Button> : null
-  const [reading, setReading] = useState(false)
-  const [finds, setFinds] = useState(false)
-  const found = row.readable && !row.job && row.request && life.cut ? <Button variant="ghost" compact data-testid="work-found"
-    aria-expanded={finds} onClick={() => setFinds(!finds)}>{t('ws.actions.can.found')}</Button> : null
-  const saved = row.result ? <Button variant="ghost" compact data-testid="work-open-result" onClick={() => setReading(true)}>{t('ws.actions.can.result')}</Button> : null
   // the row's actions sit under its words, so a narrow window keeps the words whole
   const inlineStop = !fold && stop
-  const actions = saved || found || chat || inlineStop ? <Cluster>{saved}{found}{chat}{inlineStop}</Cluster> : null
-  const result = row.readable && row.action_result
+  const actions = chat || inlineStop ? <Cluster>{chat}{inlineStop}</Cluster> : null
   const details = <>
-    {result?.actions?.map((item, i) => <Hint key={i} data-wrap>
-      {item.readable && <Data of="model">{item.title}</Data>} {outcomeWord(t, item)}
-    </Hint>)}
-    {row.readable && !result?.actions && row.mail_results?.map((line, index) => (
-      <Hint key={index} data-wrap><Data of="business">{line}</Data></Hint>
-    ))}
     {row.answer ? <Hint data-wrap data-testid="work-answer"><Data of="model">{row.answer}</Data></Hint> : null}
-    {step ? <Hint>{step}</Hint> : null}
-    {cost ? <Hint data-testid="work-cost">{cost}</Hint> : null}
-    {line.failure ? <Hint>{t(`work.failure.${line.failure}`)}</Hint> : null}
+    {row.cost_usd == null ? null : <Hint data-testid="work-cost">
+      {t(life.open ? 'hud.work.costSoFar' : 'hud.work.cost', { amount: formatMoneyByKind('cost', row.cost_usd, 'USD') })}</Hint>}
     <Hint><Data of="business">{formatDateTime(row.created)}</Data></Hint>
   </>
-  const tone = result ? actionText(result.state, null, result).chip : life.chip
-  const word = result ? outcomeWord(t, result) : life.word ? t(row.mail_results && life.mailWord ? life.mailWord : life.word) : ''
-  const state = fold && (tone === 'done' || tone === 'info')
+  const word = life.word ? t(life.word) : ''
+  const state = fold && (life.chip === 'done' || life.chip === 'info')
     ? <Hint key="state" data-testid="work-state">{word}</Hint>
-    : <Chip key="state" state={tone} data-testid="work-state">{word}</Chip>
+    : <Chip key="state" state={life.chip} data-testid="work-state">{word}</Chip>
   const summary = <Stack key="summary" data-wrap="true">
     {fold ? details : <><span>{name}</span>{details}</>}
     {actions}
-    {finds ? <FoundSoFar backend={backend} chat={row.chat} request={row.request} /> : null}
-    {reading ? <ResultView backend={backend} resultId={row.result} onClose={() => setReading(false)} /> : null}
   </Stack>
   return (
-    <TableRow data-work={row.work_item_id || ''} data-state={row.state} data-stopping={life.stopping ? 'true' : undefined}>
-      {fold ? (row.readable ? <Menu data-wrap="true" label={t('ws.biz.background')}>
+    <TableRow data-work={row.work_item_id} data-state={row.state}>
+      {fold ? <Menu data-wrap="true" label={t('ws.biz.background')}>
         <MenuFold id={`work-${row.work_item_id}`} title={name} label={row.title || t('hud.work.untitled')}
           icon="clock" data-wrap-name="" note={state} action={stop}>{summary}</MenuFold>
-      </Menu> : <Cluster>{name}{state}</Cluster>) : [summary, state]}
+      </Menu> : [summary, state]}
     </TableRow>
   )
 }
@@ -91,7 +50,7 @@ function Row({ row, busy, onStop, onOpenChat, fold }) {
 function Rows({ rows, label, fold, ...rest }) {
   return (
     <Table cols={fold ? "minmax(0, 1fr)" : "minmax(0, 1fr) auto"} label={label} stack>
-      {rows.map((row, i) => <Row key={row.work_item_id || `blind-${i}`} row={row} fold={fold} {...rest} />)}
+      {rows.map(row => <Row key={row.work_item_id} row={row} fold={fold} {...rest} />)}
     </Table>
   )
 }
@@ -99,7 +58,7 @@ function Rows({ rows, label, fold, ...rest }) {
 function useWorkActions(work, t) {
   const [refused, setRefused] = useState(null)
   const [busy, setBusy] = useState('')
-  const stopped = useRef(new Set())        // one stop request per work item here, however fast the clicks come
+  const stopped = useRef(new Set())        // one stop request per job here, however fast the clicks come
   useLive(['costs.charges'], work.reread)       // what a row costs; that a job changed is the record's own note
   async function stop(row) {
     const wid = row.work_item_id
@@ -128,7 +87,7 @@ function NotUpdated({ work, t }) {
   </Cluster>
 }
 
-// The check of the person's model is background work too, though it is not a work item of a chat: its row stands
+// The check of the person's model is background work too, though it is no job of a chat: its row stands
 // on top of the list while it runs (bar, count, time left) and, once over, says how it ended with the button that opens the
 // result in the AI models window. The data is the server's `check` piece of GET /ai/state, read by the screen that opens this.
 function CheckRow({ check, onOpenCheck }) {

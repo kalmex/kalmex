@@ -3,8 +3,8 @@
 A route that skips the rate limit must be seen by a test.
 This one sees it, without any timing: with the business limit at 3 requests a minute, the business uses up its
 minute, then sends one request to EVERY workspace route of the inventory (db/tools/route_inventory.py, built
-from the app itself, so a new route is in it the moment it exists), HTTP and WebSocket. Each must be refused
-with 429 (a socket: closed with 4429) before anything of the route runs; the limit runs before the object
+from the app itself, so a new route is in it the moment it exists). Each must be refused
+with 429 before anything of the route runs; the limit runs before the object
 check, so an unknown path id still answers 429, not 404. If the one-minute window turns over during the
 sweep, the minute is used up again and the route asked once more: a route counts as missing the limit only
 when it answers something else twice, right after the limit was reached.
@@ -16,16 +16,14 @@ import uuid
 
 import pytest
 
-from db.tests.job_reports import write
 from db.tools.route_inventory import fill_path
 
 pytestmark = pytest.mark.isolation
 LIMIT = 3
-CHEAP = '/background/settings'
+CHEAP = '/workspace/settings'
 
 
 def test_every_workspace_route_answers_429_over_the_limit(app_stack, monkeypatch):
-    from starlette.websockets import WebSocketDisconnect
     from db.tools.route_inventory import inventory
     from fastapi.testclient import TestClient
     s = app_stack
@@ -48,16 +46,6 @@ def test_every_workspace_route_answers_429_over_the_limit(app_stack, monkeypatch
         path = entry['path']
         for p in entry['path_params']:
             path = fill_path(path, p, str(uuid.uuid4()))
-        if entry['method'] == 'WS':
-            try:
-                with client.websocket_connect(path, subprotocols=['kalmex.v1', f'kalmex.bearer.{person.token}',
-                                                                  f'kalmex.workspace.{ws}']) as sock:
-                    sock.close()
-                    return 'accepted'
-            except WebSocketDisconnect as e:
-                return e.code
-            except Exception as e:  # noqa: BLE001 - a refused handshake surfaces differently per route
-                return type(e).__name__
         kw = {'json': {}} if entry['method'] in ('POST', 'PUT', 'PATCH') else {}
         return client.request(entry['method'], path, headers=headers, **kw).status_code
 
@@ -66,21 +54,18 @@ def test_every_workspace_route_answers_429_over_the_limit(app_stack, monkeypatch
     missing, answers = [], {}
     for entry in routes:
         got = ask(entry)
-        if got not in (429, 4429):
+        if got != 429:
             assert use_up_the_minute()          # the window may have turned over: use it up and ask again
             got = ask(entry)
         answers[f"{entry['method']} {entry['path']}"] = got
-        if got not in (429, 4429):
+        if got != 429:
             missing.append(f"{entry['method']} {entry['path']}: {got}")
     report = {'limit_per_minute': LIMIT, 'workspace_routes': len(routes),
-              'http_routes': sum(1 for e in routes if e['method'] != 'WS'),
-              'websockets': sum(1 for e in routes if e['method'] == 'WS'),
-              'answered_429': sum(1 for v in answers.values() if v in (429, 4429)),
+              'answered_429': sum(1 for v in answers.values() if v == 429),
               'without_the_limit': missing, 'seconds': round(time.time() - t0, 1)}
     # the model router's routes
     ai = {k: v for k, v in answers.items() if k.split(' ', 1)[1].startswith('/ai/')}
     report['model_router_routes'] = ai
-    write('test-12.1-2b-every-route-limited.json', report)
     # the inventory found the app's routes (126 workspace routes), so the check below cannot pass on an empty list
     assert len(routes) >= 119, report
     assert not missing, missing

@@ -2,7 +2,6 @@
 // checking by eye in the dev server. Not part of the build.
 //
 //   http://localhost:5173/entrance-test.html                 the log-in; type anything and press Log in
-//   ...?lang=he                                                  in Hebrew (right to left)
 //   ...?auto=1                                                   types a sample address and password and logs in by itself
 //   ...?view=main                                                starts straight on the entrance into the main view
 //   ...?view=main&entrance=0                                     the main view as it is after the entrance
@@ -32,8 +31,9 @@ import '@kalmex/ui/kit.css'
 import { MemoryRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { Places } from '../src/shell/places/Places.jsx'
 import { useTranslation } from 'react-i18next'
-import { KalmexProvider, StageBackground, useKalmex } from '@kalmex/ui/react'
+import { KalmexProvider, StageBackground } from '@kalmex/ui/react'
 import { initI18n, kitMessages } from '../src/shell/i18n/index.js'
+import { offerTestLanguages } from '../src/shell/i18n/pseudo.js'
 import { AuthProvider, useAuth } from '../src/shell/auth/AuthProvider.jsx'
 import { WorkspaceContext } from '../src/shell/workspace/WorkspaceProvider.jsx'
 import { createSettingsClient } from '../src/shell/workspace/settingsClient.js'
@@ -50,7 +50,7 @@ import { armEntrance } from '../src/hud/entrance/entrance.js'
 
 const params = new URLSearchParams(window.location.search)
 const AUTO = params.get('auto') === '1'
-initI18n({ withTest: true })
+initI18n({ language: offerTestLanguages() })
 if (params.get('clean') === '1') document.documentElement.setAttribute('data-preview-clean', '')
 
 // the HUD's code starts loading at once, so the hand-over never waits on it
@@ -133,13 +133,7 @@ function Kit({ children }) {
   const { user } = useAuth()
   const { t, i18n } = useTranslation()
   const messages = useMemo(() => kitMessages(t), [t, i18n.language]) // eslint-disable-line react-hooks/exhaustive-deps
-  return <KalmexProvider person={user ? user.id : 'anon'} messages={messages}><LanguageToKit />{children}</KalmexProvider>
-}
-function LanguageToKit() {
-  const { i18n } = useTranslation()
-  const { prefs, setPrefs } = useKalmex()
-  useEffect(() => { if (prefs && prefs.lang !== i18n.language) setPrefs({ lang: i18n.language, dir: 'auto' }) }, [prefs, i18n.language, setPrefs])
-  return null
+  return <KalmexProvider person={user ? user.id : 'anon'} lang={i18n.language} messages={messages}>{children}</KalmexProvider>
 }
 
 function Workspace({ children }) {

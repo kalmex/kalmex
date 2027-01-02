@@ -1,12 +1,10 @@
-"""Per-workspace settings: time zone, currency, language, business basics, report
-recipients and the non-secret parts of connections. Personal preferences of one person (language,
-sounds, layout) live in person_preferences (services/preferences.py), keys and tokens in the vault
-(services/vault.py).
+"""Per-workspace settings: time zone, currency, language, business basics and the non-secret parts of
+connections. Keys and tokens live in the vault (services/vault.py).
 
     from services.workspace_settings import current
     s = current()               # the ACTIVE workspace's settings (a Settings), defaults filled in
-    s.timezone, s.currency, s.report_currency, s.language, s.country, s.week_start
-    s.business['legal_name'], s.report_recipients, s.connections
+    s.timezone, s.currency, s.language, s.country, s.week_start
+    s.business['legal_name'], s.connections
 
 Format dates and money through services/locale_format.py, never by hand.
 
@@ -42,7 +40,6 @@ BUSINESS_FIELDS = {
 BUSINESS_CHOICES = {'team_size': ('just_me', '2_5', '6_20', '21_50', 'over_50')}
 WEEK_STARTS = defaults.WEEK_STARTS
 EMAIL = re.compile(r'^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,63}$')
-MAX_RECIPIENTS = 10
 
 
 @dataclass(frozen=True)
@@ -50,7 +47,6 @@ class Settings:
     workspace_id: Optional[str] = None
     timezone: str = defaults.DEFAULTS['timezone']
     currency: str = defaults.DEFAULTS['currency']
-    report_currency: Optional[str] = defaults.DEFAULTS['report_currency']
     language: str = defaults.DEFAULTS['language']
     country: Optional[str] = defaults.DEFAULTS['country']
     week_start: str = defaults.DEFAULTS['week_start']
@@ -59,22 +55,19 @@ class Settings:
     business: dict = field(default_factory=dict)
     address: dict = field(default_factory=dict)      # services/addresses.py: street, unit, city, region, postal_code, country
     connections: dict = field(default_factory=dict)
-    report_recipients: tuple = ()
     updated_at: Optional[str] = None
     saved: bool = False                 # False: no row yet, every value is a default
 
     def public(self) -> dict:
         """What the settings screen and GET /workspace/settings show (no secrets live here)."""
         return {
-            'timezone': self.timezone, 'currency': self.currency,
-            'report_currency': self.report_currency or self.currency, 'language': self.language,
+            'timezone': self.timezone, 'currency': self.currency, 'language': self.language,
             'country': defaults.location_country(self.country), 'week_start': self.week_start,
             'week_start_manual': self.week_start_manual,
             'region_city': self.region_city,
             'business': dict(self.business),
             'address': dict(self.address),
-            'report_recipients': list(self.report_recipients), 'updated_at': self.updated_at,
-            'saved': self.saved,
+            'updated_at': self.updated_at, 'saved': self.saved,
         }
 
     @property
@@ -82,18 +75,11 @@ class Settings:
         """The business's city: from its address, else from the one city field of before."""
         return (self.address.get('city') or self.business.get('city') or '').strip()
 
-    @property
-    def local_place(self) -> tuple[str, str | None]:
-        return (self.region_city or {}).get('name', ''), defaults.location_country(self.country)
-
-
 
 DEFAULT = Settings()
 
 _cache: dict[str, tuple[float, Settings]] = {}
 _lock = threading.Lock()
-# tests and offline tools pin settings for a workspace id here (never set by production code)
-_pinned: dict[str, Settings] = {}
 
 
 @lru_cache(maxsize=1)
@@ -118,7 +104,6 @@ def from_row(workspace_id: Optional[str], row: Optional[dict]) -> Settings:
         return replace(DEFAULT, workspace_id=workspace_id)
     tz = row.get('timezone')
     cur = (row.get('currency') or '').upper()
-    rep = (row.get('report_currency') or '').upper() or None
     language = (row.get('language') or '').lower()
     business = row.get('business') if isinstance(row.get('business'), dict) else {}
     conns = row.get('connections') if isinstance(row.get('connections'), dict) else {}
@@ -134,12 +119,10 @@ def from_row(workspace_id: Optional[str], row: Optional[dict]) -> Settings:
             business_clean['address'] = addresses.one_line(address)[:BUSINESS_FIELDS['address']]
     if not address:
         address = addresses.from_line(business_clean, country)
-    recipients = tuple(r for r in (row.get('report_recipients') or []) if isinstance(r, str) and EMAIL.match(r))
     return Settings(
         workspace_id=workspace_id,
         timezone=tz if valid_zone(tz) else DEFAULT.timezone,
         currency=cur if valid_currency(cur) else DEFAULT.currency,
-        report_currency=rep if valid_currency(rep) else None,
         language=language if language in defaults.LANGUAGES else DEFAULT.language,
         country=country,
         week_start=row.get('week_start') if row.get('week_start') in WEEK_STARTS else DEFAULT.week_start,
@@ -148,7 +131,6 @@ def from_row(workspace_id: Optional[str], row: Optional[dict]) -> Settings:
         business=business_clean,
         address=address,
         connections={k: v for k, v in conns.items() if isinstance(k, str) and isinstance(v, str)},
-        report_recipients=recipients,
         updated_at=str(row.get('updated_at')) if row.get('updated_at') else None,
         saved=True,
     )
@@ -163,8 +145,6 @@ def _read(workspace_id: str) -> Optional[dict]:
 def fresh(workspace_id: Optional[str]) -> bool:
     if not workspace_id:
         return True
-    if str(workspace_id) in _pinned:
-        return True
     hit = _cache.get(str(workspace_id))
     return bool(hit) and time.monotonic() - hit[0] < CACHE_SECONDS
 
@@ -175,8 +155,6 @@ def load(workspace_id: Optional[str], *, force: bool = False) -> Settings:
     if not workspace_id:
         return DEFAULT
     ws = str(workspace_id)
-    if ws in _pinned:
-        return _pinned[ws]
     hit = _cache.get(ws)
     if hit and not force and time.monotonic() - hit[0] < CACHE_SECONDS:
         return hit[1]
@@ -196,10 +174,10 @@ def load(workspace_id: Optional[str], *, force: bool = False) -> Settings:
 
 def load_many(workspace_ids) -> int:
     """Background work only (blocking): the settings of many businesses in one read for every 100, into the same cache
-    `load` uses, so a loop over all businesses asks the database once and not once for each (14 Dec: 188 reads a minute
+    `load` uses, so a loop over all businesses asks the database once and not once for each (188 reads a minute
     with nobody on the site). A failed read changes nothing: `load` then does as before. Returns how many were read."""
     from services.supabase_client import get_supabase
-    wanted = [ws for ws in dict.fromkeys(str(w) for w in workspace_ids if w) if ws not in _pinned and not fresh(ws)]
+    wanted = [ws for ws in dict.fromkeys(str(w) for w in workspace_ids if w) if not fresh(ws)]
     for start in range(0, len(wanted), 100):
         part = wanted[start:start + 100]
         rows = get_supabase().table(TABLE).select('*').in_('user_id', part).execute().data or []
@@ -241,25 +219,6 @@ def forget(workspace_id: Optional[str] = None):
             _cache.pop(str(workspace_id), None)
 
 
-def pin(workspace_id: str, settings: Optional[Settings] = None, **values):
-    """Tests and offline tools: fix the settings of one workspace id in this process."""
-    base = settings or replace(DEFAULT, workspace_id=str(workspace_id), saved=True)
-    _pinned[str(workspace_id)] = replace(base, workspace_id=str(workspace_id), **values)
-    return _pinned[str(workspace_id)]
-
-
-def pinned(workspace_id: Optional[str]) -> Optional[Settings]:
-    """The settings a test or an offline tool pinned for this workspace id (None: not pinned)."""
-    return _pinned.get(str(workspace_id)) if workspace_id else None
-
-
-def unpin(workspace_id: Optional[str] = None):
-    if workspace_id is None:
-        _pinned.clear()
-    else:
-        _pinned.pop(str(workspace_id), None)
-
-
 async def warm(workspace_id: Optional[str]):
     """Load the settings into the cache off the event loop (the auth gate and the job loops call
     this, so formatting inside a route never waits on the database)."""
@@ -294,15 +253,11 @@ def clean_changes(changes: dict) -> dict:
         if not valid_zone(tz):
             raise SettingsError('timezone: choose a time zone from the list (for example America/New_York)')
         out['timezone'] = tz
-    for key in ('currency', 'report_currency'):
-        if key in changes:
-            value = (changes[key] or '').upper() or None
-            if value is None and key == 'report_currency':
-                out[key] = None
-                continue
-            if not valid_currency(value):
-                raise SettingsError(f'{key}: use a three-letter currency code (for example USD)')
-            out[key] = value
+    if 'currency' in changes:
+        value = (changes['currency'] or '').upper()
+        if not valid_currency(value):
+            raise SettingsError('currency: use a three-letter currency code (for example USD)')
+        out['currency'] = value
     if 'language' in changes:
         language = str(changes['language'] or '').lower()
         if language not in defaults.LANGUAGES:
@@ -343,26 +298,6 @@ def clean_changes(changes: dict) -> dict:
             out['address'] = addresses.clean(changes['address']) or None
         except addresses.AddressError as exc:
             raise SettingsError(str(exc)) from None
-    if 'report_recipients' in changes:
-        raw = changes['report_recipients'] or []
-        if isinstance(raw, str):
-            raw = [x for x in re.split(r'[\s,;]+', raw) if x]
-        recipients = []
-        for item in raw:
-            address = str(item).strip().lower()
-            if not EMAIL.match(address):
-                raise SettingsError(f'report_recipients: {address[:80]!r} is not an e-mail address')
-            if address not in recipients:
-                recipients.append(address)
-        if len(recipients) > MAX_RECIPIENTS:
-            raise SettingsError(f'report_recipients: at most {MAX_RECIPIENTS} addresses')
-        out['report_recipients'] = recipients
-    if 'preset' in changes and changes['preset']:
-        preset = defaults.preset(changes['preset'])
-        if not preset:
-            raise SettingsError('preset: unknown')
-        for key in ('timezone', 'currency', 'language', 'country'):
-            out.setdefault(key, preset.get(key))
     return out
 
 
@@ -524,11 +459,8 @@ def save_connections(workspace_id: str, values: dict, person_id: Optional[str] =
 
 
 def options() -> dict:
-    """What the settings screen offers (time zones and currencies come from the browser's own lists;
-    these are the presets and the languages)."""
+    """What the settings screen offers (the time zones come from the browser's own list)."""
     return {
-        'presets': [{'key': k, **v, 'week_start': defaults.week_start(v['country'])} for k, v in defaults.PRESETS.items()],
-        'languages': [{'code': k, **{f: v[f] for f in ('name', 'native', 'dir', 'speech')}} for k, v in defaults.LANGUAGES.items()],
         'countries': sorted(known_countries()),
         'dialing_codes': phones.DIALING_CODES,
         'country_week_starts': {code: defaults.week_start(code) for code in sorted(defaults.COUNTRY_CODES)},
@@ -536,7 +468,5 @@ def options() -> dict:
                         **defaults.CURRENCY_DISPLAY_FALLBACKS.get(code, {})}
                        for code in sorted(defaults.KNOWN_CURRENCIES)],
         'week_starts': list(WEEK_STARTS),
-        'business_fields': dict(BUSINESS_FIELDS),
-        'business_choices': {k: list(v) for k, v in BUSINESS_CHOICES.items()},
-        'defaults': {k: v for k, v in defaults.DEFAULTS.items()},
+        'defaults': dict(defaults.DEFAULTS),
     }

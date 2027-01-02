@@ -16,7 +16,6 @@ import httpx
 import psycopg
 import pytest
 
-from db.tests.job_reports import write
 from db.tests.job_worker_fakes import FakeProvider
 from db.tests.test_usage_ledger import body, in_job, new_job, post, set_cap
 
@@ -59,10 +58,11 @@ def test_6_usage_of_a_is_never_shown_to_or_charged_against_b(app_stack, fake):
     checks, problems = 0, []
     for table in ('kalmex_usage_ledger', 'kalmex_spend_caps'):
         for ws in (None, wa, wb):
-            r = rest(s, 'GET', f'{table}?user_id=eq.{wa}', b.token, ws)
-            checks += 1
-            if r.status_code == 200 and r.json():
-                problems.append(f'{table}: B read A (naming {ws})')
+            for named in (f'user_id=eq.{wa}', *([f'id=eq.{a_row}'] if table == 'kalmex_usage_ledger' else ())):
+                r = rest(s, 'GET', f'{table}?{named}', b.token, ws)
+                checks += 1
+                if r.status_code == 200 and r.json():
+                    problems.append(f'{table}: B read A by {named} (naming {ws})')
             r = rest(s, 'PATCH', f'{table}?user_id=eq.{wa}', b.token, ws, json={'user_id': wb})
             checks += 1
             if r.status_code < 300 and r.json():
@@ -79,27 +79,26 @@ def test_6_usage_of_a_is_never_shown_to_or_charged_against_b(app_stack, fake):
             checks += 1
             if n:
                 problems.append(f'{table}: {n} A rows visible in SQL as B')
+    settle = {'p_user': wa, 'p_id': str(a_row), 'p_cost': 0, 'p_basis': 'measured', 'p_units': {}, 'p_receipt': {}, 'p_request_ref': '',
+              'p_reason': '', 'p_person': None}
     for fn, args in (('kalmex_usage_summary', {'p_user': wa, 'p_default_cap': 150}),
                      ('kalmex_save_spend_cap', {'p_user': wa, 'p_cap': 99999}),
                      ('reserve_kalmex_usage', {'p_user': wa, 'p_id': str(uuid.uuid4()), 'p_provider': 'x', 'p_model': '',
                                                'p_feature': 'f', 'p_specialist': 's', 'p_build': '', 'p_optional': False,
                                                'p_estimate': 0, 'p_input_estimate': 0, 'p_default_cap': 150}),
-                     ('settle_kalmex_usage', {'p_user': wa, 'p_id': str(a_row), 'p_cost': 0, 'p_basis': 'measured'})):
+                     ('settle_kalmex_usage', settle)):
         for ws in (None, wa, wb):
             r = rest(s, 'POST', f'rpc/{fn}', b.token, ws, json=args)
             checks += 1
-            if r.status_code < 300:
+            if r.status_code < 300 or 'PGRST202' in r.text:          # a call the database does not know proves nothing
                 problems.append(f'{fn}: B used it for A (naming {ws}): {r.text[:120]}')
     # A's own owner cannot reserve or settle straight in the database either (server only)
-    for fn, args in (('settle_kalmex_usage', {'p_user': wa, 'p_id': str(a_row), 'p_cost': 0, 'p_basis': 'measured'}),):
-        r = rest(s, 'POST', f'rpc/{fn}', a.token, wa, json=args)
-        checks += 1
-        if r.status_code < 300:
-            problems.append(f'{fn}: callable with a person\'s token')
+    r = rest(s, 'POST', 'rpc/settle_kalmex_usage', a.token, wa, json=settle)
+    checks += 1
+    if r.status_code < 300 or 'PGRST202' in r.text:
+        problems.append(f"settle_kalmex_usage with a person's token: {r.text[:120]}")
     for method, path, payload in (('GET', '/usage', None), ('GET', '/usage/ledger', None),
-                                  ('GET', f'/usage/receipts/{a_row}', None),
-                                  ('PUT', '/usage/cap', {'monthly_cap_usd': 99999}),
-                                  ('POST', '/usage/estimate', {'kind': 'analysis', 'request': 'x'})):
+                                  ('PUT', '/usage/cap', {'monthly_cap_usd': 99999})):
         r = s.call(method, path, b.token, wa, json=payload)
         checks += 1
         if r.status_code != 403:
@@ -108,8 +107,6 @@ def test_6_usage_of_a_is_never_shown_to_or_charged_against_b(app_stack, fake):
         checks += 1
         if wa in r.text or str(a_row) in r.text:
             problems.append(f'{method} {path} in B showed A')
-        if ('receipts' in path or '/jobs/' in path) and r.status_code != 404:
-            problems.append(f'{method} {path} in B with A\'s id answered {r.status_code}')
     cap_a = c.execute('select monthly_cap_usd from public.kalmex_spend_caps where user_id = %s', (wa,)).fetchone()[0]
     if float(cap_a) != 0.50:
         problems.append("A's cap changed")
@@ -133,7 +130,6 @@ def test_6_usage_of_a_is_never_shown_to_or_charged_against_b(app_stack, fake):
     report = {'a_spent_usd': str(a_spent), 'a_cap_usd': 0.50, 'checks': checks, 'held': checks - len(problems),
               'problems': problems, 'at_the_same_moment': outcomes,
               'b_sees': {k: b_summary.get(k) for k in ('spent_usd', 'cap_usd', 'calls', 'paused_jobs')}}
-    write('test-2.3-6-usage-isolation.json', report)
     assert not problems, problems
     assert outcomes['A optional'] == 'paused at its cap', outcomes
     assert all(v == 'ran' for k, v in outcomes.items() if k.startswith('B')), outcomes

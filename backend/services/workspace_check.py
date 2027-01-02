@@ -6,7 +6,6 @@ credentials never do. Sources can be replaced by fakes without a network call.
 from __future__ import annotations
 
 import asyncio
-import math
 import os
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -22,13 +21,10 @@ TIMEOUT = 3.0
 PASS, FAIL, UNKNOWN = 'pass', 'fail', 'unknown'
 CORE = ('ai_keys', 'brain', 'jobs', 'connections', 'spending', 'database',
         'worker', 'backup', 'update')
-HOSTED = ('connections', 'worker', 'backup')
-OPTIONAL = ('provider_balance', 'credits', 'payment')
 FIXES = {'ai_keys': 'keys', 'brain': 'models', 'jobs': 'models', 'connections': 'connections',
          'spending': 'usage', 'database': 'service',
          'worker': 'background', 'backup': 'service', 'update': 'update',
-         'service': 'service', 'provider_balance': 'keys',
-         'credits': 'usage', 'payment': 'businesses'}
+         'service': 'service'}
 
 
 # An outage can occupy at most eight workers across all requests. A check that finds them all busy waits for a free one
@@ -56,18 +52,15 @@ class Result:
     state: str
     code: str = ''
     providers: tuple = ()
-    days: int | None = None
-    balance: float | None = None
     reasons: tuple = ()
 
 
 class Sources:
     """Request-local sources. Every business read carries the explicit workspace.
 
-    Billing has no source yet. Worker health requires the additive RPC.
+    Worker health requires the additive RPC.
     Backups read only the operator-configured, published outside-copy manifest.
     """
-    optional = frozenset()
 
     def __init__(self, workspace, *, verify_providers=False, role=None, person_id=None):
         if not workspace:
@@ -84,14 +77,6 @@ class Sources:
         if key == 'update':
             return bool(os.getenv('KALMEX_VERSION') and os.getenv('KALMEX_LATEST_APP_VERSION_WEB'))
         return True
-
-    async def plan(self):
-        # Entitlements will supply a plan when billing exists. Never trust a client plan.
-        return 'core'
-
-    async def hosted_enabled(self):
-        from services.feature_flags import flag_on
-        return await blocking(flag_on, 'plans', self.workspace)
 
     async def models(self):
         if self._models is None:
@@ -270,7 +255,7 @@ class Sources:
     async def update(self):
         from services.app_version import check, policy
         def read():
-            if not policy('web').get('latest'):
+            if not policy().get('latest'):
                 return Result(UNKNOWN, 'source_missing')
             value = check('web', os.getenv('KALMEX_VERSION', ''))['status']
             return Result(PASS if value == 'ok' else FAIL if value.startswith('update_') else UNKNOWN)
@@ -301,28 +286,14 @@ async def line(key, sources):
             row['reasons'] = reasons
     if result.code in ('missing', 'source_missing', 'check_required', 'backup_invalid', 'owner_look', 'not_needed'):
         row['code'] = result.code
-    if key in ('credits', 'provider_balance'):
-        if type(result.days) is int and 0 <= result.days <= 100000:
-            row['days'] = result.days
-        if type(result.balance) in (int, float) and math.isfinite(result.balance) and result.balance >= 0:
-            row['balance'] = result.balance
     return row
 
 
-async def run(workspace, *, sources=None, verify_providers=False, check=None, role=None, person_id=None):
+async def run(workspace, *, sources=None, verify_providers=False, role=None, person_id=None):
     sources = sources or Sources(workspace, verify_providers=verify_providers, role=role, person_id=person_id)
     try:
         async with asyncio.timeout(4.0):
-            plan = await asyncio.wait_for(sources.plan(), TIMEOUT)
-            hosted = plan in ('lite', 'pro') and await asyncio.wait_for(sources.hosted_enabled(), TIMEOUT)
-            keys = [key for key in (HOSTED if hosted else CORE) if sources.available(key)]
-            for key in OPTIONAL:
-                if key not in sources.optional:
-                    continue
-                if (key == 'provider_balance' and not hosted) or (hosted and key in ('credits', 'payment')):
-                    keys.append(key)
-            if check is not None:
-                keys = [key for key in keys if key == check]
+            keys = [key for key in CORE if sources.available(key)]
             rows = list(await asyncio.gather(*(line(key, sources) for key in keys)))
             return {'results': rows, 'verdict': 'clear' if rows and all(r['state'] == PASS for r in rows) else 'fault'}
     except Exception:

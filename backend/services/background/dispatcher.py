@@ -6,9 +6,6 @@ one database call (enqueue_kalmex_scheduled_jobs). The database keeps one job pe
 and period, so two worker processes, a restart, or a tick that runs twice never queue a period twice;
 and an older period still waiting is superseded, so a schedule that was due ten times while the worker
 was down runs once when it is back.
-
-Schedules that send messages (`outbound`) are not queued while the business's quiet hours last; the
-first period after they end is.
 """
 from __future__ import annotations
 
@@ -26,7 +23,7 @@ TICK_SECONDS = 20
 class Dispatcher:
     def __init__(self, schedules: list[Schedule] | None = None, now=clock.utcnow):
         # an explicit list: tests, one schedule run by hand
-        self.schedules = [s for s in (SCHEDULES if schedules is None else schedules) if s.enabled]
+        self.schedules = list(SCHEDULES if schedules is None else schedules)
         self.now = now
         self._queued: dict[tuple[str, str], str] = {}     # (business, schedule) -> last period queued here
 
@@ -49,14 +46,11 @@ class Dispatcher:
                 period = s.period(ws, now)
                 if period is None:
                     continue
-                if s.outbound and clock.in_quiet_hours(ws, now):
-                    continue
                 if self._queued.get((ws, s.key)) == period:
                     continue
                 items.append({'user_id': ws, 'schedule': s.key, 'period': period, 'kind': kind_of(s),
                               'request': s.what, 'essential': s.essential, 'max_attempts': s.max_attempts,
-                              'context': {'schedule': s.key, 'period': period, 'what': s.what,
-                                          **({'quiet_exempt': True} if s.quiet_exempt else {})}})
+                              'context': {'schedule': s.key, 'period': period, 'what': s.what}})
         return items
 
     async def demand(self, workspaces) -> dict[str, set]:
@@ -98,8 +92,7 @@ class Dispatcher:
         from services.workspace_settings import load_many
         try:                                 # each business's zone decides what is due: read together, not one by one
             # Only windowed schedules use the local clock. Fixed intervals use UTC.
-            if inputs is None or any(s.outbound or s.period_fn or (s.window and not s.needs_any)
-                                     for s in self.schedules):
+            if inputs is None or any(s.window and not s.needs_any for s in self.schedules):
                 zones = [w.workspace_id for w in workspaces]
             else:
                 zones = [ws for _, ws in inputs['holders']]

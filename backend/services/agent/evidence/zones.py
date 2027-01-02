@@ -308,30 +308,3 @@ def continues_a_time(word: str, rest: str, lang: str = 'en') -> bool:
         if a == 0:
             return True
     return False
-
-
-_WARMED: set = set()
-
-
-def warm(lang: str = 'en') -> None:
-    """Build the zone tables (the zone database's abbreviations, its places, the patterns) in a background thread,
-    once per process: the first reply of a process then does not wait for them on the event loop. The request that
-    imports the ladder starts it; its model call takes far longer than the tables."""
-    if lang in _WARMED:
-        return
-    _WARMED.add(lang)
-    import threading
-
-    def build():
-        try:
-            places(lang)
-            abbreviations()
-            _grammar(lang)
-            _named_re(lang)
-        except Exception:  # noqa: BLE001 - a table that cannot be built now is built when it is first needed
-            pass
-    threading.Thread(target=build, name='truth-zone-tables', daemon=True).start()
-
-
-__all__ = ['zone', 'offset_key', 'places', 'abbreviations', 'resolve', 'mentions', 'same_zone', 'rules_of', 'warm',
-           'continues_a_time', 'places_named', 'site_zones', 'UTC']

@@ -1,23 +1,21 @@
 """The request record of the conversation: one record per request, one answer per request.
 
-`DbRecord` writes only through the database functions of 20261114120000_request_record.sql (with the person's own
+`DbRecord` writes only through the database functions of the request record (with the person's own
 token in a request, the job's bound client in the worker): the database is where "one answer per request" holds, by
 the answers table's key, its insert-only trigger and the unique answer event, under any number of writers, retries and
 crashes. `MemoryRecord` (backend/tests/memory_record.py) keeps the same rules in memory, so backend tests run the conversation without a database: one
-answer per request, the legal states of a request and a work item, the title rule, events in seq order with no gap
-and at most one answer.committed and one ack.committed per request, and the turn mirror.
+answer per request, the legal states of a request, the title rule, events in seq order with no gap
+and at most one answer.committed per request, and the turn mirror.
 
 Every method takes and returns plain dicts, the shapes the database functions take and return.
 """
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import math
 import re
 import uuid
-from dataclasses import dataclass
 from decimal import Decimal
 
 from services import answer_reads, db_retry, saves
@@ -26,17 +24,6 @@ logger = logging.getLogger(__name__)
 
 EVENT_PAGE = 500
 REPLAY_LIMIT = 200                # a reload replays at most the newest 200 events
-
-
-@dataclass(frozen=True)
-class Access:
-    """The fresh access check of one person on one chat, read with the person's own token on
-    every request (never skipped, never kept on its own)."""
-    workspace_id: str
-    chat_id: str
-    person_id: str | None
-    readable: bool
-    author: bool
 
 
 class RecordRefused(Exception):
@@ -164,77 +151,15 @@ def create_chat(client, user, cid: str = '') -> str:
 
 # ------------------------------------------------------------------ the database
 
-# The previous stop writer put the engine meter in these system-authored sentences.
-# Keep the rest of the answer and let the request's ledger charge supply its price.
-_LEGACY_STOP_PRICE = re.compile(r' (?:Planning cost|The work cost) (?:[0-9]+\.[0-9]{2}|#+\.#+) USD\.')
-_LEGACY_SWEEP_PRICE = re.compile(r' Nothing was charged(?: beyond planning)?\.')
-
-
-OWN_LINES = 'own_lines'    # the answer note: the [start, end] spans of Kalmex's own lines in its text
-
-
-def own_spans(notes) -> list:
-    """The spans of Kalmex's own lines in an answer's text (its OWN_LINES note): [[start, end], ...], in order. Every
-    writer of an answer that adds a line of Kalmex's beside a model's words marks it here (conversation._own_marks,
-    engine._answer)."""
-    got = next((n[OWN_LINES] for n in notes or () if isinstance(n, dict) and isinstance(n.get(OWN_LINES), list)), [])
-    return [[int(a), int(b)] for a, b in (x for x in got if isinstance(x, (list, tuple)) and len(x) == 2) if 0 <= a < b]
-
-
-def asked_confirm(notes) -> bool:
-    """The answer asked the person to confirm a held change of a saved style (its style_confirm note,
-    stated_facts.provider.CONFIRM_KEY): the message of its request lends its words to the confirming remember."""
-    from services.stated_facts.provider import CONFIRM_KEY
-    return any(isinstance(n, dict) and n.get(CONFIRM_KEY) for n in notes or ())
-
-
 KEPT_WHOLE = frozenset({'mail.list', 'mail.draft'})
 
 
 def kept_notes(notes) -> list:
-    """The notes of an answer a later turn of the chat reads back (both records' chat_rows, one rule): where its lines
-    came from and which of them quote outside text (truth/origins.py) and the id of a still open question.
-    Once, the database record had kept every note out of the history, so the history and the
-    check never saw them there, while the record in memory gave them all. The mails and the drafts an answer showed come back too:
-    "open the second one" and "what is the last one" point at them, and without them a small model guessed."""
-    from services.agent.evidence.origins import ORIGINS, QUOTED
+    """The notes of an answer a later message of the chat reads back: the mails and the drafts it showed, and what can be opened.
+    "Open the second one" and "what is the last one" point at them, and without them a small model guessed."""
     return [dict(n) for n in notes or () if isinstance(n, dict) and (
-            n.keys() & {ORIGINS, QUOTED, 'open_ask', 'open_confirmations', 'style_confirm', 'forget_confirm'}
-            or n.get('key') in KEPT_WHOLE
+            n.get('key') in KEPT_WHOLE
             or n.get('key') == 'open' and n.get('url') and not n.get('now'))]
-
-
-def draft_note(notes) -> dict | None:
-    """The draft note of an answer's notes (services/brain/commitments.py `note`), or None."""
-    return next((dict(n['draft']) for n in notes or () if isinstance(n, dict) and isinstance(n.get('draft'), dict)), None)
-
-
-def _public_work_answer(answer: dict) -> dict:
-    if answer.get('written_by') != 'work':
-        return answer
-    public = {key: value for key, value in answer.items() if key != 'cost_usd'}
-    notes = answer.get('notes') or []
-    for note in notes:
-        if not isinstance(note, dict) or note.get('source') == 'settled_ledger':
-            continue
-        code = note.get('key', '')
-        if not isinstance(code, str) or not code.startswith('work.answer.'):
-            continue
-        text = public.get('text') or ''
-        if answer.get('kind') == 'stopped' and 'hours' in note and 'usd' in note:
-            public['text'] = _LEGACY_STOP_PRICE.sub('', text)
-            public['notes'] = [{k: v for k, v in n.items() if k != 'usd'} if n is note else n for n in notes]
-        elif code in ('work.answer.start_lost', 'work.answer.planning_stopped') and answer.get('kind') == 'failed':
-            public['text'] = _LEGACY_SWEEP_PRICE.sub('', text)
-    return public
-
-
-class ReceiptConflict(RuntimeError):
-    """The log kept an earlier entry of this act instead of the one just written: `row` is that entry."""
-
-    def __init__(self, row: dict):
-        super().__init__('Action receipt was not confirmed')
-        self.row = row
 
 
 class DbRecord:
@@ -244,12 +169,11 @@ class DbRecord:
     def __init__(self, client, workspace_id: str, conversation_id: str):
         self.client, self.workspace_id, self.cid = client, str(workspace_id), str(conversation_id)
 
-    def _rpc(self, fn: str, *, repeat: bool = True, **params):
+    def _rpc(self, fn: str, **params):
         # every write of the record names its own ids and answers its first result again (see FAULTS above): the one rule
-        # for a slow database (services/db_retry.py) may ask it again after a lost answer. `repeat=False`: a write that
-        # names no id of its own (a person's note to the work: asked again it would be stored twice) is asked once
+        # for a slow database (services/db_retry.py) may ask it again after a lost answer
         try:
-            with db_retry.repeatable() if repeat else contextlib.nullcontext():
+            with db_retry.repeatable():
                 return self.client.rpc(fn, _jsonable(params)).execute().data
         except Exception as exc:  # noqa: BLE001 - told as the record's refusal
             raise refusal(exc) from exc
@@ -272,7 +196,7 @@ class DbRecord:
         if outcome.get('outcome') not in ('answer', 'ask'):
             raise ValueError('Expected an answer or question')
         return self._rpc('kalmex_request_outcome_v4', p_user=self.workspace_id, p_request=str(request_id),
-                         p_outcome=outcome, p_lease=lease, p_dropped=None) or {}
+                         p_outcome=outcome, p_lease=lease) or {}
 
     def answer(self, request_id: str, answer: dict) -> dict:
         return self._rpc('kalmex_request_answer', p_user=self.workspace_id, p_request=str(request_id),
@@ -286,9 +210,8 @@ class DbRecord:
 
     def live(self, request_id: str, part: str, text: str, by: str = 'conversation', lease: str | None = None,
              attempt: int | None = None, generation: int | None = None) -> dict:
-        """The words being written, by the conversation (before the outcome) or the work (while it runs); words of a
-        part already committed are not kept (saved: false). The conversation's writer names its lease
-        and the attempt; the generation is the lease's, set by the database."""
+        """The words being written, before the outcome; words of a part already committed are not kept (saved: false).
+        The writer names its lease and the attempt; the generation is the lease's, set by the database."""
         params = dict(p_user=self.workspace_id, p_request=str(request_id), p_part=part, p_text=text, p_by=by)
         if lease is not None or attempt is not None:
             params.update(p_lease=lease, p_attempt=attempt)
@@ -299,7 +222,7 @@ class DbRecord:
                     call: dict | None = None, holder: str | None = None, ledger=None, person: str | None = None,
                     ) -> dict:
         """The one begin trip: the begin, the role's lease and the first call's month reservation in one transaction
-        (kalmex_front_begin). A work function (service_key_allowlist.WORK_FUNCTIONS): the person's
+        (kalmex_front_begin). One of service_key_allowlist.WORK_FUNCTIONS: the person's
         client sends it with the server role for this business only; `person` is the signed-in person the route names.
         `ledger` is the memory record's; the database reserves through its own ledger. The default month cap is the
         server's one setting, read where every meter call reads it (services.usage.ledger.default_cap)."""
@@ -314,7 +237,7 @@ class DbRecord:
                          p_request=str(request_id), p_holder=holder) or {}
 
     def beat(self, request_id: str, lease: str) -> dict:
-        """The role's lease beat (kalmex_front_beat): its own lease table, never the work's."""
+        """The role's lease beat (kalmex_front_beat)."""
         return self._rpc('kalmex_front_beat', p_user=self.workspace_id, p_request=str(request_id), p_lease=lease) or {}
 
     def release_writer(self, request_id: str, lease: str) -> dict:
@@ -325,37 +248,19 @@ class DbRecord:
         return self._rpc('kalmex_request_routing_add', p_user=self.workspace_id, p_request=str(request_id),
                          p_routing=value) or {}
 
-    def event(self, request_id: str | None, type_: str, data: dict) -> dict:
-        # an id per event, made here by the caller: asked again after a lost answer it is stored once
-        return self._rpc('kalmex_request_event_v2', p_user=self.workspace_id, p_conversation=self.cid,
-                         p_request=request_id, p_type=type_, p_data=data, p_event_id=str(uuid.uuid4())) or {}
-
     def note(self, request_id: str, lease: str, type_: str, data: dict) -> dict:
-        """A system note on a request, by its writer under its lease (kalmex_request_note): the
-        slip record of a lookup (`lookup.done`) or the reply's price mark (`request.charged`)."""
+        """A system note on a request, by its writer under its lease: the reply's price mark (`request.charged`)."""
         # an id per note, made here by the caller: asked again after a lost answer it is stored once
         return self._rpc('kalmex_request_note_v2', p_user=self.workspace_id, p_request=str(request_id), p_lease=lease,
                          p_type=type_, p_data=data, p_event_id=str(uuid.uuid4())) or {}
 
-    def receipt(self, request_id: str, key: str, entry: dict, *, work_item_id=None, step_id=None, job_id=None,
-                approval_id=None) -> dict:
-        row = self._rpc('kalmex_request_receipt_record', p_user=self.workspace_id, p_conversation=self.cid,
-                         p_request=str(request_id), p_work_item=work_item_id, p_step=step_id, p_job=job_id,
+    def receipt(self, request_id: str, key: str, entry: dict, *, job_id=None, approval_id=None) -> dict:
+        return self._rpc('kalmex_request_receipt_record', p_user=self.workspace_id, p_conversation=self.cid,
+                         p_request=str(request_id), p_job=job_id,
                          p_approval=approval_id, p_key=key[:200], p_entry=_receipt_for_stream(entry)) or {}
-        # An upsert can return an earlier terminal row instead of accepting this transition.
-        detail = entry.get('detail') or {}
-        if work_item_id and detail.get('tool') and detail.get('outcome'):
-            saved = row.get('detail') or {}
-            if (row.get('request_id') != str(request_id) or row.get('work_item_id') != str(work_item_id)
-                    or row.get('outcome_key') != key[:200] or row.get('status') != entry['status']
-                    or row.get('kind') != entry['kind'] or saved.get('tool') != detail['tool']
-                    or saved.get('outcome') != detail['outcome']):
-                raise ReceiptConflict(row)
-        return row
 
     def output_add(self, request_id: str, output: dict) -> dict:
-        """An output under a request (kalmex_request_output_put: nothing is added to a
-        request whose work was asked to stop, 55000 hint stopped)."""
+        """An output under a request (kalmex_request_output_put)."""
         return self._rpc('kalmex_request_output_put', p_user=self.workspace_id, p_request=str(request_id),
                          p_output=output) or {}
 
@@ -390,19 +295,15 @@ class DbRecord:
     def _events(self, rows):
         from services.brain import request_reads
         events = [{'seq': int(r['seq']), 'type': r['type'], 'request_id': r.get('request_id'),
-                   'at': str(r.get('created_at') or ''),
-                   'data': _public_work_answer(r['data'] or {}) if r['type'] == 'answer.committed' else r['data'] or {}}
-                  for r in rows]
-        events = self._needed(lambda: request_reads.events(self.client, self.workspace_id, events))
-        from services.brain.search_proof import display
-        return [display(event) for event in events]
+                   'at': str(r.get('created_at') or ''), 'data': r['data'] or {}} for r in rows]
+        return self._needed(lambda: request_reads.events(self.client, self.workspace_id, events))
 
     def live_parts(self, every_open: bool = False) -> list[dict]:
         """The words being written right now, of every request of the chat that has some (`every_open`: every open
         request of the chat with its state, `part` None where nothing is saved: the stream's one read per poll)."""
         query = (self.client.table('kalmex_requests')
                  .select('id,live_part,live_text,live_at,state,live_attempt,live_generation')
-                 .eq('user_id', self.workspace_id).eq('conversation_id', self.cid).in_('state', ['received', 'working']))
+                 .eq('user_id', self.workspace_id).eq('conversation_id', self.cid).eq('state', 'received'))
         rows = self._rows(query if every_open else query.not_.is_('live_part', 'null'))
         return self._parts(rows)
 
@@ -415,7 +316,7 @@ class DbRecord:
             'events:kalmex_request_events!kalmex_request_events_session_same_workspace('
             'seq,type,request_id,data,created_at)')
             .eq('user_id', self.workspace_id).eq('id', self.cid)
-            .in_('writers.state', ['received', 'working']).gt('events.seq', int(after))
+            .eq('writers.state', 'received').gt('events.seq', int(after))
             .order('seq', foreign_table='events').limit(EVENT_PAGE, foreign_table='events'))
         if not rows:
             raise RecordRefused('not_found', 'Conversation not found')
@@ -439,15 +340,8 @@ class DbRecord:
             raise refusal(exc) from exc
         for row in rows:
             if (answer := row.get('answer')) is not None:
-                notes = answer.get('notes')
-                row['answer'] = dict(_public_work_answer(answer), notes=kept_notes(notes), draft=draft_note(notes),
-                                     own_lines=own_spans(notes), asked_confirm=asked_confirm(notes))
+                row['answer'] = dict(answer, notes=kept_notes(answer.get('notes')))
         return rows
-
-    def chat_context(self) -> dict:
-        from services.brain.chat_context import read
-
-        return answer_reads.needed(lambda: read(self.client, self.workspace_id, self.cid))
 
     def answer_of(self, request_id: str) -> dict | None:
         rows = self._rows(self.client.table('kalmex_request_answers').select('*').eq('user_id', self.workspace_id)
@@ -455,8 +349,7 @@ class DbRecord:
         if not rows:
             return None
         from services.brain import request_reads
-        return _public_work_answer(self._needed(
-            lambda: request_reads.answers(self.client, self.workspace_id, rows))[0])
+        return self._needed(lambda: request_reads.answers(self.client, self.workspace_id, rows))[0]
 
     def texts(self, request_ids: list[str]) -> dict:
         """{request_id: (message, answer text)} for events whose long text was left to its row."""
@@ -473,22 +366,6 @@ class DbRecord:
         for a in answers:
             out[str(a['request_id'])][1] = a.get('text')
         return {k: tuple(v) for k, v in out.items()}
-
-    # ---- who may read
-    def access(self, person: str | None) -> Access:
-        """The fresh access check, by the chat's own rule (kalmex_private.require_chat_access, 'read'): the chat
-        is the person's or shared, applied here on the row read, so it holds also for a server client whose row rules
-        do not narrow the read; membership of the business is the person's token's row rule."""
-        if not person:
-            return Access(self.workspace_id, self.cid, None, False, False)
-        rows = self._rows(self.client.table('kalmex_chat_directory').select('id,author_id,shared_at')
-                          .eq('user_id', self.workspace_id).eq('id', self.cid).limit(1))
-        row = rows[0] if rows else None
-        # membership: with the person's own token (every route) the directory's row rules show only the businesses
-        # the signed-in person belongs to; the author-or-shared rule is applied here for every client
-        readable = bool(row and (str(row.get('author_id') or '') == str(person) or row.get('shared_at') is not None))
-        return Access(self.workspace_id, self.cid, str(person) if person else None, readable,
-                      readable and str(row.get('author_id') or '') == str(person))
 
 
 def _call_json(call: dict | None) -> dict | None:

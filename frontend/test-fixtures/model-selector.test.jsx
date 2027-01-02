@@ -6,14 +6,13 @@
 //   ?view=quick|menu  &scenario=owner|member|measured|moved|refused (three answers another model gave)
 // &chat=modern|phone  &on=website (not on the person's own computer)  &reply=handover (the reply
 //   was handed over, its routing as the conversation records it)
-import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { KalmexProvider, Page } from '@kalmex/ui/react'
 import '@kalmex/ui/tokens.css'
 import '@kalmex/ui/kit.css'
 import { initI18n, kitMessages } from '../src/shell/i18n/index.js'
 import { createAppFormats } from '../src/shell/i18n/format.js'
-import ChatScreen from '../src/hud/chat2/ChatScreen.jsx'
+import ChatScreen from './own-chat.jsx'
 import { ModelsWindow } from '../src/shell/workspace/ModelsWindow.jsx'
 import { WorkspaceContext } from '../src/shell/workspace/WorkspaceProvider.jsx'
 import VIEWS from './model-views.json'
@@ -36,21 +35,21 @@ const refusedRouting = (first) => ({ conversation: 'gpt-6.2-sol@low', reason: fi
 const refusedFrames = () => [['Hello', 'Good morning.'], ['What is two plus two?', 'Four.'], ['And three plus three?', 'Six.']]
   .flatMap(([message, text], i) => [
     ev('request.received', `r${i + 1}`, { message, request_seq: i + 1, author_id: TEST_PERSON, origin: 'person', origin_ref: null }),
-    ev('request.outcome', `r${i + 1}`, { outcome: 'answer', basis: 'social', routing: refusedRouting(i === 0) }),
-    ev('answer.committed', `r${i + 1}`, { kind: 'answer', text, written_by: 'conversation', work_item_id: null, form: null,
-      control: null, cannot: null, notes: null, links: null, outputs: null, reply_to_seq: i + 1 }),
+    ev('request.outcome', `r${i + 1}`, { outcome: 'answer', basis: 'chat', routing: refusedRouting(i === 0) }),
+    ev('answer.committed', `r${i + 1}`, { kind: 'answer', text, written_by: 'conversation', form: null,
+      cannot: null, notes: null, links: null, outputs: null, reply_to_seq: i + 1 }),
     ev('request.state', `r${i + 1}`, { state: 'answered', failure: null }),
   ])
 const frames = scenario === 'refused' ? refusedFrames() : [
   ev('request.received', 'r1', { message: 'What is on my calendar tomorrow?', request_seq: 1, author_id: TEST_PERSON, origin: 'person', origin_ref: null }),
-  ev('request.outcome', 'r1', { outcome: 'answer', basis: 'social', routing: query.get('reply') === 'handover'
+  ev('request.outcome', 'r1', { outcome: 'answer', basis: 'chat', routing: query.get('reply') === 'handover'
     ? { conversation: 'claude-haiku-5-5@low', reason: 'fallback', fallback_from: 'claude-sonnet-5-5@low', retries: 0,
       tainted: false, outside: false, chosen: 'chosen_by_person',
       dropped: [{ layer: 'chat', model: 'claude-sonnet-5-5', reason: 'paused' }] }
     : { conversation: 'claude-sonnet-5-5@low', reason: 'conversation_fixed', fallback_from: null, retries: 0,
       tainted: false, outside: false } }),
   ev('answer.committed', 'r1', { kind: 'answer', text: 'Two meetings: the supplier call at ten and the team review at three.',
-    written_by: 'conversation', work_item_id: null, form: null, control: null, cannot: null, notes: null, links: null,
+    written_by: 'conversation', form: null, cannot: null, notes: null, links: null,
     outputs: null, reply_to_seq: 1 }),
   ev('request.state', 'r1', { state: 'answered', failure: null }),
 ]

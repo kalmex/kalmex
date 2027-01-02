@@ -1,5 +1,5 @@
 """Where and how something in Kalmex is done (services/mind/places.py `way`): a model on the person's computer told it from memory, sent people
-to Google for the password of Kalmex and said a page was open that was not (fresh installation, 27 Dec 2026)."""
+to Google for the password of Kalmex and said a page was open that was not."""
 import json
 from types import SimpleNamespace
 

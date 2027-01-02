@@ -18,15 +18,8 @@ PROFILE_FIELDS = {
     'customers': {'area': 'city', 'typical_customer': 'Local players'},
     'tone': {'style': 'warm', 'address': 'first names', 'sign_off': 'See you on court', 'words_to_avoid': ['guaranteed']},
 }
-PROPOSALS = {
-    'services': [{'name': 'Coaching', 'price': 100}],
-    'customers.area': 'region',
-    'customers.typical_customer': 'Competitive players',
-    'tone.style': 'direct',
-    'tone.address': 'formal',
-    'tone.sign_off': 'Regards',
-    'tone.words_to_avoid': ['always'],
-}
+FIELDS = {'services', 'customers.area', 'customers.typical_customer', 'tone.style', 'tone.address', 'tone.sign_off',
+          'tone.words_to_avoid'}
 
 
 @pytest.fixture
@@ -45,15 +38,6 @@ def api(s, person, workspace, method='GET', suffix='', **kwargs):
     return s.call(method, PATH + suffix, token=person.token if person else None, workspace=workspace, **kwargs)
 
 
-def suggest(s, workspace, field, value) -> str:
-    """A suggestion that waits for a decision, as its row holds it."""
-    with psycopg.connect(s.stack.dsn()) as conn:
-        conn.execute('insert into public.kalmex_business_profile (user_id) values (%s) on conflict do nothing', (workspace,))
-        return str(conn.execute('insert into public.kalmex_profile_suggestions (user_id, field, value, source_note) '
-                                'values (%s, %s, %s, %s) returning id',
-                                (workspace, field, Jsonb(value), 'Fictional onboarding note')).fetchone()[0])
-
-
 @contextmanager
 def as_person(s, person, workspace):
     with psycopg.connect(s.stack.dsn()) as conn:
@@ -63,43 +47,31 @@ def as_person(s, person, workspace):
         yield conn
 
 
-def test_owner_edits_win(app_stack, people):
+def test_every_saved_field_names_the_person_who_gave_it(app_stack, people):
     s = app_stack
     a, wa, _, _, admin, _, _ = people
     saved = api(s, a, wa, 'PUT', json=PROFILE_FIELDS)
     assert saved.status_code == 200, saved.text
     before = saved.json()['profile']
-    assert len(before['sources']) == len(PROPOSALS)
+    assert set(before['sources']) == FIELDS
     assert all(m['source'] == 'owner' and m['set_at'] for m in before['sources'].values())
-    for field, value in PROPOSALS.items():
-        suggest(s, wa, field, value)
     assert api(s, a, wa).json()['profile'] == before
-    opened = api(s, a, wa, suffix='/suggestions').json()['suggestions']
-    assert len(opened) == len(PROPOSALS)
-    tone = next(x for x in opened if x['field'] == 'tone.style')
-    dismiss = next(x for x in opened if x['field'] == 'tone.sign_off')
-    result = api(s, admin, wa, 'POST', f"/suggestions/{tone['id']}", json={'accept': True})
-    assert result.status_code == 200, result.text
-    assert result.json()['profile']['tone']['style'] == 'direct'
-    assert result.json()['profile']['sources']['tone.style']['source'] == 'owner'
-    assert api(s, a, wa, 'POST', f"/suggestions/{tone['id']}", json={'accept': False}).json()['decision']['status'] == 'accepted'
-    result = api(s, a, wa, 'POST', f"/suggestions/{dismiss['id']}", json={'accept': False})
-    assert result.json()['decision']['status'] == 'dismissed'
-    assert result.json()['profile']['tone']['sign_off'] == PROFILE_FIELDS['tone']['sign_off']
-    assert len(api(s, a, wa, suffix='/suggestions').json()['suggestions']) == len(PROPOSALS) - 2
-    # What Kalmex itself writes into a fresh profile says so.
-    other, ws = s.owner_with_workspace('Fictional Birch')
-    with psycopg.connect(s.stack.dsn()) as conn:
-        conn.execute('insert into public.kalmex_business_profile (user_id) values (%s) on conflict do nothing', (ws,))
-        for words in (['Court diary'], ['Court notes']):
-            conn.execute('select kalmex_private.profile_set_field(%s, %s, %s, %s)', (ws, 'tone.words_to_avoid', Jsonb(words), 'kalmex'))
-    again = api(s, other, ws).json()['profile']
-    assert again['sources']['tone.words_to_avoid']['source'] == 'kalmex'
-    assert again['tone']['words_to_avoid'] == ['Court notes']
-    clear = suggest(s, wa, 'customers.area', None)
-    result = api(s, a, wa, 'POST', f'/suggestions/{clear}', json={'accept': True})
-    assert result.json()['profile']['customers']['area'] is None
-    assert result.json()['profile']['sources']['customers.area']['source'] == 'owner'
+    changed = api(s, admin, wa, 'PUT', json={'customers': {'area': None}}).json()['profile']
+    assert changed['customers'] == {**before['customers'], 'area': None}
+    assert changed['sources']['customers.area']['source'] == 'owner'
+    assert {k: v for k, v in changed['sources'].items() if k != 'customers.area'} == {
+        k: v for k, v in before['sources'].items() if k != 'customers.area'}
+
+
+def test_the_writing_function_itself_takes_prices_from_no_other_source(app_stack, people):
+    _, wa, *_ = people
+    with psycopg.connect(app_stack.stack.dsn()) as conn:
+        for source in ('kalmex', 'system', None):
+            conn.execute('insert into public.kalmex_business_profile (user_id) values (%s) on conflict do nothing', (wa,))
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute('select kalmex_private.profile_set_field(%s, %s, %s, %s)',
+                             (wa, 'services', Jsonb(PROFILE_FIELDS['services']), source))
+            conn.rollback()
 
 
 def test_roles_direct_and_api(app_stack, people):
@@ -108,70 +80,53 @@ def test_roles_direct_and_api(app_stack, people):
     for person, style in ((a, 'formal'), (admin, 'warm')):
         with as_person(s, person, wa) as conn:
             conn.execute('select public.kalmex_profile_save(%s, %s)', (wa, Jsonb({'tone': {'style': style}})))
-    item = suggest(s, wa, 'tone.style', 'calm')
     assert api(s, member, wa).json()['can_change'] is False
-    assert api(s, member, wa, suffix='/suggestions').json()['suggestions'][0]['id'] == item
-    assert api(s, member, wa, 'PUT', json={'tone': {'style': 'calm'}}).status_code == 403
-    assert api(s, member, wa, 'POST', f'/suggestions/{item}', json={'accept': True}).status_code == 403
+    for change in ({'tone': {'style': 'calm'}}, {'services': PROFILE_FIELDS['services']}):
+        assert api(s, member, wa, 'PUT', json=change).status_code == 403
     assert api(s, None, wa).status_code == 401
     with as_person(s, member, wa) as conn:
-        assert conn.execute('select tone from public.kalmex_business_profile').fetchone()[0] == {'style': 'warm'}
-        assert str(conn.execute('select id from public.kalmex_profile_suggestions').fetchone()[0]) == item
+        assert conn.execute('select tone, services from public.kalmex_business_profile').fetchone() == ({'style': 'warm'}, [])
     for sql, params in (
         ('update public.kalmex_business_profile set tone = %s', (Jsonb({'style': 'calm'}),)),
         ('select public.kalmex_profile_save(%s, %s)', (wa, Jsonb({'tone': {'style': 'calm'}}))),
-        ('insert into public.kalmex_profile_suggestions (user_id, field, value, source_note) values (%s, %s, %s, %s)',
-         (wa, 'tone.style', Jsonb('calm'), 'Fictional note')),
-        ('select public.kalmex_profile_decide(%s, true)', (item,)),
+        ('select public.kalmex_profile_save(%s, %s)', (wa, Jsonb({'services': PROFILE_FIELDS['services']}))),
     ):
         with pytest.raises(psycopg.errors.InsufficientPrivilege), as_person(s, member, wa) as conn:
             conn.execute(sql, params)
 
 
-def test_other_workspace_cannot_read_change_or_decide(app_stack, people):
+def test_other_workspace_cannot_read_or_change(app_stack, people):
     s = app_stack
     a, wa, b, wb, _, _, other = people
     assert api(s, a, wa, 'PUT', json={'tone': {'style': 'warm'}}).status_code == 200
-    item = suggest(s, wa, 'tone.style', 'calm')
     for person in (b, other):
         assert api(s, person, wa).status_code == 403
-        assert api(s, person, wa, suffix='/suggestions').status_code == 403
         assert api(s, person, wa, 'PUT', json={'tone': {'style': 'calm'}}).status_code == 403
         assert api(s, person, wb).json()['profile']['tone'] == {}
-        assert api(s, person, wb, suffix='/suggestions').json()['suggestions'] == []
-        assert api(s, person, wa, 'POST', f'/suggestions/{item}', json={'accept': True}).status_code == 403
-        assert api(s, person, wb, 'POST', f'/suggestions/{item}', json={'accept': True}).status_code in (403, 404)
         with as_person(s, person, wb) as conn:
             assert not conn.execute('select 1 from public.kalmex_business_profile where user_id = %s', (wa,)).fetchall()
-            assert not conn.execute('select 1 from public.kalmex_profile_suggestions where user_id = %s', (wa,)).fetchall()
-        for sql, params in (
-            ('select public.kalmex_profile_save(%s, %s)', (wa, Jsonb({'tone': {'style': 'calm'}}))),
-            ('insert into public.kalmex_profile_suggestions (user_id, field, value, source_note) values (%s, %s, %s, %s)',
-             (wa, 'tone.style', Jsonb('calm'), 'Fictional note')),
-            ('select public.kalmex_profile_decide(%s, true)', (item,)),
-        ):
-            with pytest.raises(psycopg.errors.InsufficientPrivilege), as_person(s, person, wb) as conn:
-                conn.execute(sql, params)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), as_person(s, person, wb) as conn:
+            conn.execute('select public.kalmex_profile_save(%s, %s)', (wa, Jsonb({'tone': {'style': 'calm'}})))
     assert api(s, a, wa).json()['profile']['tone']['style'] == 'warm'
-    assert api(s, a, wa, suffix='/suggestions').json()['suggestions'][0]['id'] == item
 
 
-def test_reader_sees_every_saved_price(app_stack, people):
-    from services import business_profile, locale_format, workspace_settings
+def test_the_ai_reads_every_saved_price(app_stack, people):
+    from services import business_context, locale_format
     from services.supabase_client import RequestAccess, request_access
 
     a, wa, _, _, _, _, _ = people
     data = json.loads((FIXTURES / 'padel.json').read_text(encoding='utf-8'))['profile']
+    assert app_stack.call('PUT', '/workspace/settings', a.token, wa, json={'currency': 'EUR'}).status_code == 200
     assert api(app_stack, a, wa, 'PUT', json=data).status_code == 200
     for price in range(107, 117):
         services = [{**data['services'][0], 'price': price}]
         result = api(app_stack, a, wa, 'PUT', json={'services': services})
         assert result.status_code == 200, result.text
-        with request_access(RequestAccess(a.token, wa, PATH)):
-            shown = locale_format.fmt_money(price, settings=workspace_settings.load(wa), compact=True)
-            assert business_profile.read(wa, ['services']) == {'services': services}
-            assert shown in business_profile.text_for(wa, ['services'])
-            assert business_profile.missing(wa, ['tone.style']) == []
+        access = RequestAccess(a.token, wa, PATH)
+        with request_access(access):
+            read = business_context.read(access.client(), wa)
+        shown = locale_format.fmt_money(price, code='EUR', compact=True)
+        assert [x['price'] for x in read.sells] == [shown] and shown in json.loads(read.block()[10:-11])['sells'][0]['price']
 
 
 def test_database_rejects_text_price(app_stack, people):

@@ -1,5 +1,4 @@
-"""What the guide says of each window and ability (brain/data/local_guide.json), and what the short test of a person's own model
-showed that it can do."""
+"""The short test of a person's own model (brain/data/local_guide.json) and what it showed that the model can do."""
 from __future__ import annotations
 
 import json
@@ -13,15 +12,6 @@ DATA = Path(__file__).resolve().parents[1] / 'brain' / 'data' / 'local_guide.jso
 @lru_cache(maxsize=1)
 def guide() -> dict:
     return json.loads(DATA.read_text(encoding='utf-8'))
-
-
-def connectable() -> list[str]:
-    """The services a person can connect in Core 0, read from the code that defines them (the connectors registry: the
-    provider services that give Kalmex at least one live tool), named by the guide's own data file. A service with no name
-    there raises: a test holds the two together."""
-    from services.connectors import registry
-    names = guide()['service_names']
-    return [names[key] for provider in registry.ADAPTERS for key in registry.live_services(provider)]
 
 
 @dataclass(frozen=True)

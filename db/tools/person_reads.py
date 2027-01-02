@@ -2,11 +2,10 @@
 
 Inside a person's request the backend's database client carries the person's own token (services/supabase_client.py:
 get_supabase() is RequestAccess.client(), a ScopedClient), so the database answers with the signed-in role's rights.
-On the hosted database that role may not read workspace_members, workspaces, workspace_invites, the flag tables and
+That role may not read workspace_members, workspaces, the flag tables and
 some others at all, and two tables only in some columns. A read of one of them with a person's client fails there
 (42501) and, swallowed, turns into a wrong answer (such as metrics answering "source failing").
-This guard reads the whole backend (every file outside tests/ and scripts/, like the
-service key audit) with Python's own parser.
+This guard reads the whole backend (every file outside tests/) with Python's own parser.
 
 A read is a call `<client>.table(<name>)` or `.from_(<name>)` (not a storage bucket). Its table is the literal, the
 module constant it names, or, for any other expression (a variable filled from a table of sources, say), every table
@@ -30,14 +29,11 @@ table the role may not read is allowed only where the client is the server's own
               calls, or one handed to a table at module level, is not)
 
 A read of a table the role may read only in some columns passes when every column it selects or filters on is one
-of them, written as literals. Anything else is a finding. The rights come from the caller: the staging export
-(db/live/staging-grants-*.json) for the backend tests, the migration-built database with staging's rights for the
-database tests.
+of them, written as literals. Anything else is a finding. The rights come from the caller, read from the database every migration builds.
 """
 from __future__ import annotations
 
 import ast
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -49,27 +45,15 @@ WRITES = {'insert', 'upsert', 'update'}
 FILTERS = {'eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'is_', 'in_', 'contains', 'contained_by', 'order',
            'filter', 'not_', 'like_all_of', 'like_any_of', 'ilike_all_of', 'ilike_any_of', 'overlaps', 'text_search',
            'fts', 'plfts', 'phfts', 'wfts', 'match', 'or_'}
-ROUTE_METHODS = {'get': 'GET', 'post': 'POST', 'put': 'PUT', 'patch': 'PATCH', 'delete': 'DELETE', 'websocket': 'WS'}
+ROUTE_METHODS = {'get': 'GET', 'post': 'POST', 'put': 'PUT', 'patch': 'PATCH', 'delete': 'DELETE'}
 
 
 # ------------------------------------------------------------------ the rights
 
-def rights_from_export(path: Path) -> tuple[dict, set]:
-    """({table: readable columns (empty: none)} for every table the signed-in role may not read whole, every table
-    name) from the staging export. A name the residue guard refuses is kept there as a digest; it is never read by
-    name in the backend, so it is left out."""
-    snap = json.loads(Path(path).read_text(encoding='utf-8'))
-    limited = {}
-    for table, roles in snap['tables'].items():
-        if table.startswith('sha256:'):
-            continue
-        if 'SELECT' not in roles['authenticated']:
-            limited[table] = set(snap['columns'].get(table, {}).get('authenticated', {}).get('SELECT', []))
-    return limited, {t for t in snap['tables'] if not t.startswith('sha256:')}
-
 
 def rights_from_database(conn) -> tuple[dict, set]:
-    """The same, read from a database (the signed-in role's rights as they are there)."""
+    """({table: readable columns (empty: none)} for every table the signed-in role may not read whole, every table name),
+    read from a database."""
     names = [r[0] for r in conn.execute(
         "select c.relname from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace "
         "where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm')").fetchall()]
@@ -135,7 +119,7 @@ def module_name(rel: str) -> str:
 def code_files(backend: Path):
     for p in sorted(backend.rglob('*.py')):
         rel = p.relative_to(backend).as_posix()
-        if rel.startswith(('tests/', 'scripts/')) or '/tests/' in rel:
+        if rel.startswith('tests/') or '/tests/' in rel:
             continue
         yield rel, p
 

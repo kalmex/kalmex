@@ -72,10 +72,6 @@ def test_a1_lists_do_not_carry_an_unshared_result_of_another_person(ctx):
             assert rid not in text and MARK not in text, (who, scope, code)
     for scope, code, text in lists(t, 'other', t['other_ws']):
         assert rid not in text and MARK not in text, ('other', scope, code)
-    # the chat's own results list (the member's private chat)
-    for who in ('owner', 'admin', 'late'):
-        r = get(t, f"/history/threads/{t['member_chat']}/results", who)
-        assert rid not in r.text and MARK not in r.text, (who, r.status_code)
     # the author sees it in the list
     assert any(rid in text for _, code, text in lists(t, 'member')), 'the author lists it'
 

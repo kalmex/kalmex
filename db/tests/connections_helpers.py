@@ -1,8 +1,7 @@
-"""Helpers of the connection framework's tests: the Google stand-in, the flag, and a person
+"""Helpers of the connection framework's tests: the Google stand-in, and a person
 connecting a Google account the way the web app and the browser do.
 
     google = standin(app_stack)                         # tools/oauth_standin/google.py, in this process
-    enable(app_stack, ws)                               # the feature flag `connections` for one business
     done = connect(app_stack, person, ws, google, 'Sales mailbox', ['mail'], 'sales@example.test')
 
 `connect` makes every step a browser makes: Connect (POST /connections/start), the provider's consent page
@@ -12,18 +11,15 @@ with the person's own token.
 """
 from __future__ import annotations
 
-import json
 import os
 import time
 import uuid
 from contextlib import contextmanager
-from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 import psycopg
 
-EVIDENCE = Path(__file__).resolve().parents[2] / 'docs' / 'evidence' / 'connections'
 BACKEND_URL = 'http://testserver'          # the TestClient's own address: the redirect address points here
 APP_URL = 'http://localhost:5173'          # KALMEX_APP_URL of the app stack
 CLIENT_ID = 'kalmex-standin.apps.googleusercontent.com'
@@ -43,18 +39,6 @@ def stop(google):
     for k in ('GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'KALMEX_GOOGLE_BASE'):
         os.environ.pop(k, None)
     google.stop()
-
-
-def enable(s, *workspaces):
-    """The flag `connections` on for these businesses only (other tests of the run are not touched)."""
-    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        c.execute("insert into public.kalmex_feature_flags (key, description) values ('connections', "
-                  "'connected accounts') on conflict (key) do nothing")
-        for ws in workspaces:
-            c.execute('insert into public.kalmex_flag_workspaces (flag_key, workspace_id, is_on) values '
-                      "('connections', %s, true) on conflict (flag_key, workspace_id) do update set is_on = true", (ws,))
-    from services import feature_flags
-    feature_flags.store.refresh_now()
 
 
 def account(google, email: str, mail=None) -> dict:
@@ -138,15 +122,3 @@ def as_job(ws, name='job:connection_health', author=None):
         role = author_role_now(ws, author) if author else None
         with workspace_context(ws, role, str(author) if author else None):
             yield
-
-
-def flag_cache_forget():
-    from services.connectors import store
-    store.forget()
-
-
-def evidence(name: str, data: dict):
-    """With KALMEX_WRITE_EVIDENCE=1: the evidence folder, as <name>."""
-    if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
-        EVIDENCE.mkdir(parents=True, exist_ok=True)
-        (EVIDENCE / name).write_text(json.dumps(data, indent=1, default=str) + '\n', encoding='utf-8', newline='\n')

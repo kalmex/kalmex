@@ -8,14 +8,11 @@
   and recorded, or not applied at all. A stopped run (crash, kill, lost connection) leaves only
   whole files behind, and the next run continues from the first file that is not recorded.
 - A second run applies no new files and repeats post-migration maintenance.
-- An empty database starts from the baseline (supabase/baseline, made by db/tools/make_baseline.py): the schema all
-  the files up to its version produce, loaded in one transaction and recorded as those files. Newer files follow
-  one by one. A database that already has a history never loads it.
+- An empty database starts from the baseline (supabase/baseline): the schema all the files up to its version
+  produce, loaded in one transaction and recorded as those files. Newer files follow one by one. A database that
+  already has a history never loads it: it takes the files it does not have yet.
 - --shim first applies db/shim/supabase_local.sql (roles, auth schema) for plain PostgreSQL test
   clusters. Never use --shim against Supabase.
-- KALMEX_APPLY_REVIEW=1 (tests only: the check's `review` step and CI's review job) also applies every file
-  waiting in supabase/review/ for a person's review, in version order among the migrations, so the whole
-  suite runs once on the schema as released and once as it will be after the review.
 """
 from __future__ import annotations
 
@@ -31,7 +28,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / 'supabase' / 'migrations'
-REVIEW = ROOT / 'supabase' / 'review'
 SHIM = Path(__file__).resolve().parent / 'shim' / 'supabase_local.sql'
 NAME = re.compile(r'^(\d{14})_([a-z0-9_]+)\.sql$')
 
@@ -58,46 +54,31 @@ class Migration:
 
 @dataclass
 class Baseline:
-    """The schema of a list of migrations as one file, their names, and the checksum of all their text."""
+    """The schema of a list of migrations as one file: their versions, and the checksum of all their text. `upgrade_from` is
+    the last of them the oldest installation has; the files after it are in every copy, with a checksum of their own."""
     version: str
     path: Path
-    files: list
+    versions: list
     checksum: str
-    upgrade_from: str = ""
-    upgrade_checksum: str = ""
+    upgrade_from: str
+    upgrade_checksum: str
 
     @property
     def sql(self) -> str:
         return self.path.read_text(encoding='utf-8')
 
-    @property
-    def versions(self) -> set:
-        return {name[:14] for name in self.files}
-
 
 @dataclass
 class Result:
-    applied: list = field(default_factory=list)      # file names, those the baseline stands for included
+    applied: list = field(default_factory=list)      # file names; for the files the baseline stands for, their versions
     skipped: int = 0
     seconds: float = 0.0
     baseline: str | None = None                      # the version of the baseline this run loaded
 
 
-def with_review() -> bool:
-    return os.getenv('KALMEX_APPLY_REVIEW') == '1'
-
-
-def waiting_files() -> list[Path]:
-    """The files of supabase/review/, which wait for a person's review. Tests only (KALMEX_APPLY_REVIEW=1)."""
-    return sorted(REVIEW.glob('*.sql'), key=lambda p: p.name)
-
-
 def list_migrations(folder: Path = MIGRATIONS) -> list[Migration]:
     out = []
-    paths = list(folder.glob('*.sql'))
-    if folder == MIGRATIONS and with_review():
-        paths += waiting_files()
-    for p in sorted(paths, key=lambda x: x.name):
+    for p in sorted(folder.glob('*.sql'), key=lambda x: x.name):
         m = NAME.match(p.name)
         if not m:
             raise ValueError(f'bad migration file name: {p.name} (expected YYYYMMDDHHMMSS_name.sql)')
@@ -126,17 +107,17 @@ def read_baseline(folder: Path = MIGRATIONS) -> Baseline | None:
 def matches_files(baseline: Baseline, migrations: list[Migration]) -> bool:
     """The baseline stands for its files only as they were when it was made. Verify the full checkout or the exact
     suffix shipped for upgrades from the oldest supported installation."""
-    present = [m for m in migrations if m.path.name in baseline.files]
-    if baseline.upgrade_from and [m.path.name for m in present] == [
-            name for name in baseline.files if name[:14] > baseline.upgrade_from]:
+    present = [m for m in migrations if m.version in baseline.versions]
+    here = [m.version for m in present]
+    if here == [v for v in baseline.versions if v > baseline.upgrade_from]:
         return checksum_of(present) == baseline.upgrade_checksum
-    return not present or ([m.path.name for m in present] == baseline.files and checksum_of(present) == baseline.checksum)
+    return not present or (here == baseline.versions and checksum_of(present) == baseline.checksum)
 
 
 def known_versions(folder: Path = MIGRATIONS) -> list[str]:
     """Every version this copy of the code can bring an empty database to, in order."""
     baseline = read_baseline(folder)
-    return sorted({m.version for m in list_migrations(folder)} | (baseline.versions if baseline else set()))
+    return sorted({m.version for m in list_migrations(folder)} | set(baseline.versions if baseline else ()))
 
 
 def missing_files(done, folder: Path = MIGRATIONS, until: str | None = None) -> set:
@@ -147,22 +128,42 @@ def missing_files(done, folder: Path = MIGRATIONS, until: str | None = None) -> 
     return wanted - set(done) - {m.version for m in list_migrations(folder)}
 
 
+class RowsKept(RuntimeError):
+    """A file that would throw a person's rows away stopped before it changed anything. It says so itself: its `raise exception`
+    ends with the words KEPT (tests/test_baseline.py). `why`: its own words and what to do. `table`, `rows`: a table that has to be
+    empty and what it holds, when that is the reason (_rehearse)."""
+    why, table, rows = '', None, 0
+
+
+KEPT = ': nothing was changed'
+HELD = re.compile(r'the table ([a-z_]+\.[a-z_]+) still holds rows')
+
+
+class DatabaseNewer(RuntimeError):
+    """A later version upgraded this database. This copy would start on it and then fail at whatever that version changed."""
+
+
 def _exec(conn, sql: str):
     # Simple-query protocol: one call may hold many statements (functions, DO blocks, ...).
     res = conn.pgconn.exec_(sql.encode('utf-8'))
     from psycopg import pq
     if res.status not in (pq.ExecStatus.COMMAND_OK, pq.ExecStatus.TUPLES_OK, pq.ExecStatus.EMPTY_QUERY):
         msg = (res.error_message or b'').decode('utf-8', 'replace')
-        raise RuntimeError(msg.strip())
+        said = (res.error_field(pq.DiagnosticField.MESSAGE_PRIMARY) or b'').decode('utf-8', 'replace')
+        if not said.endswith(KEPT):
+            raise RuntimeError(msg.strip())
+        kept = RowsKept(msg.strip())
+        kept.why = f"{said.removesuffix(KEPT)}. {(res.error_field(pq.DiagnosticField.MESSAGE_HINT) or b'').decode('utf-8', 'replace')}"
+        raise kept
 
 
-def _load_baseline(conn, baseline: Baseline) -> list[str]:
+def _load_baseline(conn, baseline: Baseline, names: dict) -> list[str]:
     _exec(conn, 'begin')
     try:
         _exec(conn, baseline.sql)
         with conn.cursor() as cur:
             cur.executemany('insert into supabase_migrations.schema_migrations(version, name) values (%s, %s)',
-                            [NAME.match(name).groups() for name in baseline.files])
+                            [(version, names.get(version)) for version in baseline.versions])
         _exec(conn, 'commit')
     except Exception as e:
         try:
@@ -170,18 +171,35 @@ def _load_baseline(conn, baseline: Baseline) -> list[str]:
         except Exception:
             pass
         raise RuntimeError(f'{baseline.path.name}: {e}') from None
-    return list(baseline.files)
+    return list(baseline.versions)
 
 
-def _apply_migrations(dsn: str, folder: Path, shim: bool, stop_after: int | None,
-                      crash_inside: int | None, delay: float, log, until: str | None, file_by_file: bool) -> Result:
+def _rehearse(conn, pending: list[Migration]) -> None:
+    """Every waiting file once, in one transaction that is taken back. A later file that stops for a person's rows stops here, before
+    an earlier one is applied: the version they had still runs on its database. Anything else that is wrong is said by the run itself."""
+    _exec(conn, 'begin')
+    kept = None
+    try:
+        for m in pending:
+            _exec(conn, m.sql)
+    except RowsKept as e:
+        kept = e
+    except RuntimeError:
+        pass
+    finally:
+        _exec(conn, 'rollback')
+    if kept:
+        if held := HELD.match(kept.why):
+            kept.table, kept.rows = held[1], conn.execute(f'select count(*) from {held[1]}').fetchone()[0]
+        raise kept
+
+
+def _apply_migrations(dsn: str, folder: Path, shim: bool, stop_after: int | None, crash_inside: int | None, delay: float,
+                      log, until: str | None, file_by_file: bool, rehearse: bool) -> Result:
     import psycopg
     t0 = time.time()
     result = Result()
     migrations = [m for m in list_migrations(folder) if until is None or m.version <= until]
-    if not shim:      # files waiting for review or the next release reach only the plain test clusters
-        waiting = {p.resolve() for p in waiting_files()}
-        migrations = [m for m in migrations if m.path.resolve() not in waiting]
     baseline = read_baseline(folder)
     if baseline and (file_by_file or (until is not None and until < baseline.version)
                      or not matches_files(baseline, migrations)):
@@ -193,13 +211,17 @@ def _apply_migrations(dsn: str, folder: Path, shim: bool, stop_after: int | None
         done = {r[0] for r in conn.execute('select version from supabase_migrations.schema_migrations')}
         count = 0
         if baseline and not done:
-            result.applied = _load_baseline(conn, baseline)
+            result.applied = _load_baseline(conn, baseline, {m.version: m.name for m in migrations})
             result.baseline = baseline.version
             migrations = [m for m in migrations if m.version not in baseline.versions]
-            log(f'loaded the baseline {baseline.path.name} ({len(baseline.files)} migrations)')
+            log(f'loaded the baseline {baseline.path.name} ({len(baseline.versions)} migrations)')
         elif missing := missing_files(done, folder, until):
             raise RuntimeError(f'{len(missing)} migration files this database needs, the first {min(missing)}, are not '
                                'in this copy: upgrade it first with a release that still carries them')
+        if rehearse:
+            if max(done, default='') > known_versions(folder)[-1]:
+                raise DatabaseNewer(max(done))
+            _rehearse(conn, [m for m in migrations if m.version not in done])
         for m in migrations:
             if m.version in done:
                 result.skipped += 1
@@ -222,7 +244,7 @@ def _apply_migrations(dsn: str, folder: Path, shim: bool, stop_after: int | None
                     _exec(conn, 'rollback')
                 except Exception:
                     pass
-                raise RuntimeError(f'{m.path.name}: {e}') from None
+                raise (RowsKept if isinstance(e, RowsKept) else RuntimeError)(f'{m.path.name}: {e}') from None
             result.applied.append(m.path.name)
             count += 1
             log(f'applied {m.path.name}')
@@ -232,15 +254,17 @@ def _apply_migrations(dsn: str, folder: Path, shim: bool, stop_after: int | None
 
 def apply_release(dsn: str, folder: Path = MIGRATIONS, log=print, *, shim: bool = False,
                   stop_after: int | None = None, crash_inside: int | None = None,
-                  delay: float = 0.0, until: str | None = None, file_by_file: bool = False) -> Result:
+                  delay: float = 0.0, until: str | None = None, file_by_file: bool = False, rehearse: bool = False) -> Result:
     """Apply pending files, then run database maintenance even when no files were applied.
 
     With until set, apply only files up to that version (e.g. a historical test schema).
     With file_by_file, an empty database replays every file instead of starting from the baseline.
+    With rehearse, a file that stops for a person's rows (RowsKept) leaves the whole database as it was, and a database that a later
+    version upgraded is refused (DatabaseNewer).
     """
     import psycopg
 
-    result = _apply_migrations(dsn, folder, shim, stop_after, crash_inside, delay, log, until, file_by_file)
+    result = _apply_migrations(dsn, folder, shim, stop_after, crash_inside, delay, log, until, file_by_file, rehearse)
     with psycopg.connect(dsn, connect_timeout=15) as conn:
         # The local release rehearsal also deploys revisions before the cache existed.
         if conn.execute("select to_regprocedure('kalmex_private.refresh_zone_names()')").fetchone()[0]:

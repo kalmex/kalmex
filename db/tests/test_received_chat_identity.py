@@ -16,7 +16,7 @@ def test_received_chat_replay_and_identity(app_stack):
     words = 'Tell me a short fact about the sea.'
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         begin(c, owner, ws, cid, words, tid)
-        call(c, 'kalmex_request_outcome', ws, tid, {'outcome': 'answer', 'answer': {'text': 'Saved agent reply'}})
+        call(c, 'kalmex_request_answer', ws, tid, {'kind': 'answer', 'text': 'Saved agent reply'})
     url = f'/brain/v2/chats/{cid}/requests'
     replay = s.call('POST', url, owner.token, ws, json={'id': tid, 'message': words})
     assert replay.status_code == 202

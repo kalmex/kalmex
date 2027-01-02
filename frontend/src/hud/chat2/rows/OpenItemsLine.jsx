@@ -3,14 +3,14 @@ import { Cluster, Data, Hint } from '@kalmex/ui/react'
 import { Button, DocumentLink, IconButton } from '../../../lib/kit.js'
 import { StatusLine } from './StatusLine.jsx'
 import { chatHref } from '../../../lib/chatOutcome.js'
-import { formatDateTime, lang, localDay } from '../../../lib/format.js'
+import { formatDateTime, LANGUAGE, localDay } from '../../../lib/format.js'
 
 /** How many days ago an instant was, by the calendar of the business: 23:00 yesterday is yesterday, not "today". */
 function daysAgo(instant) {
   const days = Math.round((Date.parse(localDay()) - Date.parse(localDay(instant))) / 86400000)
   return Number.isFinite(days) ? Math.max(0, days) : null
 }
-const age = days => new Intl.RelativeTimeFormat(lang(), { numeric: 'auto' }).format(-days, 'day')
+const age = days => new Intl.RelativeTimeFormat(LANGUAGE, { numeric: 'auto' }).format(-days, 'day')
 
 export function openItemLabel(t, item) {
   const key = item.kind === 'approval' && item.email && !item.title ? 'email' : item.kind

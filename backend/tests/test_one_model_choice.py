@@ -1,4 +1,4 @@
-"""One choice of the model that answers, the last one made (seen in use, 27 Dec 2026: Gemini had the tick and qwen went on answering)."""
+"""One choice of the model that answers, the last one made (Gemini had the tick and qwen went on answering)."""
 from types import SimpleNamespace
 
 import pytest
@@ -44,7 +44,7 @@ def test_the_own_model_never_reads_as_one_that_can_not_be_used(own):
 
 @pytest.mark.parametrize('gone', ['no admin any more', 'removed'])
 def test_a_chat_whose_own_model_is_gone_says_which_model_took_its_place(own, monkeypatch, gone):
-    """It went to a paid model without a word (security reading, 27 Dec 2026)."""
+    """It went to a paid model without a word."""
     setup = SimpleNamespace(model=OWN, chat_on=True, allowed=False, address='x') if gone == 'no admin any more' else None
     monkeypatch.setattr(local_models, 'setup_of', lambda ws, person: setup)
     ask = lambda chat: selection.resolve('conversation', paused=frozenset(), local=lambda i: local_models.chat_choice('w', 'p', i), read=lambda *_: {      # noqa: E731

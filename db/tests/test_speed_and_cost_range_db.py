@@ -12,14 +12,14 @@ from db.tests.test_request_record import db, team  # noqa: F401
 
 READS = "select coalesce(seq_scan, 0), coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0) " \
         "from pg_stat_xact_user_tables where schemaname = 'public' and relname = %s"
-TABLES = ('kalmex_usage_ledger', 'kalmex_requests', 'kalmex_chat_turns')
+TABLES = ('kalmex_usage_ledger', 'kalmex_requests')
 
 
 def test_stats_read_the_ledger_only_for_the_range_requests(team):
-    """A business with 3,000 requests, their turns and ledger rows before the range and 6 inside it. The call
+    """A business with 3,000 requests and their ledger rows before the range and 6 inside it. The call
     reads 6 ledger rows (one index lookup per request), never the business's whole ledger: no sequential scan, and
     the rows read stay under twice the range's own, while the first round read every ledger row once per request.
-    The requests and turns are read through their time indexes the same way."""
+    The requests are read through their time index the same way."""
     s, ws, owner = team['s'], team['ws'], team['owner']
     with db(s) as c, c.transaction(force_rollback=True):
         p.setup(c, ws)
@@ -31,11 +31,8 @@ def test_stats_read_the_ledger_only_for_the_range_requests(team):
                   "estimate_usd, cost_usd) select gen_random_uuid(), user_id, 'anthropic', 'conversation', 'turn:' || id, "
                   "'conversation', 'settled', 'measured', 0.001, 0.001 from public.kalmex_requests "
                   "where user_id = %s and created_at < '2026-07-01'", (ws,))
-        c.execute("insert into public.kalmex_chat_turns (id, user_id, conversation_id, message, reply, status, metrics, "
-                  "created_at, author_id) select id, user_id, conversation_id, 'm', 'r', 'done', '{}', created_at, author_id "
-                  "from public.kalmex_requests where user_id = %s and created_at < '2026-07-01'", (ws,))
         for i in range(6):
-            p.request(c, ws, owner.user_id, at=f'2026-10-10 1{i}:00+00', timing={'first_words': 100 * (i + 1)}, cost=0.01)
+            p.request(c, ws, owner.user_id, at=f'2026-10-10 1{i}:00+00', first=100 * (i + 1), cost=0.01)
         for table in TABLES:
             c.execute(f'analyze public.{table}')
         before = {t: c.execute(READS, (t,)).fetchone() for t in TABLES}
@@ -43,11 +40,10 @@ def test_stats_read_the_ledger_only_for_the_range_requests(team):
         after = {t: c.execute(READS, (t,)).fetchone() for t in TABLES}
     scans = {t: after[t][0] - before[t][0] for t in TABLES}
     rows = {t: after[t][1] - before[t][1] for t in TABLES}
-    assert p.cell(got, 'new', None)['count'] == 6 and p.cell(got, 'new', None)['usd_total'] == pytest.approx(0.06)
+    assert p.cell(got, None)['count'] == 6 and p.cell(got, None)['usd_total'] == pytest.approx(0.06)
     assert scans['kalmex_usage_ledger'] == 0, ('a sequential scan of the ledger', scans, rows)
     assert rows['kalmex_usage_ledger'] <= 12, ('the ledger was read beyond the range', rows)
     assert scans['kalmex_requests'] == 0 and rows['kalmex_requests'] <= 20, (scans, rows)
-    assert scans['kalmex_chat_turns'] == 0 and rows['kalmex_chat_turns'] <= 20, (scans, rows)
 
 
 def test_one_request_cells_show_only_count_and_cost(team):
@@ -56,10 +52,10 @@ def test_one_request_cells_show_only_count_and_cost(team):
     s, ws, owner = team['s'], team['ws'], team['owner']
     with db(s) as c, c.transaction(force_rollback=True):
         p.setup(c, ws)
-        p.request(c, ws, owner.user_id, timing={'first_words': 500, 'committed': 900, 'cold': True}, cost=0.01,
+        p.request(c, ws, owner.user_id, first=500, complete=900, cost=0.01,
                   notes=[{'n': 1}], reason='fallback')
         got = p.stats(c, owner, ws, '2026-10-10', '2026-10-10')
-    for row in (p.cell(got, 'new', None), p.cell(got, 'new', '2026-10-10'), p.cell(got, 'new', None, 'answer')):
+    for row in (p.cell(got, None), p.cell(got, '2026-10-10'), p.cell(got, None, 'answer')):
         assert row['count'] == 1 and row['small'] is True and row['usd_total'] == pytest.approx(0.01)
         assert p.shown(row) == [], row
 
@@ -74,16 +70,14 @@ def test_one_request_cells_show_only_count_and_cost(team):
 ])
 def test_the_date_window_holds_the_first_and_last_second_of_every_zone(team, zone, inside, outside):
     """The UTC window the indexes read must hold the whole local range of a +14 and a -12 business:
-    its first and last second count, one second outside does not, in both flows."""
+    its first and last second count, one second outside does not."""
     s, ws, owner = team['s'], team['ws'], team['owner']
     with db(s) as c, c.transaction(force_rollback=True):
         p.setup(c, ws, zone)
         for at in inside + outside:
             p.request(c, ws, owner.user_id, at=at)
-            p.turn(c, ws, owner.user_id, at=at, metrics={'total_ms': 10})
         got = p.stats(c, owner, ws, '2026-10-10', '2026-10-10')
-    assert p.cell(got, 'new', None)['count'] == 2
-    assert p.cell(got, 'old', None)['count'] == 2
+    assert p.cell(got, None)['count'] == 2
 
 
 def test_mean_cost_is_over_the_requests_that_have_a_cost(team):
@@ -96,7 +90,7 @@ def test_mean_cost_is_over_the_requests_that_have_a_cost(team):
         for _ in range(6):
             p.request(c, ws, owner.user_id)
         got = p.stats(c, owner, ws, '2026-10-10', '2026-10-10')
-    row = p.cell(got, 'new', None)
+    row = p.cell(got, None)
     assert row['count'] == 10 and row['usd_total'] == pytest.approx(0.10)
     assert row['usd_mean'] == pytest.approx(0.025)
 
@@ -118,4 +112,4 @@ def test_the_first_and_last_dates_still_answer(team):
     with db(s) as c, c.transaction(force_rollback=True):
         for day in ('0001-01-01', '9999-12-31'):
             got = p.stats(c, owner, ws, day, day)
-            assert [r['count'] for r in got['rows']] == [0, 0]
+            assert [r['count'] for r in got['rows']] == [0]

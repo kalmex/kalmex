@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import vm from 'node:vm'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { markdownBlocks, markdownPlain, markdownTitle } from '../../../../packages/kalmex-ui/src/js/markdown.js'
+import { markdownBlocks, markdownTitle } from '../../../../packages/kalmex-ui/src/js/markdown.js'
 const require = createRequire(import.meta.url)
 const bundle = await build({ stdin: { resolveDir: import.meta.dirname, contents: "export * from '../../../../packages/kalmex-ui/src/react/Markdown.jsx'; export { ListLink } from '../../../../packages/kalmex-ui/src/react/DocumentParts.jsx'" }, bundle: true, write: false, platform: 'node', format: 'cjs', external: ['react', 'react-dom'] })
 const context = { module: { exports: {} }, require, URL }; context.exports = context.module.exports
@@ -21,7 +21,6 @@ test('stored report becomes headings, aligned table, unordered and ordered lists
   assert.match(html, />example\.com<span class="k-link__out">/)
   assert.doesNotMatch(html.replace(/<[^>]*>/g, ''), /[#*|]/)
   assert.equal(markdownTitle(fixture, 'Saved report'), '1. Tariffs')
-  assert.doesNotMatch(markdownPlain(fixture), /[#*|]/)
 })
 test('HTML, event attributes and javascript URLs stay inert text', () => {
   const html = render('<script>globalThis.executed=true</script>\n<img src=x onerror="alert(1)">\n[Run](javascript:alert(1))')
@@ -49,7 +48,7 @@ test('history rows have native link semantics and a stable address', () => {
   assert.doesNotMatch(html, /display:contents/)
 })
 
-// Union of the former panel and card renderers, plus the required six heading levels.
+// Everything the renderer reads, with six heading levels.
 const compatibility = [
   ...Array.from({ length: 6 }, (_, i) => [`heading ${i + 1}`, '#'.repeat(i + 1) + ' Heading', new RegExp(`<h${Math.min(3, i + 1)}>Heading</h`)]),
   ...['---', '***', '___', '-*-', '- - -', '* * *', '_ _ _'].map(rule => [`rule ${rule}`, rule, /<hr\/>/]),

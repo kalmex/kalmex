@@ -2,9 +2,8 @@
 // of t, it is its own isolate inside its slot, closed by titleClosers, so no character of it can move the words after
 // it. Described: buttons with fixed words, each with what it is about beside it, one
 // row of the kit's table per item.
-import { Fragment } from 'react'
 import { Data, Hint, Table, TableRow } from '@kalmex/ui/react'
-import { itemNoteParts, titleClosers } from '../requestState.js'
+import { titleClosers } from '../requestState.js'
 
 export function TitleSlot({ title, quoted = false, t }) {
   return (
@@ -25,10 +24,4 @@ export function Described({ testid, rows, t }) {
       ))}
     </Table>
   )
-}
-
-/** The words beside an item's button: its title in quotes (marked when read from outside) and when it was asked. */
-export function noteText(note, t, formats) {
-  return itemNoteParts(note, formats).map((part, i) => ('title' in part
-    ? <TitleSlot key={i} title={part.title} quoted={part.quoted} t={t} /> : <Fragment key={i}>{t(part.key, part.values)}</Fragment>))
 }

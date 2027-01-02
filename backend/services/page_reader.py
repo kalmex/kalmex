@@ -32,20 +32,17 @@ from __future__ import annotations
 import asyncio
 import codecs
 import ipaddress
-import json
 import re
 import socket
 import ssl
 import zlib
 from functools import lru_cache
 from dataclasses import dataclass, field
-from pathlib import Path
-from datetime import datetime, timezone
-from urllib.parse import parse_qs, unquote, urljoin, urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
-from services.agent.connectors import NotConnected, ToolFailed
+from services.agent.connectors import ToolFailed
 from services import urlguard, site_record
 
 MAX_URL = 2000
@@ -68,14 +65,6 @@ class PageStatus(ToolFailed):
     def __init__(self, status):
         self.status = status
         super().__init__(f'the page answered with an error ({status})')
-
-
-class PageUnreadable(ToolFailed):
-    """The page opened (it answered with a page) but gave no text; `code` names the reason it can see."""
-
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
 
 
 class PageRefused(ToolFailed):
@@ -257,9 +246,6 @@ async def fetch(url: str, *, client: httpx.AsyncClient | None = None, resolver=N
         for step in range(MAX_REDIRECTS + 1):
             try:
                 check = expect if step == 0 else opened(current)
-                if ctx is not None:
-                    from services.agent.search_privacy import check_address
-                    await check_address(ctx, current)
                 if before_get:
                     await before_get(current)
                 response = await _get(client, current, resolver, language, check)
@@ -371,7 +357,7 @@ class _Picture:
 @dataclass
 class _Page:
     """What the walk of one document gives: its title, body sections, metadata, links, and
-    what it holds when it has no text (pictures, scripts), so a page without text can say why."""
+    what it holds when it has no text (pictures), so a page without text can say why."""
     title: str = ''
     parts: list = field(default_factory=list)
     tail: list = field(default_factory=list)
@@ -380,9 +366,7 @@ class _Page:
     details: dict = field(default_factory=dict)
     main: list = field(default_factory=list)
     hrefs: list = field(default_factory=list)
-    contacts: list = field(default_factory=list)    # (kind, value) of its mailto:, tel: and WhatsApp links, once each
     images: int = 0
-    scripts: int = 0
     has_main: bool = False
     main_pictures: list[_Picture] = field(default_factory=list)
     body_pictures: list[_Picture] = field(default_factory=list)
@@ -435,12 +419,6 @@ def _document(raw: str) -> _Page:
                 if photo.src or photo.largest:
                     (page.main_pictures if in_main else page.body_pictures).append(photo)
         if tag in SKIP:
-            # Inert markup may contain anchors. Count them without treating them as live navigation.
-            if tag in ('noscript', 'template', 'svg', 'math', 'object', 'canvas', 'head'):
-                page.details['inert_links'] = page.details.get('inert_links', 0) + len(node.css('a[href]'))
-            page.scripts += tag == 'script'
-            if tag == 'head':                   # what a page puts in its head is never shown, scripts aside
-                page.scripts += len(node.css('script'))
             continue
         if tag in MAIN:
             in_main += 1
@@ -452,8 +430,6 @@ def _document(raw: str) -> _Page:
             href = attrs.get('href') or ''
             label = site_record.link_name(node)
             page.hrefs.append((href, label, hidden))
-            if not hidden:
-                _contact(page, href, label)
         if tag == 'a' and tail:
             target.append('\n')
         if tag == 'li':
@@ -472,53 +448,7 @@ def _document(raw: str) -> _Page:
     return page
 
 
-_MAIL = re.compile(r'[\w.+-]{1,254}@[\w-]{1,253}(?:\.[\w-]{1,63}){1,8}')
 _SKIP_LINK = ('unsubscribe', 'optout', 'opt-out', 'opt_out')
-MAX_CONTACTS = 8
-CONTACT_MARK = "Contact links of this page (the page's own, not the business's):"
-
-
-def _contact(page: _Page, href: str, label: str) -> None:
-    """The e-mail address or number a mailto:, tel: or WhatsApp link holds: visible data of the page that the
-    text of the walk never shows. An unsubscribe link is not one; each value once."""
-    link = href.strip()
-    low = link.lower()
-    if len(page.contacts) >= MAX_CONTACTS or any(w in low or w in label.lower() for w in _SKIP_LINK):
-        return
-    found: list[tuple[str, str]] = []
-    if low.startswith('mailto:'):
-        for part in re.split(r'[,;]', unquote(link[7:].split('?', 1)[0])):
-            part = part.strip()
-            if _MAIL.fullmatch(part) and not part.lower().startswith(_SKIP_LINK):
-                found.append(('e-mail', part))
-    elif low.startswith('tel:'):
-        number = unquote(link[4:]).split(';', 1)[0].strip()
-        if len(re.sub(r'\D', '', number)) >= 7:
-            found.append(('phone', number))
-    else:
-        try:
-            parts = urlsplit(link)
-        except ValueError:
-            return
-        host = (parts.hostname or '').lower()
-        digits = ''
-        if host == 'wa.me':
-            digits = parts.path.strip('/')
-        elif host in ('api.whatsapp.com', 'whatsapp.com', 'www.whatsapp.com') and parts.path.rstrip('/').endswith('/send'):
-            digits = (parse_qs(parts.query).get('phone') or [''])[0]
-        if digits.isdigit() and len(digits) >= 7:
-            found.append(('WhatsApp', '+' + digits))
-    for kind, value in found:
-        if all(value.lower() != v.lower() for _, v in page.contacts):
-            page.contacts.append((kind, value))
-
-
-def contact_line(page: _Page, text: str) -> str:
-    """One line with the contact links of the page that its visible text does not already hold ('' when none)."""
-    shown, shown_digits = text.lower(), re.sub(r'\D', '', text)
-    new = [f'{kind} {value}' for kind, value in page.contacts
-           if (value.lower() not in shown if kind == 'e-mail' else re.sub(r'\D', '', value) not in shown_digits)]
-    return f'{CONTACT_MARK} ' + '; '.join(new) if new else ''
 
 
 def _tidy(text: str) -> str:
@@ -548,22 +478,6 @@ def _read_page(body: bytes, kind: str, charset: str = '') -> tuple[str, str, _Pa
     if hidden:
         page.details['hidden_text'] = hidden.splitlines()
     return _tidy(page.title), '\n\n'.join(filter(None, sections)), page
-
-
-def readable(body: bytes, kind: str, charset: str = '') -> tuple[str, str]:
-    """(title, text) of a page."""
-    title, text, _ = _read_page(body, kind, charset)
-    return title, text
-
-
-def no_text(page: _Page) -> PageUnreadable:
-    """The failure of a page that opened but gave no text, with the reason it can see."""
-    if page.images and not page.scripts:
-        return PageUnreadable('no_text_images', 'the page opened but I could not read its text: it contains pictures')
-    if page.scripts:
-        return PageUnreadable('no_text_script', 'the page opened but I could not read its text: it has no readable '
-                                                'text and builds its content with scripts in a browser')
-    return PageUnreadable('no_text', 'the page opened but I could not read its text: it has no readable text')
 
 
 def _cut(text: str, limit: int) -> str:
@@ -621,92 +535,6 @@ def _context_ok(ctx) -> bool:
     return str(current_workspace_id()) == str(ctx.workspace_id) and bool(ctx.person_id)
 
 
-async def read(ctx, url: str, look_for: str = ''):
-    """The tool: one link's readable text, cut to MAX_CHARS, with its address and the time it was read. `url` is the
-    one text of an address as the ledger of links writes it (`Address.text`); anything else is refused (`opened`)."""
-    if not _context_ok(ctx):
-        raise ToolFailed('page_context_required')
-    address = opened(url)                 # refused unless `url` is the one text of the address the ledger compared
-    link = normalise(url)
-    assert link == url == address.text(), 'the string that is fetched is the string the ledger compared'
-    from services.agent.source_transcription import RULE as TRANSCRIPTION
-    try:
-        got = await asyncio.wait_for(fetch(link, ctx=ctx, resolver=_resolver(), language=getattr(ctx, 'language', 'en'),
-                                           expect=address, content_types=(*TYPES, *TRANSCRIPTION['image_types'])),
-                                     READ_SECONDS)
-    except asyncio.TimeoutError:
-        raise ToolFailed('the page did not answer in time') from None
-    if got['type'] in TRANSCRIPTION['image_types']:
-        if got['cut']:
-            raise ToolFailed(TRANSCRIPTION['unavailable'])
-        return await picture_source(ctx, link, got['final_url'], got['type'], got['body'])
-    title, text, walked = _read_page(got['body'], got['type'], got['charset'])
-    if not text.strip() and (walked.images and not walked.scripts or
-                             not walked.hrefs and not walked.details.get('forms')):
-        failure = no_text(walked)
-        if failure.code == 'no_text_images':
-            return await _page_pictures(ctx, link, got['final_url'], walked, failure)
-        raise failure
-    text = site_record.navigation(ctx, got['final_url'], walked, text)
-    page = {'url': link, 'title': title, 'content': text, 'checked_at': datetime.now(timezone.utc).isoformat(),
-            'cut': got['cut'], 'chars': len(text), 'source_rule': RULE, 'coverage': {'read': link}}
-    if got['cut']:
-        page['transfer_limit_bytes'] = MAX_BYTES
-    if got['final_url'] != link:
-        page['final_url'] = got['final_url']
-    if got['type'] in ('text/html', 'application/xhtml+xml'):
-        site_record.anchors(page, walked.hrefs, got['final_url'])
-        page['links_present'] += walked.details.pop('inert_links', 0)
-        page.update(walked.details)
-        listed = listed_pictures(walked, got['final_url'])
-        if listed:
-            page['pictures'] = listed
-            page['pictures_note'] = PICTURES['line']
-        await site_record.discover(ctx, page, got['final_url'])
-    site_record.fit(page, look_for, walked)
-    ctx.research_results.append(as_research(page))
-    return page
-
-
-PICTURES = json.loads(Path(__file__).with_name('page_pictures.json').read_text(encoding='utf-8'))
-
-
-def listed_pictures(page: _Page, final_url: str) -> list[dict[str, str]]:
-    """The main pictures of a page that has text: at most `max_listed`, the largest first, each with its alt text
-    and its address. Logos, icons and points (a side under `min_side` where the page gives it, an address that names
-    one, a vector or an inline picture) are left out. The address passes the same protection as every address the
-    reader opens (`opened`); nothing is fetched here, so a page's pictures cost nothing until one is asked for."""
-    from services.agent.trusted_links import address_of
-
-    pictures = page.main_pictures if page.has_main else page.body_pictures
-    known = [p for p in pictures if p.width * p.height]
-    ordered = sorted(known, key=lambda candidate: candidate.area, reverse=True) + [p for p in pictures if not p.width * p.height]
-    listed, seen = [], set()
-    for picture in ordered:
-        sides = [x for x in (picture.width, picture.height) if x]
-        if sides and min(sides) < PICTURES['min_side']:
-            continue
-        for src in (picture.largest, picture.src):
-            src = src.strip()
-            if not src or src.startswith(('#', 'data:')):
-                continue
-            lowered = src.lower().split('?')[0]
-            if lowered.endswith(tuple(PICTURES['skip_suffix'])) or any(w in lowered for w in PICTURES['skip_in_address']):
-                break
-            try:
-                url = address_of(urljoin(final_url, src))
-                address = opened(url.text()) if url is not None else None
-            except (PageRefused, ValueError):
-                continue
-            if address is not None and address.text() not in seen:
-                seen.add(address.text())
-                listed.append({'address': address.text(), 'alt': picture.alt})
-            break
-        if len(listed) == PICTURES['max_listed']:
-            break
-    return listed
-
-
 def picture_address(src: str, base: str = '') -> str | None:
     """The one text of a picture's web address (the ledger's own), or None when it is no address this reader opens (not
     https or http, a private host, a login in the address, a form it does not read). Nothing is fetched."""
@@ -742,64 +570,6 @@ def _picture_links(page: _Page, final_url: str) -> list[str]:
     return links
 
 
-async def _page_pictures(ctx, page_url: str, final_url: str, page: _Page, failure: PageUnreadable):
-    from services.agent.source_text import SourceText
-    from services.agent.source_transcription import RULE as TRANSCRIPTION
-    from services.ai.errors import ProviderError
-    from services.ai.router import RouterError
-
-    async def read_picture(link):
-        try:
-            got = await asyncio.wait_for(
-                fetch(link, ctx=ctx, resolver=_resolver(), language=getattr(ctx, 'language', 'en'), expect=opened(link),
-                      content_types=TRANSCRIPTION['image_types']), READ_SECONDS)
-        except asyncio.TimeoutError:
-            return 'a picture did not answer in time'
-        except PageRefused:
-            return 'a picture address was refused'
-        except (ToolFailed, ValueError):
-            return 'picture fetch or type refused'
-        if got['cut']:
-            return 'a picture exceeded the size limit'
-        try:
-            source = await picture_source(ctx, page_url, got['final_url'], got['type'], got['body'])
-        except ToolFailed as exc:
-            if str(exc) == TRANSCRIPTION['invalid_picture']:
-                return 'invalid picture data'
-            return 'a picture could not be transcribed'
-        except (RouterError, ProviderError):
-            return 'a picture could not be transcribed'
-        if not any(cell.strip() and TRANSCRIPTION['unclear'] not in cell
-                   for line in source.text.splitlines() for cell in line.split(' | ')):
-            return 'the reads did not agree on any picture text'
-        return source
-
-    links = _picture_links(page, final_url)
-    results = await asyncio.gather(*(read_picture(link) for link in links), return_exceptions=True)
-    for result in results:
-        if isinstance(result, BaseException):
-            raise result
-    sources = list({result.cache_key: result for result in results if isinstance(result, SourceText)}.values())
-    reasons = tuple(dict.fromkeys(result for result in results if isinstance(result, str)))
-    if not sources:
-        detail = ', '.join(reasons) if reasons else 'no supported picture address in the main content'
-        raise PageUnreadable(failure.code, f'{failure} ({detail})')
-    return SourceText.page_pictures(page_url, [(source.cache_key, source.label, source.text) for source in sources],
-                                    reasons)
-
-
-def as_research(page: dict) -> dict:
-    """A page read in the shape of a search result (services/web_search.py), so the answer check holds the reply to
-    what the page says and the page is kept in the person's research history."""
-    rows = [{'title': str(page.get('title') or '')[:300], 'url': page['url'], 'snippet': str(page.get('content') or ''),
-             'published_at': None}]
-    if page.get('final_url') and page['final_url'] != page['url']:
-        rows.append({'title': str(page.get('title') or '')[:300], 'url': page['final_url'],
-                     'snippet': '(the same page, after its redirect)', 'published_at': None})
-    return {'query': ('page: ' + page['url'])[:2000], 'provider': 'page', 'results': rows, 'searched': True,
-            'cached': False, 'status': 'ok', 'checked_at': page.get('checked_at'), 'support_rule': RULE}
-
-
 async def picture_source(ctx, page_url: str, picture_url: str, mime: str, body: bytes):
     """Turn the picture fetcher's checked bytes into a citable source."""
     from services.agent.source_text import picture
@@ -825,10 +595,3 @@ def switched_on(workspace_id) -> bool:
         return bool(flag_on('agent_web_search', workspace_id) and flag_on('agent_page_reading', workspace_id))
     except Exception:  # noqa: BLE001
         return False
-
-
-PAGES_OFF = 'Web pages cannot be read right now.'
-
-
-def unavailable() -> NotConnected:
-    return NotConnected(PAGES_OFF)

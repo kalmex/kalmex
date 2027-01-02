@@ -1,19 +1,12 @@
 """Offline security regression tests. Every credential below is fake."""
-import io
 import logging
-import os
 from pathlib import Path
-import subprocess
 import sys
 from urllib.parse import quote
 
 import pytest
 
-from voice_worker import log_security as privacy
-try:
-    from voice_worker.safe_logs import forward, MAX_LINE
-except ImportError:   # the hosted voice worker's wrapper; its tests are marked needs_source
-    forward = MAX_LINE = None
+from services import log_redaction as privacy
 
 SECRET = 'fake-private-value-1234567890'
 
@@ -96,49 +89,6 @@ def test_fail_closed(monkeypatch):
     assert privacy.redact(SECRET) == '[log omitted: privacy check failed]'
 
 
-@pytest.mark.needs_source('backend/voice_worker/safe_logs.py')
-def test_large_lines_and_private_key_blocks():
-    data = ('x' * (MAX_LINE + 5) + SECRET + '\n'
-            '-----BEGIN PRIVATE KEY-----\n' + SECRET + '\n'
-            '-----END PRIVATE KEY-----\nhealthy operation\n')
-    out = io.StringIO()
-    forward(io.BytesIO(data.encode()), out)
-    assert SECRET not in out.getvalue()
-    assert 'healthy operation' in out.getvalue()
-    assert 'oversized' in out.getvalue()
-
-
-@pytest.mark.needs_source('backend/voice_worker/safe_logs.py')
-def test_output_boundary_catches_all_writers_and_preserves_exit():
-    code = '''
-import os, sys, logging, subprocess
-secret = os.environ['FAKE_API_KEY']
-print('plain ' + secret)
-sys.stderr.write('stderr ' + secret + '\\n')
-os.write(1, ('native ' + secret + '\\n').encode())
-sys.stdout.buffer.write(('binary ' + secret + '\\n').encode())
-sys.stdout.write('access_to'); sys.stdout.flush()
-sys.stdout.write('ken=unknown-dynamic-secret\\n'); sys.stdout.flush()
-subprocess.run([sys.executable, '-c', "import os; print(os.environ['FAKE_API_KEY'])"])
-logging.error('provider key=%s', secret)
-try:
-    raise ValueError('access_token=' + secret)
-except Exception:
-    logging.exception('expected failure')
-print('healthy operation')
-sys.exit(7)
-'''
-    result = subprocess.run([sys.executable, '-m', 'voice_worker.safe_logs', '--', sys.executable, '-c', code],
-                            env=dict(os.environ, FAKE_API_KEY=SECRET), capture_output=True, text=True,
-                            cwd=Path(__file__).resolve().parents[1], timeout=20)
-    output = result.stdout + result.stderr
-    assert result.returncode == 7
-    assert SECRET not in output
-    assert 'unknown-dynamic-secret' not in output
-    assert 'healthy operation' in output
-    assert 'ValueError' in output
-
-
 def test_safe_diagnostics_and_idempotence():
     text = '2026-10-17 INFO provider status=400 request_id=abc duration=12ms'
     assert privacy.redact(text) == text
@@ -164,11 +114,25 @@ def test_internal_error_history_redacts_before_truncating():
     error_ring._RING.clear()
 
 
-@pytest.mark.needs_source('backend/Procfile')
-def test_deployment_entrypoints_protected():
+def test_the_error_ring_records_the_exception_name(monkeypatch):
+    from collections import deque
+    from services import error_ring
+
+    root = logging.getLogger()
+    monkeypatch.setattr(root, 'handlers', root.handlers.copy())
+    monkeypatch.setattr(error_ring, '_RING', deque(maxlen=50))
+    error_ring.install()
+    probe = logging.getLogger('tests.ring_probe')
+    try:
+        raise ValueError('the real cause')
+    except ValueError:
+        probe.exception('BRAIN DOWN while testing')
+    rows = error_ring.recent_errors(1)
+    assert rows and rows[0].get('error', '').startswith('ValueError: the real cause')
+
+
+def test_the_redaction_is_installed_before_anything_else_is_imported():
     root = Path(__file__).resolve().parents[1]
-    for filename in ('Procfile', 'railpack.json'):
-        assert 'python -m voice_worker.safe_logs --' in (root / filename).read_text()
     source = (root / 'main.py').read_text(encoding='utf-8')
     assert source.index('install_log_security()') < source.index('from fastapi')
 

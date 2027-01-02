@@ -11,7 +11,7 @@
   ["open youtube.com", null], ["open https://www.youtube.com/", null], ["open youtube/evil", null], ["open @youtube", null], ["open youtube..", null],
   ["read my mail\nopen youtube", null], ["open youtube\nread my mail", null], ["open", null], ["open please", null], ["please", null], ["youtube", null], ["", null],
   ["open \u017fpotify", null], ["open\u00a0youtube", null], ["open you\u200btube", null], ["open y\u043eutube", null], ["\u05e4\u05ea\u05d7 youtube", null],
-  ["Which site?: open youtube", null], ["openyoutube", null], ["goto youtube", null], ["open constructor", null], ["open __proto__", null]
+  ["Which site?: open youtube", null], ["Which site? open youtube", null], ["openyoutube", null], ["goto youtube", null], ["open constructor", null], ["open __proto__", null]
  ],
  "pages": [
   ["open settings", "settings"], ["Open Settings.", "settings"], ["go to settings", "settings"], ["please open the settings page", "settings"], ["open my settings, please", "settings"],

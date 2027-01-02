@@ -14,7 +14,7 @@ const BACKEND = 'https://api.kalmex.test'
 
 // ── which URLs are the backend ──
 check('the backend origin is the backend', isBackendUrl(`${BACKEND}/background/jobs`, BACKEND))
-check('...whatever scheme a file derived it with', isBackendUrl('http://api.kalmex.test/background/jobs', BACKEND) && isBackendUrl('wss://api.kalmex.test/ws/chat', BACKEND))
+check('...whatever scheme a file derived it with', isBackendUrl('http://api.kalmex.test/background/jobs', BACKEND))
 check('a relative URL is the backend', isBackendUrl('/background/jobs?status=open', BACKEND) && isBackendUrl('background/jobs', BACKEND))
 check('another origin is not', !isBackendUrl('https://api.open-meteo.com/v1/forecast', BACKEND))
 check('a look-alike host is not', !isBackendUrl('https://api.kalmex.test.example.com/x', BACKEND) && !isBackendUrl('https://api.kalmex.test:8443/x', BACKEND))

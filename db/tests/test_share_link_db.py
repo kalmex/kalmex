@@ -24,9 +24,8 @@ import uuid
 
 import pytest
 
-from db.tests import earlier_work
 from db.tests.test_request_record import db, team  # noqa: F401
-from db.tests.test_work_answer_results_db import REPORT, report_of, running
+from db.tests.test_document_results_db import REPORT, save_document
 
 MARK = 'MARK-share'
 
@@ -36,11 +35,7 @@ def report(team):
     """One report of the owner, saved as a result of the owner's private chat: (t, rid)."""
     t = dict(team)
     with db(t['s']) as c:
-        wid = running(c, t, 'owner')[0]
-        m = report_of(wid, 'Wasting less bread', 'share')
-        earlier_work.save_document(c, t['ws'], wid, m)
-        (rid,), = c.execute('select id from public.kalmex_chat_results where user_id = %s and job_id = %s',
-                            (t['ws'], m['job_id'])).fetchall()
+        rid, _ = save_document(c, t['owner'], t['ws'], t['owner_chat'], 'Wasting less bread', REPORT.format(who='share'))
     assert MARK in REPORT.format(who='share')
     return t, str(rid)
 

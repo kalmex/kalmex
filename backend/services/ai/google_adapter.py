@@ -119,12 +119,6 @@ class GoogleAdapter(Adapter):
     def parse(self, data: Mapping[str, Any], request: Request, info: ModelInfo) -> Response:
         usage = self.usage(data.get('usageMetadata') or {})
         blocked = (data.get('promptFeedback') or {}).get('blockReason')
-        # outcome_wire: the caller judges the stop reason and the tool input itself, as with Claude: a refusal or an input
-        # it cannot read still gives a Response with the usage
-        judged = request.outcome_wire
-        if blocked and judged:
-            return finish(self, request, id=data.get('responseId') or '', model_version=data.get('modelVersion') or '',
-                          text='', tool_calls=[], finish_reason='stop', raw_finish_reason=str(blocked), usage=usage, native=[])
         if blocked:
             raise self.error(RefusalError, 'the provider blocked this request', code=str(blocked),
                              category=str(blocked).lower(), usage=usage)
@@ -135,7 +129,7 @@ class GoogleAdapter(Adapter):
         parts = (candidate.get('content') or {}).get('parts') or []
         text = ''.join(p.get('text', '') for p in parts if 'text' in p and not p.get('thought'))
         reason = str(candidate.get('finishReason') or '')
-        if reason in REFUSED and not judged:
+        if reason in REFUSED:
             raise self.error(RefusalError, 'the model declined this request', code=reason, category=reason.lower(),
                              provider_message=candidate.get('finishMessage') or '', partial_text=text, usage=usage)
         if reason == 'MISSING_THOUGHT_SIGNATURE':
@@ -149,7 +143,7 @@ class GoogleAdapter(Adapter):
             call = part.get('functionCall')
             if isinstance(call, dict):
                 calls.append(tool_call(self, call.get('id') or f'{SYNTHETIC_ID}{n}', call.get('name', ''),
-                                       call.get('args'), truncated=truncated or judged))
+                                       call.get('args'), truncated=truncated))
                 n += 1
         return finish(self, request, id=data.get('responseId') or '', model_version=data.get('modelVersion') or '',
                       text=text, tool_calls=calls, finish_reason='length' if truncated else 'stop',
@@ -201,9 +195,6 @@ class _Stream(StreamState):
         self.meta: dict[str, Any] = {}
         self.reason = ''
         self.feedback: dict[str, Any] = {}
-        self.streamed = 0                # bytes of every streamed piece (the outcome wire's counts)
-        self.parts_seen: list = []       # each streamed part with the call made of it
-        self.open = ''                   # the open block of the outcome wire: text or thinking
 
     @property
     def partial_text(self) -> str:
@@ -213,50 +204,14 @@ class _Stream(StreamState):
     def partial_tool_calls(self) -> tuple:
         return tuple(self.calls)
 
+    @property
+    def unseen_call(self) -> bool:
+        """Gemini sends a call only when it is whole: this API streams no arguments. A call comes first, or after a finished sentence; in
+        the middle of one, words are being written and nothing else."""
+        last = self.partial_text.rstrip()[-1:]
+        return not last.isalnum() and last not in (',', '-', '(')
+
     def feed(self, event: str, data: str) -> list[StreamEvent]:
-        before = len(self.parts_seen)
-        events = self._read(event, data)
-        return self._wire(self.parts_seen[before:]) if self.request.outcome_wire else events
-
-    def _block(self, kind: str) -> list[StreamEvent]:
-        """Open a block of this kind when another (or none) is open; '' closes the open one."""
-        if self.open == kind:
-            return []
-        out = [StreamEvent('block_end')] if self.open else []
-        self.open = kind
-        return out + ([StreamEvent('block_start', block=kind, kind=kind)] if kind else [])
-
-    def _wire(self, parts: list) -> list[StreamEvent]:
-        """The stream format of the new parts: Gemini names no block start or end, so
-        a change of the part's kind is one; a call comes whole. Then the final counts and the stop, in the words every
-        provider uses (types.py STOP_CODES). A finish that is no answer gets no stop: result() raises it."""
-        out: list[StreamEvent] = []
-        for part, call in parts:
-            self.streamed += len(str(part.get('text') or '').encode('utf-8'))
-            if part.get('text') and part.get('thought'):
-                out += self._block('thinking')
-            elif part.get('text'):
-                out += self._block('text') + [StreamEvent('text', text=part['text'])]
-            raw = part.get('functionCall')
-            if isinstance(raw, dict):
-                args = raw.get('args')
-                text = args if isinstance(args, str) else json.dumps(args or {}, ensure_ascii=False)
-                self.streamed += len(text.encode('utf-8'))
-                out += self._block('') + [StreamEvent('block_start', block=str(raw.get('name') or ''), kind='tool_use'),
-                                          StreamEvent('tool_input', text=text), StreamEvent('block_end')]
-                if call is not None:
-                    out.append(StreamEvent('tool_call', tool_call=call))
-        if not self.finished:
-            return out + ([StreamEvent('usage', usage={**self.usage, 'streamed_bytes': self.streamed})] if parts else [])
-        out += self._block('') + [StreamEvent('usage', usage={**self.usage, 'streamed_bytes': self.streamed, 'final': True})]
-        if self.feedback or self.reason in REFUSED:
-            return out + [StreamEvent('stop', text='refusal')]
-        if self.reason in UNUSABLE or self.reason == 'MISSING_THOUGHT_SIGNATURE':
-            return out
-        return out + [StreamEvent('stop', text='max_tokens' if self.reason in TRUNCATED else
-                                  'tool_use' if self.calls else 'end_turn')]
-
-    def _read(self, event: str, data: str) -> list[StreamEvent]:
         value = parse_json(data)
         if isinstance(value, list) and value and isinstance(value[0], dict):
             value = value[0]
@@ -280,7 +235,6 @@ class _Stream(StreamState):
             candidate = candidates[0]
             for part in (candidate.get('content') or {}).get('parts') or []:
                 self._keep(part)
-                made = None
                 if not (part.get('thought') and self.usage.get('thoughtsTokenCount')):
                     self.count_piece(part.get('text'))
                 if part.get('functionCall'):
@@ -294,9 +248,7 @@ class _Stream(StreamState):
                     if arguments is not None:
                         tc = ToolCall(call.get('id') or f'{SYNTHETIC_ID}{len(self.calls)}', call.get('name', ''), arguments)
                         self.calls.append(tc)
-                        made = tc
                         events.append(StreamEvent('tool_call', tool_call=tc))
-                self.parts_seen.append((part, made))
             if candidate.get('finishReason'):
                 self.reason = candidate['finishReason']
                 self.meta['finishMessage'] = candidate.get('finishMessage')

@@ -7,7 +7,7 @@ import { refusal, refusalOf } from '../backend/refusal.js'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
-import { Button, Cluster, Text, Hint } from '@kalmex/ui/react'
+import { Button, Cluster, Hint } from '@kalmex/ui/react'
 import { useAuth } from '../auth/AuthProvider.jsx'
 import { armEntrance } from '../../hud/entrance/entrance.js'
 import { Problems, Refusal } from '../ui/pieces.jsx'
@@ -72,7 +72,7 @@ export default function ConfirmEmail() {
     return (
       <AuthScreen label={t('auth.confirm.label')} title={state === 'expired' ? t('auth.confirm.expiredTitle') : t('auth.confirm.title')}>
         <Refusal value={refused} look="text">
-          <Cluster><Button variant="main" vanish={false} onClick={() => navigate('/login', { replace: true })}>{t('auth.confirm.toLogin')}</Button></Cluster>
+          <Cluster><Button variant="main" onClick={() => navigate('/login', { replace: true })}>{t('auth.confirm.toLogin')}</Button></Cluster>
         </Refusal>
       </AuthScreen>
     )
@@ -82,7 +82,7 @@ export default function ConfirmEmail() {
       {state === 'failed'
         ? <>
             <Problems items={[problem]} />
-            <Cluster><Button variant="main" vanish={false} onClick={() => { setState('working'); setAttempt((n) => n + 1) }}>{t('auth.tryAgain')}</Button></Cluster>
+            <Cluster><Button variant="main" onClick={() => { setState('working'); setAttempt((n) => n + 1) }}>{t('auth.tryAgain')}</Button></Cluster>
           </>
         : <div role="status" aria-live="polite"><Hint>{t('auth.confirm.working')}</Hint></div>}
     </AuthScreen>

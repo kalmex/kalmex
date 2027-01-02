@@ -21,7 +21,6 @@ from unittest.mock import patch
 
 import pytest
 
-from db.tests.job_reports import write
 from db.tests.job_worker_fakes import ROOT, Collector
 
 
@@ -108,7 +107,6 @@ def test_1_and_6_an_error_shows_its_workspace_and_nothing_secret(app_stack, logs
                                     'email_in_line': person.email in text, 'events_sent': len(collector.events) - 1}
     finally:
         collector.stop()
-    write('test-12.1-1-error-shows-its-workspace.json', report)
     t = report['tracker']
     assert t['seconds_to_the_collector'] <= 60 and t['workspace_tag'] and t['request_id_tag'] and t['user'], t
     assert not t['secret_in_event'] and not t['email_in_event'] and not t['path_in_event'], t
@@ -126,7 +124,7 @@ def test_5_the_logs_answer_what_a_did_in_one_search(app_stack, logs):
     calls = {}
     for person, ws, name in ((a, wa, 'A'), (b, wb, 'B')):
         ids = []
-        for method, path in (('GET', '/background/settings'), ('GET', '/usage'), ('GET', '/background/jobs'),
+        for method, path in (('GET', '/workspace/settings'), ('GET', '/usage'), ('GET', '/background/jobs'),
                              ('GET', '/background/schedules'), ('GET', '/history/threads')):
             r = s.call(method, path, person.token, ws)
             assert r.status_code == 200, (path, r.status_code)     # a removed route is no request of the business
@@ -135,7 +133,7 @@ def test_5_the_logs_answer_what_a_did_in_one_search(app_stack, logs):
     # a job of A writes to the same log (the worker writes kalmex-worker.jsonl the same way)
     from services.background.context import job_run
     from services.tenancy import workspace_context
-    with workspace_context(wa), job_run({'id': 'job-logs-test', 'kind': 'test:logs', 'user_id': wa}, 'w'):
+    with workspace_context(wa), job_run({'id': 'job-logs-test', 'kind': 'test:logs', 'user_id': wa}):
         logging.getLogger('kalmex.test').warning('a job of business A did something')
     t0 = time.time()
     out = subprocess.run([sys.executable, 'tools/logs/search.py', '--dir', str(folder), '--workspace', wa,
@@ -173,7 +171,6 @@ def test_5_the_logs_answer_what_a_did_in_one_search(app_stack, logs):
     report['busy_log'] = {'lines_in_the_files': 300000 + len(every), 'megabytes': round(
         sum(f.stat().st_size for f in folder.glob('kalmex-*')) / 1e6, 1), 'seconds': round(time.time() - t1, 2),
         'lines_found_for_a': json.loads(big.stdout.strip().splitlines()[-1])['lines']}
-    write('test-12.1-5-logs-search.json', report)
     assert took < 60 and report['busy_log']['seconds'] < 60, report
     assert report['busy_log']['lines_found_for_a'] >= 15000, report
     assert report['a_requests_found'] == len(a_ids) and report['job_line_found'], report

@@ -63,7 +63,7 @@ test('a connections failure an owner must look at says only that, with no provid
   }
 })
 
-test("the test site's own answer (15 Dec) is drawn whole, and its line of optional parts keeps the verdict green", () => {
+test("a whole answer of the server is drawn whole, and its line of optional parts keeps the verdict green", () => {
   const ok = key => ({ key, state: 'ok', words: key, action: 'service' })
   const answer = [...['key.anthropic', 'brain', 'jobs', 'connections', 'spending', 'database', 'worker', 'web', 'web.google',
     'web.mail', 'background', 'background.google', 'background.mail'].map(ok),

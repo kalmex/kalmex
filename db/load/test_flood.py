@@ -20,11 +20,9 @@ Pass: A gets 429; at least 95% of B's requests during the flood within 20% of B'
 (its p95 in the quiet seconds), and 0 errors. Also: B cannot count requests against A (the function's
 guard), and the counters are not reachable through the REST API at all.
 
-A report is written when KALMEX_EVIDENCE_DIR is set.
 """
 from __future__ import annotations
 
-import json
 import os
 import socket
 import statistics
@@ -37,7 +35,6 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 import pytest
 
-from db.tests.job_reports import write
 from db.tests.job_worker_fakes import BACKEND, worker_env
 
 LIMIT = 120         # requests a minute for the business in this test
@@ -102,7 +99,7 @@ def test_2_a_flood_of_a_does_not_slow_b(app_stack, server):
     seconds = float(os.getenv('KALMEX_FLOOD_SECONDS') or 300)
     client = httpx.Client(timeout=30, limits=httpx.Limits(max_connections=60))
 
-    def get(person, ws, path='/background/settings'):
+    def get(person, ws, path='/workspace/settings'):
         t0 = time.perf_counter()
         r = client.get(server + path, headers={'Authorization': f'Bearer {person.token}', 'X-Kalmex-Workspace': ws})
         return r.status_code, time.perf_counter() - t0
@@ -181,5 +178,4 @@ def test_2_a_flood_of_a_does_not_slow_b(app_stack, server):
     report['b_counting_against_a'] = r.status_code
     r2 = httpx.get(f'{s.stack.url}/rest/v1/rate_counts', headers=h)
     report['counters_through_rest'] = r2.status_code
-    write('test-12.1-2-flood.json', report)
     assert_flood_result(report, seconds)

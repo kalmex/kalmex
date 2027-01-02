@@ -1,11 +1,10 @@
 """Password sign-in through the auth service, with one wrong-password count and no reservation.
 
-The count has one writer function (kalmex_private.password_try). In mode "hook" the auth service's password hook
-counts every password it checks and refuses every password while the account is paused; in mode "route" this route
-counts the wrong passwords it sees and the auth service's token hook refuses a password token while paused
-(password_count_mode). Either way the route reads the count first and refuses at once while it says paused, and
-answers with tries left and the countdown. An address without an account is counted the same way, so a made-up
-address gets the same numbers. The limit per network address is security B's (services/security_rates.SIGN_IN).
+The count has one writer function (kalmex_private.password_try). The auth service's password hook counts every password
+it checks and refuses every password while the account is paused. This route reads the count first and refuses at once
+while it says paused, and answers with tries left and the countdown. An address without an account has no hook, so its
+wrong passwords are counted here the same way, and a made-up address gets the same numbers. The limit per network
+address: services/security_rates.SIGN_IN.
 """
 import asyncio
 import hashlib
@@ -141,17 +140,6 @@ def _address(scope):
     return str(address)
 
 
-def password_count_mode() -> str:
-    """Which door counts wrong passwords in this deployment (the table per plan): "hook" when the auth
-    service runs Kalmex's password verification hook, "route" when it has none and runs Kalmex's custom access token
-    hook instead. The release preflight checks this setting against the auth service.
-    """
-    mode = (os.getenv('KALMEX_PASSWORD_COUNT') or 'hook').strip()
-    if mode not in ('hook', 'route'):
-        raise RuntimeError('KALMEX_PASSWORD_COUNT must be hook or route')
-    return mode
-
-
 async def password_login(body: LoginRequest | LoginStatusRequest, scope=None):
     from services.security_rates import sign_in_wait
     address = _address(scope)
@@ -225,7 +213,7 @@ async def _provider_result(body, scope, address, email, count):
         if reason == 'email_not_confirmed':          # the password was right
             return JSONResponse({'error': 'email_not_confirmed'}, status_code=401), None
         try:
-            state = await asyncio.to_thread(lambda: count.after_wrong_password(password_count_mode()).data)
+            state = await asyncio.to_thread(lambda: count.after_wrong_password().data)
         except Exception:  # noqa: BLE001 - the password was checked; the numbers cannot be shown
             logger.warning('sign-in: the current attempt count could not be read')
             return _unavailable(), None

@@ -145,7 +145,7 @@ export function ConnectionsWindow({ onBack, onClose, onView }) {
           onClick={() => { setProblems([]); load() }}>{t('ws.conn.retry')}</Button></Cluster> : null}
         <Refusal value={noticeRefusal(t, notice)} />
         {view === null && !problems.length ? <Note>{t('ws.conn.loading')}</Note> : null}
-        {view && !enabled ? <Note>{t('ws.conn.comingSoon')}</Note> : null}
+        {view && !enabled ? <Note>{t('ws.conn.reason.connections_off')}</Note> : null}
         {hidden ? <div data-line="ws.conn.ownerOnly"><Note>{t('ws.conn.ownerOnly')}</Note></div>
           : view && !canChange ? <Note>{t('ws.conn.readOnly')}</Note> : null}
         {enabled && !providers.length && !hidden ? <Note>{t('ws.conn.noProviders')}</Note> : null}

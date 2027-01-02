@@ -21,8 +21,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+for _place in (ROOT, ROOT / 'backend'):          # each test file starts alone too, whatever it imports first
+    if str(_place) not in sys.path:
+        sys.path.insert(0, str(_place))
 
 from db.cluster import Cluster  # noqa: E402
 
@@ -31,19 +32,8 @@ _STOPPERS: list = []          # what this run started (stopped when a test runs 
 _SHARED_DB_DSN = pytest.StashKey[str]()
 
 
-def pytest_configure(config):
-    config.addinivalue_line('markers', 'needs_source(*paths): skipped in a copy of the source without these files')
-
-
-def pytest_runtest_setup(item):
-    for mark in item.iter_markers('needs_source'):
-        absent = [path for path in mark.args if not (ROOT / path).exists()]
-        if absent:
-            pytest.skip(f'not part of this copy of the source: {", ".join(absent)}')
-
-
 def _socketpair_with_a_time_limit():
-    """Windows only. Every new event loop (each test client, each WebSocket the suites open) makes a
+    """Windows only. Every new event loop (each test client the suites open) makes a
     socket pair through a local listening socket; under load its accept() was seen waiting for ever,
     which hung the negative suite. The same pair, with a 10 s limit on the
     accept and up to five tries; other kinds of pair go to the original."""

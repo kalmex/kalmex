@@ -10,6 +10,7 @@ import logging
 import re
 from pathlib import Path
 
+from services.agent import kinds
 from services.mind import words
 
 logger = logging.getLogger(__name__)
@@ -80,8 +81,9 @@ def refused_before(kept: dict) -> bool:
 
 async def now_line(ctx) -> str:
     """What works at this moment, for the newest message: a model believes the "I can not" it wrote before the key was added
-    (seen in use, 27 Dec 2026: 19 seconds after the key it refused the picture and called no tool)."""
+    (19 seconds after the key it refused the picture and called no tool)."""
     from services.brain import abilities
+    from services.mind.tools import KIND
     try:
         draws, searches, rows, google = await asyncio.gather(_draws(ctx), asyncio.to_thread(_searches), abilities.build(ctx.workspace_id, ctx.person_id),
                                                              asyncio.to_thread(google_alone, ctx.workspace_id))
@@ -91,10 +93,13 @@ async def now_line(ctx) -> str:
     state = {r['key']: r['status'] for r in rows}
     each = [('pictures', 'create_picture', draws), ('web search', 'web_search', searches),
             *((name, tool, state.get(key) == 'yes') for name, tool, key in ADDED)]
-    works = ', '.join(f'{name} ({tool})' for name, tool, on in each if on)
-    missing = ', '.join('reading and sending mails (write_draft still writes one, at once)' if name == 'mails' else name for name, _, on in each if not on)
+    off = [name for name, tool, _ in each if kinds.off(ctx, KIND[tool])]
+    works = ', '.join(f'{name} ({tool})' for name, tool, on in each if on and name not in off)
+    still = '' if kinds.off(ctx, KIND['write_draft']) else ' (write_draft still writes one, at once)'
+    missing = ', '.join(f'reading and sending mails{still}' if name == 'mails' else name for name, _, on in each if not on and name not in off)
     return ('[What works at this moment, whatever was said earlier in this chat. '
             + (f'Works: {works}. Asked for one of these, call its tool now. ' if works else '') + (f'Not set up: {missing}. ' if missing else '')
+            + (f"Switched off in What Kalmex may do: {', '.join(off)}. " if off else '')
             + (f"Asked to search the web, or why Google can not: {words('search.google')}" if google and not searches else '') + ']')
 
 
@@ -103,12 +108,13 @@ def told(rows, *, searches: bool, draws: bool, own_computer: bool, google: bool 
     state = {r['key']: r for r in rows}
     now, connect, off = [], [], []
     for item in LIST['can']:
-        row = state.get(item.get('of')) or {'status': 'yes'}
+        needs = item.get('of', '').split()
+        row = next((state[k] for k in needs if k in state and state[k]['status'] != 'yes'), {'status': 'yes'})
         if row['status'] == 'needs_connection':
-            connect.append({'does': item['does'], 'connect': CONNECT[item['of']]})
+            connect.append({'does': item['does'], 'connect': CONNECT[row['key']]})
         elif row['status'] != 'yes':
             off.append({'does': item['does'], 'why': WHY.get(row.get('reason_code'), 'not available here now')})
-        elif item.get('of') == 'web_search' and not searches:
+        elif 'web_search' in needs and not searches:
             off.append({'does': item['does'], 'why': words('search.google') if google else 'it needs a working key of OpenAI or Anthropic in AI models'})
         elif item['key'] == 'picture' and not draws:
             off.append({'does': item['does'], 'why': 'it needs a working key of OpenAI or Google in AI models'})

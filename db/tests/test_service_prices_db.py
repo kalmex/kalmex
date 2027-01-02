@@ -1,16 +1,13 @@
-"""Service prices readable by the chat, on a database built with every migration,
-through the real backend and PostgREST. Fakes only: no model.
+"""Service prices the chat is told, on a database built with every migration, through the real backend and PostgREST.
+Fakes only: no model.
 
-    S1  the owner's price, saved on the Business profile window (its own route), reaches the owner's and a member's
-        `look business.profile` as the window's own price text, in the business's currency, written as a reference
-        when the look marks its figures
-    S2  another business reads no price of this one, with its own person and this business's header
+    S1  the owner's price, saved on the Business profile window (its own route), stands in what the owner's and a member's
+        chat is told of the business, as a price text in the business's currency
+    S2  another business is told no price of this one, with its own person and this business's header
     S3  a business that never set its currency gets no amount (priced only), never a price in a currency it did not
         choose
 """
 from __future__ import annotations
-
-import json
 
 import pytest
 
@@ -22,11 +19,11 @@ def client_of(person, ws):
     return RequestAccess(person.token, ws, '/test').client()
 
 
-def look(person, ws, table=None):
-    from services.registry import look as lk
-    got = lk.run({'item': 'business.profile', 'op': 'one'},
-                 lk.Context(client=client_of(person, ws), workspace_id=ws, figures=table))
-    return json.loads(got.content), got
+def told(person, ws):
+    """What this person's chat is told of the business: (its services, the block the model reads)."""
+    from services import business_context
+    got = business_context.read(client_of(person, ws), ws)
+    return got.sells, got.block()
 
 
 @pytest.fixture(scope='module')
@@ -42,27 +39,20 @@ def priced(team):
     return t
 
 
-def test_s1_owner_and_member_read_the_windows_price_by_reference(priced):
-    from services.agent import figures
+def test_s1_owner_and_member_are_told_the_windows_price(priced):
     t = priced
     window = t['s'].call('GET', '/business/profile', t['owner'].token, t['ws']).json()['profile']['services'][0]
     assert window['price'] == 450 and window['price_unit'] == 'per item'
     for who in ('owner', 'member'):
-        plain, _ = look(t[who], t['ws'])
-        service = plain['row']['services'][0]
-        assert '450' in service['price'] and service['price_unit'] == 'per item', (who, service)
-        table = figures.Table(figures.chat_scope(f'service-prices-{who}'))
-        marked, got = look(t[who], t['ws'], table)
-        price = marked['row']['services'][0]['price']
-        assert price.startswith('{{c'), price
-        fig = next(f for f in table.figures.values() if f.kind == 'money')
-        assert str(fig.value) == '450' and fig.currency == 'ILS'
+        (service,), block = told(t[who], t['ws'])
+        assert '450' in service['price'] and (service['price_unit'], service['currency']) == ('per item', 'ILS'), (who, service)
+        assert service['price'] in block
 
 
-def test_s2_another_business_reads_no_price(priced):
+def test_s2_another_business_is_told_no_price(priced):
     t = priced
-    out, got = look(t['other'], t['ws'])
-    assert out['recorded'] is False and '450' not in got.content
+    sells, block = told(t['other'], t['ws'])
+    assert sells == () and '450' not in block and 'Wedding cake' not in block
 
 
 def test_s3_no_currency_no_amount(priced):
@@ -70,8 +60,8 @@ def test_s3_no_currency_no_amount(priced):
     with db(t['s']) as c:
         c.execute('update public.workspace_settings set currency = null where user_id = %s', (t['ws'],))
     try:
-        out, got = look(t['owner'], t['ws'])
-        assert out['row']['services'][0].get('priced') is True and '450' not in got.content
+        (service,), block = told(t['owner'], t['ws'])
+        assert service.get('priced') is True and 'price' not in service and '450' not in block
     finally:
         with db(t['s']) as c:
             c.execute("update public.workspace_settings set currency = 'ILS' where user_id = %s", (t['ws'],))

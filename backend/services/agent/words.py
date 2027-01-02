@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-WORD = re.compile(r'[^\s<>()\[\]"\'`]+')                  # the run of characters a link is found in (as checks.URL)
+WORD = re.compile(r'[^\s<>()\[\]"\'`]+')                  # the run of characters a link is found in (as trusted_links.URL)
 
 _EMBEDDINGS = '\u202a\u202b'                                # closed by U+202C
 OVERRIDES = '\u202d\u202e'                                  # closed by U+202C: the letters are shown in another order

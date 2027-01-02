@@ -1,5 +1,8 @@
-import { actionText } from './actionText.js'
+import { canManage } from '../../components/account/roles.js'
 import { actionCodeOf } from './requestState.js'
+
+// the reasons whose repair an owner or admin can make: they read how
+const permissions = ['paused', 'mode_off', 'switched_off', 'month_budget', 'not_allowed', 'needs_the_owner']
 
 export function savedSummary(record) {
   const said = record.told || record
@@ -14,13 +17,10 @@ export function actionOutcome(t, record, role) {
   if (saved) return saved
   const fallback = t('chat.actionOutcome.fallback')
   if (typeof code !== 'string' || !/^[a-z_]+$/.test(code)) return fallback
-  const general = t(actionText(code, role).chat, { defaultValue: fallback })
-  const ability = said.ability_key
-  if (typeof ability !== 'string' || !/^[a-z_]+$/.test(ability)) return general
-  return t(`chat.actionOutcome.${code}.${ability}`, { defaultValue: general })
+  return t(`chat.actionOutcome.${code}${canManage(role) && permissions.includes(code) ? '.manage' : ''}`, { defaultValue: fallback })
 }
 
-/** Use only the provider receipt. A draft, an approval and an uncertain outcome have no sent message link. */
+/** Use only the provider receipt. A draft and an uncertain outcome have no sent message link. */
 export function gmailLink({ kind, told }) {
   if (kind !== 'send' || !told || actionCodeOf(told) !== 'done' || told.outcome !== 'sent') return null
   const { mailbox, gmail_id: id } = told

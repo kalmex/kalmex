@@ -61,6 +61,12 @@ async function places(page) {
 const seen = (box, { view, lamp }) => ({ top: Math.max(box.top, Math.ceil(lamp.bottom) + 12), bottom: Math.min(box.bottom, view.bottom) })
 const near = (a, b, at) => assert.ok(Math.abs(a - b) <= NEAR, `${at}: ${a} is not ${b}`)
 
+/** What a screen reader is told of the cards: an item of a list keeps its own role, so the card in it is the group with the name. */
+const listed = page => page.locator('.cb-cards').evaluate(list => [...list.children].map(item => {
+  const card = item.firstElementChild
+  return [item.tagName, item.getAttribute('role'), item.children.length, card.getAttribute('role'), !!card.getAttribute('aria-label')]
+}))
+
 function always(now, at) {
   now.cards.forEach((card, i) => {
     assert.ok(now.boxes[0].look.startsWith(card.look), `${at}: ${card.id} has the corners, the ground and the line of the message box`)
@@ -122,6 +128,7 @@ test('a card has the corners of its message box and reaches from its top to its 
       at(now, now.cards[0], now.boxes[1], 'a long mail')
       assert.deepEqual([now.cards[0].buttons, now.cards[0].lines], [['Edit', 'Not now'], small], 'a long mail has the same card as a short one')
       now = await shown('cards-and-running')
+      assert.deepEqual(await listed(page), now.cards.map(() => ['LI', null, 1, 'group', true]), 'a list whose every item holds one named card')
       near(now.cards[1].bottom, now.boxes[2].bottom, 'cards beside running work')
       for (const name of ['running-1-step', 'running-3-steps', 'running-9-steps', 'running-behind']) {
         await shown(name)

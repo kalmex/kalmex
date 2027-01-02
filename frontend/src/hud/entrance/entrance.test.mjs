@@ -60,14 +60,6 @@ test('the fold holds the sign-in route only briefly, and always lets go', (t) =>
   assert.equal(calls, 4)
 })
 
-test('the entrance code imports no older module (old-code guard)', () => {
-  for (const f of ['entrance.js', 'EntranceSequence.jsx', 'OrbGate.jsx']) {
-    const src = readFileSync(join(HERE, f), 'utf8')
-    for (const m of src.matchAll(/from\s+'([^']+)'/g)) {
-      assert.ok(!/lib\/(checkStage|kalmexSound|orbScreen|glLoss|renderCalm|frontDesign)|ShaderBackground/.test(m[1]), `${f} imports ${m[1]}`)
-    }
-  }
-})
 
 test('the entrance delivers controls and chat input but swallows empty space', () => {
   const key = (k, o = {}) => entranceLetsThrough({ type: 'keydown', key: k, panelOpen: true, ...o })
@@ -86,8 +78,7 @@ test('the entrance delivers controls and chat input but swallows empty space', (
 })
 
 test('the entrance lets through every part of the chat a person types into: the panel and the typing box beside it', () => {
-  // 23 Nov: the typing box sits beside the chat panel, not inside it; a rule that named only the panel swallowed every
-  // key and click aimed at the box during a first visit's entrance, so the first words were lost
+  // the typing box sits beside the chat panel, not inside it: a rule that names only the panel would swallow the first words
   const seq = readFileSync(join(HERE, 'EntranceSequence.jsx'), 'utf8')
   const m = seq.match(/inPanel:\s*!!aimed\?\.closest\?\.\('([^']+)'\)/)
   assert.ok(m, 'the entrance names the chat parts it lets through')

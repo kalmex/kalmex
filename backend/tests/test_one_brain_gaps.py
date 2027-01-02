@@ -1,34 +1,44 @@
-"""Request attribution, mailbox scope and connection failures on the shared services."""
+"""A mailbox that did not answer, in part or at all, is never an empty mailbox (services/mind/mail.py)."""
 from __future__ import annotations
-import asyncio
-import pytest
-from services.agent import connectors
-from services.connectors.base import ConnectionInfo, ConnectionNeedsReconnect
 
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from services.connectors.base import ConnectionInfo, ConnectionNeedsReconnect, ConnectionUnavailable
+from services.mind import mail
 
 INFO = ConnectionInfo(id='conn-1', provider='google', label='Sales mailbox', account_name='sales@example.test',
                       status='needs_reconnect', reason='revoked_or_expired', detail='')
+MAIL = {'id': 'c1:m1', 'mailbox': 'sales@example.test', 'from': 'a@example.test', 'subject': 'Quote', 'internal_ms': '1796784000000', 'label_ids': ['UNREAD'],
+        'body': 'word ' * 600, 'snippet': '', 'attachments': [], 'confirmed': True}
 
 
-def test_the_live_mail_tools_read_through_the_mailbox_and_never_answer_empty(monkeypatch):
-    from services.connectors import gmail, google_tools
-    ctx = connectors.ToolContext('ws-mail', 'owner', 'thread', client=object())
-    monkeypatch.setattr(google_tools, 'allowed', lambda *_: 'not_connected')
-    assert 'search_email' in connectors.LIVE.absent(ctx)          # no mailbox: the tool is not offered
-    monkeypatch.setattr(google_tools, 'allowed', lambda *_: None)
-    assert 'search_email' not in connectors.LIVE.absent(ctx) and 'read_email' not in connectors.LIVE.absent(ctx)
+def search(**args):
+    ctx = SimpleNamespace(workspace_id='ws-mail', person_id='owner', timezone='UTC', client=None, addresses=set(), button=lambda target: None)
+    return asyncio.run(mail.search_mail(args, ctx))
 
-    async def partial(ctx, q, n):
-        assert (q, n, ctx.workspace_id) == ('in:inbox is:unread', 5, 'ws-mail')
-        return gmail.MailList([{'id': 'm1', 'subject': 'Quote', 'from': 'a@example.test', 'body': 'x' * 3000}],
-                                    asked=3, failed=2, answers=[503, 503])
+
+def test_mails_that_could_not_be_read_are_counted_and_a_long_one_says_it_goes_on(monkeypatch):
+    from services.connectors import gmail
+    asked = []
+
+    async def partial(ctx, query, limit, mailbox=None, **more):
+        asked.append((query, limit))
+        return gmail.MailList([MAIL], asked=3, failed=2, answers=[503, 503])
     monkeypatch.setattr(gmail, 'search', partial)
-    got = asyncio.run(connectors.LIVE.call('search_email', {'unread_only': True, 'limit': 5}, ctx))
-    assert got['complete'] is False and '2 of 3' in got['not_read'] and got['messages'][0]['body'].endswith('[cut]')
+    got = search(unread_only=True, limit=5)
+    assert asked == [('in:inbox is:unread', 5)]
+    assert got['failed'] == 2 and got['messages'][0]['cut'] is True and got['messages'][0]['unread'] is True
 
-    async def lost(ctx, q, n):
-        raise ConnectionNeedsReconnect(INFO)
+
+@pytest.mark.parametrize('failure', [ConnectionNeedsReconnect(INFO), ConnectionUnavailable(INFO)])
+def test_a_mailbox_that_can_not_be_used_is_an_error_and_never_no_mail(monkeypatch, failure):
+    from services.connectors import gmail
+
+    async def lost(*args, **more):
+        raise failure
     monkeypatch.setattr(gmail, 'search', lost)
-    with pytest.raises(connectors.ConnectionProblem) as caught:
-        asyncio.run(connectors.LIVE.call('search_email', {}, ctx))
-    assert caught.value.notice['kind'] == 'needs_reconnect' and 'needs reconnecting' in str(caught.value)
+    got = search()
+    assert got['error'] and got['try'] and 'messages' not in got

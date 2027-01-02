@@ -3,16 +3,14 @@ the database credential, so the row rules show only the active business's ledger
 
     GET  /usage                       this month: spent, reserved, cap, paused jobs, by feature and provider
     GET  /usage/ledger?limit&offset   every charge, newest first (feature, specialist or build, basis)
-    GET  /usage/receipts/{ledger_id}  one charge by its stable ledger reference
-    POST /usage/estimate              what a heavy job is expected to cost, before it is queued
     PUT  /usage/cap                   owners and admins: the monthly cap (raising it resumes paused work)
 
 A charge's tag (`build`) names what it paid for: a chat turn, an action's receipt or a background job. The ledger's
-read rule gives a person only the charges of what they can read themselves, and the work of the business
-(20261114100000_usage_ledger_read_by_cause.sql): a member's private chat is nobody else's, its charges neither, also
+read rule gives a person only the charges of what they can read themselves, and the work of the business:
+a member's private chat is nobody else's, its charges neither, also
 straight from the data API. Every route here also shows a tag only to a caller who can read that turn, receipt or
 job (services/usage/ledger.py `shown`, the rights check `cost_by_tag` uses). Owners and admins read the business's
-totals (GET /usage, and the AI cost and calls of today through kalmex_usage_totals). A member's GET /usage is summed
+totals (GET /usage). A member's GET /usage is summed
 from the rows they can read (`readable_summary`); of the business's budget they learn only whether the cap is
 reached (`cap_reached`), so no figure of theirs moves when a colleague's private work is charged.
 """
@@ -31,8 +29,6 @@ from services.auth import Principal, current_principal, current_user, require_ro
 from services.supabase_client import RequestAccess, get_supabase
 
 router = APIRouter(prefix='/usage', tags=['usage'])
-LEDGER_FIELDS = ('id,provider,model,feature,specialist,build,optional,status,basis,estimate_usd,cost_usd,units,'
-                 'attempt,reason,reserved_at,settled_at,request_ref')
 
 
 @router.get('')
@@ -119,38 +115,6 @@ async def ledger_rows(limit: int = 30, offset: int = 0, user_id: str = Depends(c
                          offset=offset, limit=limit)
     rows, more = await asyncio.to_thread(read)
     return {'charges': rows, 'next_offset': offset + limit if more else None}
-
-
-def _receipt(ref: str, rows: list) -> dict:
-    total = round(sum(float(r['cost_usd'] or 0) for r in rows), 6)
-    return {'ref': ref, 'ledger_table': 'kalmex_usage_ledger', 'charges': rows, 'total_usd': total,
-            'basis': 'measured' if all(r['basis'] == 'measured' for r in rows) else 'estimated',
-            'open': sum(1 for r in rows if r['status'] == 'reserved')}
-
-
-@router.get('/receipts/{ledger_id}')
-async def receipt(ledger_id: str, user_id: str = Depends(current_user)):
-    """One charge by its stable ledger reference (the row id)."""
-    from services.usage.ledger import shown
-    client = get_supabase()
-    rows = await asyncio.to_thread(lambda: shown(client, user_id, client.table('kalmex_usage_ledger')
-                                                 .select(LEDGER_FIELDS).eq('user_id', user_id).eq('id', ledger_id)
-                                                 .limit(1).execute().data or []))
-    if not rows:     # a charge of the ledger, not a chat item: its own not found
-        raise Refused(404, 'not_found', 'Not found in this business')
-    return _receipt(ledger_id, rows)
-
-
-class EstimateBody(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    kind: str = Field(default='analysis', max_length=80)
-    request: str = Field(default='', max_length=20000)
-
-
-@router.post('/estimate')
-async def estimate(body: EstimateBody, user_id: str = Depends(current_user)):
-    from services.usage.estimate import estimate_job
-    return estimate_job(body.kind, body.request)
 
 
 class CapBody(BaseModel):

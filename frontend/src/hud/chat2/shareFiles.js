@@ -5,6 +5,7 @@
 // sent anywhere. The paper's colours and the fonts are kit settings (--k-print-*, --k-font-*).
 import { documentFaces, layoutDocument, paintPage } from '../../lib/kit.js'
 import { placeLetters } from './documentLetters.js'
+import { pageFile } from '../../lib/pageFile.js'
 
 function settings() {
   const css = getComputedStyle(document.documentElement)
@@ -40,7 +41,7 @@ export async function documentFiles(doc, kind) {
   if (kind === 'jpg') {
     return pictures.map((picture, i) => new File([picture], fileName(doc.name || doc.title, kind, pictures.length > 1 ? i + 1 : 0), { type: 'image/jpeg' }))
   }
-  const { documentPdf } = await import('./documentPdf.js')
+  const { documentPdf } = await pageFile(() => import('./documentPdf.js'))
   const bytes = await documentPdf({ title: doc.title, laid, pictures: await Promise.all(pictures.map((p) => p.arrayBuffer())) })
   return [new File([bytes], fileName(doc.name || doc.title, kind), { type: 'application/pdf' })]
 }
@@ -55,13 +56,13 @@ export function fileName(title, kind, page = 0) {
 /** Hand the files of one press to the person. Pictures on a phone or a tablet go to its share sheet, all of them at once
  *  (Photos and the chats are there). Everywhere else it is always ONE download, several pages in one ZIP: at the second
  *  download of a press Chrome asks whether the site may save several files, and after Block, or after closing that
- *  question, it saves nothing of this site any more, the PDF neither, without a word (tried 26 Dec 2026). */
+ *  question, it saves nothing of this site any more, the PDF neither, without a word. */
 export async function saveFiles(files, title) {
   const pictures = files.every((f) => f.type.startsWith('image/'))
   if (pictures && window.matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files })) {
     try { return await navigator.share({ files }) } catch (e) { if (e?.name === 'AbortError') return }     // the person closed the sheet
   }
-  const file = files.length > 1 ? await (await import('./documentZip.js')).zipFile(files, fileName(title, 'zip')) : files[0]
+  const file = files.length > 1 ? await (await pageFile(() => import('./documentZip.js'))).zipFile(files, fileName(title, 'zip')) : files[0]
   const a = document.createElement('a')
   a.href = URL.createObjectURL(file)
   a.download = file.name

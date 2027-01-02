@@ -1,6 +1,5 @@
-"""Receipt truth, further rules, on a migration-built database with the hosted database's rights (applied and
-checked), PostgREST, the backend's real routes, a scripted model that makes a real metered call to a fake provider
-for every answer, and fake connections. No real AI call, no real provider.
+"""Receipt truth, further rules, on a migration-built database, PostgREST, the backend's real routes and a model that makes a real metered call to a fake provider for its
+answer. No real AI call, no real provider.
 
   1  the claim rule is checked only when a row becomes an opening: no writer that edits an existing receipt is
       refused by it or by the claim index (a forget's redaction, personal and business-wide; the writer that closes
@@ -28,24 +27,33 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from db.tests import chat_fakes
-from db.tests.chat_stream_fakes import business_with_a_key, flag_on
+from db.tests.chat_stream_fakes import business_with_a_key
 from db.tests.job_worker_fakes import FakeProvider
-from db.tests.test_agent_receipt_truth import MeteredBook
-from db.tests.test_agent_runtime_db import RUTH
-from db.tests.test_receipt_cost_readers import _stream, by_tag, data_api, new_turn, opening, record, stored
+from db.tests.test_receipt_cost_readers import _stream, by_tag, data_api, new_turn, opening, record, spent_of_today, stored, today
+
+RUTH = 'ruth.bendavid@example.com'
+BODY = {'model': 'claude-haiku-5-5', 'max_tokens': 200, 'messages': [{'role': 'user', 'content': 'x' * 800}]}
+
+
+async def metered_answer(provider):
+    """One answer of the model, with one metered HTTP call to the fake provider (as a real model call is): the meter writes
+    its ledger row with the tags in force."""
+    from services.ai import Message, Response, Text, Usage
+    async with httpx.AsyncClient(timeout=30) as c:
+        await c.post(provider.url + '/v1/messages', json=BODY)
+    return Response(provider='anthropic', model=BODY['model'], model_version=BODY['model'], id='scripted', text='Done.',
+                    tool_calls=(), json=None, finish_reason='stop', usage=Usage(input_tokens=1200, output_tokens=80),
+                    message=Message('assistant', (Text('Done.'),)), cost_usd=0.0005)
 
 
 @pytest.fixture(scope='module')
 def team4(app_stack, request):
-    from db.tests.test_staging_grants import apply_staging_rights, table_rights
-    from services.agent import connectors
+    from db.tests.test_browser_role_rights import table_rights
     from services.usage.meter import install
-    from tests.agent_fakes import FakeConnectors, FakeWorld
     s = app_stack
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        apply_staging_rights(c)
         rights = table_rights(c)
-    assert rights['kalmex_usage_ledger']['authenticated'] == ['SELECT'], 'the hosted database\'s rights'
+    assert rights['kalmex_usage_ledger']['authenticated'] == ['SELECT']
     provider = FakeProvider()
     request.addfinalizer(provider.stop)
     before = os.environ.get('KALMEX_USAGE_PROVIDER_HOSTS')
@@ -54,24 +62,17 @@ def team4(app_stack, request):
                          else os.environ.__setitem__('KALMEX_USAGE_PROVIDER_HOSTS', before))
     install()
     owner, ws = business_with_a_key(s, 'Round four business')
-    flag_on(s, 'chat_approvals', ws)
     member, other = s.sign_up(), s.sign_up()
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         for p in (member, other):
             c.execute("insert into workspace_members (workspace_id, user_id, role) values (%s, %s, 'member')",
                       (ws, p.user_id))
-    book = MeteredBook(provider)
-    world = FakeWorld()
-    connectors.install(ws, FakeConnectors(world))
-    request.addfinalizer(lambda: connectors.uninstall(ws))
     server = chat_fakes.serve(s.main.app)
     request.addfinalizer(server.stop)
     api = httpx.Client(base_url=server.url, timeout=120)
     hdr = lambda p: {'Authorization': f'Bearer {p.token}', 'X-Kalmex-Workspace': ws}   # noqa: E731
     w = {'s': s, 'api': api, 'ws': ws, 'owner': owner, 'member': member, 'other': other, 'ho': hdr(owner),
-         'hm': hdr(member), 'hx': hdr(other), 'book': book, 'world': world}
-    for word in ('opening hours', 'supplier list', 'private plan', 'salary review'):
-        book.scripts[word] = [(f'Here is the {word}.', [])]
+         'hm': hdr(member), 'hx': hdr(other), 'provider': provider}
     w['c_member'] = api.post('/brain/v2/chats', headers=w['hm']).json()['conversation_id']
     routed_turn(w, w['hm'], w['c_member'], 'supplier list please')
     return w
@@ -94,13 +95,13 @@ def _rows(r):
 
 def figures(w, person, h) -> dict:
     """Every usage or money figure this person can reach: the routes the web app calls, the data API with the
-    person's own token (tables and database functions), the metrics and the model request log."""
+    person's own token (tables and database functions), the day's figures and the model request log."""
     api, ws, out = w['api'], w['ws'], {}
     usage = api.get('/usage', headers=h)
     out['GET /usage'] = (usage.status_code, {k: v for k, v in usage.json().items() if k != 'cost_currency'})
     out['rpc kalmex_usage_summary'] = rpc(w, person, 'kalmex_usage_summary', {'p_user': ws, 'p_default_cap': 150})
-    out['rpc kalmex_usage_totals'] = rpc(w, person, 'kalmex_usage_totals', {
-        'p_user': ws, 'p_from': '2026-01-01T00:00:00Z', 'p_to': '2026-01-20T00:00:00Z'})[0]
+    out['rpc kalmex_usage_business_figures_v2'] = rpc(w, person, 'kalmex_usage_business_figures_v2', {
+        'p_user': ws, 'p_period': 'today', 'p_start': None, 'p_end': None})[0]
     out['data kalmex_usage_ledger'] = _rows(data_api(w, person, f'kalmex_usage_ledger?select=id,cost_usd,estimate_usd,'
                                                               f'status&user_id=eq.{ws}'))
     pages, offset = [], 0
@@ -109,21 +110,17 @@ def figures(w, person, h) -> dict:
         pages += [(c['id'], c['cost_usd'], c['estimate_usd']) for c in r['charges']]
         offset = r['next_offset']
     out['GET /usage/ledger'] = sorted(pages, key=str)
-    for metric in ('ai.cost.today', 'ai.calls.today'):
-        m = api.get(f'/metrics/{metric}', headers=h).json()
-        out[f'GET /metrics/{metric}'] = (m.get('state'), m.get('value'))
+    day = today(w, h)
+    out['GET /usage/period'] = (200, day['scope'], day['spent_usd'])
     out['data ai_request_log'] = _rows(data_api(w, person, f'ai_request_log?select=id,cost_usd&user_id=eq.{ws}'))
-    r = api.get('/ai/requests', params={'limit': 200}, headers=h)
-    out['GET /ai/requests'] = (r.status_code, sorted((i['id'], i['cost_usd']) for i in r.json().get('items', []))
-                               if r.status_code == 200 else None)
     return out
 
 
 def owner_side_charges(w, person):
-    """What a private reply also costs outside its turn: its speech, a charge under the person's own tag."""
+    """What a private reply also costs outside its turn: a charge under the person's own tag."""
     with psycopg.connect(w['s'].stack.dsn(), autocommit=True) as c:
         c.execute("insert into kalmex_usage_ledger (id, user_id, provider, feature, specialist, build, status, basis, "
-                  "estimate_usd, cost_usd, settled_at) values (%s, %s, 'elevenlabs', 'request:/brain/v2/chats/{cid}/requests', 'conversation', "
+                  "estimate_usd, cost_usd, settled_at) values (%s, %s, 'openai', 'request:/brain/v2/chats/{cid}/requests', 'conversation', "
                   "%s, 'settled', 'measured', 1, 0.0321, now())", (uuid.uuid4(), w['ws'], f'person:{person.user_id}'))
 
 
@@ -145,7 +142,7 @@ def routed_turn(w, headers, cid, message, person=None):
 
     async def observe():
         async def fake(request, **kw):
-            return await w['book'](request, request)
+            return await metered_answer(w['provider'])
 
         with patch('services.ai.complete', fake):
             answer = await router.run('conversation', model='claude-haiku-5-5', prompt=message, feature='agent_turn',
@@ -154,7 +151,7 @@ def routed_turn(w, headers, cid, message, person=None):
 
     token = auth._principal.set(who)
     try:
-        with request_access(RequestAccess(who.access_token, who.workspace_id, 'GET /ai/requests')), \
+        with request_access(RequestAccess(who.access_token, who.workspace_id, 'GET /usage')), \
                 workspace_context(who.workspace_id, who.role, who.person_id), usage_tag(build=f'turn:{rid}'):
             asyncio.run(observe())
     finally:
@@ -179,9 +176,8 @@ def private_turn(w, h, person, word):
 def test_no_figure_a_member_can_reach_moves_when_the_owner_or_another_member_works_in_private(team4):
     w = team4
     before = figures(w, w['member'], w['hm'])
-    for route in ('GET /usage', 'GET /ai/requests'):
+    for route in ('GET /usage', 'GET /usage/period'):
         assert before[route][0] == 200, (route, before[route])
-    assert before['GET /metrics/ai.cost.today'][0] == 'value'
     private_turn(w, w['ho'], w['owner'], 'private plan')
     after_owner = figures(w, w['member'], w['hm'])
     moved = sorted(k for k in before if before[k] != after_owner[k])
@@ -195,7 +191,7 @@ def test_no_figure_a_member_can_reach_moves_when_the_owner_or_another_member_wor
     assert usage['scope'] == 'member' and usage['spent_usd'] > 0 and set(usage) >= {'cap_reached', 'cap_usd'}
     summary = after_other['rpc kalmex_usage_summary'][1]
     assert set(summary) == {'scope', 'period', 'cap_usd', 'cap_is_default', 'cap_reached'}, summary
-    assert after_other['rpc kalmex_usage_totals'] in (401, 403)
+    assert after_other['rpc kalmex_usage_business_figures_v2'] in (401, 403)
 
 
 def test_owners_and_admins_keep_the_business_figures(team4):
@@ -219,7 +215,7 @@ def test_a_members_own_request_charge_outside_a_turn_is_theirs_alone(team4):
     tag = f"person:{w['member'].user_id}"
     with psycopg.connect(w['s'].stack.dsn(), autocommit=True) as c:
         c.execute("insert into kalmex_usage_ledger (id, user_id, provider, feature, specialist, build, status, basis, "
-                  "estimate_usd, cost_usd, settled_at) values (%s, %s, 'elevenlabs', 'request:/brain/v2/chats/{cid}/requests', 'conversation', "
+                  "estimate_usd, cost_usd, settled_at) values (%s, %s, 'openai', 'request:/brain/v2/chats/{cid}/requests', 'conversation', "
                   "%s, 'settled', 'measured', 1, 0.0042, now())", (uuid.uuid4(), w['ws'], tag))
     seen = {p: by_tag(data_api(w, w[p], f"kalmex_usage_ledger?select=build,cost_usd&user_id=eq.{w['ws']}").json())
             for p in ('member', 'other', 'owner')}
@@ -251,11 +247,8 @@ def test_a_tag_in_another_spelling_is_read_by_nobody_but_counted_in_the_totals(t
                   "'settled', 'measured', 1, 0.0777, now())", (rid, w['ws'], tag))
     for p in ('member', 'other', 'owner'):
         assert data_api(w, w[p], f'kalmex_usage_ledger?select=id&id=eq.{rid}').json() == [], (p, tag)
-    cost = w['api'].get('/metrics/ai.cost.today', headers=w['ho']).json()
-    ((total,),) = stored(w, "select coalesce(sum(cost_usd), 0) from kalmex_usage_ledger where user_id = %s and status "
-                            "in ('settled', 'expired') and settled_at >= %s and settled_at < %s", w['ws'], cost['start'],
-                         cost['end'])
-    assert Decimal(str(cost['value'])) == total, 'the totals count it'
+    figures = today(w, w['ho'])
+    assert Decimal(str(figures['spent_usd'])) == spent_of_today(w, figures), 'the totals count it'
 
 
 # ------------------------------------------------------------------ The claim

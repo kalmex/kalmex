@@ -1,10 +1,8 @@
 """Denial admission cannot transfer access or rate limits between businesses."""
-import asyncio
 import base64
 import json
 from pathlib import Path
 import sys
-from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from services.rate_denials import Denials
@@ -58,12 +56,10 @@ def test_denials_are_bounded_and_do_not_store_tokens_or_allowances():
 def test_gate_rejects_cached_flood_without_auth_or_counter_and_preserves_other_paths(monkeypatch):
     from fastapi import FastAPI
     from starlette.testclient import TestClient
-    from services import auth, rate_limits, rate_denials
+    from services import auth, rate_denials
     c, now = cache()
     monkeypatch.setattr(rate_denials, 'denials', c)
     monkeypatch.setenv('KALMEX_RATE_LIMITS', '1')
-    switched_off = [False]
-    monkeypatch.setattr(rate_limits, '_switched_off', lambda ws: switched_off[0])
     calls = []
 
     async def authenticate(raw, workspace):
@@ -73,7 +69,7 @@ def test_gate_rejects_cached_flood_without_auth_or_counter_and_preserves_other_p
     app = FastAPI()
     app.add_middleware(auth.AuthGate)
 
-    @app.get('/background/settings')
+    @app.get('/background/jobs')
     def settings():
         raise AssertionError('denied request reached business data')
 
@@ -85,24 +81,21 @@ def test_gate_rejects_cached_flood_without_auth_or_counter_and_preserves_other_p
     headers = {'Authorization': 'Bearer ' + token(), 'X-Kalmex-Workspace': 'A'}
     with TestClient(app) as client:
         for _ in range(50):
-            response = client.get('/background/settings', headers=headers)
+            response = client.get('/background/jobs', headers=headers)
             assert response.status_code == 429
             assert response.headers['retry-after'] == '19'
         assert calls == [], 'cached flood consumed authentication capacity'
         assert client.get('/health', headers=headers).status_code == 200
-        assert client.get('/background/settings?token=bad', headers=headers).status_code == 401
-        assert client.get('/background/settings', headers={**headers, 'X-Kalmex-Workspace': 'B'}).status_code == 401
-        assert client.get('/background/settings', headers={**headers, 'Authorization': 'Bearer ' + token(person='b')}).status_code == 401
+        assert client.get('/background/jobs?token=bad', headers=headers).status_code == 401
+        assert client.get('/background/jobs', headers={**headers, 'X-Kalmex-Workspace': 'B'}).status_code == 401
+        assert client.get('/background/jobs', headers={**headers, 'Authorization': 'Bearer ' + token(person='b')}).status_code == 401
         assert len(calls) == 2, 'other business or token bypassed live authorization'
-        switched_off[0] = True
-        assert client.get('/background/settings', headers=headers).status_code == 401
-        switched_off[0] = False
         monkeypatch.setenv('KALMEX_RATE_LIMITS', '0')
-        assert client.get('/background/settings', headers=headers).status_code == 401
+        assert client.get('/background/jobs', headers=headers).status_code == 401
         monkeypatch.setenv('KALMEX_RATE_LIMITS', '1')
         now[0] = 120
-        assert client.get('/background/settings', headers=headers).status_code == 401
-        assert len(calls) == 5
+        assert client.get('/background/jobs', headers=headers).status_code == 401
+        assert len(calls) == 4
 
 
 def test_route_match_cache_preserves_method_path_parameters_and_route_changes():

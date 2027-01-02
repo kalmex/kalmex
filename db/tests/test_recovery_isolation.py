@@ -6,7 +6,6 @@ import psycopg
 import pytest
 
 from db.tests.seed import Plan
-from db.tests.test_recovery_restore import evidence
 from db.tests.test_workspace_row_rules import rest
 
 pytestmark = pytest.mark.isolation
@@ -47,7 +46,6 @@ def test_other_business_cannot_read_write_call_or_restore(world):
     r = rest(s,'GET','kalmex_conversation_sources',other.token,wb,params={'user_id':'eq.'+wa})
     assert r.status_code == 200 and r.json() == []
     denied += 1
-    evidence('authorization', {'attempts':denied,'successes':0,'passed':True})
 
 
 def test_soft_delete_recover_and_expire_documents(world):
@@ -91,12 +89,10 @@ def test_soft_delete_recover_and_expire_documents(world):
         assert c.execute('select count(*) from public.kalmex_conversation_sources where user_id=%s',(wa,)).fetchone()[0] == 0
         # the expired document's file is queued for the file cleanup job (the 30-day window has passed)
         assert c.execute('select count(*) from public.kalmex_chat_blob_cleanup where path=%s',(f'sources/{wa}/{digest}',)).fetchone()[0] == 1
-    evidence('soft-delete', {'recovered_on_day':29,'recovered':1,'expired':1,'after_deadline_restores_denied':1,
-                            'direct_timestamp_changes_denied':1,'file_bytes_recovered':True,'expired_bytes_queued':True})
 
 
 def test_recoverable_document_file_is_not_queued_for_removal(world):
-    """The 30-day window keeps a document's stored file (migration 20261106190000): the file is not queued
+    """The 30-day window keeps a document's stored file: the file is not queued
     while the document is active or recoverable; at 30 days it is queued."""
     s, a, wa, _, wb = world
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
@@ -133,11 +129,7 @@ def test_recoverable_document_file_is_not_queued_for_removal(world):
 
 
 def test_business_branch_uses_the_same_retention_rule(world):
-    """The canonical migration is byte-identical to staging-deploy; only one copy is installed.
-
-    Exercise its installed functions inside a rolled-back transaction.
-    """
-    from pathlib import Path
+    """The installed functions, run inside a transaction that is taken back."""
     s, a, wa, other, wb = world
     with psycopg.connect(s.stack.dsn()) as c:
         plan = Plan.read(c)
@@ -168,9 +160,6 @@ def test_business_branch_uses_the_same_retention_rule(world):
         c.execute('reset role')
         assert plan.checksum(c,wb)==before_b
         c.rollback()
-    evidence('business-integration', {'source_commit':'ed7d687','restored_on_day':29,'restore_refused_on_day':30,
-                                     'deleted_business_hidden':True,
-                                     'other_business_unchanged':True})
 
 
 @pytest.mark.parametrize('role', ['member', 'owner'])
@@ -189,7 +178,7 @@ def test_private_document_delete_denied(world, role):
     r = rest(s, 'POST', 'rpc/kalmex_recover_document', caller.token, wa,
              json={'p_user': wa, 'p_document': doc, 'p_restore': False})
     assert r.status_code == 403, r.text
-    assert s.call('DELETE', f'/recovery/documents/{doc}', caller.token, wa).status_code == 404
+    assert s.call('DELETE', f'/brain/v2/chats/{chat}/pictures/{doc}', caller.token, wa).status_code in (403, 404)
     with psycopg.connect(s.stack.dsn()) as c:
         assert c.execute('select to_jsonb(s) from public.kalmex_conversation_sources s where id=%s', (doc,)).fetchone()[0] == before
         c.execute("select set_config('request.jwt.claims',%s,true)", (json.dumps(caller.claims),))
@@ -296,4 +285,3 @@ def test_recovery_admin_role_in_api_and_database(world):
             if boundary != 'sql':
                 with psycopg.connect(s.stack.dsn()) as c:
                     assert c.execute('select deleted_at from public.kalmex_conversation_sources where id=%s',(doc,)).fetchone()[0] is None
-    evidence('role', {'negative_checks':denied,'unauthorized_successes':0,'private_author_restore_boundaries':3,'shared_admin_owner_restore_boundaries':6})

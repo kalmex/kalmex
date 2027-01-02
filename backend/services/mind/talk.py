@@ -22,16 +22,12 @@ from services.mind import actions, can, context, facts, flow as flow_mod, inbox,
 
 logger = logging.getLogger(__name__)
 WHOLE = 420.0               # seconds one answer may take, all its rounds and tools
+KEEP_SECONDS = 30.0         # and then the database, to store it: an answer that is there and paid is not lost to a busy moment
 SAVE_EVERY, BEAT_EVERY = 0.3, 5.0
 A_MINUTE = 30               # messages one person may send in a minute, on one server
 _WRITING: dict = {}         # request id -> its writer in this process (Stop finds it here)
 _SENT: dict = defaultdict(deque)
 _LATER: set = set()
-
-
-def cloud_request_id(rid) -> str:
-    """The request the button "Do this with a cloud model" makes of request `rid`: the same however often it is pressed."""
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, f'kalmex:cloud:{rid}'))
 
 
 def running(ctx, rows: list) -> list:
@@ -72,10 +68,9 @@ async def stop(rid: str, cid: str) -> str:
 
 class Writer:
     def __init__(self, record, person_id: str, rid: str, message: str, *, keys, origin='person', origin_ref=None,
-                 regenerate=None, cloud_only=False, answers=None, opened=None):
+                 answers=None, opened=None):
         self.record, self.person, self.rid, self.message = record, str(person_id), str(rid), message
         self.keys, self.origin, self.origin_ref = keys, origin, origin_ref
-        self.regenerate, self.cloud_only = regenerate, cloud_only or (origin_ref and rid == cloud_request_id(origin_ref))
         self.answers = answers                              # the message whose question this one answers, when it says so
         self.opened = opened                                # what the screen opened in the press that sent it (opens.by_the_screen)
         self.holder, self.lease, self.generation, self.begun = str(uuid.uuid4()), None, 1, {}
@@ -84,7 +79,7 @@ class Writer:
         self.dropped = 0
         self.before, self.next_round = 0, False              # how much of `shown` earlier rounds wrote; its first words are still to come
         self.saved, self.open, self.lost = None, True, False
-        self.stopping, self.committing, self.task = False, False, None
+        self.stopping, self.committing, self.task, self.whole = False, False, None, None
         self.ended = asyncio.Event()
         self.brain = self.ctx = self.prepared = self.thought = None
         self.flow = self.steps = None
@@ -134,7 +129,7 @@ class Writer:
         code = 'failed'
         try:
             self.task = asyncio.create_task(self._answer())
-            async with asyncio.timeout(WHOLE):
+            async with asyncio.timeout(WHOLE) as self.whole:
                 await self.task
             code = None
         except asyncio.CancelledError:
@@ -145,14 +140,14 @@ class Writer:
             half = words('picture.stopped', company=self.ctx.half_made) if self.ctx and self.ctx.half_made else ''
             code = None if await self._commit('\n\n'.join(t for t in (self.shown.strip(), half) if t) or words('stopped'), stopped=True) else 'failed'
         except TimeoutError:
-            code = await self._with_picture('not_answering')
+            code = await self._with_what_is_there('not_answering')
         except (loop.Broken, money.NoBudget) as exc:
-            code = await self._with_picture(await self._refused(exc))
+            code = await self._with_what_is_there(await self._refused(exc))
         except money.NotCounted:
-            code = await self._with_picture('usage_unavailable')
+            code = await self._with_what_is_there('usage_unavailable')
         except Exception as exc:  # noqa: BLE001 - one plain line and "Try again"
             logger.warning('request %s broke (%s)', self.rid, type(exc).__name__, exc_info=True)
-            code = await self._with_picture('failed')
+            code = await self._with_what_is_there('failed')
         finally:
             self.open = False
             for t in beside:
@@ -161,8 +156,11 @@ class Writer:
             await asyncio.shield(self._end(code))
             self.ended.set()
 
-    async def _with_picture(self, code: str | None) -> str | None:
-        """A picture that was made and paid is the answer, whatever broke after it. The code of a failed answer, or None."""
+    async def _with_what_is_there(self, code: str | None) -> str | None:
+        """A picture that was made and paid is the answer, whatever broke after it; so is a long answer that could not go on after its
+        length limit. The code of a failed answer, or None."""
+        if code and self.thought and self.thought.begun and self.shown.strip() and await self._commit(loop.ends_here(self.shown)):
+            return None
         if code and self.ctx and any(n.get('key') == 'picture' for n in self.ctx.notes) and await self._commit(self.shown.strip() or words('picture.here')):
             return None
         return code
@@ -191,8 +189,7 @@ class Writer:
 
     async def _answer(self) -> None:
         self.ctx = context.Ctx(str(self.record.workspace_id), self.person, str(self.record.cid), turn_id=self.rid,
-                               client=self.record.client, question=self.message, request_id=self.rid,
-                               again=bool(self.regenerate))
+                               client=self.record.client, question=self.message, request_id=self.rid)
         live = stream_mod.live_start(self.rid, str(self.record.cid))
         self.ctx.on_open, self.ctx.on_draw, self.ctx.keys = live.opens, live.draws, self.keys
         for writer in _WRITING.values():
@@ -203,23 +200,23 @@ class Writer:
             if not await self._commit(text):                # the tab is open already: nothing to read, to think about or to pay
                 raise loop.Broken('failed')
             return
-        if self.origin == 'person' and not self.regenerate and (page := places.closes(self.message)) is not None:
+        if self.origin == 'person' and (page := places.closes(self.message)) is not None:
             if not await self._commit(opens.closed(self.ctx, page)):       # the screen does it: nothing to think about or to pay
                 raise loop.Broken('failed')
             return
-        if self.origin == 'person' and not self.regenerate and len(self.message.split()) <= 9 and tools.asks_news(self.message) == 'itself':
+        if self.origin == 'person' and len(self.message.split()) <= 9 and tools.asks_news(self.message) == 'itself':
             if not await self._commit(await asyncio.to_thread(tools.news_text, self.ctx)):     # its own news: no model tells them from memory
                 raise loop.Broken('failed')
             return
-        if (self.origin == 'person' and not self.regenerate and can.asks_google_search(self.message)
+        if (self.origin == 'person' and can.asks_google_search(self.message)
                 and await asyncio.to_thread(can.google_alone, self.ctx.workspace_id)):
-            # Google's rules, in Kalmex's own words: a model told them as if Kalmex could not do it (seen in use, 27 Dec 2026)
+            # Google's rules, in Kalmex's own words: a model told them as if Kalmex could not do it
             ctx = self.ctx
             ctx.link(can.GOOGLE_TERMS, "Google's terms for its search")
             if not await self._commit(words('search.google.why')):
                 raise loop.Broken('failed')
             return
-        if self.origin == 'person' and not self.regenerate and places.asks_list(self.message):
+        if self.origin == 'person' and places.asks_list(self.message):
             if not await self._commit(opens.everything(self.ctx)):
                 raise loop.Broken('failed')
             return
@@ -229,7 +226,7 @@ class Writer:
             raise loop.Broken('no_model', choice)
         self.ctx.thinks_with = choice.provider or ''
         sees = choice.local.sees if choice.local is not None else catalog.model_info(choice.model).image_input
-        self.prepared = await context.build(self.record, self.ctx, sees=sees, regenerate=self.regenerate, inputs=inputs)
+        self.prepared = await context.build(self.record, self.ctx, sees=sees, inputs=inputs)
         self.flow.zone = self.ctx.timezone
         self.flow.end(given, given=flow_mod.given(self.ctx, self.prepared, loop.tools.offered()))
         self._asked_before()
@@ -238,19 +235,20 @@ class Writer:
             self.ctx.facts, self.message))
         await self._close_question()
         local = self.ctx.thinks_with == 'local'
-        if local and self.origin == 'person' and not self.regenerate and (text := opens.way(self.ctx, self.message)):
+        if local and self.origin == 'person' and (text := opens.way(self.ctx, self.message)):
             if not await self._commit(text):
                 raise loop.Broken('failed')
             return
-        if self.origin == 'person' and not self.regenerate and (told := await inbox.answer(self.ctx, self.message, self._look)):
+        if self.origin == 'person' and (told := await inbox.answer(self.ctx, self.message, self._look)):
             self.thought = loop.Thought(steps=[{'say': '', 'calls': told[1]}] if told[1] else [], say=told[0])
             if not await self._commit(told[0]):             # the mailbox's own facts: no model counts them or guesses which is the last
                 raise loop.Broken('failed')
             return
         self.brain = loop.Brain(choice, self.keys, str(self.record.workspace_id), self.person, f'turn:{self.rid}')
-        self.thought = await loop.think(self.brain, self.ctx, self.prepared.system, self.prepared.messages,
-                                        on_text=self._words, on_again=self._again, on_step=self._step,
-                                        on_tools=stream_mod.live_start(self.rid, str(self.record.cid)).does, flow=self.flow)
+        self.thought = loop.Thought()
+        await loop.think(self.brain, self.ctx, self.prepared.system, self.prepared.messages,
+                         on_text=self._words, on_again=self._again, on_step=self._step,
+                         on_tools=stream_mod.live_start(self.rid, str(self.record.cid)).does, flow=self.flow, thought=self.thought)
         if local:
             self.thought.say = opens.kept_word(self.ctx, self.thought.say, [t.name for t in loop.tools.offered()])
         text = self.thought.text
@@ -278,7 +276,7 @@ class Writer:
 
         def local(inputs):
             return local_models.chat_choice(str(self.record.workspace_id), self.person, inputs)
-        own = local_models.self_hosted() and not self.cloud_only
+        own = local_models.self_hosted()
         choice = selection.resolve('conversation', chat=str(self.record.cid), read=read, local=local if own else None)
         if not any(why == 'no_key' for _, _, why in choice.dropped):
             return choice
@@ -289,10 +287,10 @@ class Writer:
             for layer, model, why in choice.dropped))
 
     def _asked_before(self) -> None:
-        """A message answered again (its server stopped, or "write it again") finds the actions it already asked for."""
+        """A message answered again (its server stopped) finds the actions it already asked for."""
         from services.agent.gate import content_hash
         for row in self.ctx.actions.values():
-            if str(row.get('turn_id')) in (self.rid, str(self.regenerate)):
+            if str(row.get('turn_id')) == self.rid:
                 payload = row['payload']
                 done = asyncio.get_running_loop().create_future()
                 done.set_result(actions.brief(row))
@@ -300,8 +298,9 @@ class Writer:
 
     async def _close_question(self) -> None:
         """A question asked before is closed by the person's next message, tapped or typed."""
-        last = next((r for r in reversed(self.prepared.rows) if (r.get('answer') or {}).get('form')), None)
-        asked = self.answers or (str(last['id']) if last and last is self.prepared.rows[-1] else None)
+        # the last thing Kalmex said: a message that failed since got no word of it, so it is passed over
+        last = next((r for r in reversed(self.prepared.rows) if r.get('answer')), {})
+        asked = self.answers or (str(last['id']) if (last.get('answer') or {}).get('form') else None)
         if asked:
             await saves.note(f'request {self.rid}: the question it answers', lambda: self.record.client.rpc(
                 'kalmex_mind_answered', {'p_user': str(self.record.workspace_id), 'p_question': asked,
@@ -341,7 +340,7 @@ class Writer:
             return None
         if self.ctx.thinks_with == 'local' or shows_picture(self.ctx):
             # A later message can still change work that goes on. A picture that is made is done, and a small model answers the
-            # later message here as well: "wow" got a reply under the picture and one of its own (seen in use, 27 Dec 2026)
+            # later message here as well: "wow" got a reply under the picture and one of its own
             return None
         self.newer = False
         try:
@@ -381,12 +380,14 @@ class Writer:
                 pass
 
     async def _beats(self) -> None:
-        while self.open:
+        """Until the answer is stored: a request whose writer is quiet is given to another one, which pays the AI again."""
+        while not self.lost:
             await asyncio.sleep(BEAT_EVERY)
             try:
                 await asyncio.to_thread(self.record.beat, self.rid, self.lease)
             except RecordRefused as exc:
-                self._lease(exc)
+                if not self.committing:                     # then storing it finds that out itself
+                    self._lease(exc)
             except Exception:  # noqa: BLE001 - the lease lives six beats
                 pass
 
@@ -398,8 +399,16 @@ class Writer:
 
     # ---------------------------------------------------------------- the one answer
     async def _commit(self, text: str, *, stopped: bool = False) -> bool:
+        """The answer is made and paid. All that storing it asks of the database has one end, and until then it is asked again when the database
+        is away or busy (services/db_retry.py); what the database refuses is refused."""
         self.flow.committed(stopped=stopped)
         self.committing, self.open = True, False
+        if asyncio.current_task() is self.task and not self.whole.expired():
+            self.whole.reschedule(None)                     # the AI is done
+        with db_retry.within(KEEP_SECONDS):
+            return await self._store(text, stopped)
+
+    async def _store(self, text: str, stopped: bool) -> bool:
         ctx, thought = self.ctx, self.thought
         if ctx is None:
             ctx = context.Ctx(str(self.record.workspace_id), self.person, str(self.record.cid), client=self.record.client)
@@ -430,7 +439,8 @@ class Writer:
                 'timing': {'committed': int((time.monotonic() - self.started) * 1000), 'rounds': len(steps) + 1},
                 'answer': {'text': text, 'notes': notes, 'links': links, **({'form': form} if form else {})}}
         if steps:
-            await saves.note(f'request {self.rid}: its reads', self._keep, 'mind', {'steps': steps, 'say': say})
+            with db_retry.within(KEEP_SECONDS / 3):         # a note beside it: the answer needs the rest of the time
+                await saves.note(f'request {self.rid}: its reads', self._keep, 'mind', {'steps': steps, 'say': say})
         for again in (False, True):
             try:
                 await asyncio.to_thread(self.record.outcome, self.rid, body, lease=self.lease)
@@ -475,8 +485,8 @@ class Writer:
         try:
             await asyncio.gather(*(c.settled for c in calls if getattr(c, 'settled', None)))
             if calls and not self.lost:
-                from services.registry import look
-                got = await asyncio.to_thread(look.charge, self.record.client, str(self.record.workspace_id), self.rid)
+                from services.registry import reads
+                got = await asyncio.to_thread(reads.charge, self.record.client, str(self.record.workspace_id), self.rid)
                 if got:
                     await asyncio.to_thread(self.record.note, self.rid, self.lease, 'request.charged',
                                             ev.request_charged(**got))

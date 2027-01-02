@@ -5,7 +5,6 @@ from db.tests.test_chat_history_isolation import as_person
 
 
 CITY = {'name': 'Mumbai', 'country': 'IN', 'timezone': 'Asia/Kolkata', 'id': 1}
-ADDRESS = {'city': 'Netanya', 'country': 'IL'}
 PARIS = {'name': 'Paris', 'country': 'FR', 'timezone': 'Europe/Paris', 'id': 2}
 
 

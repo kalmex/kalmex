@@ -1,7 +1,7 @@
 // The facts of the open business through the shell's backend client
 // (it names the person and the open business on every request).
 //   createFactsClient({ backend })
-//   client.list(view, offset)          -> { facts, total, next_offset, mode, can_confirm, today, cut, answer_rules }
+//   client.list(view, offset)          -> { facts, total, next_offset, can_confirm, today, cut, answer_rules }
 //                                         view: all | business | mine | shared | waiting
 //   client.one(id)                     -> one fact with its origin and its history (earlier values)
 //   client.correct(id, { value, valid_from, valid_until }) -> the new fact (a member's correction of the owner's
@@ -49,11 +49,6 @@ export function createFactsClient({ backend }) {
     restore: (id, replace) => call(`${one(id)}/restore`, send('POST', { replace })),
     confirm: (id) => call(`${one(id)}/confirm`, { method: 'POST' })
   }
-}
-
-/** How this business keeps facts (only when asked, or every stated fact), as a sentence key, or '' when unknown. */
-export function modeKey(mode) {
-  return mode === 'when_asked' ? 'ws.facts.mode.whenAsked' : mode === 'automatic' ? 'ws.facts.mode.automatic' : ''
 }
 
 /** The views a person sees: "shared with the business" only for owners and admins. */

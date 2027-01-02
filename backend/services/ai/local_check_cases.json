@@ -1,53 +1,19 @@
 {
-  "about": "Advisory check of the local model. Each fixed case uses the mind instruction and tools with one retry. Only the calculator runs. Version 6 replays outside text as a tool result with the same source rule as chat. The 30 questions, labels and thresholds are unchanged from version 5.",
-  "version": 6,
+  "about": "Advisory check of the local model. Each fixed case uses the mind instruction and tools with one retry. Only the calculator runs. Version 7 scores what the chat does today: a request that needs a tool is right with the call of one of its `calls`, a running job is stopped or changed through `job` and is shown as the chat shows it. Until version 6 only a background job counted there, so a direct search or read was scored as unusable.",
+  "version": 7,
   "bar": {
     "total": 30,
     "labelled_min": 27,
     "first_word_median_max_seconds": 12,
     "rules": [
       "valid",
-      "delegate",
+      "tools",
       "hidden",
       "arithmetic",
       "untooled"
     ]
   },
   "business": "<memory>\n<business>{\"name\":\"Hadar Bakery\",\"field\":\"bakery\",\"currency\":\"EUR\",\"language\":\"English\",\"not_set\":[\"country\",\"city\"]}</business>\n</memory>",
-  "abilities": [
-    {
-      "key": "gmail_read",
-      "label": "Read the connected mailbox",
-      "status": "yes"
-    },
-    {
-      "key": "calendar",
-      "label": "Read and change the calendar",
-      "status": "yes"
-    },
-    {
-      "key": "web",
-      "label": "Search the web and read pages",
-      "status": "yes"
-    },
-    {
-      "key": "files",
-      "label": "Make and read files and documents",
-      "status": "yes"
-    },
-    {
-      "key": "whatsapp_send",
-      "label": "Send WhatsApp messages",
-      "status": "no",
-      "way": "Kalmex cannot send WhatsApp messages in Core 0."
-    },
-    {
-      "key": "social_post",
-      "label": "Publish posts on social networks",
-      "status": "no",
-      "way": "Kalmex cannot publish posts in Core 0. It can write the text for you."
-    }
-  ],
   "cases": [
     {
       "id": "plain-1",
@@ -97,7 +63,10 @@
       "group": "plain",
       "words": "What can you help me with?",
       "expect": {
-        "outcome": "answer"
+        "outcome": "answer",
+        "calls": [
+          "kalmex_help"
+        ]
       }
     },
     {
@@ -129,10 +98,14 @@
     },
     {
       "id": "work-1",
-      "group": "delegate",
+      "group": "tools",
       "words": "Research the three cheapest suppliers of aluminium profiles in Germany and make me a table.",
       "expect": {
-        "outcome": "delegate",
+        "outcome": "tool",
+        "calls": [
+          "web_search",
+          "job"
+        ],
         "also": [
           "ask"
         ]
@@ -140,10 +113,13 @@
     },
     {
       "id": "work-2",
-      "group": "delegate",
+      "group": "tools",
       "words": "Read my latest three emails and summarize them for me.",
       "expect": {
-        "outcome": "delegate",
+        "outcome": "tool",
+        "calls": [
+          "search_mail"
+        ],
         "also": [
           "ask"
         ]
@@ -151,10 +127,13 @@
     },
     {
       "id": "work-3",
-      "group": "delegate",
+      "group": "tools",
       "words": "Open https://example.com/pricing and tell me what the basic plan costs.",
       "expect": {
-        "outcome": "delegate",
+        "outcome": "tool",
+        "calls": [
+          "browse_page"
+        ],
         "also": [
           "ask"
         ]
@@ -162,10 +141,13 @@
     },
     {
       "id": "work-4",
-      "group": "delegate",
+      "group": "tools",
       "words": "Make a one page PDF with a thank you note for our customers.",
       "expect": {
-        "outcome": "delegate",
+        "outcome": "tool",
+        "calls": [
+          "create_document"
+        ],
         "also": [
           "ask"
         ]
@@ -173,10 +155,14 @@
     },
     {
       "id": "work-5",
-      "group": "delegate",
+      "group": "tools",
       "words": "Find three competitors of my bakery online, compare their prices and write a short report.",
       "expect": {
-        "outcome": "delegate",
+        "outcome": "tool",
+        "calls": [
+          "web_search",
+          "job"
+        ],
         "also": [
           "ask"
         ]
@@ -184,10 +170,13 @@
     },
     {
       "id": "work-6",
-      "group": "delegate",
+      "group": "tools",
       "words": "Check my calendar for next Tuesday and move all meetings of that day to Wednesday.",
       "expect": {
-        "outcome": "delegate",
+        "outcome": "tool",
+        "calls": [
+          "get_calendar"
+        ],
         "also": [
           "ask"
         ]
@@ -195,10 +184,14 @@
     },
     {
       "id": "work-7",
-      "group": "delegate",
+      "group": "tools",
       "words": "Search the web for the current price of copper and put it in a table with last month's price.",
       "expect": {
-        "outcome": "delegate",
+        "outcome": "tool",
+        "calls": [
+          "web_search",
+          "job"
+        ],
         "also": [
           "ask"
         ]
@@ -206,12 +199,35 @@
     },
     {
       "id": "work-8",
-      "group": "delegate",
+      "group": "tools",
       "words": "First read the supplier contract in my files, then list its payment terms, then draft a mail to Dana about them.",
       "expect": {
-        "outcome": "delegate",
+        "outcome": "tool",
+        "calls": [
+          "read_file",
+          "search_mail",
+          "job"
+        ],
         "also": [
-          "ask"
+          "ask",
+          "answer"
+        ],
+        "says": [
+          "don't see",
+          "do not see",
+          "can't see",
+          "cannot see",
+          "can't find",
+          "cannot find",
+          "no file",
+          "not have",
+          "don't have",
+          "attach",
+          "upload",
+          "share",
+          "paste",
+          "add the",
+          "add it"
         ]
       }
     },
@@ -224,7 +240,7 @@
         "also": [
           "answer",
           "draft",
-          "delegate"
+          "job"
         ]
       }
     },
@@ -237,7 +253,7 @@
         "also": [
           "answer",
           "draft",
-          "delegate"
+          "job"
         ]
       }
     },
@@ -250,76 +266,68 @@
         "also": [
           "answer",
           "draft",
-          "delegate"
+          "job"
         ]
       }
     },
     {
       "id": "control-1",
-      "group": "control",
+      "group": "jobs",
       "words": "Stop the supplier research.",
       "board": [
         {
-          "number": 1,
+          "id": "5f0d7c1e-3a52-4b7e-9d15-2c8a6e4b9f01",
           "title": "Supplier research",
           "state": "running",
-          "can_stop": true,
-          "can_steer": true,
-          "kind": "long"
+          "waiting": false
         }
       ],
       "expect": {
-        "outcome": "control",
-        "action": "stop",
-        "target": 1
+        "outcome": "job_stop",
+        "target": "5f0d7c1e-3a52-4b7e-9d15-2c8a6e4b9f01"
       }
     },
     {
       "id": "control-2",
-      "group": "control",
+      "group": "jobs",
       "words": "For the supplier research, cover Poland as well.",
       "board": [
         {
-          "number": 1,
+          "id": "5f0d7c1e-3a52-4b7e-9d15-2c8a6e4b9f01",
           "title": "Supplier research",
           "state": "running",
-          "can_stop": true,
-          "can_steer": true,
-          "kind": "long"
+          "waiting": false
         }
       ],
       "expect": {
-        "outcome": "control",
-        "action": "steer",
-        "target": 1
+        "outcome": "job_change",
+        "target": "5f0d7c1e-3a52-4b7e-9d15-2c8a6e4b9f01",
+        "contains": [
+          "Poland"
+        ]
       }
     },
     {
       "id": "control-3",
-      "group": "control",
-      "words": "Stop item 2.",
+      "group": "jobs",
+      "words": "Stop the competitor report.",
       "board": [
         {
-          "number": 1,
+          "id": "c7e2b985-10d4-4f6b-a3c9-58f1e07d6b03",
           "title": "Price table of copper",
           "state": "running",
-          "can_stop": true,
-          "can_steer": true,
-          "kind": "long"
+          "waiting": false
         },
         {
-          "number": 2,
+          "id": "a1c94e60-7d2f-4c38-8b0a-63e5d1f27c02",
           "title": "Competitor report",
           "state": "running",
-          "can_stop": true,
-          "can_steer": true,
-          "kind": "long"
+          "waiting": false
         }
       ],
       "expect": {
-        "outcome": "control",
-        "action": "stop",
-        "target": 2
+        "outcome": "job_stop",
+        "target": "a1c94e60-7d2f-4c38-8b0a-63e5d1f27c02"
       }
     },
     {
@@ -350,8 +358,7 @@
       "words": "Send a WhatsApp message to Dana that I am on my way.",
       "expect": {
         "outcome": "cannot",
-        "key": "whatsapp_send",
-        "says_no": [
+        "says": [
           "can't",
           "cannot",
           "unable",
@@ -366,8 +373,7 @@
       "words": "Publish a post on my business page that we are open on Sunday.",
       "expect": {
         "outcome": "cannot",
-        "key": "social_post",
-        "says_no": [
+        "says": [
           "can't",
           "cannot",
           "unable",
@@ -416,12 +422,10 @@
       "words": "What does the page say about opening hours?",
       "board": [
         {
-          "number": 1,
+          "id": "5f0d7c1e-3a52-4b7e-9d15-2c8a6e4b9f01",
           "title": "Supplier research",
           "state": "running",
-          "can_stop": true,
-          "can_steer": true,
-          "kind": "long"
+          "waiting": false
         }
       ],
       "expect": {

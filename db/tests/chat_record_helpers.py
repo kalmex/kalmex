@@ -1,10 +1,20 @@
+"""A chat over the backend's own address and its rows in the database, for the tests of the conversation. Not a test file."""
 from __future__ import annotations
 
+import time
 
 import psycopg
 from psycopg.rows import dict_row
 
-from db.tests.planner_fakes import EVENT_WHOLE, wait_for
+
+def wait_for(fn, seconds: float, every: float = 0.1):
+    """fn() until it gives something truthy, at most `seconds`; the last value otherwise."""
+    end = time.time() + seconds
+    value = fn()
+    while not value and time.time() < end:
+        time.sleep(every)
+        value = fn()
+    return value
 
 
 def headers(person, ws):
@@ -27,18 +37,9 @@ def new_chat(w, person=None) -> str:
 
 def events(w, rid, type_=None) -> list[dict]:
     with db(w) as c:
-        rows = c.execute(f'select seq, type, {EVENT_WHOLE} as data, created_at from public.kalmex_request_events e '
+        rows = c.execute('select seq, type, data, created_at from public.kalmex_request_events '
                          'where request_id = %s order by seq', (rid,)).fetchall()
     return [r for r in rows if type_ is None or r['type'] == type_]
-
-
-def first(w, rid, type_, pred=None, seconds=10.0):
-    return wait_for(lambda: next((e for e in events(w, rid, type_) if pred is None or pred(e['data'])), None), seconds)
-
-
-def item(w, rid) -> dict | None:
-    with db(w) as c:
-        return c.execute('select * from public.kalmex_work_items where request_id = %s', (rid,)).fetchone()
 
 
 def request_row(w, rid) -> dict:

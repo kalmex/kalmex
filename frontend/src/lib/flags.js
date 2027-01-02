@@ -4,7 +4,7 @@
 // person's token and business); until then every flag is off.
 import { createFlagClient } from './flagClient'
 
-export { ON, COMING_SOON, stateOf } from './flagClient'
+export { isOn } from './flagClient'
 
 let fetcher = null
 

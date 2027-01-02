@@ -1,93 +1,83 @@
-"""The conversation's self-model, from fresh gate inputs."""
+"""What Kalmex can do for this person right now: which of its abilities work, and which accounts are connected.
+
+    rows = await build(workspace_id, person_id)     [{key, status, reason_code}], and rows.accounts
+        yes                                         it works
+        needs_connection                            an account it needs is not connected
+        switched_off                                owner_only, mode_off (What Kalmex may do), operator_off or paused
+
+data/abilities.json is the other half: what a connected account lets Kalmex do, line by line, for the Connections window.
+"""
 from __future__ import annotations
 
 import asyncio
-from copy import deepcopy
-from hashlib import sha256
 import json
 from pathlib import Path
-import threading
-import time
+from types import SimpleNamespace
 
-from services.agent import kinds, tools
+from services.agent import kinds
 
 DATA = Path(__file__).with_name('data')
+CONFIG = json.loads((DATA / 'abilities.json').read_bytes())
+OWNER_ONLY = json.loads((DATA / 'en.json').read_bytes())['connected_accounts.owner_only']
+# each ability: the kind of action it is (None: no switch of What Kalmex may do covers it), and the service of a connected account it needs
+ABILITIES = {'read_email': ('read', 'mail'), 'calendar_read': ('read', 'calendar'), 'send_email': ('send', 'drafts'),
+             'web_search': ('read', None), 'look_up': ('read', None), 'draft': ('draft', None),
+             'create_task': ('record', None), 'customer_save': ('record', None),
+             'read_image': (None, None), 'remember': (None, None), 'long_work': (None, None)}
 
 
-def _data(name):
-    return json.loads((DATA / name).read_bytes())
+class Rows(list):
+    """The abilities, carrying the connected accounts read with them."""
+    accounts: dict = {}
 
 
-CONFIG = _data('abilities.json')
-# the ability words live in en.json
-WORDS = {k: v for k, v in _data('en.json').items() if k.startswith('ability.')}
-# a tool a developer added is an ability of its own, named by its own label
-for _spec in tools.CATALOG:
-    if _spec.custom:
-        CONFIG['abilities'].append({'key': _spec.ability, 'time_class': _spec.time_class})
-        WORDS[f'ability.label.{_spec.ability}'] = _spec.label
-PLANNED = _data('planned.json')
-
-
-class LiveSources:
-    async def permissions(self, ws):
-        from services.agent import autonomy
-        from services.supabase_client import get_supabase
-        return await autonomy.ability_settings(ws, get_supabase())
-
-    async def absent(self, ws, person, chat):
-        from services.agent.connectors import for_workspace
-        from services.agent import tool_context
-        # no tool runs and no fact of the business is read here: which connections are missing (NO_BUSINESS)
-        return await asyncio.to_thread(for_workspace(ws).absent,
-                                       tool_context.build(ws, person, 'chat' if chat else '', availability_only=True))
-
-    async def flags(self, ws):
-        from services.feature_flags import flag_on
-        return await asyncio.to_thread(lambda: {k: bool(flag_on(k, ws))
-                                                for k in _data('abilities.json')['flags_read']})
-
-    async def connections(self, ws):
-        from services.auth import principal
-        from services.registry import reads
-        from services.tenancy import author_role_now, current_workspace
-
-        def read():
-            who = principal()
-            scope = current_workspace()
-            author = scope.person_id if scope else None
-            same_author = who is not None and str(who.workspace_id) == ws and str(who.person_id) == str(author)
-            role = who.role if same_author else author_role_now(ws, author)
-            return reads.connections_accounts(None, ws, 'screen', role=role, person_id=author)
-
-        return await asyncio.to_thread(read)
-
-    async def owner(self, ws, person):
-        from services.private_account_access import is_owner
-        return await asyncio.to_thread(is_owner, ws, person)
-
-    async def plan(self, ws):
-        return None  # Billing has no plan source yet. Do not invent entitlements.
-
-
-async def read_inputs(workspace_id, person_id, *, chat=True, sources=None):
+async def build(workspace_id, person_id) -> Rows:
+    """Read fresh, each time: a switch or a connection that was changed a moment ago counts."""
+    from services.agent import autonomy
+    from services.feature_flags import flag_on
+    from services.private_account_access import is_owner
+    from services.supabase_client import get_supabase
     from services.tenancy import workspace_context
-    src = sources if sources is not None else LiveSources()
     with workspace_context(workspace_id, person_id=person_id):
-        permissions = (src.permissions(workspace_id) if hasattr(src, 'permissions') else
-                       asyncio.gather(src.settings(workspace_id), src.paused(workspace_id)))
-        (settings, paused), absent, flags, connections, plan = await asyncio.gather(
-            permissions,
-            src.absent(workspace_id, person_id, chat), src.flags(workspace_id),
-            src.connections(workspace_id), src.plan(workspace_id))
-        check_owner = getattr(src, 'owner', None)
-        owner = bool(await check_owner(workspace_id, person_id)) if check_owner else False
-    return {'owner': owner, 'modes': dict(settings['modes']), 'paused': bool(paused), 'absent': sorted(absent),
-            'flags': {k: bool(flags[k]) for k in _data('abilities.json')['flags_read']},
-            'connections': sorted([[r['id'], r['provider'], sorted(r.get('services') or []),
-                                    _mail_state(r), r.get('updated_at')] for r in connections]),
-            'accounts': connected_accounts(connections, owner=owner),
-            'plan': plan, 'chat': bool(chat)}
+        (settings, paused), missing, searches, connected, owner = await asyncio.gather(
+            autonomy.ability_settings(workspace_id, get_supabase()), asyncio.to_thread(_missing, workspace_id, person_id),
+            asyncio.to_thread(flag_on, 'agent_web_search', workspace_id), asyncio.to_thread(_connections, workspace_id),
+            asyncio.to_thread(is_owner, workspace_id, person_id))
+    rows = Rows({'key': key, **_state(key, owner=owner, modes=settings['modes'], paused=paused, missing=missing, searches=searches)}
+                for key in ABILITIES)
+    rows.accounts = connected_accounts(connected, owner=owner)
+    return rows
+
+
+def _state(key, *, owner, modes, paused, missing, searches) -> dict:
+    kind, service = ABILITIES[key]
+    why = ('owner_only' if service and not owner else
+           'mode_off' if kind and modes.get(kind, kinds.KINDS[kind].default) == kinds.OFF else
+           'not_connected' if service in missing else
+           'operator_off' if key == 'web_search' and not searches else
+           'paused' if paused and kind and kinds.KINDS[kind].outward else None)
+    return {'status': 'yes' if why is None else 'needs_connection' if why == 'not_connected' else 'switched_off', 'reason_code': why}
+
+
+def _missing(workspace_id, person_id) -> set:
+    """The services no account of this business gives this person."""
+    from functools import cache
+    from services.connectors import google_tools, use
+    held = cache(use.held_services)
+    who = SimpleNamespace(workspace_id=workspace_id, person_id=person_id)
+    return {service for service in {s for _, s in ABILITIES.values() if s}
+            if google_tools.allowed(who, service, lambda ws, provider, one: one in held(ws, provider))}
+
+
+def _connections(ws) -> list[dict]:
+    from services.auth import principal
+    from services.registry import reads
+    from services.tenancy import author_role_now, current_workspace
+    who = principal()
+    scope = current_workspace()
+    author = scope.person_id if scope else None
+    same_author = who is not None and str(who.workspace_id) == ws and str(who.person_id) == str(author)
+    return reads.connections_accounts(None, ws, role=who.role if same_author else author_role_now(ws, author), person_id=author)
 
 
 ACCOUNTS_NOTE = ('When more than one account of a service is connected, name the account on every email or event '
@@ -102,8 +92,7 @@ def connected_accounts(rows, owner: bool = True) -> dict:
     calendar write uses, google_tools.write_to) and a short note when more than one account of a service is
     connected. For a person who is not an owner the rows are only the accounts they connected themselves, and
     `not_shown` says, in the one sentence the Connections window shows, that only an owner sees which accounts are
-    connected: the same whether or not any exists. {} when nothing is connected and nothing is hidden. The one builder
-    of the chat's context and the work's system text."""
+    connected: the same whether or not any exists. {} when nothing is connected and nothing is hidden. """
     from services.connectors import store, use
     from services.connectors.google_tools import write_to
     out: dict = {}
@@ -130,219 +119,26 @@ def connected_accounts(rows, owner: bool = True) -> dict:
         out['note'] = ACCOUNTS_NOTE
     out.update({k: v for k, v in off.items() if v})
     if not owner:
-        out['not_shown'] = _data('en.json')['connected_accounts.owner_only']
+        out['not_shown'] = OWNER_ONLY
     return out
 
 
-class Rows(list):
-    """The ability rows, carrying the connected accounts read with them (`accounts`)."""
-    accounts: dict = {}
-
-
-def _mail_state(row):
-    """The state of the connection's mail service by its own scopes (base.service_state), the account's state when it
-    holds no mail: what the read_email row's reconnect list reads."""
-    from services.connectors import registry
-    try:
-        a = registry.adapter(row['provider'])
-    except KeyError:
-        return row.get('status')
-    if 'mail' in (row.get('services') or []) and 'mail' in a.services:
-        return a.service_state(row, 'mail')[0]
-    return row.get('status')
-
-
-def _owners_only():
-    """The tools only the owner may use: the one table of the connected mailbox and calendar tools."""
-    from services.connectors.google_tools import OWNER_TOOLS
-    return OWNER_TOOLS
-
-
-def _status(spec, inputs, config):
-    """The only tool-status decision, in the gate's precedence order."""
-    if spec.name in _owners_only() and not inputs.get('owner', False):
-        return 'switched_off', 'owner_only', None
-    if not spec.internal and inputs['modes'].get(spec.kind, kinds.KINDS[spec.kind].default) == kinds.OFF:
-        return 'switched_off', 'mode_off', None
-    if spec.name in inputs['absent']:
-        if any(not inputs['flags'].get(f, False) for f in config['operator_flags'].get(spec.name, [])):
-            return 'switched_off', 'operator_off', None
-        if spec.name in config['connectable']:
-            return 'needs_connection', 'not_connected', config['connectable'][spec.name]
-        if spec.custom:
-            return 'switched_off', 'not_set_up', None
-        return 'planned', 'not_built', None
-    if inputs['paused'] and spec.outward:
-        return 'switched_off', 'paused', None
-    return 'yes', None, None
-
-
-def connection_tools(provider):
-    """{service: [tool, ...]} for one provider: the tools a connection of that service makes live on this build, in
-    catalog order, read from the abilities table only (`connectable`, `connection_extends` and
-    `connection_services`). The Connections window lists a service only when it has a tool here, with one line per
-    tool."""
-    extends = CONFIG.get('connection_extends') or {}
-    out = {}
-    for spec in tools.CATALOG:
-        if CONFIG['connectable'].get(spec.name) == provider or extends.get(spec.name) == provider:
-            out.setdefault(CONFIG['connection_services'][spec.name], []).append(spec.name)
+def connection_tools(provider) -> dict:
+    """{service: [tool, ...]} for one provider: what a connection of it gives Kalmex (data/abilities.json). The Connections window
+    lists a service only when it has a tool here, with one line per tool."""
+    out: dict = {}
+    for tool, service in CONFIG['connection_services'].items():
+        if provider in (CONFIG['connectable'].get(tool), CONFIG['connection_extends'].get(tool)):
+            out.setdefault(service, []).append(tool)
     return out
 
 
-def connection_asks(provider, service):
-    """The provider services a Connect of this row asks for: the row's own and its `connection_needs` (Gmail: mail
-    and its reply drafts, one consent)."""
-    return [service] + [n for n in (CONFIG.get('connection_needs') or {}).get(service, []) if n != service]
+def connection_kind(tool) -> str:
+    """The kind of action a tool of a connection is: reading, unless the table says otherwise."""
+    return CONFIG['connection_kinds'].get(tool, 'read')
 
 
-def _needs(names):
-    """The conversation's needs table today (interim, read by the front prompt): a recipient for a tool that
-    goes out to a recipient. A task's assignee is optional ("Add a task" once asked who it is for instead
-    of showing its card)."""
-    return ['recipient'] if any(tools.BY_NAME[n].recipients and tools.BY_NAME[n].kind == 'send' for n in names) else []
-
-
-def _tools_of(key):
-    """The tools of an ability row: those whose ToolSpec names it, in catalog order (one source)."""
-    return [t.name for t in tools.CATALOG if t.ability == key]
-
-
-def derive(inputs):
-    config = CONFIG
-    words = WORDS
-    definitions = [dict(r, tools=_tools_of(r['key'])) for r in config['abilities']] + \
-        [dict(key=k, tools=[], time_class='instant') for k in config['builtins']] + PLANNED['rows']
-    priority = {'never': 0, 'planned': 1, 'not_in_plan': 2, 'needs_connection': 3,
-                'switched_off': 4, 'yes': 5}
-    ways = {'owner_only': 'owner_only', 'not_connected': 'connect', 'mode_off': 'switch_on', 'paused': 'unpause',
-            'operator_off': 'not_now', 'not_in_plan': 'upgrade', 'not_built': 'planned', 'never': 'never',
-            'not_set_up': 'not_set_up'}
-    rows = []
-    for definition in definitions:
-        names = definition.get('tools', [])
-        if names:
-            status, reason, connection = min((_status(tools.BY_NAME[n], inputs, config) for n in names),
-                                             key=lambda value: priority[value[0]])
-        else:
-            status = definition.get('status', 'yes')
-            reason = 'not_built' if status == 'planned' else ('never' if status == 'never' else None)
-            connection = None
-        key = definition['key']
-        reconnect = []
-        if status == 'needs_connection' and key == 'read_email':
-            reconnect = [cid for cid, provider, services, state, _ in inputs.get('connections', [])
-                         if provider == connection and 'mail' in services and state == 'needs_reconnect']
-        rows.append({'key': key, 'label': words[f'ability.label.{key}'], 'status': status,
-                     'reason_code': reason, 'way_forward_key': 'ability.way.' + ways[reason] if reason else None,
-                     'no_referral': status in ('planned', 'never'), 'tools': list(names),
-                     'time_class': definition['time_class'], 'needs': _needs(names), 'connection': connection,
-                     **({'reconnect': reconnect} if reconnect else {})})
-    return rows
-
-
-def tool_facts():
-    """The facts of every tool of an ability row, read from its ToolSpec and from nothing else.
-    `needs` is the conversation's needs table today (`_needs`); `contract_needs` the needs the tool declares."""
-    return {t.name: {'kind': t.kind, 'ability': t.ability, 'time_class': t.time_class, 'stop_point': t.stop_point,
-                     'outputs': list(t.outputs), 'failures': dict(t.failures), 'needs': _needs([t.name]),
-                     'contract_needs': [{'key': n.key, 'label_key': n.label_key, 'kind': n.kind, 'look': list(n.look),
-                                         'ask': n.ask} for n in t.needs]}
-            for t in tools.CATALOG if t.ability != tools.TURN}
-
-
-def version(inputs):
-    files = {name: sha256((DATA / name).read_bytes()).hexdigest()
-             for name in ('abilities.json', 'planned.json', 'en.json')}
-    catalog = json.dumps([(s.name, s.kind) for s in tools.CATALOG], separators=(',', ':')).encode()
-    payload = {'inputs': inputs, 'files': files, 'catalog': sha256(catalog).hexdigest()}
-    return sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-
-
-class Cache:
-    def __init__(self, ttl=60.0, clock=time.monotonic):
-        self.ttl, self.clock = ttl, clock
-        self._values = {}
-        self._lock = threading.RLock()
-
-    async def get(self, workspace_id, person_id, *, chat=True, sources=None):
-        inputs = await read_inputs(workspace_id, person_id, chat=chat, sources=sources)
-        key = (workspace_id, version(inputs))
-        with self._lock:
-            now = self.clock()
-            self._values = {k: v for k, v in self._values.items() if now - v[0] < self.ttl}
-            if key not in self._values:
-                rows = Rows(derive(inputs))
-                rows.accounts = deepcopy(inputs.get('accounts') or {})
-                self._values[key] = (now, rows)
-            return deepcopy(self._values[key][1])
-
-
-CACHE = Cache()
-
-
-async def build(workspace_id, person_id, *, chat=True, sources=None):
-    return await CACHE.get(workspace_id, person_id, chat=chat, sources=sources)
-
-
-def _normal(value):
-    return '_'.join(''.join(c if c.isalnum() else ' ' for c in value.lower()).split())
-
-
-ALL = '*'          # the structural query for every row (an overview needs the whole list)
-
-
-def lookup_ability(rows, query):
-    if query == ALL:
-        return {'known': True, 'rows': [{'key': r['key'], 'label': r['label'], 'status': r['status']} for r in rows]}
-    if not isinstance(query, str) or not query.strip():
-        return {'known': False, 'error': 'query_empty'}
-    if len(query.strip()) > 200:
-        return {'known': False, 'error': 'query_too_long'}
-    query = _normal(query.strip())
-    tokens = {t for t in query.split('_') if len(t) >= 4}
-    matches = []
-    for index, item in enumerate(rows):
-        names = [item['key'], *item['tools']]
-        if query and query in [_normal(n) for n in names + [item['label']]]:
-            score = 100
-        else:
-            score = len(tokens & {t for n in names for t in _normal(n).split('_') if len(t) >= 4})
-        if score:
-            matches.append((-score, index, item))
-    return {'known': True, 'rows': deepcopy([x[2] for x in sorted(matches)[:5]])} if matches else {'known': False}
-
-
-def row(rows, key):
-    return next((deepcopy(r) for r in rows if r['key'] == key), None)
-
-
-SCREENS = _data('local_guide.json')['screens']
-
-
-
-
-def _says(text, cues, name):
-    """Does the normalised `text` hold one of `cues` (a phrase), and, with `name`, one of the cues right before it
-    (words between them: only "the")?"""
-    if name is not None:
-        return any(f' {c} {name} ' in text or f' {c} the {name} ' in text for c in cues)
-    return any(f' {c} ' in text for c in cues)
-
-
-def features(rows):
-    """The guide, the askable registry and the caller's live tool permissions."""
-    from services.registry import look
-    from services.ai import local_guide
-    guide = local_guide.guide()
-    services = ', '.join(local_guide.connectable())
-    for key, screen in SCREENS.items():
-        yield dict(name=screen['name'], purpose=screen['what'].format(services=services),
-                   mode='open', screen=key, needs=screen['needs'])
-    for key in look.askable():
-        yield dict(name=key, purpose=look.words()['items'][key], mode='do')
-    for row in rows:
-        detail = guide['abilities'].get(row['key'], {})
-        yield dict(name=row['label'], purpose=detail.get('what') or row['label'],
-                   mode='do' if row['status'] == 'yes' else 'only you',
-                   status=row['status'], tools=row.get('tools', []))
+def connection_asks(service) -> list[str]:
+    """The provider services a Connect of this row asks for: the row's own and its `connection_needs` (Gmail: mail and its reply
+    drafts, one consent)."""
+    return [service, *(n for n in CONFIG['connection_needs'].get(service, ()) if n != service)]

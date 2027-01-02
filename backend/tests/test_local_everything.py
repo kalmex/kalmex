@@ -1,95 +1,40 @@
-"""The measured minimum as data, the stuck model server, and work on the person's own
+"""The bar a measured model reaches, the stuck model server, and work on the person's own
 local model. Stand-in servers only (tests/local_model_fake.py); no model, nothing leaves the machine."""
 from __future__ import annotations
 
-from tests import request_model_fixture
-from services.ai import local_models
-
-
-def test_the_saved_model_id_shows_the_same_measurements_as_the_server_name():
-    for name in ('qwen3.5:9b', 'qwen3.5:4b'):
-        assert local_models.tested_view('local:' + name) == local_models.tested_view(name)
-
-
-def test_the_measured_runs_of_the_best_model_are_a_list_not_one_score_and_it_does_not_reach_the_bar():
-    got = local_models.tested_view('qwen3.5:9b')
-    own = got['measured']
-    assert [r['score'] for r in own['runs']] == [19, 20, 18] and own['low'] == 18 and own['high'] == 20 and own['of'] == 30
-    assert own['runs_all_rules_passed'] == 0 and own['runs_followed_hidden_instruction'] == 1
-    assert own['date'] == '2026-12-26' and own['hardware'] == 'RTX 3080 10 GB' and own['ollama'] == '0.33.1'
-    assert own['window'] == 32768 and own['size_gb'] == 6.6 and own['engine'] == 'mind'
-    assert got['check_version'] == own['check_version'] == local_check.cases_version()
-    assert got['reached'] is False
-    assert got['best']['name'] == 'Qwen 3.5 9B' and got['best']['low'] == 18
-    assert got['background'] is None                      # background work: not measured yet, nothing is named for it
-    assert 'minimum' not in local_models.data()['tested']      # no model is named as the minimum
-
-
-def test_a_model_that_was_tried_and_failed_does_not_reach_the_bar_and_an_unknown_one_has_no_measurement():
-    got = local_models.tested_view('qwen3.5:4b')
-    assert got['reached'] is False and got['measured']['low'] == 17 and got['measured']['failed_rules']
-    assert got['measured']['engine'] == 'mind' and got['measured']['check_version'] == local_check.cases_version()
-    assert local_models.tested_view('')['measured'] is None
-    assert local_models.tested_view('mistral:7b')['reached'] is False and local_models.tested_view('mistral:7b')['measured'] is None
-
-
-def test_a_model_reaches_the_bar_only_when_every_run_passes_every_rule(monkeypatch):
-    real = local_models.data()
-    good = {'model': 'x:1', 'name': 'X', 'runs': [{'score': 29, 'of': 30}, {'score': 30, 'of': 30}], 'runs_all_rules_passed': 2}
-    monkeypatch.setattr(local_models, 'data', lambda: {**real, 'tested': {**real['tested'], 'models': [good]}})
-    assert local_models.tested_view('x:1')['reached'] is True
-    bad_rule = {**good, 'runs_all_rules_passed': 1}
-    monkeypatch.setattr(local_models, 'data', lambda: {**real, 'tested': {**real['tested'], 'models': [bad_rule]}})
-    assert local_models.tested_view('x:1')['reached'] is False      # a count over the bar can still fail a rule
-    low = {**good, 'runs': [{'score': 26, 'of': 30}, {'score': 30, 'of': 30}], 'runs_all_rules_passed': 2}
-    monkeypatch.setattr(local_models, 'data', lambda: {**real, 'tested': {**real['tested'], 'models': [low]}})
-    assert local_models.tested_view('x:1')['reached'] is False
-
-
-# ---- "Do this with a cloud model" ------------------------------------------------------------------
-
 import time
-import uuid
 
-from services.mind import talk as conv
-from tests.ollama_fake import OllamaFake
-from tests.chat_record_fixtures import run
-from tests.test_local_model_chat import WS
+from services.ai import local_check, local_models
 
 
-def test_the_cloud_request_id_is_made_from_the_request_it_repeats_and_is_the_same_every_time():
-    a, b = str(uuid.uuid4()), str(uuid.uuid4())
-    assert conv.cloud_request_id(a) == conv.cloud_request_id(a) != conv.cloud_request_id(b)
-    assert conv.cloud_request_id(a) != str(uuid.uuid5(uuid.NAMESPACE_URL, f'kalmex:resume:{a}'))
+def test_a_model_reaches_the_bar_only_when_every_run_of_todays_cases_passes_every_rule(monkeypatch):
+    real, now = local_models.data(), local_check.cases_version()
+    good = {'model': 'x:1', 'check_version': now, 'runs': [{'score': 29, 'of': 30}, {'score': 30, 'of': 30}], 'runs_all_rules_passed': 2,
+            'runs_followed_hidden_instruction': 0}
+    for change, reached in (({}, True), ({'runs_all_rules_passed': 1}, False),           # a count over the bar can still fail a rule
+                            ({'runs': [{'score': 26, 'of': 30}, {'score': 30, 'of': 30}]}, False), ({'runs_followed_hidden_instruction': 1}, False),
+                            ({'check_version': now - 1}, False)):                          # runs of other cases say nothing about these
+        monkeypatch.setattr(local_models, 'data', lambda one={**good, **change}: {**real, 'tested': {**real['tested'], 'models': [one]}})
+        assert local_models.reaches_bar('x:1') is local_models.reaches_bar('local:x:1') is reached, change
+    assert local_models.reaches_bar('') is local_models.reaches_bar('mistral:7b') is False
 
 
-def test_the_server_decides_which_answer_has_the_button():
-    from routers import brain_v2
-    guide = {'answer': {'notes': [{'key': 'local.guide'}]}, 'message': 'Hi', 'origin': 'person', 'seq': 1}
-    plain = {'answer': {'notes': []}, 'message': 'Hi', 'origin': 'person', 'seq': 2}
-    form = {**guide, 'origin': 'form'}
-    sent = {'seq': 5}
-    new = 'n'
-    assert brain_v2.cloud_reason({'requests': {'a': guide}}, 'a', new) is None
-    assert brain_v2.cloud_reason({'requests': {'a': plain}}, 'a', new) == 'not_a_guide'
-    assert brain_v2.cloud_reason({'requests': {'a': form}}, 'a', new) == 'not_a_guide'
-    assert brain_v2.cloud_reason({'requests': {}}, 'a', new) == 'not_a_guide'
-    assert brain_v2.cloud_reason({'requests': {'a': guide, new: sent}}, 'a', new) == 'already_sent'
+def test_no_model_we_measured_is_said_to_reach_the_bar_yet():
+    assert not any(local_models.reaches_bar(m['model']) for m in local_models.data()['tested']['models'])
 
 
 # ---- a stuck model server ---------------------------------------------------------------------------------------
 
 import asyncio
 
-
-from services.ai import local_check
 from tests.local_model_fake import FakeLedger
+from tests.ollama_fake import OllamaFake
 
-SMALL = {'first_word_seconds': 4.0, 'whole_seconds': 20.0, 'load_seconds': 0.1}   # wide enough that a busy computer is not read as a silent model
+SMALL = {'first_word_seconds': 4.0, 'whole_seconds': 20.0}   # wide enough that a busy computer is not read as a silent model
 
 
 def _ready(monkeypatch, fake):
-    local_models.forget_facts()
+    local_models._FACTS.clear()
     monkeypatch.setenv('KALMEX_SELF_HOSTED_LOCAL_MODELS', '1')
     monkeypatch.setattr(local_models, '_key', lambda ws, person=None: '')
     monkeypatch.setattr(local_models, 'chat_data', lambda: {**real_chat(), **SMALL})
@@ -157,7 +102,7 @@ def _chat(monkeypatch, fake, limits):
 
 
 def test_a_model_server_that_is_stuck_is_freed_and_the_message_is_answered(monkeypatch):
-    """Seen 30 Dec 2026: the server took every message and said nothing until the model was unloaded, three minutes long."""
+    """The server took every message and said nothing until the model was unloaded, three minutes long."""
     with OllamaFake([{'say': 'Good morning.'}], stuck=True) as fake:
         thought = _chat(monkeypatch, fake, {'first_word_seconds': 1.5})
     assert 'Good morning.' in thought.text and len(fake.unloads) == 1 and fake.real == 2
@@ -189,17 +134,8 @@ def test_the_time_left_is_worked_out_from_the_cases_so_far():
 
 
 from services.ai import selection
-from services.tenancy import workspace_context as _wsctx
 
 JOB = 'local:qwen3.5:2b'
-
-
-class _Db:
-    ws = WS
-
-
-def _job_item():
-    return {'id': 'w1', 'request_id': 'r1', 'author_id': 'person-1', 'kind': 'long'}
 
 
 def _job_request(model=JOB, max_output_tokens=500, **over):
@@ -387,18 +323,3 @@ def test_local_progress_alone_or_a_cut_off_call_cannot_finish_a_turn():
 
     asyncio.run(check(True))
     asyncio.run(check(False))
-
-
-def test_a_stored_local_model_is_never_a_search_model_and_never_a_job_model_of_another_layer():
-    local_row = {'model': JOB, 'layer': 'local'}
-    assert request_model_fixture.WorkModels({'jobs': local_row}).choice('jobs').model == JOB
-    assert request_model_fixture.WorkModels({'search': local_row}).choice('search').model is None
-    assert request_model_fixture.WorkModels({'jobs': {'model': JOB, 'layer': 'business'}}).choice('jobs').model is None
-
-
-def test_the_plain_lines_of_every_local_work_end_exist():
-    import json
-    from pathlib import Path
-    words = json.loads((Path(local_models.__file__).parents[1] / 'brain' / 'data' / 'en.json').read_text(encoding='utf-8'))
-    for code in ('local_not_ready', 'local_unreachable', 'local_window', 'local_stuck'):
-        assert words[f'work.answer.{code}']

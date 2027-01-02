@@ -1,9 +1,9 @@
-"""Values, not text: the figures of a reply read as typed values and compared by value.
+"""Values, not text: the figures of a text read as typed values and compared by value. The scan of a forget asks with them whether
+a stored text states a figure of the forgotten fact, however it is written (services/stated_facts/forget_scan.py).
 
     from services.agent.evidence import values
     found = values.values_in('The game is at 9:00 PM UTC, 23:00 on your clock.', 'en', tz)
     ok = values.given(v, values.sources_of(texts, 'en', tz), tz)     # is it one of the figures given?
-    found = values.reply_values(written, sentence, 'en', tz)     # one unit of a reply, read with what came before it
 
 How a text is read:
   1. Every value is read with its span over the whole text and typed before anything is compared: a time, a date or
@@ -14,29 +14,25 @@ How a text is read:
      (a count or a decimal, with its approximate or bound word), or no figure (a link, an e-mail address, a list
      item's number, an idiom such as "24/7").
   2. The parts of a moment are bound before it is judged: a time of day, the date or weekday and the zone written
-     with it in the same unit are one moment. A time with no zone of its own is read in the zone the reply's context
-     states (the last zone named before it in what the person reads, else in the person's question) and on the
-     business's clock. An ambiguous zone word of the reply is read as the sources read the same word, else on the
+     with it in the same unit are one moment. A time with no zone of its own is read in the last zone
+     named before it in its text, else on the business's clock. An ambiguous zone word is read as the sources read the same word, else on the
      business's clock (zones.resolve).
 
-The sources are read once per request into typed values (`sources_of`): a tool result's JSON field by field (the field
-name types the value: "attendees" is a count, "transit_days" a duration in days, "amount" beside "currency" money,
-"number" of an invoice an identifier; a list gives its length), web text, the person's message and the business block by
-their words. A zone word in a source is read from the source's own context: the places it names, its other zone words,
+The texts a value is compared with (the sources) are read once into typed values (`sources_of`). A zone word in a source is read from the source's own context: the places it names, its other zone words,
 the country of its web address; never from the business's zone. When none decides, every candidate is kept.
 
-A reply value is compared only with source values of its own kind (`_equal`): a time of day never with a count, a
+A value is compared only with source values of its own kind (`_equal`): a time of day never with a count, a
 count never with a year, money never with a figure of another currency. It is given when one of them equals it at the
 precision it is written with (`given`). Whose figure it is, is not asked: code cannot read that from a
 sentence, and every rule that tried held correct answers.
 
 The kinds and their rules:
-  time      the same instant: the same hour and minute in the reply's zone, and, when a date or weekday is bound,
+  time      the same instant: the same hour and minute in its own zone, and, when a date or weekday is bound,
             the same local date and weekday. A source time without a zone is read in the zones its own text names,
-            else on the business's clock; without a date only the time of day is compared and the reply's date is
+            else on the business's clock; without a date only the time of day is compared and the date is
             judged as a date. A source's plain numbers are hours only next to an hours word ("open 8-16").
   date      the same day; a weekday must match its date; "today", "tomorrow", "next Sunday" on the business's clock;
-            "Thursday the 19th" is one date. A date range holds every day inside it; a reply range needs both ends.
+            "Thursday the 19th" is one date. A date range holds every day inside it; a range needs both ends.
   year      a year a source names, or this year on the business's clock. A season label equals a source season;
             with no season in the sources, one of its years. A decade holds a source year inside it.
   number    1,500 = 1500 = 1.5k = 1.5 thousand. A figure with a scale word, an approximate word or at least two
@@ -44,10 +40,10 @@ The kinds and their rules:
             12); "nearly" also says not above, "just over" not below. A comparison holds what it compares:
             "over 400,000" and "under 500,000" hold 474,530 within the place of their leading digit. A limit ("up to
             52", "max 25") is a figure of its own: only a source that states that figure gives it, never a smaller
-            one. A source bound holds the same figure only. A whole number may be the count of the found items the sources list.
+            one. A source bound holds the same figure only.
   money     amount and currency: the sign, the code and the name are one (the defaults table, data/currencies.json,
-            data/<lang>.json). A source number is money only by its field or words ("amount", "price"); a bare one
-            in a record that names its currency supports an amount in it.
+            data/<lang>.json). A source number is money by its words; a bare one
+            in a text that names its currency supports an amount in it.
   percent   15% = 15 percent = 0.15 when the source writes it as a share.
   quantity  the same quantity in the same dimension by exact factors, compared at the precision written. A word that
             is both a unit and a currency ("pounds") is a unit when its sentence speaks of what it measures.
@@ -55,15 +51,12 @@ The kinds and their rules:
             the same string as a source writes it (separators aside).
   ordinal, ratio   no claim on their own.
 
-Anything else worked out (a sum, a difference, a share, another currency) is given only by the result of a
-calculation of the same request (`worked`). Every word that depends on a language is data (`data/<lang>.json`); this module names no zone, currency, place or language word of its own.
+Every word that depends on a language is data (`data/<lang>.json`); this module names no zone, currency, place or language word of its own.
 Deterministic, no model call; a source text is read once and kept.
 """
 from __future__ import annotations
 
 import functools
-import json
-import math
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time as dtime, timedelta, timezone
@@ -75,7 +68,7 @@ from services.agent.evidence import sentences as sentences_mod
 from services.agent.evidence import zones as zones_mod
 from services.agent.evidence.lexicon import alt as _alt, alt_grouped as _alt_grouped
 from services.agent.evidence.lexicon import currencies as _currency_data
-from services.agent.evidence.lexicon import has_words, words
+from services.agent.evidence.lexicon import words
 
 UTC = zones_mod.UTC
 
@@ -102,9 +95,6 @@ UNITS = {
 }
 UNIT_OFFSET = {'F': Decimal(-32) * Decimal(5) / Decimal(9)}      # temperature: base = value * factor + offset
 YEARS = (1900, 2100)        # a four-digit whole number in this range, written without separators, is a year
-KINDS = ('time', 'date', 'number', 'money', 'percent', 'quantity', 'year', 'season', 'decade', 'id', 'version',
-         'address', 'phone', 'ordinal', 'ratio')
-DURATIONS = frozenset({'duration', 'business_duration', 'calendar_duration'})
 _DASH = r'(?:-|\u2013|\u2014)'
 
 
@@ -149,35 +139,12 @@ class Value:
     ratio: tuple = ()                       # a ratio or score ("3:1", "92 out of 100"): (a, b)
     span_years: tuple = ()                  # a decade ("the 1990s"): its first and last year
     claim: str = ''                         # id: 'record' (order, invoice, gate), 'sequence' (step 2), 'code' (B42)
-    typed: bool = False                     # a source value that IS a tool field's number (its name typed it)
     text_zones: frozenset = frozenset()     # a source time: the zones its own text names (read in them)
     excluded: tuple = ()                    # a time: the weekdays an exclusion takes out of it ("closed on
                                             # Saturday"); a weekday date: its own weekday when it is under one
 
 
 # ------------------------------------------------------------------ the language's words
-
-_WARMED: set = set()
-
-
-def warm(lang: str = 'en') -> None:
-    """Build the reader's tables once per process in a background thread, beside the zone tables (zones.warm): the
-    value grammar, which holds every generated currency form, and the money reader's own
-    grammar. The first reply of a process then does not spend its unit budget (limits.UNIT_MS) compiling them."""
-    zones_mod.warm(lang)
-    if lang in _WARMED:
-        return
-    _WARMED.add(lang)
-    import threading
-
-    def build():
-        try:
-            _grammar(lang)
-            from services.agent import figures
-            figures._money_grammar(lang)
-        except Exception:  # noqa: BLE001 - a table that cannot be built now is built when it is first needed
-            pass
-    threading.Thread(target=build, name='truth-value-tables', daemon=True).start()
 
 
 @functools.lru_cache(maxsize=8)
@@ -361,15 +328,10 @@ def _label_re(suffixes) -> re.Pattern:
         + r'(?=\s|$)))')
 
 
-def _counters(text: str, label_re: re.Pattern, before: str = '') -> list[tuple[int, int]]:
-    """The spans of the structure counters of a text (_label_re): no value is read in them. `before`: what the
-    reply wrote before this unit (its last lines), so a list marker can repeat on the line above it. A unit opens its
-    own line (the ladder reads each unit stripped, so the line break before it is not in `before`). A list marker is
+def _counters(text: str, label_re: re.Pattern) -> list[tuple[int, int]]:
+    """The spans of the structure counters of a text (_label_re): no value is read in them. A list marker is
     structure only when the same word marks a counter on the nearest non-blank line above or below it."""
-    before = (before or '')[-limits.UNIT_CHARS:]
-    if before and not before.endswith('\n'):
-        before += '\n'
-    full = before + (text or '')
+    full = text or ''
     bare, marked = [], {}
     lines = full.split('\n')
     for m in label_re.finditer(full):
@@ -386,8 +348,7 @@ def _counters(text: str, label_re: re.Pattern, before: str = '') -> list[tuple[i
         near = [filled[j] for j in (k - 1, k + 1) if 0 <= j < len(filled)] if k >= 0 else []
         if any(marked.get(n, ('',))[0] == w for n in near):
             bare.append(span)
-    shift = len(before)
-    return sorted((a - shift, b - shift) for a, b in bare if a >= shift)
+    return sorted(bare)
 
 
 _RATIO = re.compile(r'(?<![\w/.,])(\d+(?:\.\d+)?)/(\d+)(?![\w/]|\.\d)|(?<![\w:.])(\d{1,2}):(\d)(?![\d:])')
@@ -455,11 +416,9 @@ def _num(m) -> tuple[str, str | None]:
 class _Reader:
     """One pass over one text: every value in it, each span read once, the parts of each moment bound."""
 
-    def __init__(self, text: str, lang: str, tz: str, today: date, source: bool, context: tuple, months: tuple = (),
-                 before: str = ''):
+    def __init__(self, text: str, lang: str, tz: str, today: date, source: bool, context: tuple):
         self.raw = text or ''
         self.lang, self.tz, self.today, self.source, self.context = lang, tz, today, source, context
-        self.months = months                    # a reply: the (year, month) its context last named (ordinal days)
         self.mask = bytearray(len(self.raw))    # the characters a value took (free and take are linear in a span)
         self.g = _grammar(lang)
         self.numbers_re = self.g['number_source'] if source else self.g['number']
@@ -477,7 +436,7 @@ class _Reader:
         if self.g['idioms_re'] is not None:
             spans += [m.span() for m in self.g['idioms_re'].finditer(text1)]
         self.text = _blank(self.raw, spans)
-        self.text = _blank(self.text, _counters(self.text, self.g['label_re'], before))     # structure: no figure
+        self.text = _blank(self.text, _counters(self.text, self.g['label_re']))     # structure: no figure
         for v in phones:
             self.take(v.at, v.end)
         self.out: list[Value] = [v for v in phones if _in_limits(v)]
@@ -507,7 +466,6 @@ class _Reader:
                   self._versions, self._addresses, self._money, self._percents, self._quantities, self._ids,
                   self._ratios, self._codes, self._ordinals, self._numbers, self._bind]
         for stage in stages:
-            limits.tick()
             stage()
         return sorted(self.out, key=lambda v: v.at)
 
@@ -720,8 +678,7 @@ class _Reader:
                            options=((year, month, day),) if month else ()), a, b)
 
     def _month_near(self, at: int) -> tuple:
-        """(year, month) for an ordinal day at `at`: the nearest date with a month in its own unit, else the reply's
-        context, else (None, None)."""
+        """(year, month) for an ordinal day at `at`: the nearest date with a month in its own unit, else (None, None)."""
         hi = self.raw.find('\n', at)
         unit = (self.raw.rfind('\n', 0, at) + 1, len(self.raw) if hi < 0 else hi)
         near = [v for v in self.out if v.kind == 'date' and v.month and not v.days and unit[0] <= v.at < unit[1]]
@@ -732,8 +689,6 @@ class _Reader:
                  if m.group(1)[:1].isupper()]           # a month's name before it in its unit ("in March, on the 3rd")
         if named:
             return None, self.g['months'][named[-1].group(1).lower()]
-        if self.months:
-            return self.months
         return None, None
 
     def _times(self):
@@ -1199,78 +1154,20 @@ def _gap(d: Value, t: Value) -> int:
     return 0
 
 
-def business_day(tz: str, now: datetime | None = None) -> date:
-    """Today on the business's clock."""
-    return _today(tz, now)
-
-
 def _today(tz: str, now: datetime | None) -> date:
     z = zones_mod.zone(tz) or timezone.utc
     return (now or datetime.now(timezone.utc)).astimezone(z).date()
 
 
 @functools.lru_cache(maxsize=4096)
-def _read(text: str, lang: str, tz: str, today: date, source: bool = True, context: tuple = (),
-          months: tuple = (), before: str = '') -> tuple:
-    return tuple(_Reader(text, lang, tz, today, source, context, months, before).read())
+def _read(text: str, lang: str, tz: str, today: date, source: bool = True, context: tuple = ()) -> tuple:
+    return tuple(_Reader(text, lang, tz, today, source, context).read())
 
 
-def values_in(text: str, lang: str = 'en', tz: str = UTC, now: datetime | None = None, *,
-              context: tuple = (), months: tuple = (), before: str = '') -> list[Value]:
-    """Every value written in a text, in order, the parts of each moment bound (`context`: the zones a time with
-    no zone of its own is read in, besides the business's; `months`: the (year, month) the text's context last
-    named, the month of an ordinal day such as "on the 18th"; `before`: the text written before it, whose last
-    lines tell whether it opens a line and which list marker the line above it has: _counters)."""
-    return list(_read(text or '', lang or 'en', tz or UTC, _today(tz or UTC, now), False, tuple(context or ()),
-                      tuple(months or ()), _last_lines(before)))
+def values_in(text: str, lang: str = 'en', tz: str = UTC, now: datetime | None = None) -> list[Value]:
+    """Every value written in a text, in order, the parts of each moment bound."""
+    return list(_read(text or '', lang or 'en', tz or UTC, _today(tz or UTC, now), False))
 
-
-@functools.lru_cache(maxsize=1024)
-def month_context(written: str, lang: str = 'en') -> tuple:
-    """The (year or None, month) the reply named last before a unit (an ordinal day after it is in that month)."""
-    g = _grammar(lang or 'en')
-    last = None
-    for m in re.finditer(r'(?<![\w])(' + g['month_re'] + r')(?![\w])', (written or '')[-limits.UNIT_CHARS:], re.I):
-        if m.group(1)[:1].isupper():                # a month's name ("May"), never the word ("you may")
-            last = m
-    if last is None:
-        return ()
-    year = re.match(r'\.?\s+\d{1,2}(?:' + (g['suffix_re'] or 'x') + r')?,?\s+(\d{4})(?!\d)|\s+(\d{4})(?!\d)',
-                    written[-limits.UNIT_CHARS:][last.end():last.end() + 16])
-    y = int(year.group(1) or year.group(2)) if year else None
-    return (y, g['months'][last.group(1).lower()])
-
-
-@functools.lru_cache(maxsize=1024)
-def zone_context(written: str, asked: str, lang: str, tz: str) -> tuple:
-    """The zones a reply's context states for what follows: the last zone named in the reply so far, else in the
-    person's question."""
-    for text in (written, asked):
-        found = zones_mod.mentions(text or '', lang, tz)
-        if found:
-            return found[-1][2]
-    return ()
-
-
-def reply_values(written: str, sentence: str, lang: str = 'en', tz: str = UTC, now: datetime | None = None,
-                 asked: str = '') -> list[Value]:
-    """The values of one unit of a reply, read with the reply written before it (its zones are the context)."""
-    return values_in(sentence, lang, tz, now, context=zone_context(written or '', asked or '', lang or 'en', tz or UTC),
-                     months=month_context(written or '', lang or 'en'), before=written or '')
-
-
-def _last_lines(text: str) -> str:
-    """The end of a text a structure counter is read against: from the start of its last non-blank line but one
-    (the line a unit continues and the non-blank line above it)."""
-    text = (text or '')[-limits.UNIT_CHARS:]
-    cut = text.rstrip()
-    last = cut.rfind('\n')
-    if last < 0:
-        return text
-    return text[cut[:last].rstrip().rfind('\n') + 1:]
-
-
-# ------------------------------------------------------------------ the sources, read once into typed values
 
 def _token(text: str) -> str:
     """An identifier as compared: upper case, without separators ("inv-1043" is INV1043)."""
@@ -1285,7 +1182,6 @@ class _Sources:
     tokens: frozenset = frozenset()                     # every identifier-like token of the sources (exact strings)
     digits: str = ''                                    # every source text with the separators inside numbers removed
     by_kind: dict = field(default_factory=dict)         # kind -> the source values of that kind (read once)
-    partial: bool = False                               # a source was not read whole (a limit cut it)
     _days: set | None = None                            # every day any source value gives (built when first asked)
 
     def of_kinds(self, kinds) -> list:
@@ -1299,7 +1195,6 @@ class _Sources:
             found = set()
             for k in ('date', 'time'):
                 for v in self.by_kind.get(k, ()):
-                    limits.tick()
                     found |= _days_of(v, self, tz, today)
             self._days = found
         return self._days
@@ -1317,7 +1212,7 @@ _CANDIDATES = {
 
 
 def _currencies_in(text: str, lang: str) -> frozenset:
-    """The currencies a text names anywhere (a record that keeps its amount and its currency in two fields)."""
+    """The currencies a text names anywhere (one that says an amount and its currency apart: "Amount 120. All prices in EUR.")."""
     g = _grammar(lang)
     found = set()
     for sign, codes in g['signs'].items():
@@ -1329,261 +1224,6 @@ def _currencies_in(text: str, lang: str) -> frozenset:
     for m in g['names_any'].finditer(text or ''):
         found.update(g['names'][m.group(1).lower()])
     return frozenset(found)
-
-
-def field_words(name: str) -> tuple:
-    """The words of a field name ("transit_days": transit, days; "nextPickup": next, pickup), lower case."""
-    parts = re.split(r'[_\-.\s/]+|(?<=[a-z])(?=[A-Z])', str(name or ''))
-    return tuple(p.lower() for p in parts if p and not p.isdigit())
-
-
-def _field_unit(head: list, g: dict, w: dict) -> str | None:
-    """The unit a field name states (anywhere in the name). Its last word or two first ("weight_kg",
-    "transit_business_days"), then any other word of at least two letters that names a unit ("kg_weight",
-    "last_order_days_ago", "duration_ms"), never a word the data file marks as no unit in a field name ("min", "in")."""
-    lower_units = {k.lower(): u for k, u in g['units'].items() if len(k) > 1}
-    for size in (2, 1):
-        if len(head) >= size:
-            phrase = ' '.join(head[-size:])
-            unit = g['units'].get(phrase) or lower_units.get(phrase.lower())
-            if unit:
-                return unit
-    excluded = {str(x).lower() for x in w.get('field_not_units') or ()}
-    for x in reversed(head[:-1]):
-        if len(x) >= 2 and x.lower() not in excluded:
-            unit = g['units'].get(x) or lower_units.get(x.lower())
-            if unit:
-                return unit
-    return None
-
-
-def _field_kind(path: tuple, lang: str):
-    """What a number in a tool result's field is, by its field name: a quantity with its unit (a unit word anywhere in
-    the name), money, a percent, an identifier, an hour, a year, or a count or plain number. Returns (kind, extra): the
-    unit of a quantity; for money {'currency': code or None, 'minor': bool}.
-
-    Money, identifiers and counts are typed by the EXACT field name, never by a word inside a longer name:
-    `field_counts` (and a name ending in one of `count_field_endings`) is a count; `identifier_field_names`
-    is an identifier, which labels a thing and is a source for no number of a reply (no amount); money is a name of
-    `money_field_names`, or such a name with the currency it is in or its minor unit as its last word ("total_usd",
-    "price_cents"), or a name whose last word is a currency code."""
-    w = words(lang)
-    g = _grammar(lang)
-    name = field_words(path[-1]) if path else ()
-    joined = ' '.join(name)
-    exact = '_'.join(name)
-    if exact in set(w.get('field_counts') or ()) or any(
-            exact.endswith('_' + e) for e in w.get('count_field_endings') or ()):
-        return 'number', joined
-    if exact in set(w.get('identifier_field_names') or ()):
-        return 'id', {'label': True}
-    # the unit's words stop at a word of a period ("km_this_month": km; "transit_days": days)
-    period = set(w.get('field_period_words') or ())
-    head = list(name)
-    for i, x in enumerate(name):
-        if i and x in period:
-            head = list(name[:i])
-            break
-    minor = any(x in (w.get('minor_unit_fields') or ()) for x in name)
-    if not minor:
-        unit = _field_unit(head, g, w)
-        if unit:
-            return 'quantity', unit
-    if any(x in (w.get('percent_fields') or ()) for x in name):
-        return 'percent', None
-    if any(x in (w.get('phone_fields') or ()) for x in name):
-        return 'phone', None
-    money_names = set(w.get('money_field_names') or ())
-    base = list(head)
-    code = base[-1].upper() if base and base[-1].upper() in g['upper'] and base[-1].upper() not in g['after_only'] \
-        else None
-    last_minor = bool(base) and base[-1] in (w.get('minor_unit_fields') or ())
-    if (code or last_minor) and len(base) > 1:
-        base = base[:-1]
-    # a currency code or a minor unit at the end of a name types money only when the base is a money name (the base
-    # whole, or its last word, a money word of the data file) or the name is only the code: `id_usd` is
-    # no money
-    money_words = set(w.get('money_fields') or ())
-    marked = bool(code or last_minor)
-    money_base = '_'.join(base) in money_names or (marked and len(name) > 1 and base[-1] in money_words)
-    if money_base or (code and len(name) == 1):
-        return 'money', {'currency': code, 'minor': last_minor}
-    if any(x in (w.get('hour_fields') or ()) for x in name):
-        return 'hour', None
-    if any(x in (w.get('year_fields') or ()) for x in name):
-        return 'year', None
-    return 'number', joined
-
-
-def _minor_scale(code: str | None) -> Decimal:
-    """How many minor units one major unit of a currency has (100 for cents; 1 for a currency with no decimals)."""
-    from services.locale_defaults import currency as currency_info
-    try:
-        return Decimal(10) ** int(currency_info(code).get('decimals', 2) if code else 2)
-    except (TypeError, ValueError):
-        return Decimal(100)
-
-
-_PLAIN_NUMBER = re.compile(r'\s*[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*')
-
-
-def _typed_number(x, path: tuple, currency: str | None, lang: str) -> Value | None:
-    """A number of a tool result's field (a JSON number, or a string that is only a number) as the value its field
-    name types. A number past the limits (too many digits, not finite) is no value."""
-    if isinstance(x, bool):
-        return None
-    if isinstance(x, float) and not math.isfinite(x):
-        return None
-    if isinstance(x, int) and x.bit_length() > 4 * limits.NUMBER_DIGITS:
-        return None
-    text = repr(x) if isinstance(x, float) else str(x).strip().replace(',', '')
-    if len(text) > 4 * limits.NUMBER_DIGITS:
-        return None
-    if 'e' in text.lower():
-        try:
-            d = Decimal(text)
-        except InvalidOperation:
-            return None
-        if not _number_ok(d):
-            return None
-        text = format(d, 'f')
-    whole, _, frac = text.lstrip('+-').partition('.')
-    if not whole.isdigit() or (frac and not frac.isdigit()) or len(whole) + len(frac) > limits.NUMBER_DIGITS:
-        return None
-    value, step, sig = _digits(whole, frac or None, lang)
-    kind, extra = _field_kind(path, lang)
-    common = dict(at=0, end=0, typed=True)
-    if kind == 'quantity':
-        return Value('quantity', text, amount=value, step=step, sig=sig, unit=extra, **common)
-    if kind == 'percent':
-        return Value('percent', text, amount=value * 100 if value < 1 and frac else value, step=step, sig=sig, **common)
-    if kind in ('id', 'phone'):
-        # an identifier labels a thing: it is a source for no number of a reply, not a count, not money, not itself
-        # no amount
-        return Value(kind, text, token=_token(text) if kind == 'id' else re.sub(r'\D', '', text),
-                     amount=None, claim='record', **common)
-    if kind == 'money':
-        code = extra.get('currency') or currency
-        if extra.get('minor'):
-            scale = _minor_scale(code)          # minor units, converted to the major unit before comparing
-            value, step = value / scale, step / scale
-        return Value('money', text, amount=value, step=step, sig=sig, currency=code,
-                     currencies=(code,) if code else (), **common)
-    if kind == 'hour' and not frac and 0 <= value <= 23:
-        return Value('time', text, hour=int(value), minute=0, **common)
-    if kind == 'year' and not frac and YEARS[0] <= value <= YEARS[1]:
-        return Value('year', text, amount=value, whole=True, year=int(value), **common)
-    return Value('number', text, amount=value, step=step, sig=sig, whole=not frac,
-                 currencies=(currency,) if currency else (), **common)
-
-
-_RECORD_REF = re.compile(r'\{\{\s*n_\w+\s*:([^{}]*)\}\}')
-
-
-def _walk(root, lang: str, tz: str, today: date, out: list, allowed: frozenset | None = None) -> bool:
-    """A tool result's data, field by field, into typed values; a list gives its length too (the number of rows a
-    lookup returned). An explicit stack, never recursion; at most limits.JSON_FIELDS values. Returns False when a
-    limit cut it. `allowed`: for a source whose writers are known (`source_writers`), the fields whose text may support
-    a figure; a value under any other field is no source."""
-    w = words(lang)
-    skip = set(w.get('skip_fields') or ())
-    currency_fields = set(w.get('currency_fields') or ())
-    zone_fields = {(x,) for x in w.get('zone_fields') or ()}
-    upper = _grammar(lang)['upper']
-    # (node, path, currency, zone keys)
-    stack = [(root, (), None, ())]
-    count = 0
-    while stack:
-        node, path, currency, zone_keys = stack.pop()
-        count += 1
-        if count > limits.JSON_FIELDS:
-            return False
-        if count % 256 == 0:
-            limits.tick()
-        if len(path) > limits.JSON_DEPTH:
-            continue                        # deeper than the limit: no value
-        if isinstance(node, dict):
-            for k, v in node.items():
-                if not isinstance(v, str):
-                    continue
-                fw = field_words(k)
-                if any(x in currency_fields for x in fw) and v.strip().upper() in upper:
-                    currency = v.strip().upper()
-                if fw[-1:] and fw[-1:] in zone_fields and len(v) < 64 and zones_mod.zone(v.strip()) is not None:
-                    zone_keys = (v.strip(),)
-            stack.extend(reversed([(v, path + (str(k),), currency, zone_keys)
-                                   for k, v in node.items() if k not in skip]))
-            continue
-        supports = allowed is None or all(p in allowed for p in path if not p.startswith('#'))
-        if isinstance(node, list):
-            if supports:
-                out.append(Value('number', str(len(node)), 0, 0, amount=Decimal(len(node)), step=Decimal(1), sig=1,
-                                 whole=True, typed=True))
-            stack.extend(reversed([(item, path + (f'#{i}',), currency, zone_keys) for i, item in enumerate(node)]))
-            continue
-        if node is None or isinstance(node, bool) or not supports:
-            continue                        # text no checked writer wrote: supports nothing
-        if isinstance(node, (int, float)):
-            v = _typed_number(node, path, currency, lang)
-            if v is not None:
-                out.append(v)
-            continue
-        text = str(node)[:limits.CHUNK_CHARS]
-        # a count, a number or a date handed over as a figure ("steps_total": "{{n_x:5}}") is read as its value, by its
-        # own field: a count of 5 never supports "cost $5"
-        plain = _RECORD_REF.fullmatch(text.strip())
-        text = plain[1] if plain else text
-        kind, extra = _field_kind(path, lang) if path else ('number', None)
-        if kind in ('id', 'phone') and re.search(r'\d', text) and not re.fullmatch(r'\d{4}-\d{2}-\d{2}.*', text):
-            token = _token(text) if kind == 'id' else re.sub(r'\D', '', text)
-            # an identifier is never a figure: no amount
-            out.append(Value(kind, text, 0, 0, token=token, claim='record', typed=True, amount=None))
-            continue
-        if path and _PLAIN_NUMBER.fullmatch(text):
-            # a number written as a string ("weight_kg": "4.2", "amount": "185000"): typed by its field like a number
-            v = _typed_number(text, path, currency, lang)
-            if v is not None:
-                out.append(v)
-            continue
-        for v in _read(text, lang, tz, today, True, ()):
-            if v.kind == 'time' and v.zone is None and not v.zones and zone_keys:
-                v = replace(v, text_zones=frozenset(zone_keys))
-            if v.kind == 'number' and kind == 'money':
-                code = (extra or {}).get('currency') or currency
-                v = replace(v, kind='money', currency=code, currencies=(code,) if code else ())
-            out.append(v)
-    return True
-
-
-def _allowed(before: str, lang: str) -> frozenset | None:
-    """The fields that may support a figure in a source whose writers the data file knows (`source_writers`, by the
-    tag the source opens with: the conversation's context block and a look result of work): those of the classes
-    that support (projection.SUPPORTS: person, system, checked, outside). A field the table does not place, and text a
-    model wrote unchecked (a work title, a form, recalled facts, a work's answer before its stamp), supports nothing.
-    None: a source with no table (every field as before)."""
-    from services.agent.evidence import projection
-    m = re.search(r'<([a-z_]+)[^<>]*>\s*$', before or '')
-    # the second line behind the projection: the same table, the same classes
-    return projection.supporting(projection.table(m.group(1), lang) if m else None)
-
-
-def _json_part(text: str):
-    """(the words before it, the data, the text after it) of the first JSON object or list in a text, or None. At
-    most limits.JSON_STARTS brackets are tried; a part nested deeper than limits.JSON_DEPTH is not decoded (its text
-    is read as text)."""
-    for n, m in enumerate(re.finditer(r'[{\[]', text or '')):
-        if n >= limits.JSON_STARTS:
-            return None
-        if limits.json_depth(text, m.start()) > limits.JSON_DEPTH:
-            return None
-        try:
-            data, end = json.JSONDecoder().raw_decode(text, m.start())
-        except (ValueError, RecursionError):
-            continue
-        if isinstance(data, (dict, list)):
-            return text[:m.start()], data, text[end:]
-        return None
-    return None
 
 
 def _zone_frame(text: str, lang: str) -> tuple:
@@ -1602,32 +1242,18 @@ def _read_text(text: str, lang: str, tz: str, today: date) -> list:
     frame = _zone_frame(text, lang)
     out = []
     for piece in limits.pieces(text):
-        limits.tick()
         out.extend(_read(piece, lang, tz, today, True, frame))
     return out
 
 
 @functools.lru_cache(maxsize=1024)
 def _read_source(text: str, lang: str, tz: str, today: date) -> tuple:
-    """One source text as typed values: a tool result's JSON field by field (the tool's envelope: its `data`), and
-    any plain text as text. Returns (values, whole): whole is False when a limit cut
-    what was read."""
-    part = _json_part(text)
-    if part is None:
-        vals = _read_text(text, lang, tz, today)
-        named = _currencies_in(text, lang)
-        if named:
-            vals = [replace(v, currencies=tuple(sorted(named))) if v.kind == 'number' else v for v in vals]
-        return tuple(vals), True
-    before, data, after = part
-    if isinstance(data, dict) and 'data' in data and 'source_tool' in data:
-        data = data['data']
-    out: list = []
-    whole = _walk(data, lang, tz, today, out, _allowed(before, lang))
-    for piece in (before, after):
-        if re.search(r'\d', piece or ''):
-            out.extend(_read_text(piece, lang, tz, today))
-    return tuple(out), whole
+    """One source text as typed values."""
+    vals = _read_text(text, lang, tz, today)
+    named = _currencies_in(text, lang)
+    if named:
+        vals = [replace(v, currencies=tuple(sorted(named))) if v.kind == 'number' else v for v in vals]
+    return tuple(vals)
 
 
 @functools.lru_cache(maxsize=512)
@@ -1639,14 +1265,12 @@ def _sources(texts: tuple, lang: str, tz: str, today: date) -> _Sources:
     room = limits.TOTAL_CHARS
     read = []
     for t in texts:
-        t, was_cut = limits.cut(t or '', min(limits.SOURCE_CHARS, max(room, 0)))
+        t, _ = limits.cut(t or '', min(limits.SOURCE_CHARS, max(room, 0)))
         room -= len(t)
-        out.partial |= was_cut
         read.append(t)
         if not t:
             continue
-        vals, whole = _read_source(t, lang, tz, today)
-        out.partial |= not whole
+        vals = _read_source(t, lang, tz, today)
         for v in vals:
             if v.kind == 'time':
                 out.zones.update(_source_zones(v))
@@ -1655,7 +1279,6 @@ def _sources(texts: tuple, lang: str, tz: str, today: date) -> _Sources:
                 toks.add(v.token)
             out.by_kind.setdefault(v.kind, []).append(v)
         out.values.extend(vals)
-        limits.tick()
         toks.update(_token(x) for x in re.findall(r'[A-Za-z0-9][A-Za-z0-9\-./]*[A-Za-z0-9]|\d', t)
                     if re.search(r'\d', x))
         toks.update(_token(a + b) for a, b in re.findall(r'(?<![\w])([A-Z]{1,4})\s(\d{1,8})(?![\w])', t))
@@ -1682,15 +1305,14 @@ def _lead_step(a: Decimal) -> Decimal:
     return Decimal(10) ** (len(str(int(a))) - 1)
 
 
-def _same_amount(r: Value, s: Decimal, r_amount: Decimal | None = None, converted: bool = False,
-                 s_bound: str = '') -> bool:
+def _same_amount(r: Value, s: Decimal, converted: bool = False, s_bound: str = '') -> bool:
     """A source figure `s` (in the reply's unit) is the reply's figure, by the rounding its words state. A figure of
     one significant digit is rounded only to its own last digit ("3%" for 3.2%, "$40" for 39.99, never "500,000" for
     474,530), and not at all across a unit conversion ("5 km" is not 3 miles). A comparison holds what it compares: "over
     400,000" and "under 500,000" hold 474,530 within the place of their leading digit. A limit, in the reply or in the
     source ("up to 52", "max 25"), is a figure of its own and holds the same figure only: "went up to 52" over a 51
     needs no reading of what stands before it."""
-    a = r.amount if r_amount is None else r_amount
+    a = r.amount
     if a is None or s is None or not _bounded(a) or not _bounded(s):
         return False                    # a number past the limits is no value: it equals nothing
     s = abs(s)
@@ -1913,17 +1535,15 @@ def _calendar_approx(amount: Decimal, unit: str, target: str) -> Decimal | None:
     return amount * UNITS[unit][1] * month / UNITS[target][1]
 
 
-def _money_codes(v: Value, currency: str | None) -> tuple:
-    """The currencies a written amount may be: the business's when the sign or name it uses is one of them."""
+def _money_codes(v: Value) -> tuple:
+    """The currencies a written amount may be."""
     cands = v.currencies or ((v.currency,) if v.currency else ())
-    if currency and currency in cands:
-        return (currency,)
     if len(cands) > 1 and v.text and not v.text[:1].isdigit() and not v.text[:1].isalpha():
         return cands[:1]                              # a shared sign: its first currency
     return cands
 
 
-def _equal(r: Value, s: Value, src: _Sources, tz: str, today: date, currency: str | None):
+def _equal(r: Value, s: Value, src: _Sources, tz: str, today: date):
     """Is source value `s` the reply's value `r`, by the rule of r's kind? None: s is not of a kind r is compared
     with (a time of day is never a count, a count never a year, money never a bare quantity). False or True
     otherwise; for a time, 'undated' as in _time_equal."""
@@ -1967,9 +1587,7 @@ def _equal(r: Value, s: Value, src: _Sources, tz: str, today: date, currency: st
         return None
     if k == 'money':
         if s.kind == 'money':
-            codes = set(_money_codes(r, currency))
-            theirs = set(_money_codes(s, currency)) if (s.currency or s.currencies) else ({currency} if currency else set())
-            return bool(codes & theirs) and _same_amount(r, s.amount, s_bound=s.approx)
+            return bool(set(_money_codes(r)) & set(_money_codes(s))) and _same_amount(r, s.amount, s_bound=s.approx)
         return None
     if k == 'percent':
         if s.kind == 'percent':
@@ -1995,16 +1613,12 @@ def _equal(r: Value, s: Value, src: _Sources, tz: str, today: date, currency: st
     return None
 
 
-def _support_only(r: Value, s: Value, currency: str | None = None) -> bool:
+def _support_only(r: Value, s: Value) -> bool:
     """What supports a reply value but never makes it wrong: a bare reply number that a source states with its unit,
     currency or percent sign ("4.8 million" for $4.8M, "0.15" for 15%) or as the first part of a score ("4.7-star"
-    for 4.7 out of 5); an amount of money that a bare source number in a record naming its currency holds."""
+    for 4.7 out of 5); an amount of money that stands as a bare number in a text that names its currency."""
     if r.kind == 'money' and s.kind == 'number' and s.amount is not None and r.amount is not None:
-        # a field's currency comes from its own name or its record's currency field, never from the business's
-        # own: a count such as steps_total never supports "$4"; the business currency is the
-        # currency of a bare number of prose
-        theirs = set(s.currencies) | ({currency} if currency and not s.typed else set())
-        return bool(set(_money_codes(r, currency)) & theirs) and _same_amount(r, s.amount)
+        return bool(set(_money_codes(r)) & set(s.currencies)) and _same_amount(r, s.amount)
     if r.kind != 'number' or r.amount is None:
         return False
     if s.kind == 'percent' and s.amount is not None and not r.whole and r.amount < 1:
@@ -2027,37 +1641,16 @@ def sources_of(texts, lang: str = 'en', tz: str = UTC, now: datetime | None = No
     return _sources(tuple(str(t or '') for t in texts or ()), lang or 'en', tz or UTC, _today(tz or UTC, now))
 
 
-def amount_value(text: str, at: int, end: int, amount: Decimal | None, currency: str | None) -> Value:
-    """An amount the money reader found (services/agent/figures.py `amounts`) as a value of a reply; no amount when
-    it could put no one value on it."""
-    digits = amount.as_tuple() if amount is not None else None
-    return Value('money', text, at, end, amount=amount, currency=currency, currencies=(currency,) if currency else (),
-                 **({'step': Decimal(1).scaleb(min(0, digits.exponent)), 'sig': len(digits.digits)} if digits else {}))
-
-
-def names_only(text: str, currency: str | None, lang: str = 'en') -> bool:
-    """Does this text beside an amount ("in US dollars") only name the amount's own currency again: no digit and no
-    scale word, which would make it another amount?"""
-    if not currency or _currencies_in(text, lang) != {currency}:
-        return False
-    g = _grammar(lang)
-    scales = {str(k).lower() for k in (*g['scale'], *g['scale_money'])}
-    return not re.search(r'\d', text) and not scales & set(re.findall(r'[^\W\d_]+', text.lower()))
-
-
-def given(value: Value, src: _Sources, tz: str = UTC, *, now: datetime | None = None, currency: str | None = None,
-          lang: str = 'en', worked=()) -> bool:
+def given(value: Value, src: _Sources, tz: str = UTC, *, now: datetime | None = None) -> bool:
     """Is this figure of a reply one of the figures given: a value of its kind in anything the
-    turn read or the person wrote equals it, at the precision it is written with, or code worked it out (`worked`: the
-    results of calculations)? Whose figure it is, is never asked: code cannot read that from a sentence. What is no
+    turn read or the person wrote equals it, at the precision it is written with? Whose figure it is, is never asked: code cannot read that from a sentence. What is no
     claim on its own is given: an ordinal, a ratio, a step number or a code, a relative day, a day judged with the time
     it is bound to."""
-    tz, lang = tz or UTC, lang or 'en'
-    today = _today(tz, now)
-    return _given(value, src, tz, today, currency, lang, worked)
+    tz = tz or UTC
+    return _given(value, src, tz, _today(tz, now))
 
 
-def _given(value: Value, src: _Sources, tz: str, today: date, currency, lang: str, worked) -> bool:
+def _given(value: Value, src: _Sources, tz: str, today: date) -> bool:
     k = value.kind
     if k in _FREE_KINDS or (k == 'id' and value.claim != 'record'):
         return True
@@ -2067,14 +1660,10 @@ def _given(value: Value, src: _Sources, tz: str, today: date, currency, lang: st
         if not weekday_matches(value, today):
             return False                                # a weekday its date does not have
         if value.days:                                  # a range of days: both of its ends
-            return all(_given(replace(value, days=(), options=(d,), year=d[0], month=d[1], day=d[2]), src, tz, today,
-                              currency, lang, worked) for d in (value.days[0], value.days[-1]))
+            return all(_given(replace(value, days=(), options=(d,), year=d[0], month=d[1], day=d[2]), src, tz, today) for d in (value.days[0], value.days[-1]))
     if k == 'time' and value.dates_at:                  # "12/11 at 9:36": with either reading of its date
-        return any(_given(replace(value, date_at=at, dates_at=()), src, tz, today, currency, lang, worked)
+        return any(_given(replace(value, date_at=at, dates_at=()), src, tz, today)
                    for at in value.dates_at)
-    if k in ('number', 'money', 'percent', 'quantity') and value.amount is not None and any(
-            _decimal_ok(w) and _same_amount(value, Decimal(str(w))) for w in worked or ()):
-        return True
     if k == 'quantity' and value.ahead and _ahead_hits(value, src, tz, today):
         return True
     week = value.weekdays or (() if value.weekday is None else (value.weekday,))
@@ -2090,27 +1679,24 @@ def _given(value: Value, src: _Sources, tz: str, today: date, currency, lang: st
     if k == 'phone' and value.token and value.token[-9:] in src.digits:
         return True
     undated = False
-    for n, s in enumerate(src.of_kinds(_CANDIDATES.get(k, ()))):
-        if n % 128 == 0:
-            limits.tick()
-        eq = _equal(value, s, src, tz, today, currency)
-        if eq is True or _support_only(value, s, currency):
+    for s in src.of_kinds(_CANDIDATES.get(k, ())):
+        eq = _equal(value, s, src, tz, today)
+        if eq is True or _support_only(value, s):
             return True
         undated |= eq == 'undated'
     if k == 'number' and value.hours and src.by_kind.get('time'):     # "at 9" for a source's 09:00
-        return any(_given(replace(value, kind='time', amount=None, hour=h, minute=0, hours=()), src, tz, today,
-                          currency, lang, worked) for h in value.hours)
+        return any(_given(replace(value, kind='time', amount=None, hour=h, minute=0, hours=()), src, tz, today) for h in value.hours)
     if k == 'time' and not value.minute and not undated:               # "9:00" for the person's "at 9"
         undated = any(set(s.hours) & set(value.hours or (value.hour,)) for s in src.by_kind.get('number', ()))
     if undated:                                         # its day is judged as a date of its own
-        return _date_alone(value, src, tz, today, currency, lang)
+        return _date_alone(value, src, tz, today)
     if k == 'season' and not src.by_kind.get('season'):  # no season in any source: one of its years
-        return any(_given(replace(value, kind='year', year=y, years=()), src, tz, today, currency, lang, worked)
+        return any(_given(replace(value, kind='year', year=y, years=()), src, tz, today)
                    for y in value.years)
     return False
 
 
-def _date_alone(r: Value, src: _Sources, tz: str, today: date, currency, lang: str) -> bool:
+def _date_alone(r: Value, src: _Sources, tz: str, today: date) -> bool:
     """A time whose source gives no date: the date or weekday bound to it is judged as a date of its own."""
     if r.date_at:
         y, mo, d = r.date_at
@@ -2119,7 +1705,7 @@ def _date_alone(r: Value, src: _Sources, tz: str, today: date, currency, lang: s
         probe = Value('date', '', 0, weekday=r.weekday_at)
     else:
         return True
-    return _given(probe, src, tz, today, currency, lang, ())
+    return _given(probe, src, tz, today)
 
 
 def _ahead_hits(v: Value, src: _Sources, tz: str, today: date) -> bool:
@@ -2131,65 +1717,3 @@ def _ahead_hits(v: Value, src: _Sources, tz: str, today: date) -> bool:
         return False
     day = today + timedelta(days=int(seconds // 86400))
     return _day_in((day.year, day.month, day.day), src.days(tz, today))
-
-
-def _decimal_ok(x) -> bool:
-    try:
-        return _number_ok(Decimal(str(x)))
-    except (InvalidOperation, ValueError):
-        return False
-
-
-def spelled_amounts(text: str, lang: str = 'en') -> list:
-    """The whole numbers a text writes in words (the language file's `spelled_numbers`: "three shops" gives 3), as
-    Decimals in order. Read for the calculator's coverage of the person's amounts only:
-    a reply's spelled number is still no figure of the reply's check."""
-    return [value for _, _, value in spelled_runs(text, lang)]
-
-
-def spelled_runs(text: str, lang: str = 'en') -> list:
-    """Each number a text writes in words, as (start, end, Decimal) in order: the one reader of spelled numbers
-    (spelled_amounts reads its values; the drafts check reads the places too, to judge an offer's amount)."""
-    w = words(lang)
-    table = w.get('spelled_numbers') or {}
-    scales = w.get('spelled_scales') or {}
-    if not table and not scales:
-        return []
-    lower = {' '.join(str(k).lower().split()): Decimal(str(v)) for k, v in table.items()}
-    big = {' '.join(str(k).lower().split()): Decimal(str(v)) for k, v in scales.items()}
-    rx = re.compile(r'(?<!\w)(' + _alt([*table, *scales]) + r')(?!\w)', re.I)
-    joiners = {' '.join(str(j).lower().split()) for j in w.get('spelled_joiners') or ()}
-    text = str(text or '')
-    # a run of spelled words is one number ("twelve hundred", "two thousand five hundred", "twenty-five"): words
-    # next to each other (a space or a hyphen between), or a joiner of the language after a scale ("one hundred and
-    # five"); a scale multiplies what is before it
-    runs, last, last_end = [], None, -1
-    for m in rx.finditer(text):
-        got = ' '.join(m.group(1).lower().split())
-        gap = text[last_end:m.start()] if last is not None else None
-        joined = gap is not None and (re.fullmatch(r'\s+|-', gap) is not None or (
-            last in big and ' '.join(gap.lower().split()) in joiners and gap[:1].isspace() and gap[-1:].isspace()))
-        if joined:
-            runs[-1][2].append(got)
-            runs[-1][1] = m.end()
-        else:
-            runs.append([m.start(), m.end(), [got]])
-        last, last_end = got, m.end()
-    out = []
-    for a, b, run in runs:
-        total, current = Decimal(0), None
-        for got in run:
-            if got in big:
-                base = current if current is not None else Decimal(1)
-                if big[got] < 1000:
-                    current = base * big[got]
-                else:
-                    total, current = total + base * big[got], None
-            else:
-                current = (current or Decimal(0)) + lower.get(got, Decimal(0))
-        out.append((a, b, total + (current or Decimal(0))))
-    return out
-
-
-__all__ = ['Value', 'values_in', 'reply_values', 'zone_context', 'sources_of', 'given', 'weekday_matches', 'words',
-           'has_words', 'month_context', 'KINDS']

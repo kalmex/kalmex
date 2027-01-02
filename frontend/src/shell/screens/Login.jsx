@@ -175,7 +175,7 @@ export default function Login() {
       <Title as="span" visuallyHidden role="status">{seconds > 0 ? t('auth.login.lockCountdown', { time: formatTime(pause.announced) }) : ''}</Title>
       {unconfirmed ? <Cluster><Button variant="secondary" onClick={resend}>{t('auth.login.resend')}</Button></Cluster> : null}
       <div data-orb-submit="">
-        <Button variant="main" type="submit" vanish={false} disabled={busy || folding || seconds > 0} aria-busy={busy ? 'true' : undefined}>
+        <Button variant="main" type="submit" disabled={busy || folding || seconds > 0} aria-busy={busy ? 'true' : undefined}>
           {busy ? t('auth.login.busy') : t('auth.login.submit')}
         </Button>
       </div>

@@ -47,7 +47,10 @@ macOS and Linux, in the Kalmex folder.
 
 | What Kalmex reports | What to do |
 | --- | --- |
-| <a id="docker-failed"></a>Docker operation failed. See docs/self-host/RECOVERY.md#docker-failed. | Run `docker info` to check Docker. If it responds, run `docker compose ps -a` and check local logs for the failing service. Retry `kalmex up` once Docker and the service are ready. |
+| <a id="other-running"></a>Kalmex already runs at {origin}, but it is {running} and not {own}, the version of this folder. To change over, run docker compose stop and then kalmex up here. See docs/self-host/RECOVERY.md#other-running. | Stop it with `docker compose stop` in either folder, then run `kalmex up` in the folder of the version you want. If that is the newer version, run `kalmex backup` in the folder of the version that runs before you stop it: the newer one upgrades the data when it starts, and makes no backup of its own. An older version does not fit data that a newer one has upgraded: see [Going back to the version before](#going-back). |
+| <a id="no-backup"></a>There is no backup named {name}, and nothing was changed. There is: {names}. See docs/self-host/RECOVERY.md#no-backup. | Run `kalmex restore` again with one of the names. Backups are in the folder `backups`, or where `KALMEX_BACKUP_DIR` in `.env` says. |
+| <a id="backup-there"></a>There is a backup named {name} already, and nothing was changed. Choose another name. See docs/self-host/RECOVERY.md#backup-there. | Run `kalmex backup --name <another name>`, or `kalmex backup` alone: the name is then made from the time. |
+| <a id="docker-failed"></a>Docker operation failed. Check that Docker runs and, for a first start or an upgrade, that this computer reaches the internet. See docs/self-host/RECOVERY.md#docker-failed. | Run `docker info` to check Docker. If you have a `compose.override.yaml`, `docker compose config --quiet` names a mistake in it. If both are fine, run `docker compose ps -a` and check local logs for the failing service. Retry `kalmex up` once Docker and the service are ready. |
 | <a id="docker-unavailable"></a>Docker could not be started by Kalmex. See docs/self-host/RECOVERY.md#docker-unavailable. | Install and start Docker, then run `docker info`. Retry your command after it succeeds. |
 | <a id="db-start-failed"></a>Docker could not start PostgreSQL and wait for it to become healthy. See docs/self-host/RECOVERY.md#db-start-failed. | Run `docker compose ps db`. If PostgreSQL is stopped, run `docker compose up -d db`. Check `docker compose logs db` locally if it fails to become healthy. Retry `kalmex up` when the database is ready. |
 | <a id="port-busy"></a>Web port {port} is busy. See docs/self-host/RECOVERY.md#port-busy. | Another program, or another installation, holds the port. Stop it, or set `KALMEX_PORT` in `.env` to an unused port, then retry `kalmex up`. |
@@ -58,6 +61,9 @@ macOS and Linux, in the Kalmex folder.
 | <a id="service-recovery"></a>Restore recovery must finish before services start. Run kalmex up. | Run `kalmex up` and follow the recovery message before trying to start services again. |
 | <a id="installation-missing"></a>The active installation state is missing. See docs/self-host/RECOVERY.md#installation-missing. | Check that Compose is using the original secrets and database volumes. Retry `kalmex up` with those volumes. If the original volumes are unavailable, use the verified backup on a separate installation. |
 | <a id="provision-failed"></a>Database preparation failed. See docs/self-host/RECOVERY.md#provision-failed. | Check `docker compose ps -a` and the local PostgreSQL, Auth and Storage logs. Retry `kalmex up` after those services are ready. |
+| <a id="rows-kept"></a>The update did not start, and nothing was changed: {table} holds data that the new version has no place for (rows: {rows}). To go on with the version you had, run kalmex up in its folder. To update:<br>1. Look at the rows: docker compose exec db psql -h localhost -U postgres -c "select * from {table}"<br>2. Save them: docker compose exec db psql -h localhost -U postgres -c "\copy {table} to /tmp/rows.csv csv header"<br>3. Fetch the file: docker compose cp db:/tmp/rows.csv rows.csv<br>4. Empty the table: docker compose exec db psql -h localhost -U postgres -c "delete from {table}"<br>5. Run kalmex up in the new folder. If you went on with the version you had, start the upgrade again. See docs/self-host/RECOVERY.md#rows-kept. | Everything is there, and the backup taken before the update is kept too. Run the steps in the folder you are in, one after the other: they name the table, and the rows are saved in `rows.csv` in that folder. If another table holds rows as well, the next start names it: give `rows.csv` another name first. |
+| <a id="work-kept"></a>The update did not start, and nothing was changed: {why} To go on with the version you had, run kalmex up in its folder. See docs/self-host/RECOVERY.md#work-kept. | Run `kalmex up` in the folder of the version you had and go on using that folder: everything is there. To update, run the commands for the sentence you got [below](#what-to-change), in the folder you are in, then `kalmex up` in the new folder. If you went on with the version you had, start the upgrade again instead. |
+| <a id="database-newer"></a>This Kalmex is older than its data, which a newer version has upgraded, and it was not started. Nothing was changed. Run kalmex up in the folder of the newer version. See docs/self-host/RECOVERY.md#database-newer. | You are in the folder of the version before, or the upgrade stopped half way. Run `kalmex up` in the newer folder. To stay with the older version, see [Going back to the version before](#going-back). If you added migration files of your own, copy them into `supabase/migrations` of this folder. |
 | <a id="ready"></a>Kalmex is ready at {origin} | Open the printed address. After a restore, check the data that should be present. |
 | <a id="already-running"></a>Kalmex is already running at {origin} | Open the printed address. After a change in `.env`, run `docker compose up -d`. |
 | <a id="backup-complete"></a>Completed. Verified backup: backups/{snapshot} | Keep the backup at the printed location. For a restore or upgrade, this is the backup taken before the operation. |
@@ -68,7 +74,41 @@ macOS and Linux, in the Kalmex folder.
 | <a id="password-failed"></a>The password was not changed. See docs/self-host/RECOVERY.md#password-failed. | Kalmex must be running for this. Run `kalmex up`, then `kalmex reset-password` again. |
 | <a id="maintenance-result"></a>{result} | A successful direct maintenance command prints its result as JSON. Run `kalmex up` when you are ready to start the application. |
 
+### <a id="what-to-change"></a>What to change when the update did not start
+
+"A switch is set for some businesses only": the first command takes away a share of the businesses, the second single businesses, the third groups.
+Run all three; one that finds nothing does no harm.
+
+```text
+docker compose exec db psql -h localhost -U postgres -c "update public.kalmex_feature_flags set percent = 0"
+docker compose exec db psql -h localhost -U postgres -c "delete from public.kalmex_flag_workspaces"
+docker compose exec db psql -h localhost -U postgres -c "delete from public.kalmex_flag_group_members"
+```
+
+A switch that was on for some of them only is off for all after that. [Settings](SETTINGS.md#switches) has the command that switches it on.
+
+"The column ... of the table ... still holds values": write the two names from the sentence in place of `<column>` and `<table>`. The first command saves the
+whole table as `rows.csv` inside the database container, the second fetches the file into your folder, the third empties the column.
+If a second column or table stops the update too, give `rows.csv` another name first: each save writes the same one.
+
+```text
+docker compose exec db psql -h localhost -U postgres -c "\copy <table> to /tmp/rows.csv csv header"
+docker compose cp db:/tmp/rows.csv rows.csv
+docker compose exec db psql -h localhost -U postgres -c "update <table> set <column> = default"
+```
+
+"A job still waits for an answer or a yes": this command ends such jobs.
+
+```text
+docker compose exec db psql -h localhost -U postgres -c "update public.kalmex_jobs set status = 'cancelled' where status in ('waiting_for_information', 'waiting_for_approval')"
+```
+
+Another sentence says itself what to change. `docker compose exec db psql -h localhost -U postgres -c "select * from public.<table>"` shows what a table holds.
+
 ## Backup refusals
+
+After one of these Kalmex is stopped, and its data is as it was. `kalmex up` belongs in the folder of the version that ran last: after an upgrade
+that is the new folder, also when you ran the restore in the folder before. Started there, v0.1.0 and v0.1.1 run on data that is too new for them, and nobody can sign in.
 
 | What Kalmex reports | What to do |
 | --- | --- |
@@ -76,12 +116,109 @@ macOS and Linux, in the Kalmex folder.
 | <a id="manifest"></a>Backup refused: its database inventory is missing or invalid. See docs/self-host/RECOVERY.md#manifest. | Run `kalmex up` to resume the installation. Use another verified backup or create a fresh one from the source installation. |
 | <a id="schema"></a>Backup refused: a database schema is missing. See docs/self-host/RECOVERY.md#schema. | Run `kalmex up` to resume the installation. Use another verified backup or create a fresh one from the source installation. |
 | <a id="table"></a>Backup refused: a database table is missing. See docs/self-host/RECOVERY.md#table. | Run `kalmex up` to resume the installation. Use another verified backup or create a fresh one from the source installation. |
-| <a id="rows"></a>Backup refused: a database table has a different row count. See docs/self-host/RECOVERY.md#rows. | Run `kalmex up` to resume the installation. Use another verified backup or create a fresh one from the source installation. |
+| <a id="rows"></a>Backup refused: a database table has a different row count. See docs/self-host/RECOVERY.md#rows. | Did you go back to v0.1.0, and a background job ran when you upgraded? Then only v0.1.0 refuses this backup: see [Going back from v0.1.0](#back-to-first). Otherwise run `kalmex up` to resume the installation. Use another verified backup or create a fresh one from the source installation. |
 | <a id="version"></a>Backup refused: its database does not match the installed Kalmex version. See docs/self-host/RECOVERY.md#version. | Run `kalmex up` to resume the installation. A backup from before the first public release has to be upgraded with the version it came from. Use another verified backup or create a fresh one from the source installation. |
 | <a id="archive"></a>Backup refused: the database archive could not be restored. See docs/self-host/RECOVERY.md#archive. | Run `kalmex up` to resume the installation. Use another verified backup or create a fresh one from the source installation. |
 | <a id="contents"></a>Backup refused: the restored database differs from the inventory. See docs/self-host/RECOVERY.md#contents. | Run `kalmex up` to resume the installation. Use another verified backup or create a fresh one from the source installation. |
 | <a id="installation"></a>Backup refused: its installation state is missing or invalid. See docs/self-host/RECOVERY.md#installation. | Run `kalmex up` to resume the installation. Use another verified backup or create a fresh one from the source installation. |
+| <a id="backup-rows"></a>Backup refused: it holds data this version has no place for, and nothing was changed. Restore it with the version it came from. See docs/self-host/RECOVERY.md#backup-rows. | Run `kalmex up` to resume the installation. Unpack the version the backup came from into a new folder, as for a separate installation below, and restore the backup there. |
 | <a id="newer"></a>This backup is from a newer Kalmex. Install that version first. See docs/self-host/RECOVERY.md#newer. | Run `kalmex up` to resume the installation. Upgrade Kalmex to the backup's version before retrying. |
+
+## After an upgrade
+
+The new folder and the folder before it are one installation with one set of data. Once the
+upgrade is through, that data fits the new version only. Nothing in this section loses data.
+
+After an upgrade from v0.1.0 or v0.1.1 press F5 once on each Kalmex address you open in the browser, in a new tab too: it may still hold the page of the version before.
+
+### The upgrade was switched off or stopped half way
+
+Look into the backups folder of the folder before. If it holds `before-upgrade-<time>-copy`, the
+backup is whole: run `kalmex up` in the new folder, and the upgrade goes on where it stopped. If
+it does not, nothing was upgraded yet: run `kalmex up` in the folder before, then start the
+upgrade again.
+
+### Kalmex says that it is ready, but nobody can sign in
+
+The folder before was started on upgraded data. Up to v0.1.1 Kalmex does not notice that. It
+reports "Kalmex is ready", the sign-in page says "Kalmex could not reach the sign-in service.
+Check your connection and try again.", and in a chat that is still open every message fails.
+Later versions do not start and say why ([database-newer](#database-newer)).
+
+Stop Kalmex, then start it in the new folder. The stop comes first: while Kalmex runs,
+`kalmex up` changes nothing and only says which version runs.
+
+Windows PowerShell, in the folder before:
+
+```text
+docker compose stop
+cd ..\kalmex-next-release
+.\kalmex.cmd up
+```
+
+macOS and Linux, in the folder before:
+
+```text
+docker compose stop
+cd ../kalmex-next-release
+sh ./kalmex up
+```
+
+### <a id="going-back"></a>Going back to the version before
+
+The upgrade took a backup first and printed its name, `before-upgrade-<time>`. It stands in the
+backups folder of the folder before. Restore it there, with the version it came from:
+
+```text
+.\kalmex.cmd restore before-upgrade-<time>
+```
+
+On macOS and Linux the command is `sh ./kalmex restore before-upgrade-<time>`. If it reports that
+PostgreSQL is unavailable, run `docker compose up -d db` in that folder and repeat it.
+
+If v0.1.0 answers "Backup refused: a database table has a different row count.", a background job ran during the upgrade. Do not run
+`kalmex up` there, whatever the guide of v0.1.0 says: go on with [this section](#back-to-first).
+
+To go back from v0.1.1 to v0.1.0, run `docker compose build` in the folder of v0.1.0 first. These two
+share one image name, and without the build v0.1.1 would start on the older data and upgrade it
+again. From v0.1.2 on every version has images of its own.
+
+Everything is then as it was before the upgrade. What was written after it is not there: the
+restore keeps that as `before-restore-<time>`, and only the newer version can restore that one.
+
+To change to the newer version once more later, run `kalmex backup` in this folder first, then `docker compose stop`, then
+`kalmex up` in the newer folder. That start upgrades the data and makes no backup of its own.
+
+### The upgrade ends with "Docker operation failed"
+
+An upgrade is run by the version in the folder before. Up to v0.1.1 it says only "Docker
+operation failed", also when Docker is fine and the new version stopped for a reason of its own.
+Run `kalmex up` in the new folder: it names the reason. If that is data the new version has no
+place for ([rows-kept](#rows-kept)), nothing was changed, and `kalmex up` in the folder before
+starts the version you had.
+
+### <a id="back-to-first"></a>A background job ran during the upgrade from v0.1.0
+
+v0.1.0 can not restore a backup that it made while a background job ran. So let every job finish, or stop it, before you upgrade from v0.1.0.
+This command, in the folder of v0.1.0 while it runs, lists the jobs that run; `(0 rows)` means none:
+
+```text
+docker compose exec db psql -h localhost -U postgres -c "select j.title from kalmex_private.mind_job_keys k join public.kalmex_mind_jobs j on j.id = k.job_id"
+```
+
+If the restore in the folder of v0.1.0 ended with "Backup refused: a database table has a different row count.", nothing is lost, but v0.1.0 can not go back.
+Do not run `kalmex up` in its folder. Run `docker compose stop` there, then `kalmex up` in the folder of v0.1.2: everything is as it was before you tried.
+v0.1.2 reads the same backup: `kalmex restore before-upgrade-<time>` in its folder brings back the data of that time, upgraded to v0.1.2.
+
+### Settings that no longer count
+
+From v0.1.2 on a switch is on or off for the whole installation ([settings](SETTINGS.md)), and these do nothing any more:
+
+- `KALMEX_RATE_PLAN`: there are no plans. `KALMEX_RATE_BUSINESS_RPM` and `KALMEX_RATE_PERSON_RPM` set the limits.
+- The switch `rate_limits_off`: set `KALMEX_RATE_LIMITS=0` instead.
+- The switch `new_device_alerts_off`: set `KALMEX_SIGN_IN_ALERTS=0` instead.
+
+## Restoring on a separate installation
 
 To restore a verified backup on a separate installation, follow the
 [self-host setup](../../README.md#run-kalmex-on-your-own-computer) using a fresh

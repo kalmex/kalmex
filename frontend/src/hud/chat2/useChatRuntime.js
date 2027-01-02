@@ -7,12 +7,11 @@
 //
 // There is one conversation path: no switch, no old reply route. A chat is created on the runtime (POST
 // /brain/v2/chats, chatsClient.js); the chat list, the name and the chat to open first are the history's reads.
-import { createConnectionsClient } from '../../shell/workspace/connectionsClient.js'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { canStopAnswer, checkingEndOf, choicesOf, columnRows, costOf, initialState, isMine, needsCharge, viewOf,
+import { canStopAnswer, checkingEndOf, columnRows, costOf, initialState, isMine, needsCharge, viewOf,
   withCharge } from './requestState.js'
-import { createOutbox, createWarm, followChat, formTap, newRequestId } from './requestStream.js'
-import { ANSWER_STOP, answerStopLook, approvalLook, askLook, failedRowLook, outboxLooks, pressOf, rowLook } from './outgoing.js'
+import { createOutbox, createWarm, followChat, newRequestId } from './requestStream.js'
+import { ANSWER_STOP, answerStopLook, failedRowLook, outboxLooks, pressOf, rowLook } from './outgoing.js'
 import { createChatsClient } from './chatsClient.js'
 import { chatOutcome, isGone, restoreChat } from '../../lib/chatOutcome.js'
 import { useLive } from '../../live/useLive.js'
@@ -36,23 +35,16 @@ const CHARGE_READS = 3
 const CHARGE_AGAIN_MS = 4000
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 
-/** The places that post on a request's row, each a look of `outgoing.js`: the ask, the stream's failed line,
- *  the work line's Stop, the plan card. `offered` is what the stream allows there; the look adds what this screen
- *  sent. */
+/** The places that post on a request's row, each a look of `outgoing.js`: the stream's failed line and the Stop of an
+ *  answer being written. `offered` is what the stream allows there; the look adds what this screen sent. */
 export function placesOf(state, req, out, me) {
-  const view = viewOf(state, req.id, { me, items: out.live, ended: out.ended })
-  const options = choicesOf(state, req.id, { me })
-  const work = req.workItemId ? state.work[req.workItemId] : null
+  const view = viewOf(state, req.id, { items: out.live })
   return {
-    view, options,
-    ask: options ? askLook(options.formId, state, out, options.tappable) : null,
-    failed: failedRowLook(req, out, (view === 'failed' || req.answer?.kind === 'failed') && isMine(req, me) && !!req.message),
-    answerStop: work ? null : answerStopLook(req.id, state, out, canStopAnswer(state, req.id, { me })),
+    view,
+    failed: failedRowLook(req, out, view === 'failed' && isMine(req, me) && !!req.message),
+    answerStop: answerStopLook(req.id, state, out, canStopAnswer(state, req.id, { me })),
   }
 }
-
-/** The decision line of an approval card (its item's look, else Approve and Reject while it is open). */
-export const approvalPlace = (aid, state, out) => approvalLook(aid, state, out, true)
 
 /** The look of a request's own item at its row, and the items drawn at their own outbox row. */
 export { rowLook, outboxLooks }
@@ -107,7 +99,7 @@ export function useChatRuntime({ backend, delivery = NO_OPTIONS, me }) {
   const hasLines = !!lines && Object.keys(lines).length > 0
   useLive(['chats.chats'], refreshHead, undefined, cid)
   useLive(['actions.waiting', 'actions.done'], () => (hasLines ? refreshHead() : undefined))
-  useEffect(() => whenNextRunsOut(runsOut(lines), refreshHead), [lines]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => whenNextRunsOut(runsOut(lines), refreshHead), [lines])
 
   // the chat to open first: the person's newest own chat, else a new chat on the runtime
   useEffect(() => {
@@ -180,7 +172,7 @@ export function useChatRuntime({ backend, delivery = NO_OPTIONS, me }) {
       const req = id && next.requests[id]
       if (req) {
         const end = checkingEndOf(next, id)
-        if (end === 'stopped') finishChecking(id)
+        if (end === 'failed') finishChecking(id)
         else if (end === 'words') finishChecking(id, true)
         else if (end === 'ended') finishChecking(id)
       }
@@ -196,10 +188,10 @@ export function useChatRuntime({ backend, delivery = NO_OPTIONS, me }) {
   useEffect(() => { if (outbox) outbox.observe(state) }, [state, outbox])
 
   // The cost shown about a request is the settled ledger total of the whole request.
-  // The stream's own mark (`request.charged`) is written when the conversation ends, before a work it started runs, so
-  // once a work answered the runtime reads the same one read for it (GET /brain/v2/requests/{rid}/charge: services/
-  // registry/look.py charge, the registry's costs.charges, services/usage/ledger.py request_cost), once per request in
-  // this chat; again briefly while open or estimated. Until it is read the mark says not settled yet.
+  // The stream's own mark (`request.charged`) can be written while a charge is open or estimated, so then the runtime
+  // reads the same one read for it (GET /brain/v2/requests/{rid}/charge: services/registry/reads.py charge, the
+  // registry's costs.charges, services/usage/ledger.py request_cost), once per request in this chat; again briefly while
+  // open or estimated. Until it is settled the mark says not settled yet.
   const charges = useRef({ cid: null, asked: {} })
   useEffect(() => {
     if (!cid) return
@@ -232,7 +224,7 @@ export function useChatRuntime({ backend, delivery = NO_OPTIONS, me }) {
     }
   }, [checking, state, out, finishChecking])
 
-  // the orb's chat signal, and the activity: thinking while words are written or work is read, idle after
+  // the orb's chat signal, and the activity: thinking while words are written or an answer is read for, idle after
   const signal = useMemo(() => signalFromChat(state, { me }), [state, me])
   useEffect(() => {
     if (cid) publishChatSignal(signal)
@@ -263,27 +255,21 @@ export function useChatRuntime({ backend, delivery = NO_OPTIONS, me }) {
     const current = stateRef.current
     return outbox && current.requests[rid] ? { current, ...placesOf(current, current.requests[rid], outbox.snapshot(), me) } : null
   }
-  // a press as its place's look says: the same failed item again, or a new item (it replaces a failed decision)
+  // a press as its place's look says: the same failed item again, or a new item
   const carry = (press, fields) => {
     if (!press || !outbox) return
     if (press.resend) { outbox.resend(press.resend); return }
-    if (press.replace) outbox.discard(press.replace)
     const { message, ...extra } = fields()
     outbox.send(message, { ...extra, again: press.again })
   }
   // what such a press asks to open opens in this page
   const fromHere = (fields) => { sentHere(fields.id); return fields }
   const actions = {
-    reconnect: (id) => createConnectionsClient({ backend }).reconnect(id),
-    /** A message from the composer: `freeMs` is how long the composer was busy before it took the words. Sent only
-     *  when `sendable` is 'yes'; otherwise false and the caller keeps the words (the composer holds its press).
+    /** A message from the composer. Sent only when `sendable` is 'yes'; otherwise false and the caller keeps the words (the composer holds its press).
      *  `opened`: the address and the tab this very press opened for a message that is only "open youtube" (openTabs.js). */
-    send(words, freeMs = 0, { pictures = [], askReply, confirmation, regenerate, opened } = {}) {
+    send(words, { pictures = [], askReply, opened } = {}) {
       const text = String(words || '').trim()
       if (!text || sendable !== 'yes') return false
-      // A second press (including the other choice) cannot start a second decision.
-      if (confirmation && outbox.snapshot().live.some(item =>
-        item.values?.confirmation?.question === confirmation.question)) return false
       warm.cancel()
       const id = newRequestId()
       startChecking(id)
@@ -291,15 +277,8 @@ export function useChatRuntime({ backend, delivery = NO_OPTIONS, me }) {
       if (!pictures.length) plain.current[id] = true
       if (opened) openedFor(id, opened.tab)
       else sentHere(id)
-      outbox.send(text, { id, values: opened ? { opened } : regenerate ? { regenerate } : confirmation ? { confirmation } : askReply && { askReply }, freeMs: Math.min(60000, Math.max(0, Math.floor(freeMs))), pictures })
+      outbox.send(text, { id, values: opened ? { opened } : askReply && { askReply }, pictures })
       return true
-    },
-    // a tap is an outgoing item of kind tap: one id per form while its item lives; a removed tap's id is gone
-    tap(rid, index) {
-      const at = placesNow(rid)
-      const option = at?.options?.options[index]
-      if (!option) return
-      carry(pressOf(at.ask, 'choices'), () => fromHere(formTap({ formId: at.options.formId, ...option }, outbox.snapshot().live)))
     },
     // the stream's failed line: a NEW request of origin retry, at most one live per failed request
     retry(req) {
@@ -312,19 +291,12 @@ export function useChatRuntime({ backend, delivery = NO_OPTIONS, me }) {
       outbox?.resend(id)
     },
     discard(id) { finishChecking(id); outbox?.discard(id) },
-    // Stop: an outgoing item of kind stop (id stop:<wid>, its own lane, stored); a failed one is sent again
+    // Stop: an outgoing item of kind stop (its own lane, stored); a failed one is sent again
     stop(rid) {
       const at = placesNow(rid)
       const press = pressOf(at?.answerStop, 'stop')
       if (press) finishChecking(rid)
       carry(press, () => ({ message: '', id: `stop:${ANSWER_STOP}${rid}`, kind: 'stop', target: `${ANSWER_STOP}${rid}` }))
-    },
-    // a decision on an approval: an outgoing item of kind decide (a click id; a new one once failed)
-    // `always`: approve this card and always allow its kind of action, in the same call
-    decide(aid, approve, always = false) {
-      if (!outbox) return
-      carry(pressOf(approvalLook(aid, stateRef.current, outbox.snapshot(), true), approve ? 'approve' : 'reject'),
-        () => ({ message: '', id: newRequestId(), kind: 'decide', target: aid, approve, ...(always && approve ? { always: true } : {}) }))
     },
     /** A new chat on the runtime: the transcript empties and the new chat is the open one. */
     async newChat() {

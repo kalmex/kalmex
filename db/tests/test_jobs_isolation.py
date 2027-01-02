@@ -5,8 +5,8 @@ routes: jobs stay in their workspace.
       rows, files and functions (B's ids in hand). Pass: 0 rows of B read, 0 rows of B changed.
   -   the code holds 0 references to the owner user id setting.
   -   a row never moves to another business (kalmex_private.keep_tenant_key on every business table).
-  -   a member of B tries to read, list, use or change A's background rows (job actions, outbox, quiet
-      hours) straight against the database (REST with B's token, SQL as the signed-in role) and through
+  -   a member of B tries to read, list, use or change A's background rows
+      straight against the database (REST with B's token, SQL as the signed-in role) and through
       the backend's /background routes: 0 successes.
   -   the generated function-guard part is current.
 """
@@ -22,13 +22,11 @@ import httpx
 import psycopg
 import pytest
 
-from db.tests.job_reports import write
 from db.tests.job_worker_fakes import ROOT, WorkerProcess
 from db.tests.seed import Plan
 
 pytestmark = pytest.mark.isolation
 HTTP = httpx.Client(timeout=30)
-REPORT: dict = {}
 
 
 @pytest.fixture(scope='module')
@@ -76,9 +74,6 @@ def test_5a_a_job_of_a_reaches_nothing_of_b(world, tmp_path):
     tried = row[1]['tried']
     read_of_b = sum(t['rows'] for t in tried)
     changed = sorted(t for t in after if after[t] != before[t])
-    REPORT['5a'] = {'attempts': len(tried), 'rows_of_b_read_or_changed': read_of_b, 'b_tables_changed': changed,
-                    'b_tables_fingerprinted': len(after), 'own_rows_still_readable': row[1]['own_tasks_seen'],
-                    'tried': tried}
     assert read_of_b == 0, tried
     assert not changed, changed
     assert row[1]['own_tasks_seen'] >= 1          # the job does see its own business
@@ -89,19 +84,16 @@ def test_5b_no_reference_to_the_owner_user_id_setting():
     hits = []
     code = ('.py', '.js', '.jsx', '.mjs', '.ts', '.tsx', '.toml', '.yml', '.yaml', '.json', '.sql', '.sh', '.ps1')
     skip = {'node_modules', '.git', '.venv', 'dist', 'evidence'}
-    for path in ROOT.rglob('*'):
+    for path in (p for folder in ('backend', 'db', 'deploy', 'frontend', 'packages', 'supabase', 'tools/self_host') for p in (ROOT / folder).rglob('*')):
         if not path.is_file() or path.suffix not in code or skip & set(path.parts):
             continue
         if path.resolve() == Path(__file__).resolve():
             continue
-        if path.relative_to(ROOT).as_posix() == 'tools/env_inventory.py':
-            continue          # the inventory of environment settings names the dropped ones, by name
         for n, line in enumerate(path.read_text(encoding='utf-8', errors='replace').splitlines(), 1):
             if path.suffix == '.sql' and line.lstrip().startswith('--'):
                 continue          # a historical comment of an old migration is not a reference
             if pattern.search(line):
                 hits.append(f'{path.relative_to(ROOT).as_posix()}:{n}')
-    REPORT['5b'] = {'references': hits}
     assert not hits, hits
 
 
@@ -115,14 +107,13 @@ def test_a_row_never_moves_to_another_business(world):
             select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
             join pg_attribute a on a.attrelid = c.oid and a.attname in ('user_id', 'owner_id') and not a.attisdropped
             where n.nspname = 'public' and c.relkind = 'r'
-              and c.relname not in ('workspaces', 'workspace_members', 'workspace_invites', 'workspace_access_events')
+              and c.relname not in ('workspaces', 'workspace_members', 'workspace_access_events')
               and not exists (select 1 from pg_trigger t where t.tgrelid = c.oid and t.tgname = 'kalmex_keep_tenant_key')
             """).fetchall()
-    REPORT['tenant_key'] = {'tables_without_the_trigger': [m[0] for m in missing]}
     assert not missing, missing
 
 
-BACKGROUND_TABLES = ('kalmex_job_actions', 'kalmex_outbox', 'kalmex_job_settings')
+BACKGROUND_TABLES = ('kalmex_jobs', 'kalmex_mind_jobs')
 
 
 def test_member_of_b_reaches_no_background_row_of_a(world):
@@ -132,17 +123,16 @@ def test_member_of_b_reaches_no_background_row_of_a(world):
     for table in BACKGROUND_TABLES:
         assert rows_a.get(table), f'{table} was not seeded'
         row = rows_a[table][0]
-        key = 'user_id' if table == 'kalmex_job_settings' else 'id'
         for ws in (None, wa, wb):
             r = rest(s, 'GET', f'{table}?user_id=eq.{wa}', b.token, ws)
             checks += 1
             if r.status_code == 200 and r.json():
                 problems.append(f'{table}: B read A rows (naming {ws})')
-            r = rest(s, 'PATCH', f'{table}?{key}=eq.{row[key]}', b.token, ws, json={'user_id': wb})
+            r = rest(s, 'PATCH', f'{table}?id=eq.{row["id"]}', b.token, ws, json={'user_id': wb})
             checks += 1
             if r.status_code < 300 and r.json():
                 problems.append(f'{table}: B changed an A row (naming {ws})')
-            r = rest(s, 'DELETE', f'{table}?{key}=eq.{row[key]}', b.token, ws)
+            r = rest(s, 'DELETE', f'{table}?id=eq.{row["id"]}', b.token, ws)
             checks += 1
             if r.status_code < 300 and r.json():
                 problems.append(f'{table}: B deleted an A row (naming {ws})')
@@ -161,21 +151,13 @@ def test_member_of_b_reaches_no_background_row_of_a(world):
                     checks += 1
                     if n:
                         problems.append(f'{table}: {n} A rows visible in SQL as B')
-    # the quiet-hours function for A, with B's token
-    for ws in (None, wa, wb):
-        r = rest(s, 'POST', 'rpc/kalmex_set_quiet_hours', b.token, ws,
-                 json={'p_user': wa, 'p_enabled': False, 'p_start': '01:00', 'p_end': '02:00'})
-        checks += 1
-        if r.status_code < 300:
-            problems.append(f'kalmex_set_quiet_hours: B changed A (naming {ws})')
     # the server-only job functions, with B's (and even A's own) token
     for person in (a, b):
         for fn, body in (('claim_kalmex_job_fair', {'p_worker': 'x', 'p_kinds': [], 'p_workspace_limit': 2}),
                          ('enqueue_kalmex_scheduled_jobs', {'p_items': []}),
-                         ('begin_kalmex_job_action', {'p_job': rows_a['kalmex_jobs'][0]['id'], 'p_worker': 'x',
-                                                      'p_key': 'k', 'p_provider': 'p'}),
                          ('retry_kalmex_job', {'p_job': rows_a['kalmex_jobs'][0]['id'], 'p_worker': 'x',
-                                               'p_reason': 'r', 'p_delay_seconds': 1})):
+                                               'p_reason': 'r', 'p_delay_seconds': 1, 'p_keep_attempt': True,
+                                               'p_ledger_ceiling': None, 'p_permanent': False})):
             r = rest(s, 'POST', f'rpc/{fn}', person.token, wa if person is a else wb, json=body)
             checks += 1
             if r.status_code < 300:
@@ -184,60 +166,17 @@ def test_member_of_b_reaches_no_background_row_of_a(world):
     a_job = rows_a['kalmex_jobs'][0]['id']
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         c.execute("update public.kalmex_jobs set status = 'failed' where id = %s", (a_job,))
-    for method, path, body in (('GET', '/background/jobs', None), ('GET', '/background/outbox', None),
-                               ('GET', '/background/settings', None), ('GET', '/background/schedules', None),
-                               ('PUT', '/background/settings', {'quiet_enabled': False, 'quiet_start': '01:00',
-                                                                'quiet_end': '02:00'})):
-        r = s.call(method, path, b.token, wa, json=body)          # naming A
+    for path in ('/background/jobs', '/background/schedules', '/background/open-items', '/background/actions'):
+        r = s.call('GET', path, b.token, wa)          # naming A
         checks += 1
         if r.status_code != 403:
-            problems.append(f'{method} {path} naming A answered {r.status_code}')
-        r = s.call(method, path, b.token, wb, json=body)          # in B, with A's ids
+            problems.append(f'{path} naming A answered {r.status_code}')
+        r = s.call('GET', path, b.token, wb)          # in B
         checks += 1
         if world['marker'] in r.text or (wa in r.text):
-            problems.append(f'{method} {path} in B showed A data')
-        if method == 'POST' and r.status_code != 404:
-            problems.append(f'{method} {path} in B with A\'s job answered {r.status_code}')
+            problems.append(f'{path} in B showed A data')
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         status = c.execute('select status from public.kalmex_jobs where id = %s', (a_job,)).fetchone()[0]
-        quiet = c.execute('select quiet_start::text from public.kalmex_job_settings where user_id = %s', (wa,)).fetchone()
     if status != 'failed':
         problems.append("A's failed job was changed")
-    if quiet and quiet[0].startswith('01:00'):
-        problems.append("A's quiet hours were changed")
-    # a member (not an admin) of a business cannot change its quiet hours; the owner can
-    member = s.sign_up()
-    with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        c.execute("insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, 'member')",
-                  (wa, member.user_id))
-    r = s.call('PUT', '/background/settings', member.token, wa,
-               json={'quiet_enabled': True, 'quiet_start': '22:00', 'quiet_end': '07:00'})
-    checks += 1
-    if r.status_code != 403:
-        problems.append(f'a member changed the quiet hours ({r.status_code})')
-    r = rest(s, 'POST', 'rpc/kalmex_set_quiet_hours', member.token, wa,
-             json={'p_user': wa, 'p_enabled': True, 'p_start': '22:00', 'p_end': '07:00'})
-    checks += 1
-    if r.status_code < 300:
-        problems.append('a member changed the quiet hours straight in the database')
-    r = s.call('PUT', '/background/settings', a.token, wa, json={'quiet_enabled': True, 'quiet_start': '22:30',
-                                                                  'quiet_end': '07:15'})
-    assert r.status_code == 200 and r.json()['quiet_start'] == '22:30', r.text
-    REPORT['negative'] = {'checks': checks, 'held': checks - len(problems), 'problems': problems}
     assert not problems, problems
-
-
-@pytest.mark.needs_source('supabase/migrations/20261023000300_workspace_function_guards.sql')
-def test_function_guard_part_is_current(new_db):
-    from db import migrate
-    from db.tools import function_guards
-    _, dsn = new_db
-    part = function_guards.JOBS_PART
-    migrate.apply_release(dsn, shim=True, log=lambda *_: None, until=part.until)
-    assert function_guards.build(dsn, part) == part.out.read_text(encoding='utf-8'), \
-        (f'rerun: python -m db.tools.function_guards --part {part.number} '
-         f'--dsn <a database built up to {part.until}>')
-
-
-def test_zz_report():
-    write('test-1.4-5-jobs-stay-in-their-workspace.json', REPORT)

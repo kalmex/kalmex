@@ -40,14 +40,14 @@
 //   twoStep.usePasskey(factorId)                   -> { ok, error }
 //   twoStep.remove(factorId)                       -> { ok, error }
 //   twoStep.passkeysWork()                         -> boolean  this browser can use passkeys
-// Today it speaks the Supabase Auth API (the same contract the backend and the smoke test use): the
-// real project in production, scripts/local-auth.mjs in development and tests.
+// It speaks the Supabase Auth API: the installation's sign-in service, scripts/local-auth.mjs in development and tests.
 
 // Only the sign-in part of the Supabase client (the full client also carries database, storage and
 // realtime code these pages do not need), loaded beside the first screen instead of before it: a visit
 // without a stored session shows the sign-in form at once, and the client is ready before the first click.
 import { sessionIdOf } from '../account/accountSecurity.js'
 import { toAuthError } from './authErrors.js'
+import { pageFile } from '../../lib/pageFile.js'
 
 const STORAGE_KEY = 'kalmex-auth'
 const PASSKEY_CREATE = Object.freeze({
@@ -85,7 +85,7 @@ export function createAuthClient({ url, key, siteUrl, storage, backendUrl, fetch
     return new Response('{}', { status: 503 })
   }
   // configured the way the full Supabase client configures it (the same headers and settings)
-  const load = () => loading || (loading = import('@supabase/auth-js').then(({ AuthClient }) => {
+  const load = () => loading || (loading = pageFile(() => import('@supabase/auth-js')).then(({ AuthClient }) => {
     const auth = new AuthClient({
       url: `${String(url).replace(/\/$/, '')}/auth/v1`,
       headers: { Authorization: `Bearer ${key}`, apikey: key, 'X-Client-Info': 'kalmex-web' },

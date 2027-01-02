@@ -27,12 +27,67 @@ def test_the_call_holds_the_request_the_profile_and_the_search_and_nothing_else(
     assert tool['type'].startswith('web_search') and 12 in (tool.get('max_uses'), request.provider_options[provider].get('max_tool_calls'))
 
 
-def test_the_looks_fit_the_money_and_the_hold_is_never_more_than_it():
-    for usd in (0.5, 1.0, 3.0):
-        n = research.looks(SOL, usd)
-        assert research.LOOKS[0] <= n <= research.LOOKS[1]
-        assert n in research.LOOKS or research.held(SOL, n) <= usd
-    assert research.looks(SOL, 0.5) < research.looks(SOL, 1.0) and research.expected('gpt-6.3-astra') > 1 > research.expected(SOL)
+def billed(model, looks, brings, written=6449):
+    """What the company takes for a report, look by look. One that reads again is asked anew after each look, with everything before it: what
+    came last is written to its cache, the rest read from there. Anthropic hands the call back after ten; here its cache is gone by then."""
+    one = research.search(model)
+    write = read = 0
+    if one.get('reads_again'):
+        held = write = 400
+        for n in range(1, looks + 1):
+            read, write, held = read + held, write + brings, held + brings
+            if n % 10 == 0:
+                write += held
+    usage = ai.Usage(input_tokens=write + read or 400 + looks * brings, output_tokens=written, cache_read_tokens=read, cache_write_tokens=write)
+    return catalog.cost(model, usage) + looks * 0.01
+
+
+SEARCHERS = [m for m in catalog.data()['models'] if research.can(m)]
+
+
+@pytest.mark.parametrize('model', SEARCHERS)
+def test_the_looks_fit_the_money_and_no_bill_is_above_what_was_held(model):
+    assert {catalog.model_info(m).provider for m in SEARCHERS} == {'anthropic', 'openai'}
+    before = 0
+    for usd in (0.5, 1.0, 3.0, 10.0):
+        most, room = research.plan(model, usd)
+        assert most >= before and (most == 0 or research.LOOKS[0] <= most <= research.LOOKS[1])
+        before = most
+        if most:
+            hold = research.held(model, most, room)
+            # seen: 2,500 to 4,400 tokens a look with Claude Sonnet 5.5, 7,345 in Anthropic's own example, 6,600 to 8,400 with OpenAI
+            assert billed(model, most, 7345 if research.search(model).get('reads_again') else 8400, room) <= hold <= usd
+            assert billed(model, most, 5300) <= hold
+
+
+def test_a_report_of_a_dollar_looks_often_enough_and_the_card_says_about_what_it_costs():
+    looks = {m: research.plan(m, 1.0)[0] for m in (SOL, SONNET, 'claude-sonnet-5-5', 'claude-opus-5-6')}
+    assert looks[SOL] == 23 and looks[SONNET] == looks['claude-sonnet-5-5'] >= 12 and looks['claude-opus-5-6'] >= 9, looks
+    assert research.expected('gpt-6.3-astra') > 1 > research.expected(SOL)
+    for model in looks:
+        most, _ = research.plan(model, 1.0)
+        assert billed(model, min(most, 20), 5300) <= research.expected(model, 1.0) <= 1.0, model
+
+
+@pytest.mark.parametrize('model', [SONNET, SOL])
+def test_a_company_that_reads_everything_again_is_asked_to_keep_it(model):
+    """Anthropic keeps what a search brought for the next look by itself, but only in a request that asks for its cache at all. Without that,
+    20 looks were 583,010 tokens at the full price."""
+    from services.ai import anthropic_adapter
+    from services.mind import ask_web
+    ctx = SimpleNamespace(business=SimpleNamespace(for_block=lambda: {}), now=__import__('datetime').datetime(2027, 1, 1), question='x')
+    for request in (research.request(model, 'high', {}, 'Friday', 'x', 12), ask_web.request(model, ctx, 'x', True)):
+        assert request.cache is (model == SONNET)
+        if model == SONNET:
+            body = anthropic_adapter.AnthropicAdapter('key').build(request, catalog.model_info(model), stream=True)[2]
+            assert body['cache_control'] == {'type': 'ephemeral'} == body['system'][-1]['cache_control']
+
+
+def test_a_search_the_company_did_not_bill_costs_nothing():
+    calls = [{'type': 'server_tool_use', 'name': 'web_search', 'input': {'query': str(n)}} for n in range(4)]
+    answer = SimpleNamespace(provider='anthropic', usage=ai.Usage(raw={'server_tool_use': {'web_search_requests': 3}}),
+                             message=SimpleNamespace(native=ai.types.Native('anthropic', SONNET, calls)))
+    assert research.fee(answer) == pytest.approx(0.03)                  # the fourth was refused: more often than it may
 
 
 def test_the_fee_of_every_look_is_counted_and_the_pages_are_the_ones_the_report_points_to():
@@ -75,15 +130,11 @@ def test_the_replies_model_searches_and_works_until_another_one_is_picked():
     assert (selection.resolve('search', read=read).model, selection.resolve('jobs', read=read).model) == ('gpt-6-luna', SOL)
 
 
-def test_a_member_whose_background_work_is_limited_keeps_that_limit():
-    member = {'role': 'member', 'allowance': {'mode': 'list', 'models': ['gpt-6-luna']}}
-
-    def runs(rule, **replies):
-        given = {'conversation': held(**replies, role='member', allowance={'mode': 'any'}), 'jobs': held(**{**member, 'allowance': rule})}
+def test_a_members_background_work_runs_on_what_the_business_gives():
+    def runs(**replies):
+        given = {'conversation': held(**replies, role='member'), 'jobs': held(role='member')}
         return selection.resolve('jobs', read=lambda kind, chat, models: given[kind]).model
-    assert runs({'mode': 'any'}, person='gpt-6.3-astra') == 'gpt-6.3-astra'
-    assert runs(member['allowance'], person='gpt-6.3-astra') != 'gpt-6.3-astra' and runs(member['allowance'], business='gpt-6.3-astra') != 'gpt-6.3-astra'
-    assert runs(None, business=SOL) == SOL and runs(None, person='gpt-6.3-astra') != 'gpt-6.3-astra'
+    assert runs(business=SOL) == SOL and runs(person='gpt-6.3-astra') != 'gpt-6.3-astra'
 
 
 def test_a_search_call_that_breaks_is_booked_with_what_it_had_looked_up(monkeypatch):

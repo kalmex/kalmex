@@ -127,7 +127,7 @@ function pageCheck() {
   // over the page: every element the screen put outside its own root (a portal)
   const root = document.getElementById('root')
   const overlays = [...document.body.children].filter(el => el !== root && el.tagName !== 'SCRIPT' && el.getClientRects().length)
-  // the kit's notice layers (the toast, the captions) stand in the page before anyone acts; anything else over the page
+  // the kit's notice layer (the toast) stands in the page before anyone acts; anything else over the page
   // was opened
   const opened = overlays.filter(el => el.getAttribute('data-k-overlay') !== 'notice')
   // the cards beside the chat are boxes by design; on a phone they stand in a sheet over the page
@@ -291,11 +291,6 @@ export async function boxesDrawn() {
           if (!(await button.count()) || !(await button.isEnabled())) continue
           const label = (await button.getAttribute('data-testid')) || (await button.getAttribute('aria-label')) || `button ${i + 1}`
           pressed = `, on the fresh screen after pressing ${label}`
-          // A sign-in leaves the fixture. Await its offline destination as part of the single press.
-          if (label === 'chat2-reconnect') {
-            await Promise.all([page.waitForURL('**/chat-exchange-provider-test'), button.dispatchEvent('click')])
-            continue
-          }
           await button.dispatchEvent('click')
           const after = await readStyles('boxes')
           for (const b of after.over) problems.push(`${at}, after ${label}: ${b}`)

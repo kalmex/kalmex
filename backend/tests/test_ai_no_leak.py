@@ -18,7 +18,7 @@ import httpx
 import pytest
 
 from services import ai
-from services.ai import conformance
+from tests import ai_conformance as conformance
 from services.ai.retry import RetryPolicy
 from _ai_fakes import MODELS, Capture, CuttingServer, answer, live_check_module, local_client, long_stream, run
 
@@ -47,7 +47,7 @@ async def every_path(seen: list):
                     seen.append(repr(await ai.complete(request, http=client, key=CANARY,
                                                        retry=RetryPolicy(max_retries=1, base_delay=0))))
         except ai.ProviderError as exc:
-            seen.extend([str(exc), repr(exc), ''.join(traceback.format_exception(exc)), json.dumps(exc.safe_dict()),
+            seen.extend([str(exc), repr(exc), ''.join(traceback.format_exception(exc)),
                          repr(vars(exc)), exc.provider_message])
             assert exc.__cause__ is None and exc.__context__ is None and exc.__suppress_context__
 

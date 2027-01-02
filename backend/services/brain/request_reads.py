@@ -55,7 +55,7 @@ def events(client, workspace_id: str, batch: list[dict]) -> list[dict]:
     ws, rows = str(workspace_id), {}
     if parts:
         rows = {str(r['request_id']): r for r in client.table('kalmex_request_answers')
-                .select('request_id,text,form,cannot,control').eq('user_id', ws).in_('request_id', sorted(parts))
+                .select('request_id,text,form,cannot').eq('user_id', ws).in_('request_id', sorted(parts))
                 .execute().data or []}
     held = of(client, ws, notes, ANSWER, 'notes') if notes else {}
     out = []

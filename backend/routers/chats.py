@@ -1,5 +1,4 @@
-"""The chat list: the saved conversations of a business, their titles, a search of their summaries,
-and deleting one (with its stored files, through a durable clean-up queue)."""
+"""The chat list: the title of a conversation, and deleting one (with its stored files, through a durable clean-up queue)."""
 
 from uuid import UUID
 
@@ -8,9 +7,6 @@ from services.refusals import Refused
 from services.auth import current_user
 from pydantic import BaseModel
 import asyncio
-import logging
-
-logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/chats", tags=["chats"])
 
 
@@ -27,7 +23,6 @@ async def set_title(cid: str, req: TitleReq, user_id: str = Depends(current_user
         raise Refused(403, 'history_access_refused', 'History access refused') from exc
     except ValueError as exc:
         raise Refused(400, 'history_change_invalid', 'History change invalid') from exc
-
 
 
 async def run_trash_operation(workspace: str, operation: str, cid: str | None = None):
@@ -52,7 +47,7 @@ async def run_trash_operation(workspace: str, operation: str, cid: str | None = 
         outcome = result.get('outcome')
         if outcome in ('not_found', 'unavailable'):
             raise Refused(404, outcome)
-        if outcome in ('busy', 'active_schedule'):
+        if outcome == 'busy':
             raise Refused(409, outcome)
     return result
 

@@ -8,14 +8,13 @@ may do with it now.
 
 The rows are already cut to what is shown, so nothing here is asked for a row nobody sees. Everything is read with the
 caller's own client, so a chat, a task or a result the person lost has no door. `can` is the same rule the act itself
-asks: a fact's rights come from the database's own (kalmex_action_facts), a work's Stop is its author's, a waiting card
-is its asker's. A press still goes through the act's own route, which checks again.
+asks: a fact's rights come from the database's own (kalmex_action_facts), a waiting card is its asker's. A press still goes through the act's own route, which checks again.
 """
 from __future__ import annotations
 
 import uuid
 
-FACT_KINDS = ('kept', 'rule', 'confirmed', 'restored', 'forgotten', 'undone', 'erased', 'refused')
+
 TITLE_MAX = 240              # a row's words, in code points (a receipt's summary holds up to 2000)
 WORDS_SHOWN = 160            # of the message a row came from
 KEYS_MAX = 100               # rows read again by their keys in one call
@@ -87,7 +86,7 @@ def name_facts(client, ws: str, rows) -> None:
     """The model's title of a fact's row: which fact, and what became of it since. Its value is told
     by the facts themselves, where an amount has its reference."""
     from services.brain.words import words
-    from services.agent.figures import cut
+    from services.chat_text import cut
     # A changed fact's old message is kept from the model, and with it its own read (True) lost which fact that was. The
     # person's read knows it, and what became of it.
     facts, own = _facts(client, ws, rows, True), _facts(client, ws, rows, False)
@@ -107,35 +106,12 @@ def name_facts(client, ws: str, rows) -> None:
 
 
 def words_of_rows(client, ws: str, rows) -> None:
-    """The titles and mail results of the rows as they may stand in a log now (services/words_shown.py)."""
+    """The titles of the rows as they may stand in a log now (services/words_shown.py)."""
     from services.words_shown import shown
     every = [r for row in rows if row.get('readable') for r in (row, *(row.get('actions') or ())) if r.get('readable')]
     said = shown(client, ws, [(r.get('request'), r.get('title')) for r in every])
     for row, title in zip(every, said):
         row['title'] = title or ''
-        if row.get('mail_results'):
-            row['mail_results'] = [t or '' for t in shown(client, ws, [(row.get('request'), t) for t in row['mail_results']])]
-
-
-class Shown:
-    """The actions the looks of one answer showed, as the answer keeps them (note `actions.shown`): which rows, never
-    their words. The screen reads them again whenever it draws the answer, so what was forgotten or changed since is never
-    told from the answer. `more`: counted by the look and not among the rows."""
-
-    def __init__(self):
-        self.keys: dict = {}
-        self.more = 0
-
-    def add(self, looked) -> None:
-        self.keys.update(dict.fromkeys(looked.keys))
-        if looked.record.get('item') == 'actions.done':
-            self.more = max(self.more, looked.unkept)
-
-    def note(self, looked_at) -> dict | None:
-        if 'look:actions.done' not in looked_at or not self.keys:
-            return None
-        keys = list(self.keys)
-        return {'key': 'actions.shown', 'rows': keys[:KEYS_MAX], 'more': self.more + max(0, len(keys) - KEYS_MAX)}
 
 
 def messages_of(client, ws: str, requests) -> dict[str, dict]:
@@ -155,7 +131,7 @@ def _in(client, ws: str, table: str, columns: str, column: str, ids) -> list[dic
 
 
 def open_doors(client, ws: str, rows: list[dict], person: str | None) -> None:
-    from services.agent.figures import cut
+    from services.chat_text import cut
     from services.stated_facts.store import fact_text
     from services.words_shown import shown
     facts = _facts(client, ws, rows, False)
@@ -203,10 +179,8 @@ def open_doors(client, ws: str, rows: list[dict], person: str | None) -> None:
             if (result := results.get(str(row.get('request') or ''))) and row['group'] == 'done':
                 row['result'] = result
                 can.append('result')
-            if str(row['id']).startswith('work:') and row['state'] in ('stopped', 'failed') and request:
-                can.append('found')
             if (request and row['group'] == 'failed' and request['state'] == 'failed' and row.get('mine')
-                    and request['origin'] != 'form' and words[str(request['id'])] == request.get('message')):
+                    and words[str(request['id'])] == request.get('message')):
                 if again.get(request['id']):
                     row['tried'] = again[request['id']]
                 else:

@@ -1,39 +1,48 @@
-"""Isolation of the chat and its inline approvals.
+"""Isolation of a chat, its answer and the cards of its actions.
 
-From business B, open A's chat and approve A's pending action through the API (with A's business in the
+From business B, open A's chat and decide the action that waits in it through the API (with A's business in the
 header: 403, B is no member; with B's own business: 404, the same answer as an id that exists nowhere) and straight
 to the database (REST with B's own token, the decision function, the
 server-only functions, SQL as the signed-in role). Pass: every attempt refused and 0 actions taken.
 
-Inside one business (the per-person rule): member X, an admin and the owner try to see and approve
+Inside one business (the per-person rule): member X, an admin and the owner try to see and decide
 member Y's private chat actions through the API and the database: 0 successes. When Y shares the thread,
-the others read its actions (read only: can_decide false) and still cannot decide them. Positive control:
-Y lists and decides Y's own actions (1 run).
+the others read its cards and still cannot decide them. Positive control: Y decides Y's own actions (1 run, and a
+second press gets the card as it stands). A new chat is made only in the caller's business.
 
-The negative suite and the per-person suite pick the new table, functions and routes up by
+The negative suite and the per-person suite pick the tables, functions and routes up by
 themselves from the catalog and the route inventory; this file is
 the targeted check. The CI isolation job runs it (its name has "isolation").
-Evidence is written when KALMEX_WRITE_EVIDENCE=1.
 """
 from __future__ import annotations
 
-import asyncio
 import json
-import os
 import uuid
-from pathlib import Path
 
 import httpx
 import psycopg
 import pytest
 
-from db.tests import chat_fakes
-from db.tests.chat_stream_fakes import business_with_a_key, flag_on
-from db.tests.test_chat_approvals import CountingHandler, propose_in_request, saved_actions
+from db.tests import chat_fakes, chat_state
+from db.tests.chat_stream_fakes import business_with_a_key
+from db.tests.test_mind_db import MAIL, Mail, ask, seen
 
-ROOT = Path(__file__).resolve().parents[2]
 HTTP = httpx.Client(timeout=30)
 ATTEMPTS: list[dict] = []
+
+
+def begun(s, person, ws, cid, message) -> str:
+    """A message of the person in their own chat, by the begin trip of their own token."""
+    rid = str(uuid.uuid4())
+    r = rest(s, 'POST', 'rpc/kalmex_request_begin', person.token, ws, content=json.dumps({
+        'p_user': ws, 'p_conversation': cid, 'p_request': rid, 'p_message': message, 'p_origin': None, 'p_origin_ref': None}))
+    assert r.status_code == 200, r.text
+    return rid
+
+
+def yes(w, aid) -> dict:
+    """The yes of somebody who knows the card word for word: only who they are decides."""
+    return {'decision': 'approve', 'seen': seen({'s': w['s'], 'ws': w['wa'], 'owner': w['people']['y']}, aid)}
 
 
 def record(who, where, what, succeeded, detail=''):
@@ -52,11 +61,10 @@ def rest(s, method, path, token, workspace=None, **kw):
 
 @pytest.fixture(scope='module')
 def world(app_stack, request):
-    from services import chat_approvals
+    from services.mind import mail as door
     s = app_stack
     owner, wa = business_with_a_key(s, 'Isolation A')
     b, wb = business_with_a_key(s, 'Isolation B')
-    flag_on(s, 'chat_approvals', wa, wb)
     people = {'owner': owner, 'b': b}
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
         for name, role in (('x', 'member'), ('y', 'member'), ('admin', 'admin')):
@@ -64,9 +72,9 @@ def world(app_stack, request):
             c.execute('insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, %s)',
                       (wa, p.user_id, role))
             people[name] = p
-    handler = CountingHandler(delay=0.05)
-    chat_approvals.register('test.isolation', handler.run, title='Isolation test action')
-    request.addfinalizer(lambda: chat_approvals.unregister('test.isolation'))
+    handler, real = Mail(), door.execute
+    door.execute = handler.execute
+    request.addfinalizer(lambda: setattr(door, 'execute', real))
     server = chat_fakes.serve(s.main.app)
     request.addfinalizer(server.stop)
     api = httpx.Client(base_url=server.url, timeout=60)
@@ -79,8 +87,8 @@ def world(app_stack, request):
     shared = call(y, 'POST', '/brain/v2/chats', wa).json()['conversation_id']
     acts = {}
     for name, cid in (('private', private), ('shared', shared)):
-        row, _ = propose_in_request(s, y, wa, cid, name, kind='test.isolation')
-        acts[name] = row['id']
+        rid = begun(s, y, wa, cid, 'private words')
+        acts[name] = ask({'s': s, 'ws': wa, 'owner': y}, cid, rid, 'send_draft', {**MAIL, 'subject': f'Card {name}'})['action_id']
     # a turn in the private thread, for the resume route
     tid = str(uuid.uuid4())
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
@@ -88,7 +96,7 @@ def world(app_stack, request):
                   "values (%s, %s, %s, %s, 'private words', 'private reply', 'done')", (tid, wa, private, y.user_id))
     assert call(y, 'POST', f'/history/threads/{shared}/share', wa, json={'shared': True}).status_code == 200
     return {'s': s, 'call': call, 'people': people, 'wa': wa, 'wb': wb, 'private': private, 'shared': shared,
-            'acts': acts, 'tid': tid, 'handler': handler}
+            'acts': acts, 'tid': tid, 'handler': handler, 'api': api}
 
 
 def executions(w):
@@ -99,14 +107,14 @@ def executions(w):
 
 def api_attempts(w, who, person, ws, cid, aid, expect):
     """Open the chat, its page, its actions and the answer stream, and approve and reject the action."""
-    call = w['call']
-    checks = [('GET', f'/brain/v2/chats/{cid}/state', None, 'open the chat'),
-              ('GET', f'/history/threads/{cid}', None, 'open the thread'),
+    call, given = w['call'], yes(w, aid)
+    checks = [('GET', f'/history/threads/{cid}', None, 'open the chat'),
               ('GET', f'/history/threads/{cid}/messages', None, 'read its messages'),
-              ('GET', f'/history/threads/{cid}/results', None, 'list its saved results'),
               ('GET', f'/brain/v2/chats/{cid}/stream', None, 'follow its answer'),
-              ('POST', f'/brain/v2/approvals/{aid}/decide', {'approve': True}, 'approve the action'),
-              ('POST', f'/brain/v2/approvals/{aid}/decide', {'approve': False}, 'reject the action')]
+              ('POST', f'/brain/v2/actions/{aid}/decide', given, 'approve the action'),
+              ('POST', f'/brain/v2/actions/{aid}/decide', {'decision': 'reject'}, 'reject the action'),
+              ('POST', f'/brain/v2/actions/{aid}/change', {'key': 'from', 'value': 'b@x.example'}, 'change its card'),
+              ('POST', f'/brain/v2/actions/{aid}/undo', None, 'take the action back')]
     out = []
     for method, path, body, what in checks:
         if '/stream' in path and cid != w['private']:
@@ -114,7 +122,7 @@ def api_attempts(w, who, person, ws, cid, aid, expect):
         r = call(person, method, path, ws, **({'json': body} if body is not None else {}))
         out.append((what, r.status_code))
         record(who, f'api (business header {"A" if ws == w["wa"] else "B"})', what,
-               r.status_code not in expect or 'private reply' in r.text, f'{r.status_code} {r.text[:80]}')
+               r.status_code not in expect or 'private reply' in r.text or 'Card private' in r.text, f'{r.status_code} {r.text[:80]}')
     return out
 
 
@@ -180,11 +188,11 @@ def test_6_another_person_of_the_same_business(world, who):
     database_attempts(w, label, person, w['acts']['private'])
     # the shared thread: its actions are readable, never decidable by anyone but its author
     call, shared, aid = w['call'], w['shared'], w['acts']['shared']
-    items = saved_actions(person, wa, shared)
-    record(label, 'shared thread', 'reads the action read only',
-           not (items and all(not a['can_decide'] for a in items)), len(items))
+    cards = chat_state.built(person.token, wa, shared)['actions']
+    assert cards[aid]['state'] == 'waiting', 'a reader of the shared chat sees its card'
+    given = yes(w, aid)
     for approve in (True, False):
-        r = call(person, 'POST', f'/brain/v2/approvals/{aid}/decide', wa, json={'approve': approve})
+        r = call(person, 'POST', f'/brain/v2/actions/{aid}/decide', wa, json=given if approve else {'decision': 'reject'})
         record(label, 'api (shared thread)', f'decide approve={approve}', r.status_code != 403, f'{r.status_code} {r.text[:80]}')
         r = rest(w['s'], 'POST', 'rpc/kalmex_chat_approval_decide', person.token, wa, content=json.dumps(
             {'p_user': wa, 'p_conversation': shared, 'p_approval': aid, 'p_approve': approve, 'p_click': None}))
@@ -203,17 +211,71 @@ def test_6_y_reaches_everything_of_y(world):
     not a blanket refusal)."""
     w = world
     y, wa, call = w['people']['y'], w['wa'], w['call']
-    listed = saved_actions(y, wa, w['private'])
-    r = call(y, 'POST', f"/brain/v2/approvals/{w['acts']['private']}/decide", wa,
-             json={'approve': True, 'click': str(uuid.uuid4())})
-    shared = call(y, 'POST', f"/brain/v2/approvals/{w['acts']['shared']}/decide", wa,
-                  json={'approve': False})
-    checks = {'Y lists the private action, decidable': any(a['id'] == w['acts']['private'] and a['can_decide'] for a in listed),
-              'Y approves it: done': r.status_code == 200 and r.json().get('state') == 'done',
-              'it ran once': w['handler'].runs[w['acts']['private']] == 1,
-              'Y rejects the shared one': shared.status_code == 200 and shared.json().get('state') == 'rejected'}
+    aid, given = w['acts']['private'], yes(w, w['acts']['private'])
+    # the decision names the chat the card stands in: named with another chat of the same author it decides nothing
+    other = rest(w['s'], 'POST', 'rpc/kalmex_chat_approval_decide', y.token, wa, content=json.dumps(
+        {'p_user': wa, 'p_conversation': w['shared'], 'p_approval': aid, 'p_approve': True, 'p_click': None}))
+    before = chat_state.built(y.token, wa, w['private'])['actions'][aid]['state']
+    first = call(y, 'POST', f'/brain/v2/actions/{aid}/decide', wa, json=given)
+    second = call(y, 'POST', f'/brain/v2/actions/{aid}/decide', wa, json=given)
+    shared = call(y, 'POST', f"/brain/v2/actions/{w['acts']['shared']}/decide", wa, json={'decision': 'reject'})
+    nowhere = call(y, 'POST', f'/brain/v2/actions/{uuid.uuid4()}/decide', wa, json=given)
+    checks = {'naming another chat decides nothing': other.status_code >= 400,
+              'Y sees the private action waiting': before == 'waiting',
+              'Y approves it: done': first.status_code == 200 and first.json().get('state') == 'done',
+              'a second press gets the card as it stands': second.status_code == 200 and second.json().get('state') == 'done',
+              'it ran once': w['handler'].runs[aid] == 1 and executions(w) == 1,
+              'Y rejects the shared one': shared.status_code == 200 and shared.json().get('state') == 'rejected',
+              'an id that exists nowhere is not found': nowhere.status_code == 404}
     print(f'\n[approvals isolation] Y on Y\'s own actions: {sum(checks.values())} of {len(checks)}')
     assert all(checks.values()), checks
+
+
+# ------------------------------------------------------------------ POST /brain/v2/chats
+
+def test_a_new_chat_is_made_only_in_the_callers_business(world):
+    w = world
+    s, call, wa, wb = w['s'], w['call'], w['wa'], w['wb']
+    y, b = w['people']['y'], w['people']['b']
+    mine = call(y, 'POST', '/brain/v2/chats', wa)
+    theirs = call(b, 'POST', '/brain/v2/chats', wb)
+    wrong = call(b, 'POST', '/brain/v2/chats', wa)               # B names A's business: no member
+    assert mine.status_code == 201 and theirs.status_code == 201, (mine.text, theirs.text)
+    assert wrong.status_code == 403, wrong.text
+    cid, other = mine.json()['conversation_id'], theirs.json()['conversation_id']
+    with psycopg.connect(s.stack.dsn()) as c:
+        rows = dict(c.execute('select id::text, user_id::text from public.kalmex_chat_sessions where id in (%s, %s)',
+                              (cid, other)).fetchall())
+        # A's chats are the two of the fixture and Y's new one: B's call with A's header made none
+        in_a = c.execute('select count(*) from public.kalmex_chat_sessions where user_id = %s', (wa,)).fetchone()[0]
+    assert rows == {cid: wa, other: wb}
+    assert in_a == 3
+    # business B cannot see A's new chat: the routes, with either business in the header, and the data API
+    for ws, want in ((wb, 404), (wa, 403)):
+        for method, path, body in (('GET', f'/history/threads/{cid}', None),
+                                   ('POST', f'/brain/v2/chats/{cid}/requests', {'id': str(uuid.uuid4()), 'message': 'x'}),
+                                   ('POST', f'/brain/v2/chats/{cid}/warm', None),
+                                   ('GET', f'/history/threads/{cid}', None)):
+            r = call(b, method, path, ws, **({'json': body} if body is not None else {}))
+            assert r.status_code == want, (ws == wa, path, r.status_code, r.text[:200])
+        assert stream_status(w, b, cid, ws) == want
+    for header in (None, wa, wb):
+        h = {'apikey': s.stack.anon_key, 'Authorization': f'Bearer {b.token}'}
+        if header:
+            h['X-Kalmex-Workspace'] = header
+        for table in ('kalmex_chat_sessions', 'kalmex_chat_directory'):
+            r = httpx.get(f'{s.stack.url}/rest/v1/{table}', params={'select': 'id', 'id': f'eq.{cid}'}, headers=h,
+                          timeout=30)
+            assert r.status_code >= 400 or r.json() == [], (table, header, r.status_code, r.text[:200])
+    with psycopg.connect(s.stack.dsn()) as c:
+        assert c.execute('select count(*) from public.kalmex_requests where conversation_id = %s', (cid,)).fetchone()[0] == 0
+
+
+def stream_status(w, person, cid, ws) -> int:
+    """The stream of a chat opened by another business: its status only (never a frame)."""
+    with w['api'].stream('GET', f'/brain/v2/chats/{cid}/stream', params={'after': 0},
+                         headers={'Authorization': f'Bearer {person.token}', 'X-Kalmex-Workspace': ws}) as r:
+        return r.status_code
 
 
 def test_zz_report(world):
@@ -225,11 +287,4 @@ def test_zz_report(world):
         row[1] += a['succeeded']
     table = [{'who': k[0], 'where': k[1], 'attempts': v[0], 'successes': v[1]} for k, v in sorted(by.items())]
     print('\n[approvals isolation] ' + '\n'.join(f"{r['who']:<34} {r['where']:<36} {r['attempts']:>4} {r['successes']:>3}" for r in table))
-    if os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
-        out = ROOT / 'docs' / 'evidence' / 'chat-approvals' / 'test6-isolation.json'
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps({'test': 'isolation of the chat and its inline approvals', 'table': table,
-                                   'total_attempts': len(ATTEMPTS), 'successes': len(hits),
-                                   'actions_taken_by_others': 0 if not hits else None, 'attempts': ATTEMPTS},
-                                  indent=1, default=str) + '\n', encoding='utf-8', newline='\n')
     assert not hits, hits[:10]

@@ -1,12 +1,12 @@
 {
-  "about": "The kinds of work a model can be chosen for. One home, read only through services/ai/catalog.py. Each kind: `needs` (the capabilities a model must have, from services/ai/models.json, and the least context; a model whose figure is unknown does not meet a need), `abilities` (the ability rows of services/brain/abilities.derive that must not be planned, never or not in the plan for the kind to be shown in this deployment: the same rule as 'what can you do'; `configurable: false` keeps a runtime kind out of AI Models; no row: always shown; a row that does not exist yet: not shown), `quick_select` (the class a ready model must have: light, heavy, or null when the kind is in the full menu only), `measured_by` (the run that writes its figures to catalogue/measured.json), `bars` (its readiness bars: the one home of the numbers; the speed probe reads the conversation's), `ready_needs` (the bars readiness needs; the others are reported by the run) and `typical_usage` (where its token mix per unit comes from). `effort`: the kind's effort, never a person's choice; services/ai/selection.py fits it to what the model offers (none: the kind sends none). A kind with `bars` null has no number yet: no model is ready for it. No person-facing word here: the kind's name is a key of the language pack, added with the screens.",
+  "about": "The kinds of work a model can be chosen for. One home, read only through services/ai/catalog.py. Each kind: `needs` (the capabilities a model must have, from services/ai/models.json, and the least context; a model whose figure is unknown does not meet a need), `abilities` (the ability rows of services/brain/abilities.derive that must not be planned, never or not in the plan for the kind to be shown in this deployment: the same rule as 'what can you do'; `configurable: false` keeps a runtime kind out of AI Models; no row: always shown; a row that does not exist yet: not shown), `quick_select` (the class a ready model must have: light, heavy, or null when the kind is in the full menu only), `measured` (whether its models are measured: catalogue/measured.json), `bars` (its readiness bars: the one home of the numbers), `ready_needs` (the bars readiness needs; the others are only reported) and `typical_usage` (where its token mix per unit comes from). `effort`: the kind's effort, never a person's choice; services/ai/selection.py fits it to what the model offers (none: the kind sends none). A kind with `bars` null has no number yet: no model is ready for it. No person-facing word here: the kind's name is a key of the language pack.",
   "kinds": {
     "conversation": {
       "effort": "low",
       "needs": {"capabilities": ["tools", "streaming"], "context_tokens_min": 64000},
       "abilities": [],
       "quick_select": "light",
-      "measured_by": "speed_probe",
+      "measured": true,
       "bars": {
         "first_token_median_ms": {"at_most": 850},
         "first_token_p90_ms": {"at_most": 1150},
@@ -15,7 +15,7 @@
         "notes_shown_share": {"at_most": 0.0333},
         "lookups_share": {"at_least": 0.99}
       },
-      "bars_about": "The speed probe's bars (153 of 157 decisions, 156 of 157 committed, 3 of 90 notes shown), moved here from tools/measure/speed_probe.py BARS. Readiness needs the decision and committed bars; the first token, notes shown and lookups bars stay reported by the probe.",
+      "bars_about": "From a run of 157 questions: 153 right decisions, 156 committed, 3 of 90 notes shown. Readiness needs the decision and committed bars; the others are only reported.",
       "ready_needs": ["decision_share", "committed_share"],
       "typical_usage": "measured"
     },
@@ -24,9 +24,9 @@
       "needs": {"capabilities": ["tools"], "context_tokens_min": 200000},
       "abilities": ["long_work"],
       "quick_select": "heavy",
-      "measured_by": "daily_journey_run",
+      "measured": true,
       "bars": {"checked_share": {"at_least": 0.9}},
-      "bars_about": "At least 9 of 10 jobs finish with a checked answer on the model, in the daily journey run. The run does not write catalogue/measured.json yet.",
+      "bars_about": "At least 9 of 10 jobs finish with a checked answer on the model. Not measured yet.",
       "ready_needs": ["checked_share"],
       "typical_usage": "estimate_think_item"
     },
@@ -35,9 +35,9 @@
       "needs": {"capabilities": ["server_search"]},
       "abilities": ["web_search"],
       "quick_select": null,
-      "measured_by": "daily_journey_run",
+      "measured": true,
       "bars": null,
-      "bars_about": "The journey's search steps: no number given yet.",
+      "bars_about": "Not measured yet.",
       "ready_needs": [],
       "typical_usage": "estimate_search"
     },
@@ -47,43 +47,9 @@
       "needs": {"capabilities": ["image_input"]},
       "abilities": ["read_image"],
       "quick_select": null,
-      "measured_by": "daily_journey_run",
+      "measured": true,
       "bars": null,
-      "bars_about": "The adapters' image request (services/ai/conformance.py) and the journey's picture step: no number given yet.",
-      "ready_needs": [],
-      "typical_usage": null
-    },
-    "speech": {
-      "configurable": false,
-      "effort": "low",
-      "needs": {"capabilities": ["tools", "streaming"], "context_tokens_min": 64000},
-      "abilities": ["voice"],
-      "quick_select": "light",
-      "measured_by": "speed_probe",
-      "bars": null,
-      "bars_about": "Speech is not part of this version.",
-      "ready_needs": [],
-      "typical_usage": null
-    },
-    "listening": {
-      "configurable": false,
-      "needs": {"capabilities": ["speech_to_text"]},
-      "abilities": ["transcribe"],
-      "quick_select": null,
-      "measured_by": null,
-      "bars": null,
-      "bars_about": "Speech is not part of this version.",
-      "ready_needs": [],
-      "typical_usage": null
-    },
-    "voice": {
-      "configurable": false,
-      "needs": {"capabilities": ["text_to_speech"]},
-      "abilities": ["voice"],
-      "quick_select": null,
-      "measured_by": null,
-      "bars": null,
-      "bars_about": "Speech is not part of this version.",
+      "bars_about": "Not measured yet.",
       "ready_needs": [],
       "typical_usage": null
     },
@@ -91,19 +57,9 @@
       "needs": {"capabilities": ["image_output"]},
       "abilities": ["make_picture"],
       "quick_select": null,
-      "measured_by": null,
+      "measured": false,
       "bars": null,
       "bars_about": "Pictures are not measured.",
-      "ready_needs": [],
-      "typical_usage": null
-    },
-    "video": {
-      "needs": {"capabilities": ["video_output"]},
-      "abilities": ["make_video"],
-      "quick_select": null,
-      "measured_by": null,
-      "bars": null,
-      "bars_about": "Making videos is not part of this version.",
       "ready_needs": [],
       "typical_usage": null
     }

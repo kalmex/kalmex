@@ -7,26 +7,21 @@ business and this chat; a request names its pictures, a picture never names its 
 
     add(client, business, chat, name, data)     store one upload (the real format read from the bytes)
     bind(client, business, chat, request, ids)  the pictures a message names become the message's
-    pictures_of(client, business, chat, ids)    {request id: [rows, oldest first]} for the requests of a prompt
     fetch(client, business, row)                the stored bytes, checked against their digest
     discard(client, business, chat, id)         an upload that was never sent: the x of the composer
     keep_made(client, business, chat, request, name, data, mime)    a picture the answer to `request` made (`made_in`): stored as
                                                 the company gave it, shown in that answer, and read by whoever may read the chat
 
 The model sees the picture itself; what the picture PRINTS is read twice, independently,
-and only the text both reads agree on may be quoted (services/agent/source_text.picture). `PictureGate` is the one place
-that holds a figure in an answer back when the reads do not agree.
+and only the text both reads agree on may be quoted (services/agent/source_text.picture).
 """
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import io
-import json
 import re
-import time
 import uuid
-from datetime import datetime
 from pathlib import Path
 
 from services import chat_pdf, chat_text, source_validation
@@ -34,13 +29,8 @@ from services.storage_bucket import BUCKET
 
 MAX_PICTURES = 5                 # in one message, and in one request of the model
 NAME_CHARS = 120
-_WORDS = json.loads((Path(__file__).parent / 'brain' / 'data' / 'en.json').read_text(encoding='utf-8'))['chat']['pictures']
 TABLE = 'kalmex_conversation_sources'
 UNSTORED = 'queued'              # the status of a row whose file is not stored yet
-
-
-def words(key: str, **values) -> str:
-    return _WORDS[key].format(**values) if values else _WORDS[key]
 
 
 class Refused(Exception):
@@ -215,22 +205,6 @@ def bind(client, business: str, chat: str, request: str, ids, *, origin_ref: str
     return [_view(r) for r in rows]
 
 
-def pictures_of(client, business: str, chat: str, request_ids, *, bound_csv=None) -> dict[str, list[dict]]:
-    """{request id: its pictures, in the order they were stored}. The chat's picture rows are read whole (a chat holds a
-    few), so no list of ids is ever put into an address."""
-    wanted = {str(r) for r in request_ids}
-    out: dict[str, list[dict]] = {}
-    if not wanted:
-        return out
-    for row in _rows(client, business, chat):
-        if bound_csv is not None and row['mime'] == chat_text.CSV and row.get('request_ids'):
-            bound_csv.append(row)
-        for rid in row.get('request_ids') or ():
-            if str(rid) in wanted:
-                out.setdefault(str(rid), []).append(row)
-    return out
-
-
 def fetch(client, business: str, row: dict) -> bytes:
     """The stored bytes of a picture of the chat, only if they are still the bytes that were stored (their digest)."""
     data = client.storage.from_(BUCKET).download(_folder(business) + str(row['sha256']))
@@ -286,122 +260,6 @@ def _put_away(client, business: str, chat: str, row: dict) -> bool:
     return True
 
 
-# ------------------------------------------------------------------ the reads, and the figures they allow
-
-_FIGURE = re.compile(r'\d[\d.,]*\d|\d')
-_REF = re.compile(r'\{\{[^{}]*\}\}')
-_BARE = re.compile(r'[^\d]')
-_DECIMAL = re.compile(r'\d[.,]\d{1,2}$')
-_DATE = re.compile(r'(?<![\d.])\d{1,2}\.\d{1,2}\.\d{4}(?![\d])')      # 20.12.2026: a date, no amount
-LONG_FIGURE = 5            # a figure of this many digits is an amount-like one (a phone, an invoice number)
-
-
-_FRACTION = re.compile(r'\d[.,](\d{1,2})\D*$')
-
-
-def norm(token: str) -> str:
-    """One figure as a digit string, separators and signs dropped; a decimal fraction loses its trailing zeros, so the
-    same amount written `9.70` and `9.7` is one figure (a calculator result is written without them)."""
-    digits = _BARE.sub('', token)
-    fraction = _FRACTION.search(token.strip())
-    if fraction and len(digits) >= len(fraction.group(1)):
-        digits = digits[:len(digits) - len(fraction.group(1))] + fraction.group(1).rstrip('0')
-    return digits
-
-
-def digits_in(text: str) -> set[str]:
-    """Every number of a text as a digit string (separators and signs dropped), of any length: `12,50` is `1250`.
-    Figures written by references ({{...}}) are not read: they are the checked ones."""
-    return {norm(t) for t in _FIGURE.findall(_REF.sub(' ', str(text or '')))}
-
-
-# an internal id holds digits that nobody gave: the 45 of d7efe7e7-45c8-... is no 4.50
-_ID = re.compile(r'\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', re.IGNORECASE)
-
-
-def stands_in(figures: set[str], texts) -> set[str]:
-    """The figures that stand in one of the texts: as a number of it, or, for a long one (a phone written with spaces or
-    hyphens), as the digits of it."""
-    texts = [_ID.sub(' ', str(t)) for t in texts]
-    numbers = digits_in(' '.join(texts))
-    runs = [_BARE.sub('', _REF.sub(' ', t)) for t in texts]
-    return {f for f in figures if f in numbers or (len(f) >= LONG_FIGURE and any(f in r for r in runs))}
-
-
-def amounts_in(text: str) -> set[str]:
-    """The amount-like figures of a text as digit strings: money (the truth check's values reader), a decimal number, or
-    a number of five digits or more (a phone, an invoice). A count, a time, a date, a percent or a short whole number
-    is not one: it is never held back."""
-    text = _DATE.sub(' ', _REF.sub(' ', str(text or '')))
-    found = set()
-    try:
-        from services.agent.evidence import values
-        for v in values.values_in(text, 'en'):
-            if v.kind == 'money' and v.amount is not None:
-                found.add(norm(v.text))
-    except Exception:  # noqa: BLE001 - the reader failed: the two plain rules below still stand
-        pass
-    for token in _FIGURE.findall(text):
-        if _DECIMAL.search(token) or len(_BARE.sub('', token)) >= LONG_FIGURE:
-            found.add(norm(token))
-    found.discard('')
-    return found
-
-
-class PictureGate:
-    """Holds back an amount-like figure of an answer that nothing of this turn gives.
-
-    A figure is held back only when ALL of these are true: (a) it is amount-like (`amounts_in`); (b) it stands nowhere
-    else the turn was given (`given()`: the person's words, the business and context blocks, the history, every outside
-    text and tool result so far; and the agreed text of the pictures); (c) the message itself carries a picture, or it
-    carries none and an earlier picture's reads hold an unclear line or could not be made. The reads are waited for
-    (bounded, in the release's worker thread) only when (a) and the cheap part of (b) already say the figure is unknown.
-    The sentence is then replaced by one line: it could not be read clearly (said once).
-    """
-
-    WAIT = 45.0
-
-    def __init__(self, loop, read_all, given, has_current: bool):
-        self._loop, self._read_all = loop, read_all      # read_all(): coroutine -> the agreed texts of the turn's pictures
-        self._given, self._current = given, has_current  # given(): the texts this turn was given, read at each check
-        self._agreed: list[str] | None = None
-        self._trouble = False
-        self._said = False
-        self.unclear = 0
-
-    def _read(self) -> list[str]:
-        if self._agreed is None:
-            from services.agent.source_transcription import RULE
-            try:
-                texts = asyncio.run_coroutine_threadsafe(self._read_all(), self._loop).result(self.WAIT)
-                self._agreed = list(texts)
-                self._trouble = any(RULE['unclear'] in str(t) for t in texts)
-            except Exception:  # noqa: BLE001 - the reads did not finish: nothing is agreed
-                self._agreed, self._trouble = [], True
-        return self._agreed
-
-    def says(self, unit: str) -> str | None:
-        """None: the sentence stands. Else the text that stands in its place ('' once the line was said)."""
-        asked = amounts_in(unit)
-        if not asked:
-            return None
-        asked -= stands_in(asked, self._given())
-        if not asked:
-            return None
-        asked -= stands_in(asked, self._read())
-        if not asked:
-            return None
-        if not self._current and not self._trouble:
-            return None
-        self.unclear += 1
-        if self._said:
-            return ''
-        self._said = True
-        # the sentence's own space or line break stays around the line that takes its place (a unit ends with it)
-        lead, trail = unit[:len(unit) - len(unit.lstrip())], unit[len(unit.rstrip()):]
-        return lead + words('unclear') + trail
-
-
 # ------------------------------------------------------------------ the two reads, started when the upload is done
 
 _READING: dict[str, asyncio.Task] = {}      # source id -> the read this process runs (kept so it is not collected)
@@ -412,30 +270,6 @@ def tool_context(client, business: str, chat: str, person: str | None = None):
     from services.agent import tool_context
     who = principal()
     return tool_context.build(str(business), person or (str(who.person_id) if who else None), str(chat), client=client)
-
-
-async def ready_source(ctx, row: dict, until: float):
-    """The agreed read of one stored picture as a SourceText, only when it is already made (the reads started at the
-    upload) or finishes before the monotonic time `until`; None otherwise. It never starts a read of its own: a read
-    cut off here would be paid for twice."""
-    from services.agent import source_text as st
-    pid = str(row['id'])
-    key = st._cache_identity('photo', pid, row['sha256'])
-    ended = False
-    while True:
-        cached = await asyncio.to_thread(st._load, ctx, key)
-        if cached is not None and cached.get('text') is not None:
-            return st.SourceText(pid, row.get('name') or 'picture', 'photo', 'transcribed', cached['text'], key, pid,
-                                 picture_checks=cached.get('checks', ()))
-        left = until - time.monotonic()
-        if ended or left <= 0:
-            return None
-        task = _READING.get(pid)
-        if task is not None and not task.done():
-            await asyncio.wait({task}, timeout=left)
-            ended = task.done()
-        else:
-            await asyncio.sleep(min(0.25, left))
 
 
 async def picture_text(ctx, row: dict) -> str:
@@ -468,9 +302,3 @@ def start_reads(business: str, chat: str, picture_id: str) -> None:
         finally:
             _READING.pop(picture_id, None)
     _READING[picture_id] = asyncio.get_running_loop().create_task(go())
-
-
-# ------------------------------------------------------------------ what a picture's words may never do
-
-_TOKEN = re.compile(r'\w+', re.UNICODE)
-

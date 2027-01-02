@@ -33,7 +33,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 def test_only_live_request_functions_have_service_access():
     from services.service_key_allowlist import WORK_FUNCTIONS
     assert isinstance(WORK_FUNCTIONS, frozenset)
-    assert WORK_FUNCTIONS == {'kalmex_front_begin', 'kalmex_picture_transcription_put', 'kalmex_research_keep'}
+    assert WORK_FUNCTIONS == {'kalmex_front_begin', 'kalmex_picture_transcription_put'}
     naming, building = set(), set()
     for path in BACKEND.rglob('*.py'):
         rel = path.relative_to(BACKEND).as_posix()
@@ -116,8 +116,3 @@ def test_k2_the_trip_takes_no_cap_no_free_model_and_only_the_chats_author(bad):
         rec.front_begin(rid, 'Hello', call=call, holder='h', ledger=ledger, person=person)
     assert exc.value.code == ('invalid' if bad in ('cap', 'free_model') else 'not_found')
     assert rid not in rec.requests and not ledger.rows
-
-
-# ------------------------------------------------------------------ K4: what reaches two readers
-
-LONG = 'This sentence is fine. ' * 6

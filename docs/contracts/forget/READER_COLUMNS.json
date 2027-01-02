@@ -2,16 +2,9 @@
  "about": "Every stored text a model reader can give back, by reader and column, and the one place the forget scan judges it: kalmex_forget_scan_page_v2 feeding forget_scan.Scan.feed. 'judged_before' says whether an earlier version judged it; false rows were gaps. db/tests/test_forget_every_column.py plants the fact in each column alone, forgets it and reads. Uploaded file names have no table of their own a reader returns: they appear in the request message and the output title, both rows here.",
  "rows": [
   {
-   "reader": "chat history, snapshot, follow-up, earlier words, planner history",
+   "reader": "chat history, snapshot, follow-up, earlier words",
    "column": "request message",
    "store": "kalmex_requests.message",
-   "judged_before": true,
-   "judged_in": "kalmex_forget_scan_page_v2"
-  },
-  {
-   "reader": "chat history, snapshot, follow-up",
-   "column": "Kalmex ack",
-   "store": "kalmex_requests.ack",
    "judged_before": true,
    "judged_in": "kalmex_forget_scan_page_v2"
   },
@@ -23,14 +16,14 @@
    "judged_in": "kalmex_forget_scan_page_v2"
   },
   {
-   "reader": "chat history, work.items answer, results",
+   "reader": "chat history, results",
    "column": "answer text (the model's words)",
    "store": "kalmex_request_answers.text",
    "judged_before": true,
    "judged_in": "kalmex_forget_scan_page_v2"
   },
   {
-   "reader": "chat history, work.items answer, results",
+   "reader": "chat history, results",
    "column": "values put into Kalmex's own lines (address, title, search word, name)",
    "store": "kalmex_request_answers.text own_lines spans",
    "judged_before": false,
@@ -51,84 +44,28 @@
    "judged_in": "kalmex_forget_scan_page_v2"
   },
   {
-   "reader": "chat history (a control answer)",
-   "column": "control",
-   "store": "kalmex_request_answers.control",
-   "judged_before": false,
-   "judged_in": "kalmex_forget_scan_page_v2"
-  },
-  {
-   "reader": "chat history, work.items, results",
+   "reader": "chat history, results",
    "column": "page addresses and titles (links)",
    "store": "kalmex_request_answers.links",
    "judged_before": false,
    "judged_in": "kalmex_forget_scan_page_v2"
   },
   {
-   "reader": "chat history, work.items",
+   "reader": "chat history",
    "column": "answer notes",
    "store": "kalmex_request_answers.notes",
    "judged_before": false,
    "judged_in": "kalmex_forget_scan_page_v2"
   },
   {
-   "reader": "chat history, work.items, links of a work",
+   "reader": "chat history",
    "column": "what an answer was made from (its long notes and its links)",
    "store": "kalmex_request_reads.content",
    "judged_before": false,
    "judged_in": "kalmex_forget_scan_page_v2"
   },
   {
-   "reader": "board, work.items, work engine",
-   "column": "work title",
-   "store": "kalmex_work_items.title",
-   "judged_before": true,
-   "judged_in": "kalmex_forget_scan_page_v2"
-  },
-  {
-   "reader": "work engine opening, planner, work.items",
-   "column": "work brief",
-   "store": "kalmex_work_items.brief",
-   "judged_before": true,
-   "judged_in": "kalmex_forget_scan_page_v2"
-  },
-  {
-   "reader": "work engine, planner replan",
-   "column": "plan (steps, edits, questions)",
-   "store": "kalmex_work_items.plan",
-   "judged_before": false,
-   "judged_in": "kalmex_forget_scan_page_v2"
-  },
-  {
-   "reader": "work engine, board",
-   "column": "steering notes (changes passed on)",
-   "store": "kalmex_work_items.steering",
-   "judged_before": false,
-   "judged_in": "kalmex_forget_scan_page_v2"
-  },
-  {
-   "reader": "work engine, planner",
-   "column": "plan questions and their answers (info)",
-   "store": "kalmex_work_items.info",
-   "judged_before": false,
-   "judged_in": "kalmex_forget_scan_page_v2"
-  },
-  {
-   "reader": "board, work.items, work engine",
-   "column": "step title",
-   "store": "kalmex_work_steps.title",
-   "judged_before": false,
-   "judged_in": "kalmex_forget_scan_page_v2"
-  },
-  {
-   "reader": "board, work.items, work engine",
-   "column": "step summary",
-   "store": "kalmex_work_steps.summary",
-   "judged_before": true,
-   "judged_in": "kalmex_forget_scan_page_v2"
-  },
-  {
-   "reader": "board, results, chat history",
+   "reader": "results, chat history, actions.done",
    "column": "made document or file name (output title)",
    "store": "kalmex_request_outputs.title",
    "judged_before": false,
@@ -156,49 +93,21 @@
    "judged_in": "kalmex_forget_scan_page_v2"
   },
   {
-   "reader": "chats.chats",
-   "column": "chat summary",
-   "store": "kalmex_chat_directory.summary",
-   "judged_before": false,
-   "judged_in": "kalmex_forget_scan_page_v2"
-  },
-  {
-   "reader": "research_history",
-   "column": "search words and page address (query)",
-   "store": "kalmex_research_records.query",
-   "judged_before": false,
-   "judged_in": "kalmex_forget_scan_page_v2"
-  },
-  {
-   "reader": "research_history",
-   "column": "sources: addresses, titles, source names (result)",
-   "store": "kalmex_research_records.result",
-   "judged_before": false,
-   "judged_in": "kalmex_forget_scan_page_v2"
-  },
-  {
-   "reader": "research_history",
-   "column": "research answer",
-   "store": "kalmex_research_records.answer",
-   "judged_before": false,
-   "judged_in": "kalmex_forget_scan_page_v2"
-  },
-  {
-   "reader": "work engine, chat history (action lines)",
+   "reader": "chat history (action lines), actions.done",
    "column": "receipt summary",
    "store": "kalmex_agent_receipts.summary",
    "judged_before": false,
    "judged_in": "kalmex_forget_scan_page_v2"
   },
   {
-   "reader": "work engine, chat history (action lines)",
+   "reader": "chat history (action lines), actions.done",
    "column": "receipt action (names, recipients)",
    "store": "kalmex_agent_receipts.action",
    "judged_before": false,
    "judged_in": "kalmex_forget_scan_page_v2"
   },
   {
-   "reader": "work engine, chat history (action lines)",
+   "reader": "chat history (action lines)",
    "column": "receipt detail",
    "store": "kalmex_agent_receipts.detail",
    "judged_before": false,

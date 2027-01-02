@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { applyEvent, droppedOf, failureKeyOf, initialState, workDefaultFallbackOf } from './requestState.js'
+import { applyEvent, droppedOf, initialState } from './requestState.js'
 import { screenSource } from './screenSource.mjs'
 import { ev } from './eventFakes.mjs'
 
@@ -19,7 +19,7 @@ function reply(routing) {
   let s = initialState()
   for (const e of [
     ev(1, 'request.received', 'q1', { message: 'Hi', origin: 'person', request_seq: 1 }),
-    ev(2, 'request.outcome', 'q1', { outcome: 'answer', basis: 'social', routing }),
+    ev(2, 'request.outcome', 'q1', { outcome: 'answer', basis: 'chat', routing }),
     ev(3, 'answer.committed', 'q1', { kind: 'answer', text: 'Hello.', outputs: [] }),
     ev(4, 'request.state', 'q1', { state: 'answered' }),
   ]) s = applyEvent(s, e)
@@ -75,20 +75,6 @@ test('the one chat screen draws the line under the reply, from the recorded rout
   assert.match(dot, /droppedOf\(req\)\.length/, 'a reply with a skipped choice has its foot')
 })
 
-
-test('the delegate shows the recorded jobs fallback and its model', () => {
-  const work = { model: 'claude-opus-5-5', layer: 'kalmex',
-    dropped: [{ layer: 'business', model: 'gemini-4-argon', reason: 'no_key' }] }
-  const req = { outcome: 'delegate', ack: 'I will think about it.', routing: { work } }
-  assert.deepEqual(workDefaultFallbackOf(req), { chosen: 'gemini-4-argon', model: 'claude-opus-5-5' })
-  assert.equal(workDefaultFallbackOf({ ...req, ack: null }), null)
-  assert.equal(workDefaultFallbackOf({ ...req, outcome: 'answer' }), null)
-  assert.deepEqual(workDefaultFallbackOf({ ...req, routing: { work: { ...work, layer: 'allowance',
-    model: 'claude-haiku-5-5', dropped: [{ layer: 'kalmex', model: 'claude-opus-5-5', reason: 'not_allowed' }] } } }),
-  { model: 'claude-haiku-5-5' })
-  assert.equal(workDefaultFallbackOf({ ...req, routing: { work: { ...work, layer: 'person' } } }), null)
-  assert.equal(failureKeyOf({ origin: 'form', failure: { code: 'model_not_allowed' } }), 'refusal.model.notAllowed')
-})
 
 test('a move from a local model to the cloud is the handover line', async () => {
   const { handoverOf } = await import('./requestState.js')

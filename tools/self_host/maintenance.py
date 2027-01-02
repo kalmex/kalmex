@@ -9,7 +9,7 @@ import sys
 import psycopg
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
-from db.migrate import apply_release
+from db.migrate import RowsKept, apply_release
 from tools.recovery import backup as recovery
 from tools.recovery.wal_file import sync_directory
 from tools.self_host import backup_inventory as inventory, restore_messages as messages
@@ -40,8 +40,7 @@ def backup(dsn, storage, destination, outside, secret_file):
 def verified_backup(folder):
     try:
         manifest = recovery.verify(folder)
-        files = Path(folder) / 'files'
-        if not files.is_dir() or any(storage_ignore(directory, dirs + names) for directory, dirs, names in files.walk()):
+        if not (Path(folder) / 'files').is_dir() or any(storage_ignore('', name.split('/')) for name in recovery.stored_files(manifest)):
             raise ValueError
     except (OSError, ValueError, TypeError, AttributeError):
         raise messages.BackupRefusal(messages.INTEGRITY) from None
@@ -75,7 +74,10 @@ def restore(dsn, admin_dsn, folder, target_files, *, verified=None):
     if verified_backup(folder)[0] != manifest:
         raise messages.BackupRefusal(messages.INTEGRITY)
     if inventory.check_version(manifest):
-        apply_release(dsn, log=lambda *_: None)
+        try:
+            apply_release(dsn, log=lambda *_: None)
+        except RowsKept:
+            raise messages.BackupRefusal(messages.BACKUP_ROWS) from None
     return result
 
 
@@ -98,8 +100,7 @@ def restore_file_metadata(folder, target_files):
 def stage_and_switch(switch, folder):
     verified = verified_backup(folder)
     manifest, _, state = verified
-    file_hashes = {name.removeprefix('files/'): digest for name, digest in manifest['hashes'].items()
-                   if name.startswith('files/')}
+    file_hashes = {name: digest for name, (_, digest) in recovery.stored_files(manifest).items()}
     data = switch.begin()
     try:
         # The storage stage marks an in-progress restore even before the

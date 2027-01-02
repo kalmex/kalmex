@@ -1,6 +1,6 @@
 // The glass comes from the kit only: no screen writes the glass's values or shapes the glass
-// surfaces (the message box, the chat cards, the approval card) itself. Any such value outside
-// packages/kalmex-ui is a second source that drifts from the approved one.
+// surfaces (the message box, the exchanges, the chat's cards) itself. Any such value outside
+// packages/kalmex-ui is a second source that drifts from it.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -17,7 +17,7 @@ const files = (dir, out = []) => {
   return out
 }
 const strip = code => code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-// the approved glass's own values (tokens.css, block "Glass")
+// the glass's own values (tokens.css, block "Glass")
 const VALUES = [/blur\(\s*22px\s*\)/, /saturate\(\s*150%\s*\)/, /150,\s*215,\s*240/, /80,\s*160,\s*200/, /40,\s*105,\s*145/,
   /235,\s*250,\s*255/, /225,\s*248,\s*255/, /170,\s*225,\s*250/, /0,\s*4,\s*12,\s*\.55/]
 const SURFACE = /\[data-hud="composer"\]|\.k-glass|\[data-card/
@@ -52,22 +52,11 @@ test('the guard sees a glass radius or blur written in a screen stylesheet or in
   assert.deepEqual(glassOutsideKit([['hud/chat/chat.css', '[data-hud="composer"] textarea { min-width: 0; }']]), [])
 })
 
-test('gold glass is for a pending approval only (a question card or a decided approval is cyan glass)', () => {
+test('no screen draws gold glass of its own', () => {
   const asks = []
   for (const f of files(SRC)) {
     const code = strip(readFileSync(f, 'utf8'))
     for (const line of code.split('\n')) if (/glass=(\{[^}]*'gold'|"gold")/.test(line)) asks.push(`${relative(SRC, f).split('\\').join('/')}:${line.trim().slice(0, 240)}`)
   }
   assert.deepEqual(asks, [])
-  // One glass window per exchange, drawn by the kit's Exchange; it turns gold (its tone) only
-  // while an approval or a plan in it waits for a decision. No part inside it draws glass of its own.
-  const tones = []
-  for (const f of files(SRC)) {
-    const code = strip(readFileSync(f, 'utf8'))
-    for (const line of code.split('\n')) if (/\btone=\{[^}]*'gold'/.test(line)) tones.push(`${relative(SRC, f).split('\\').join('/')}:${line.trim()}`)
-  }
-  assert.equal(tones.length, 1, tones.join('\n'))
-  assert.ok(tones[0].startsWith('hud/chat2/rows/RequestRow.jsx') && tones[0].includes("tone={asking ? 'gold' : undefined}"), tones[0])
-  assert.match(readFileSync(join(SRC, 'hud/chat2/rows/RequestRow.jsx'), 'utf8'), /const asking = approvals\.length > 0/,
-    'chat2: gold while an open approval waits')
 })

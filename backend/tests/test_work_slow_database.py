@@ -1,15 +1,6 @@
-"""What the work does when its database does not answer. Offline: no database, no model.
-
-  - a work whose database is away stands down with its checkpoint (WorkAway), never writes "failed"
-  - one rule asks again, once: paid_call and WorkDb hold no retry of their own beside services/db_retry.py
-  - a state refusal after a lost answer is checked by reading
-Each test names the plant it must catch.
-"""
+"""One rule asks the database again, once, and an approved action is never cut by the end of its request. Offline: no database,
+no model. Each test names the plant it must catch."""
 from __future__ import annotations
-
-from tests.work_items import WORK_MODELS  # noqa: E402,F401
-
-
 
 from services import db_retry
 from services.brain import paid_call
@@ -60,11 +51,6 @@ class _Client:
         return T()
 
 
-def _with(monkeypatch, client):
-    from services import supabase_client
-    monkeypatch.setattr(supabase_client, 'get_supabase', lambda: client)
-
-
 def test_the_business_context_read_holds_no_retry_of_its_own():
     """The settings read asks the client once; the rule under the client asks again. Plant: a loop in
     business_context.read."""
@@ -76,7 +62,7 @@ def test_the_business_context_read_holds_no_retry_of_its_own():
 
 # ------------------------------------------------------------------ three mistakes no test caught before
 
-def test_every_event_and_note_has_a_unique_id_for_retries(monkeypatch):
+def test_every_note_has_a_unique_id_for_retries(monkeypatch):
     from services.brain.record import DbRecord
     seen = []
 
@@ -86,15 +72,14 @@ def test_every_event_and_note_has_a_unique_id_for_retries(monkeypatch):
             return super().rpc(fn, params)
     c = C([{'ok': 1}] * 6)
     rec = DbRecord(c, 'ws', 'chat')
-    rec.event('r', 'approval.opened', {})
-    rec.event('r', 'approval.opened', {})
+    rec.note('r', 'lease', 'request.charged', {})
     rec.note('r', 'lease', 'request.charged', {})
     asked = [a is not None for a, _ in c.contexts]
-    assert asked == [True, True, True]
+    assert asked == [True, True]
     names = [fn for fn, _ in seen]
-    assert names == ['kalmex_request_event_v2', 'kalmex_request_event_v2', 'kalmex_request_note_v2']
+    assert names == ['kalmex_request_note_v2'] * 2
     ids = [p['p_event_id'] for fn, p in seen if fn.endswith('_v2') and 'p_event_id' in p]
-    assert len(ids) == 3 and len(set(ids)) == 3, 'one id per message, never the same for two'
+    assert len(ids) == 2 and len(set(ids)) == 2, 'one id per message, never the same for two'
 
 
 def test_an_approved_action_is_never_cut_by_the_end_of_its_request(monkeypatch):
@@ -102,18 +87,18 @@ def test_an_approved_action_is_never_cut_by_the_end_of_its_request(monkeypatch):
     import asyncio
     import uuid
     from routers import brain_v2
-    from services import chat_approvals, db_retry
+    from services import db_retry
+    from services.mind import actions
     seen = []
 
     async def decide(*_a, **_k):
         seen.append((await asyncio.to_thread(db_retry.kind), db_retry.remaining()))
-        return {'outcome': 'repeat'}
+        return {'state': 'done'}
 
-    monkeypatch.setattr(chat_approvals, 'decide', decide)
+    monkeypatch.setattr(actions, 'decide', decide)
     monkeypatch.setattr(brain_v2, '_approval_chat', lambda *_a: 'c')
     monkeypatch.setattr(brain_v2, '_require_author', lambda *_a: None)
-    monkeypatch.setattr(brain_v2, '_approvals_on', lambda *_a: None)
     monkeypatch.setattr(brain_v2, 'get_supabase', lambda: None)
     with db_retry.caller('request', 0.0):                     # the request's time is already over
-        asyncio.run(brain_v2.decide_approval(uuid.uuid4(), brain_v2.Decision(approve=True), user='u'))
+        asyncio.run(brain_v2.decide_action(uuid.uuid4(), brain_v2.ActionDecision(decision='approve', seen='mark'), user='u'))
     assert seen == [('writer', None)]

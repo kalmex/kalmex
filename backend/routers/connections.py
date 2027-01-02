@@ -82,7 +82,7 @@ async def _run(fn, *args, **kwargs):
 
 @router.get('/connections')
 async def list_connections(workspace: str = Depends(current_user), who: Principal = Depends(current_principal)):
-    rows = await asyncio.to_thread(reads.connections_accounts, None, workspace, 'screen', who=who)
+    rows = await asyncio.to_thread(reads.connections_accounts, None, workspace, who=who)
     modes = await asyncio.to_thread(_modes, workspace)
     providers = await asyncio.to_thread(registry.providers, rows, modes, who.has_role('admin'))
     return {'providers': providers, 'connections': rows,
@@ -104,8 +104,7 @@ def _modes(workspace: str) -> dict | None:
 @router.post('/connections/start', dependencies=[Depends(admin_only)])
 async def start(value: Start, workspace: str = Depends(current_user)):
     if not flow.flag_on(workspace):
-        return JSONResponse({'detail': 'coming_soon', 'code': 'coming_soon'},
-                            status_code=404)
+        return JSONResponse({'detail': 'connections_off', 'code': 'connections_off'}, status_code=404)
     return await _run(flow.start, workspace, value.provider, value.label, value.services)
 
 

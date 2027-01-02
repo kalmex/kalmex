@@ -86,7 +86,6 @@
   font: 400 11px/1.2 'Share Tech Mono', var(--font-ui, monospace); letter-spacing: .3em; text-transform: uppercase;
   color: var(--k-hud-text-muted); animation: entFade .6s ease 1.8s both;
 }
-:lang(he) [data-entrance-hint] { letter-spacing: 0; font-family: 'Heebo', var(--font-ui, sans-serif); font-size: 12px; }
 
 [data-entrance-ignite], [data-entrance-frame] { transition: opacity .6s ease; }
 [data-entrance-overlay][data-fading] [data-entrance-ignite],

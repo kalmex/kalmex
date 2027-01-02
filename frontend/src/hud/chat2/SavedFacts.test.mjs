@@ -111,29 +111,3 @@ test('only the note of this feature is read: no note, no facts, nothing drawn', 
   const ui = await draw({ backend: server({}), chat: 'c1', notes: [{ key: 'chat.action' }] })
   assert.equal(ui.toJSON(), null)
 })
-
-test('an already saved receipt has the same line and no Undo or state request', async () => {
-  const line = 'Already saved: Answer length, Five sentences.'
-  const backend = server({})
-  const ui = await draw({ backend, chat: 'c', notes: [{ key: 'fact.already', lines: [line] }] })
-  assert.deepEqual(byId(ui, 'chat2-saved-line').map(textOf), [line])
-  assert.equal(byId(ui, 'chat2-undo-fact').length, 0)
-  assert.deepEqual(backend.calls, [])
-})
-
-
-for (const kind of ['style_confirm', 'forget_confirm']) {
-  test('Confirm and Keep answer only this open question: ' + kind, async () => {
-    const calls = []
-    const confirmation = { question: 'r1', kind }
-    const ui = await draw({ notes: [], confirmation, confirm: (...args) => calls.push(args) })
-    const buttons = ui.root.findAllByType('button')
-    assert.deepEqual(buttons.map(textOf), ['Keep', 'Confirm'])          // the quiet way out stands first, the decision at the end
-    for (const button of buttons) await act(async () => { button.props.onClick() })
-    assert.deepEqual(calls, [
-      ['Keep', 0, { confirmation: { ...confirmation, accept: false } }],
-      ['Confirm', 0, { confirmation: { ...confirmation, accept: true } }],
-    ])
-  })
-}
-

@@ -113,7 +113,7 @@ export default function ResetNew() {
     return (
       <AuthScreen label={t('auth.newPassword.label')} title={t('auth.newPassword.expiredTitle')}>
         <Text>{t('auth.newPassword.expiredBody')}</Text>
-        <Cluster><Button variant="main" vanish={false} onClick={() => navigate('/reset', { replace: true })}>{t('auth.newPassword.again')}</Button></Cluster>
+        <Cluster><Button variant="main" onClick={() => navigate('/reset', { replace: true })}>{t('auth.newPassword.again')}</Button></Cluster>
       </AuthScreen>
     )
   }
@@ -124,7 +124,7 @@ export default function ResetNew() {
           ? <div role="status" aria-live="polite"><Hint>{t('auth.newPassword.checking')}</Hint></div>
           : <>
               <Problems items={problems} />
-              <Cluster><Button variant="main" vanish={false} onClick={checkAgain}>{t('auth.tryAgain')}</Button></Cluster>
+              <Cluster><Button variant="main" onClick={checkAgain}>{t('auth.tryAgain')}</Button></Cluster>
             </>}
       </AuthScreen>
     )
@@ -142,7 +142,7 @@ export default function ResetNew() {
         hintId="newpw-hint" onChange={e => { setPassword(e.target.value); setInvalid(false); setProblems([]) }} />
       <Problems key={tries} id="newpw-problems" items={problems} />
       <Cluster>
-        <Button variant="main" type="submit" vanish={false} disabled={busy} aria-busy={busy ? 'true' : undefined}>
+        <Button variant="main" type="submit" disabled={busy} aria-busy={busy ? 'true' : undefined}>
           {busy ? t('auth.newPassword.busy') : t('auth.newPassword.submit')}
         </Button>
       </Cluster>

@@ -75,8 +75,8 @@ export function KeyScreen({ onDone, models, client }) {
     </div>
     <WindowFoot plain away={back}>
       {saved
-        ? <Button variant="main" type="submit" vanish={false} disabled={folding}>{t('selfHost.open')}</Button>
-        : <Button variant="main" type="submit" vanish={false} disabled={busy || folding || !key.trim()} aria-busy={busy ? 'true' : undefined}>
+        ? <Button variant="main" type="submit" disabled={folding}>{t('selfHost.open')}</Button>
+        : <Button variant="main" type="submit" disabled={busy || folding || !key.trim()} aria-busy={busy ? 'true' : undefined}>
           {busy ? t('selfHost.checking') : t('selfHost.save')}</Button>}
     </WindowFoot>
     </>}

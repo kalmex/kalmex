@@ -98,7 +98,7 @@ def no_outside_watchers(monkeypatch):
     yield
     with watch._lock:
         watch._lines.clear()
-    auth._OPEN_SOCKETS.clear()
+    auth._OPEN_LINES.clear()
 
 
 def who(person=ME, ws=WS, session=None):
@@ -153,11 +153,6 @@ def test_every_frame_is_in_the_contract_and_a_note_has_exactly_five_fields():
     assert tuple(channel.note_frame({**note(9), 'title': 'x', 'cost_usd': 3})) == ('type', 'seq', 'kind', 'ref', 'chat')
 
 
-def test_the_registry_guard_holds_the_note_frame_to_its_contract():
-    from services.registry import guard
-    assert guard.g16_frames() == []
-
-
 # ------------------------------------------------------------------ Fold and catch-up
 
 def test_fold_keeps_one_frame_per_kind_and_ref_with_the_newest_number():
@@ -179,6 +174,8 @@ def test_fold_keeps_one_frame_per_kind_and_ref_with_the_newest_number():
     (0, range(3, 6), 'reset'),              # a cursor of 0 after a purge
     (None, range(1, 11), 'from now'),       # no cursor: from now
 ])
+
+
 def test_catch_up(after, kept, want):
     store = FakeNotes([note(i, 'work.items', f'aaaaaaaa-aaaa-aaaa-aaaa-{i:012d}') for i in kept])
     out, _ = asyncio.run(run_line(store, after, window=0.3, keepalive=5))
@@ -324,7 +321,7 @@ def test_the_ninth_line_of_one_person_on_one_process_is_refused():
         with pytest.raises(watch.TooManyLines):
             watch.open_line(who(ME))
         watch.open_line(who(OTHER))                                     # another person still may
-        assert all(id(x) in auth._OPEN_SOCKETS for x in got)            # every line is held by the access watch
+        assert all(id(x) in auth._OPEN_LINES for x in got)            # every line is held by the access watch
         watch.close_line(got[0])
         watch.open_line(who(ME))                                        # a closed line frees its place
     asyncio.run(main())
@@ -337,9 +334,9 @@ def test_the_access_watch_closes_a_line_like_a_socket():
     async def main():
         line = watch.open_line(who(ME, session='s-1'))
         other = watch.open_line(who(OTHER, session='s-2'))
-        assert await auth.close_sockets(ME, WS, 4403, 'removed') == 1
+        assert await auth.close_lines(ME, WS, 4403, 'removed') == 1
         assert line.revoked.is_set() and line.code == 4403 and not other.revoked.is_set()
-        assert await auth.close_session_sockets(OTHER, sessions=['s-2']) == 1
+        assert await auth.close_session_lines(OTHER, sessions=['s-2']) == 1
         assert other.code == 4401
     asyncio.run(main())
 
@@ -348,7 +345,6 @@ def test_the_access_watch_closes_a_line_like_a_socket():
 
 def test_the_sse_helpers_have_one_home():
     from services.brain import sse
-    assert not (BACKEND / 'services' / 'chat_stream.py').exists()
     assert callable(sse.sse) and callable(sse.response)
     users = []
     for p in sorted(BACKEND.rglob('*.py')):

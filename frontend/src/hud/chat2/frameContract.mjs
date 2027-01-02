@@ -9,17 +9,6 @@ import schema from '../../../../docs/contracts/chat/frames.schema.json' with { t
 
 export const SCHEMA = schema
 
-/** Misuses of the schema's own language: a `receiver_enum` on a field with no `enum` would widen nothing and hide a
- *  mistake, so the reader refuses to load such a schema. */
-export function languageProblems(node, where = 'schema') {
-  if (Array.isArray(node)) return node.flatMap((item, i) => languageProblems(item, `${where}[${i}]`))
-  if (!node || typeof node !== 'object') return []
-  const own = 'receiver_enum' in node && !Array.isArray(node.enum) ? [`${where}: receiver_enum without an enum`] : []
-  return [...own, ...Object.entries(node).flatMap(([key, value]) => languageProblems(value, `${where}.${key}`))]
-}
-const { language: _words, ...specs } = SCHEMA      // the `language` key only describes the words
-const misused = languageProblems(specs)
-if (misused.length) throw new Error(`frames.schema.json: ${misused.join('; ')}`)
 export const SERVER = SCHEMA.server_frames
 export const DURABLE = SCHEMA.durable_events
 export const MESSAGES = SCHEMA.screen_messages
@@ -64,12 +53,6 @@ const answersWrong = answerProblems(SCHEMA.screen_answers)
 if (answersWrong.length) throw new Error(`frames.schema.json: ${answersWrong.join('; ')}`)
 export const SCREEN_ANSWERS = SCHEMA.screen_answers
 
-/** The rows of one route, `same_as` followed. */
-export function answersOf(route) {
-  const spec = SCREEN_ANSWERS.routes[route]
-  return Array.isArray(spec) ? spec : SCREEN_ANSWERS.routes[spec.same_as]
-}
-
 const TYPES = {
   string: v => typeof v === 'string',
   integer: v => Number.isInteger(v),
@@ -94,9 +77,7 @@ function field(where, spec, value, mode, out) {
   const kind = spec.type
   if (kind && !TYPES[kind](value)) { out.push(`${where}: not a ${kind}`); return }
   if ('const' in spec && value !== spec.const) out.push(`${where}: must be ${JSON.stringify(spec.const)}`)
-  // receiver_enum: values only the screen accepts (a live writer stores them; no sender of the contract may send them)
-  const allowed = spec.enum && (mode === 'receiver' ? [...spec.enum, ...(spec.receiver_enum || [])] : spec.enum)
-  if (allowed && !allowed.includes(value)) out.push(`${where}: ${JSON.stringify(value)} not one of ${allowed.join(', ')}`)
+  if (spec.enum && !spec.enum.includes(value)) out.push(`${where}: ${JSON.stringify(value)} not one of ${spec.enum.join(', ')}`)
   if (kind === 'integer' || kind === 'number') {
     if ('min' in spec && value < spec.min) out.push(`${where}: below ${spec.min}`)
     if ('max' in spec && value > spec.max) out.push(`${where}: above ${spec.max}`)

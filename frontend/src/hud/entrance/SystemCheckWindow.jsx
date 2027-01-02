@@ -7,7 +7,7 @@ import { usePlaceState } from '../../shell/places/Places.jsx'
 import { RefusalText } from '../../shell/ui/refusal.jsx'
 
 function statusText(t, row) {
-  if (row.backupInvalid || row.reasons?.length) return t('reference.status.failed')
+  if (row.backupInvalid || row.reasons?.length) return t('check.failed')
   if (row.key === 'spending' && row.state === 'fail') return t('ws.use.capReachedChip')
   return t(`check.state.${row.state}`)
 }
@@ -71,12 +71,8 @@ export default function SystemCheckWindow({ backend, initialRows, onShown, onClo
         <KeyValue label={label}><Chip state={row.state === 'pass' ? 'done' : row.state === 'fail' ? 'failed' : 'info'}>{statusText(t, row)}</Chip></KeyValue>
         {row.backupInvalid ? <Text>{t('check.reason.backupInvalid')}</Text> : null}
         {row.ownerLook ? <Text>{t('check.reason.ownerLook')}</Text> : null}
-        {row.providers?.length ? <Text>{row.providers.map(p => (
-          p === 'google' || p === 'apple' ? t(`sec.methods.${p}`, { lng: 'en' }) : t(`check.provider.${p}`, { lng: 'en' })
-        )).join(', ')}</Text> : null}
+        {row.providers?.length ? <Text>{row.providers.map(p => t(`check.provider.${p}`, { lng: 'en' })).join(', ')}</Text> : null}
         {row.reasons?.map(code => <Text key={code}><RefusalText value={reasonRefusal(t, code)} /></Text>)}
-        {row.balance !== null && row.balance !== undefined ? <Text>{t('check.balance', { count: row.balance })}</Text> : null}
-        {row.days !== null && row.days !== undefined ? <Text>{t('check.days', { count: row.days })}</Text> : null}
         </Stack>, row.state === 'fail' && <Button key="fix" onClick={() => leave(() => onFix(row.fix))} aria-label={t('check.fixLabel', { item: row.words || own })}>{t('check.fix')}</Button>]
           .filter(Boolean)}
       </TableRow>})}

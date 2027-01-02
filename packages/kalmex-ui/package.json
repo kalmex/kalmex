@@ -1,7 +1,7 @@
 {
   "name": "@kalmex/ui",
   "version": "0.1.0",
-  "description": "Kalmex interface kit: the one set of parts every screen is built from (settings, glass windows, edge light, buttons, chips, fields, the snap-grid window manager, the stage background).",
+  "description": "Kalmex interface kit: the one set of parts every screen is built from (settings, glass windows, edge light, buttons, chips, fields, menus, tables, dialogs, the stage background).",
   "private": true,
   "license": "FSL-1.1-ALv2",
   "type": "module",

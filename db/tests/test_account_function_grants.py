@@ -8,7 +8,6 @@ ACCOUNT_FUNCTIONS = [
     'public.kalmex_sign_in_state(uuid)', 'public.kalmex_save_recovery_codes(text[])',
     'public.kalmex_use_recovery_code(text)', 'public.kalmex_use_recovery_code_counted(text)',
     'public.kalmex_my_sign_ins()', 'public.kalmex_end_sign_in(uuid)', 'public.kalmex_register_device(text, text, text)',
-    'public.kalmex_take_invite_allowance(uuid)',
     'public.kalmex_live_sign_ins(uuid[])', 'public.kalmex_not_me(text)',
     'public.kalmex_alert_throttle_take(uuid, text)', 'public.kalmex_notice_context(uuid)',
     'public.kalmex_queue_recovery_alert(text, text, uuid, text)', 'public.kalmex_sign_up_open()',
@@ -17,7 +16,7 @@ ACCOUNT_FUNCTIONS = [
     'public.kalmex_account_mail_link(uuid, text)', 'public.kalmex_account_mail_done(uuid)',
     'kalmex_private.address_at(uuid, timestamptz)', 'kalmex_private.address_may_return(uuid, text, text)',
     'kalmex_private.unknown_code_hash()', 'kalmex_private.note_address_change()', 'kalmex_private.one_account_only()',
-    'kalmex_private.rate_take(text, integer, integer)', 'kalmex_private.rate_seen(text, integer)',
+    'kalmex_private.rate_take(text, integer, integer)',
     'kalmex_private.second_step_ok(uuid, text)', 'kalmex_private.flag_on(text, uuid)',
     'kalmex_private.sign_in_attempt(jsonb, timestamptz)',
 ]

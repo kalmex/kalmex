@@ -1,22 +1,18 @@
 """The request record: the rules the database itself holds, on a database built with
-the test site's grants (applied as test_staging_grants does).
+the grants they give.
 
-  one answer      workers racing the work's answer (and two writers racing the conversation's): exactly one answer
-                  row, one answer.committed event, one mirror; a planted second insert, update or delete fails
+  one answer      eight writers racing one message's answer, and one writer's two commits under its lease: exactly one
+                  answer row, one answer.committed event, one mirror; a planted second insert, update or delete fails
   replay          the same send again is the same request (one row, one turn, one request.received); another message
                   under that id is refused
   crash           a transaction that dies after the answer was written and before it committed leaves nothing; the
                   next attempt stores it once, with its events (stored and streamed are one transaction)
   order           events of a chat are gapless under concurrent writers; a gap is refused by the database
-  states          every arrow the state machine does not have is refused; done only with the answer; the ack, the
-                  outcome and the routing are written once
-  mirror          the turn row after every path: answer, delegate, work result, stop, fail before and after the ack
-  handle job      a worker item's job holds nothing (not even its id): no chat id, no task text, unreadable by people
+  states          a message goes from received to answered or failed, by no other arrow; answered only with the answer;
+                  the outcome and the routing are written once
+  mirror          the turn row after every path: an answer, a question, a fail
   receipts        the new receipt function refuses answer text and is the server's only; reads are not streamed
-  approval        the plan versions: db/tests/test_planner_db.py
-  work            Kalmex starts none of its own any more: what an earlier version's engine did is written by
-                  earlier_work.py; it runs here as quick work, since long work runs only with an approved plan
-  rights          as owner, admin and member with the test site's grants: a member reads and changes 0 rows of the
+  rights          as owner, admin and member with the schema's grants: a member reads and changes 0 rows of the
                   owner's private chat in every new table, directly and through the data API, and 0 of another
                   business
 """
@@ -26,17 +22,14 @@ import json
 import threading
 import uuid
 from contextlib import contextmanager
-from pathlib import Path
 
 import httpx
 import psycopg
 import pytest
 
-from db.tests import earlier_work
-from db.tests.test_staging_grants import apply_staging_rights
+from db.tests import record_rules
 
-NEW_TABLES = ('kalmex_requests', 'kalmex_request_answers', 'kalmex_work_items', 'kalmex_work_steps',
-              'kalmex_request_outputs', 'kalmex_request_events')
+NEW_TABLES = ('kalmex_requests', 'kalmex_request_answers', 'kalmex_request_outputs', 'kalmex_request_events')
 REFUSED = 'not found in this business'
 
 
@@ -46,10 +39,20 @@ def db(s):
 
 @contextmanager
 def as_person(c, person, ws):
-    """One transaction as the signed-in person (the test site's grants), naming the business."""
+    """One transaction as the signed-in person, naming the business."""
     with c.transaction():
         c.execute('set local role authenticated')
         c.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps(person.claims),))
+        c.execute("select set_config('request.headers', %s, true)", (json.dumps({'x-kalmex-workspace': ws}),))
+        yield c
+
+
+@contextmanager
+def as_server(c, ws):
+    """One transaction as the server role for the business the request names (a ServerFunctionRequest)."""
+    with c.transaction():
+        c.execute('set local role service_role')
+        c.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps({'role': 'service_role'}),))
         c.execute("select set_config('request.headers', %s, true)", (json.dumps({'x-kalmex-workspace': ws}),))
         yield c
 
@@ -78,7 +81,6 @@ def team(app_stack):
     admin, member = s.sign_up(), s.sign_up()
     other_owner, other_ws = s.owner_with_workspace('Other business')
     with db(s) as c:
-        apply_staging_rights(c)
         for p, role in ((admin, 'admin'), (member, 'member')):
             c.execute('insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, %s)',
                       (ws, p.user_id, role))
@@ -93,29 +95,32 @@ def begin(c, person, ws, cid, message='What is two plus two?', rid=None):
     return rid, got
 
 
-def delegate(c, person, ws, rid, title='Solar tenders in Israel', **work):
+def waiting_card(c, ws, cid, author, turn=None, card=None, status='pending') -> str:
+    """A card of the chat that waits for its author, as the database holds it."""
+    return str(c.execute(
+        "insert into public.kalmex_chat_approvals (id, user_id, conversation_id, turn_id, author_id, kind, title, status, "
+        "expires_at, payload) values (%s, %s, %s, %s, %s, 'mind.act', 'Save task', %s, now() + interval '1 hour', '{}') "
+        'returning id', (card or str(uuid.uuid4()), ws, cid, turn, str(author.user_id), status)).fetchone()[0])
+
+
+def card_event(ws, card, type_='action.opened', event_id=None, **data) -> tuple:
+    """The call that writes a card's event in its chat: the one event a person writes themselves."""
+    return 'kalmex_mind_action_event', ws, card, type_, {'action_id': card, **data}, event_id or str(uuid.uuid4())
+
+
+def hold(c, person, ws, cid, message='What is two plus two?', rid=None):
+    """A message its writer holds, as the server's begin trip takes it: its id and the writer's lease."""
+    rid = rid or str(uuid.uuid4())
+    with as_server(c, ws):
+        got = call(c, 'kalmex_front_begin', ws, cid, rid, message, None, None, None, 'the-writer', str(person.user_id), 150)
+    assert got['writer'] == 'yours', got['writer']
+    return rid, got['lease']
+
+
+def commit(c, person, ws, rid, lease, text='Done.', outcome='answer', **more):
+    """The one outcome of a message its writer holds, as the chat stores every answer."""
     with as_person(c, person, ws):
-        return call(c, 'kalmex_request_outcome', ws, rid, {'outcome': 'delegate', 'ack': 'I am on it.',
-                                                            'work': {'title': title, 'brief': 'Search the tenders',
-                                                                     **work}})
-
-
-def lease_of(c, ws, wid, kind='starter') -> str:
-    """The engine's lease of a work item: the current one, else a new one."""
-    row = c.execute("select token from kalmex_private.leases where subject = 'work' and subject_id = %s", (wid,)).fetchone()
-    if row is not None:
-        return str(row[0])
-    return earlier_work.hold(c, ws, 'work', wid, kind)
-
-
-def engine(c, ws, wid, change):
-    """A change the engine makes (the server's, with its lease)."""
-    return call(c, 'kalmex_work_update', ws, wid, lease_of(c, ws, wid), change)
-
-
-def work_answer(c, ws, wid, answer):
-    """The work's own answer, as an earlier version's engine wrote it."""
-    return earlier_work.answer(c, ws, wid, **answer)
+        return call(c, 'kalmex_request_outcome_v4', ws, rid, {'outcome': outcome, 'answer': {'text': text}, **more}, lease)
 
 
 def events(c, cid, rid=None):
@@ -130,57 +135,52 @@ def turn(c, rid):
 
 # ------------------------------------------------------------------ one answer
 
-def test_two_workers_racing_the_answer_store_and_stream_exactly_one(team):
-    s, ws, owner, cid = team['s'], team['ws'], team['owner'], team['owner_chat']
-    cid = new_chat(s, team['owner'], ws)
+def test_eight_writers_racing_the_answer_store_and_stream_exactly_one(team):
+    s, ws, owner = team['s'], team['ws'], team['owner']
+    cid = new_chat(s, owner, ws)
     with db(s) as c:
         rid, _ = begin(c, owner, ws, cid, 'Send its report to my email at 1 am')
-        out = delegate(c, owner, ws, rid, 'Send the report at 1 am', kind='quick', executor='inline')
-        wid = out['work_item_id']
-        engine(c, ws, wid, {'state': 'running'})
     results, start = [], threading.Barrier(8)
 
-    def worker(n):
-        with db(s) as c:                     # each a worker of its own, bound to the business (trusted)
+    def writer(n):
+        with db(s) as c:                     # each a writer of its own, bound to the business (trusted)
             start.wait()
             try:
-                results.append(('ok', earlier_work.answer(c, ws, wid, 'result', f'Answer number {n}.')))
+                results.append(('ok', call(c, 'kalmex_request_answer', ws, rid, {'kind': 'answer', 'text': f'Answer number {n}.'})))
             except psycopg.Error as exc:
                 results.append(('refused', str(exc).splitlines()[0]))
-    threads = [threading.Thread(target=worker, args=(n,)) for n in range(8)]
+    threads = [threading.Thread(target=writer, args=(n,)) for n in range(8)]
     [t.start() for t in threads]
     [t.join(60) for t in threads]
-    assert sum(1 for r in results if r[0] == 'ok') == 1, results
+    assert sum(1 for r in results if r[0] == 'ok') == 1 and len(results) == 8, results
     assert all('already has its answer' in r[1] for r in results if r[0] == 'refused'), results
     with db(s) as c:
         assert c.execute('select count(*) from public.kalmex_request_answers where request_id = %s', (rid,)).fetchone()[0] == 1
         streamed = [e for e in events(c, cid, rid) if e[1] == 'answer.committed']
         assert len(streamed) == 1
         text = c.execute('select text from public.kalmex_request_answers where request_id = %s', (rid,)).fetchone()[0]
-        assert turn(c, rid) == ('done', f'I am on it.\n\n{text}')
-        assert c.execute('select state from public.kalmex_requests where id = %s', (rid,)).fetchone()[0] == 'done'
+        assert streamed[0][3]['text'] == text and turn(c, rid) == ('done', text)
+        assert c.execute('select state from public.kalmex_requests where id = %s', (rid,)).fetchone()[0] == 'answered'
 
 
-def test_the_conversation_racing_the_work_still_gives_one_answer(team):
-    s, ws, owner, cid = team['s'], team['ws'], team['owner'], team['owner_chat']
-    cid = new_chat(s, team['owner'], ws)
+def test_two_commits_of_the_one_writer_still_give_one_answer(team):
+    s, ws, owner = team['s'], team['ws'], team['owner']
+    cid = new_chat(s, owner, ws)
     with db(s) as c:
-        rid, _ = begin(c, owner, ws, cid, 'Hello there')
+        rid, lease = hold(c, owner, ws, cid, 'Hello there')
     barrier, results = threading.Barrier(2), []
 
     def answer(text):
         with db(s) as c:
             barrier.wait()
             try:
-                with as_person(c, owner, ws):
-                    results.append(call(c, 'kalmex_request_outcome', ws, rid, {'outcome': 'answer',
-                                                                               'answer': {'text': text}}))
+                results.append(commit(c, owner, ws, rid, lease, text))
             except psycopg.Error as exc:
                 results.append(str(exc).splitlines()[0])
     threads = [threading.Thread(target=answer, args=(t,)) for t in ('Hi.', 'Hello.')]
     [t.start() for t in threads]
     [t.join(60) for t in threads]
-    assert sum(isinstance(r, dict) for r in results) == 1, results
+    assert sum(isinstance(r, dict) for r in results) == 1 and len(results) == 2, results
     with db(s) as c:
         assert len([e for e in events(c, cid, rid) if e[1] == 'answer.committed']) == 1
 
@@ -191,7 +191,7 @@ def test_a_planted_second_answer_fails_in_the_database(team):
     with db(s) as c:
         rid, _ = begin(c, owner, ws, cid)
         with as_person(c, owner, ws):
-            call(c, 'kalmex_request_outcome', ws, rid, {'outcome': 'answer', 'answer': {'text': 'Four.'}})
+            call(c, 'kalmex_request_answer', ws, rid, {'kind': 'answer', 'text': 'Four.'})
         # as the database owner, past every function: the key, the trigger and the unique event still refuse
         with pytest.raises(psycopg.errors.UniqueViolation):
             c.execute("insert into public.kalmex_request_answers (request_id, user_id, conversation_id, kind, text, "
@@ -280,111 +280,72 @@ def test_events_of_a_chat_have_no_gap_under_concurrent_writers_and_a_gap_is_refu
             begin(c, owner, ws, cid, 'One too many')
         with pytest.raises(psycopg.errors.CheckViolation):
             c.execute("insert into public.kalmex_request_events (user_id, conversation_id, seq, type) "
-                      "values (%s, %s, %s, 'notice')", (ws, cid, seqs[-1] + 2))
+                      "values (%s, %s, %s, 'action.changed')", (ws, cid, seqs[-1] + 2))
 
 
 # ------------------------------------------------------------------ states and the mirror
 
 def test_every_arrow_the_state_machine_has_not_is_refused(team):
-    s, ws, owner, cid = team['s'], team['ws'], team['owner'], team['owner_chat']
-    cid = new_chat(s, team['owner'], ws)
+    s, ws, owner = team['s'], team['ws'], team['owner']
+    cid = new_chat(s, owner, ws)
     with db(s) as c:
         rid, _ = begin(c, owner, ws, cid)
         for state in ('answered', 'done'):
             with pytest.raises(psycopg.errors.CheckViolation):
                 c.execute('update public.kalmex_requests set state = %s, outcome = %s where id = %s',
                           (state, 'answer', rid))
-        with pytest.raises(psycopg.errors.CheckViolation):
-            c.execute("update public.kalmex_requests set state = 'stopped' where id = %s", (rid,))
+        for state in ('working', 'stopped'):              # nothing hands a message on
+            with pytest.raises(psycopg.errors.CheckViolation):
+                c.execute("update public.kalmex_requests set state = %s where id = %s", (state, rid))
+        for outcome in ('delegate', 'control'):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                c.execute("update public.kalmex_requests set outcome = %s where id = %s", (outcome, rid))
         call(c, 'kalmex_request_answer', ws, rid, {'kind': 'answer', 'text': 'Done.',
                                                    'routing': {'reason': 'conversation_fixed'}})
-        for state in ('received', 'working', 'failed', 'done'):
+        for state in ('received', 'working', 'failed', 'done', 'stopped'):
             with pytest.raises(psycopg.errors.CheckViolation):
                 c.execute('update public.kalmex_requests set state = %s where id = %s', (state, rid))
         with pytest.raises(psycopg.errors.CheckViolation):
             c.execute("update public.kalmex_requests set outcome = 'ask' where id = %s", (rid,))
         with pytest.raises(psycopg.errors.CheckViolation):
             c.execute("update public.kalmex_requests set routing = '{\"reason\": \"other\"}' where id = %s", (rid,))
-        c.execute("update public.kalmex_requests set routing = routing || '{\"work\": {\"option\": \"m\"}}' "
-                  "where id = %s", (rid,))           # a work item may add routing.work
-        # delegate: the ack once, the work done only with its answer, no arrow back
-        rid2, _ = begin(c, owner, ws, cid, 'Quick work please')
-        wid = delegate(c, owner, ws, rid2, kind='quick', executor='inline')['work_item_id']
-        with pytest.raises(psycopg.errors.CheckViolation):
-            c.execute("update public.kalmex_requests set ack = 'Another ack.' where id = %s", (rid2,))
-        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
-            engine(c, ws, wid, {'state': 'done'})
-        with pytest.raises(psycopg.errors.CheckViolation):
-            c.execute("update public.kalmex_work_items set state = 'done' where id = %s", (wid,))
-        engine(c, ws, wid, {'state': 'running'})
-        # the engine's function refuses a move that is not its own (55000) before the table's rule would (23514)
-        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
-            engine(c, ws, wid, {'state': 'queued'})
-        with pytest.raises(psycopg.errors.CheckViolation):
-            c.execute("update public.kalmex_work_items set state = 'queued' where id = %s", (wid,))
-        with pytest.raises(psycopg.errors.CheckViolation):
-            c.execute("update public.kalmex_work_items set title = 'A\nB' where id = %s", (wid,))
-        for bad in ('ab', 'x' * 81):
+        c.execute("update public.kalmex_requests set routing = routing || '{\"measured\": true}' "
+                  "where id = %s", (rid,))           # a part may be added later
+        # a failed message ended too: no arrow back, and no late answer
+        failed, _ = begin(c, owner, ws, cid, 'This one fails')
+        call(c, 'kalmex_request_fail', ws, failed, {'code': 'provider_down'})
+        for state in ('received', 'working', 'answered', 'done', 'stopped'):
             with pytest.raises(psycopg.errors.CheckViolation):
-                begin_and = begin(c, owner, ws, cid, f'Title {bad[:5]}')[0]
-                delegate(c, owner, ws, begin_and, bad)
+                c.execute('update public.kalmex_requests set state = %s where id = %s', (state, failed))
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            call(c, 'kalmex_request_answer', ws, failed, {'kind': 'answer', 'text': 'Too late.'})
 
 
 def test_the_turn_mirrors_the_request_after_every_path(team):
-    s, ws, owner, cid = team['s'], team['ws'], team['owner'], team['owner_chat']
-    cid = new_chat(s, team['owner'], ws)
+    s, ws, owner = team['s'], team['ws'], team['owner']
+    cid = new_chat(s, owner, ws)
     with db(s) as c:
-        a, _ = begin(c, owner, ws, cid, 'Mirror an answer')
+        a, lease = hold(c, owner, ws, cid, 'Mirror a question')
         assert turn(c, a) == ('working', '')
-        call(c, 'kalmex_request_outcome', ws, a, {'outcome': 'ask', 'answer': {'text': 'Which month?'}})
+        commit(c, owner, ws, a, lease, 'Which month?', 'ask')
         assert turn(c, a) == ('done', 'Which month?')
-        d, _ = begin(c, owner, ws, cid, 'Mirror a delegate')
-        wid = delegate(c, owner, ws, d, kind='quick', executor='inline')['work_item_id']
-        assert turn(c, d) == ('done', 'I am on it.')
-        engine(c, ws, wid, {'state': 'running'})
-        work_answer(c, ws, wid, {'kind': 'result', 'text': 'Three tenders.'})
-        assert turn(c, d) == ('done', 'I am on it.\n\nThree tenders.')
-        st, _ = begin(c, owner, ws, cid, 'Mirror a stop')
-        wid = delegate(c, owner, ws, st, kind='quick', executor='inline')['work_item_id']
-        engine(c, ws, wid, {'state': 'running'})
-        assert earlier_work.stop(c, ws, wid)['stopping'] is True
-        engine(c, ws, wid, {'state': 'stopped', 'reason_code': 'stopped_by_person'})
-        assert turn(c, st) == ('done', 'I am on it.')
-        # the work's stopped answer is the work's own (the request answer takes no work answer from a caller)
-        work_answer(c, ws, wid, {'kind': 'stopped', 'text': 'Stopped after step 1.'})
-        assert turn(c, st) == ('done', 'I am on it.\n\nStopped after step 1.')
+        d, lease = hold(c, owner, ws, cid, 'Mirror an answer')
+        assert turn(c, d) == ('working', '')
+        commit(c, owner, ws, d, lease, 'Three tenders.')
+        assert turn(c, d) == ('done', 'Three tenders.')
         f1, _ = begin(c, owner, ws, cid, 'Mirror a failure')
         call(c, 'kalmex_request_fail', ws, f1, {'code': 'provider_down', 'plain_key': 'failed',
                                                 'text': 'This reply did not finish.'})
         assert turn(c, f1) == ('failed', 'This reply did not finish.')
-        f2, _ = begin(c, owner, ws, cid, 'Mirror a failed work')
-        delegate(c, owner, ws, f2)
-        call(c, 'kalmex_request_fail', ws, f2, {'code': 'work_failed', 'text': 'x'})
-        assert turn(c, f2) == ('failed', 'I am on it.')
+        f2, lease = hold(c, owner, ws, cid, "Mirror the writer's own failure")
+        with as_person(c, owner, ws):
+            call(c, 'kalmex_request_fail', ws, f2, {'code': 'front_timeout', 'plain_key': 'failed', 'text': 'No answer came.'}, lease)
+        assert turn(c, f2) == ('failed', 'No answer came.')
         failure = c.execute('select failure from public.kalmex_requests where id = %s', (f1,)).fetchone()[0]
         assert failure == {'code': 'provider_down', 'plain_key': 'failed'}          # typed, never provider text
-        if (Path(__file__).resolve().parents[2] / 'tools/acceptance/record_rules.py').is_file():      # the maintainers' own rule book, on top
-            from tools.acceptance import record_rules
-            with psycopg.connect(s.stack.dsn()) as rc:
-                rules = record_rules.new_flow(rc, ws)
-            assert all(r['held'] for r in rules), [r for r in rules if not r['held']]
-
-
-def test_a_worker_items_job_is_only_a_handle(team):
-    s, ws, owner, member, cid = team['s'], team['ws'], team['owner'], team['member'], team['owner_chat']
-    cid = new_chat(s, team['owner'], ws)
-    with db(s) as c:
-        rid, _ = begin(c, owner, ws, cid, 'Research bread prices in Europe by country and write a short summary')
-        out = delegate(c, owner, ws, rid, 'Bread prices in Europe', brief='A private task text nobody else may read')
-        job = c.execute('select kind, request, context from public.kalmex_jobs where id = %s', (out['job_id'],)).fetchone()
-        # the handle holds nothing at all, not even the work item's id
-        assert job == ('work_item', 'work item', {})
-        c.execute("update public.kalmex_jobs set status = 'completed', finished_at = now() where id = %s", (out['job_id'],))
-        assert c.execute('select count(*) from public.kalmex_chat_results where job_id = %s', (out['job_id'],)).fetchone()[0] == 0
-    # and nobody reads it with a person's token (the restrictive rule on handle jobs)
-    seen = rest(s, member, ws, f"kalmex_jobs?id=eq.{out['job_id']}&select=*").json()
-    assert seen == []
-    assert rest(s, owner, ws, f"kalmex_jobs?id=eq.{out['job_id']}&select=*").json() == []
+        with psycopg.connect(s.stack.dsn()) as rc:
+            rules = record_rules.read(rc, ws)
+        assert all(r['held'] for r in rules), [r for r in rules if not r['held']]
 
 
 def test_the_new_receipt_function_refuses_answer_text_and_streams_all_but_reads(team):
@@ -393,11 +354,11 @@ def test_the_new_receipt_function_refuses_answer_text_and_streams_all_but_reads(
     with db(s) as c:
         rid, _ = begin(c, owner, ws, cid, 'Draft an email')
         with pytest.raises(psycopg.errors.InvalidParameterValue):
-            call(c, 'kalmex_request_receipt_record', ws, cid, rid, None, None, None, None, f'turn:{rid}:1', {
+            call(c, 'kalmex_request_receipt_record', ws, cid, rid, None, None, f'turn:{rid}:1', {
                 'kind': 'background', 'status': 'done', 'action': 'Background work', 'detail': {'answer': 'x'}})
-        call(c, 'kalmex_request_receipt_record', ws, cid, rid, None, None, None, None, f'turn:{rid}:read', {
+        call(c, 'kalmex_request_receipt_record', ws, cid, rid, None, None, f'turn:{rid}:read', {
             'kind': 'read', 'status': 'done', 'action': 'Read the calendar', 'detail': {}})
-        call(c, 'kalmex_request_receipt_record', ws, cid, rid, None, None, None, None, f'turn:{rid}:draft', {
+        call(c, 'kalmex_request_receipt_record', ws, cid, rid, None, None, f'turn:{rid}:draft', {
             'kind': 'draft', 'status': 'done', 'action': 'Drafted an email', 'detail': {'outcome': 'done'}})
         got = [e for e in events(c, cid, rid) if e[1] == 'receipt.recorded']
         assert [e[3]['kind'] for e in got] == ['draft']
@@ -406,7 +367,7 @@ def test_the_new_receipt_function_refuses_answer_text_and_streams_all_but_reads(
         assert [str(x) for x in row] == [rid, rid]
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             with as_person(c, owner, ws):
-                call(c, 'kalmex_request_receipt_record', ws, cid, rid, None, None, None, None, f'turn:{rid}:2', {
+                call(c, 'kalmex_request_receipt_record', ws, cid, rid, None, None, f'turn:{rid}:2', {
                     'kind': 'draft', 'status': 'done', 'action': 'Forged', 'detail': {}})
 
     from services.background.job_client import WorkspaceBoundClient
@@ -424,19 +385,23 @@ def test_the_new_receipt_function_refuses_answer_text_and_streams_all_but_reads(
 
 
 
-# ------------------------------------------------------------------ rights and the work overview
+# ------------------------------------------------------------------ rights
 
 def test_a_member_reads_and_changes_nothing_of_the_owners_private_chat(team):
     s, ws, owner, member, admin = team['s'], team['ws'], team['owner'], team['member'], team['admin']
     cid = new_chat(s, owner, ws)
     with db(s) as c:
-        rid, _ = begin(c, owner, ws, cid, 'My private request')
-        out = delegate(c, owner, ws, rid, 'My private work', kind='quick', executor='inline')
-        engine(c, ws, out['work_item_id'], {'state': 'running', 'step': {'n': 1, 'title': 'Step one'}})
+        done, _ = begin(c, owner, ws, cid, 'My private report')
+        call(c, 'kalmex_request_output_put', ws, done, {'kind': 'document', 'title': 'My private document'})
+        call(c, 'kalmex_request_answer', ws, done, {'kind': 'answer', 'text': 'My private answer.'})
+        rid, lease = hold(c, owner, ws, cid, 'My private request')
+        card = waiting_card(c, ws, cid, owner, rid)
+        for t in NEW_TABLES:                      # every table holds rows of this chat, and its author reads them
+            with as_person(c, owner, ws):
+                assert c.execute(f'select count(*) from public.{t} where conversation_id = %s', (cid,)).fetchone()[0] > 0, t
         for who in (member, admin):
             for t in NEW_TABLES:
                 with as_person(c, who, ws):
-                    n = c.execute(f'select count(*) from public.{t} where user_id = %s', (ws,)).fetchone()[0]
                     mine = c.execute(f'select count(*) from public.{t} where conversation_id = %s', (cid,)).fetchone()[0]
                 assert mine == 0, (t, who.email)
             for t in NEW_TABLES:
@@ -445,19 +410,16 @@ def test_a_member_reads_and_changes_nothing_of_the_owners_private_chat(team):
                 r = rest(s, who, ws, f'{t}?conversation_id=eq.{cid}', method='DELETE')
                 assert r.status_code in (401, 403) or r.json() == [], (t, r.status_code, r.text[:200])
             for fn, args in (('kalmex_request_answer', (ws, rid, {'kind': 'answer', 'text': 'Forged.'})),
+                             ('kalmex_request_outcome_v4', (ws, rid, {'outcome': 'answer', 'answer': {'text': 'Forged.'}}, lease)),
                              ('kalmex_request_fail', (ws, rid, {'code': 'x'})),
+                             ('kalmex_request_fail', (ws, rid, {'code': 'x'}, lease)),
                              ('kalmex_request_live', (ws, rid, 'answer', 'Forged words', 'conversation')),
+                             ('kalmex_request_live', (ws, rid, 'answer', 'Forged words', 'conversation', lease, 1)),
                              ('kalmex_request_begin', (ws, cid, str(uuid.uuid4()), 'Forged', None, None)),
-                             ('kalmex_request_event_v2', (ws, cid, None, 'notice', {'code': 'x'}, str(uuid.uuid4())))):
+                             (card_event(ws, card)[0], card_event(ws, card)[1:])):
                 with pytest.raises(psycopg.errors.InsufficientPrivilege, match=REFUSED):
                     with as_person(c, who, ws):
                         call(c, fn, *args)
-            # the engine's update is the server's, with its lease: no person may call it at all
-            for args in ((ws, out['work_item_id'], {'spent_usd': 99}),
-                         (ws, out['work_item_id'], str(uuid.uuid4()), {'state': 'stopped'})):
-                with pytest.raises(psycopg.errors.InsufficientPrivilege):
-                    with as_person(c, who, ws):
-                        call(c, 'kalmex_work_update', *args)
         # owner, admin and member read their own business only: B's owner reads 0 rows of A in every new table
         for t in NEW_TABLES:
             with as_person(c, team['other'], team['other_ws']):
@@ -466,22 +428,7 @@ def test_a_member_reads_and_changes_nothing_of_the_owners_private_chat(team):
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             with as_person(c, team['other'], team['other_ws']):
                 call(c, 'kalmex_request_answer', ws, rid, {'kind': 'answer', 'text': 'Forged.'})
-        assert c.execute('select live_text from public.kalmex_requests where id = %s', (rid,)).fetchone()[0] is None
-        assert float(c.execute('select spent_usd from public.kalmex_work_items where id = %s',
-                               (out['work_item_id'],)).fetchone()[0]) == 0
-
-
-def test_a_stop_ends_queued_work_at_once_and_asks_running_work(team):
-    s, ws, member = team['s'], team['ws'], team['member']
-    with db(s) as c:
-        rid, _ = begin(c, member, ws, team['member_chat'], 'My private research on salaries')
-        wid = delegate(c, member, ws, rid, 'Salary research', kind='quick', executor='inline')['work_item_id']
-        engine(c, ws, wid, {'state': 'running'})
-        stopped = earlier_work.stop(c, ws, wid)
-        assert stopped['stopping'] is True and stopped['state'] == 'running'
-        arid, _ = begin(c, member, ws, new_chat(s, member, ws), 'More work')
-        awid = delegate(c, member, ws, arid, 'More work')['work_item_id']
-        assert earlier_work.stop(c, ws, awid)['state'] == 'stopped'      # queued work ends at once
+        assert c.execute('select state, live_text from public.kalmex_requests where id = %s', (rid,)).fetchone() == ('received', None)
 
 
 def test_a_request_whose_writer_is_gone_fails_and_never_blocks_the_chat(team):

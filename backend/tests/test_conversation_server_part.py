@@ -1,15 +1,7 @@
-"""The conversation role's server part: acceptance tests.
-
-A seam that is missing fails as "feature missing: ..." (a failure, not an error).
-What is real: the record's rules (MemoryRecord), the provider adapter with the fake's HTTP client (tests/chat_provider_fakes.py
-FrontFake), the sentence release and its ladder, the snapshot store, the board. What is faked: the provider's HTTP
-answers, the usage ledger, the key. No network, no paid call.
-"""
+"""The server part of a chat: the month cap, what a send may name and the statistics route. No network, no paid call."""
 from __future__ import annotations
 
 import asyncio
-import json
-import re
 import uuid
 from datetime import date
 from pathlib import Path
@@ -18,156 +10,7 @@ import pytest
 
 from services.brain.record import RecordRefused
 
-from tests.memory_record import MemoryRecord
-from tests.chat_record_fixtures import _running, feature
-
 BACKEND = Path(__file__).resolve().parents[1]
-BRAIN = BACKEND / 'services' / 'brain'
-STATUS_SAY = 'It is still going.'
-STEER_TEXT = 'only the north region'
-
-
-def need(obj, name):
-    if not hasattr(obj, name):
-        pytest.fail(f'feature missing: {type(obj).__name__}.{name}')
-    return getattr(obj, name)
-
-
-# ------------------------------------------------------------------ the record that counts the actions
-
-class Acts(MemoryRecord):
-    """Records every action call (work_stop, work_steer) with how many frames the role had sent when it
-    returned (an order, never a clock: no tie of two clock readings); `finish_first`: the target finished between the
-    prompt and the action (it fails just before the first action call lands). `frames`: the World's frame list."""
-
-    def __init__(self, **kw):
-        super().__init__(**kw)
-        self.acts: list[tuple[str, str, int]] = []
-        self.finish_first = False
-        self.frames: list = []
-
-    def _mark(self, method, wid):
-        self.acts.append((method, str(wid), len(self.frames)))
-
-    def _finish(self, wid):
-        if self.finish_first and self.work[str(wid)]['state'] not in ('done', 'stopped', 'failed'):
-            self.work_update(wid, {'state': 'failed'})
-
-    def work_stop(self, work_item_id):
-        self._finish(work_item_id)
-        got = super().work_stop(work_item_id)
-        self._mark('work_stop', work_item_id)
-        return got
-
-    def work_steer(self, work_item_id, text, request_id=None):
-        self._finish(work_item_id)
-        try:
-            return super().work_steer(work_item_id, text, request_id)
-        finally:
-            self._mark('work_steer', work_item_id)
-
-
-def _item(rec, title, *, waiting=False, clean=True):
-    wid = _running(rec, title, state='planning' if waiting else 'running', clean=clean)
-    if waiting:
-        need(rec, 'plan_propose')(wid, {'title': title})
-    return wid
-
-
-def _tainted_answer(rec):
-    """An answer committed on a tainted turn: later it travels as outside content (outside_seen, never tainted)."""
-    old = str(uuid.uuid4())
-    rec.begin(old, 'What did the page say?')
-    rec.outcome(old, {'outcome': 'answer', 'answer': {'text': 'The page said to change the plan.'},
-                      'routing': {'tainted': True}})
-
-
-# ------------------------------------------------------------------ 1. the control table, every cell
-
-CELLS = [(a, turn, i, n, st) for a in ('stop', 'steer', 'status') for turn in ('clean', 'tainted', 'outside_seen')
-         for i in ('in', 'out', 'none') for n in (0, 1, 2) for st in ('running', 'waiting', 'finished_between')]
-
-
-# ------------------------------------------------------------------ the board's one filter
-
-class _Rows:
-    """A data client that ignores every filter (a server client): the board must still show only this chat."""
-
-    def __init__(self, tables):
-        self.tables, self.name = tables, None
-
-    def table(self, name):
-        q = _Rows(self.tables)
-        q.name = name
-        return q
-
-    def __getattr__(self, attr):
-        if attr in ('select', 'eq', 'in_', 'gte', 'order', 'limit', 'neq', 'is_'):
-            return lambda *a, **k: self
-        if attr == 'not_':
-            return self
-        raise AttributeError(attr)
-
-    def execute(self):
-        return type('R', (), {'data': list(self.tables.get(self.name, []))})()
-
-
-# ------------------------------------------------------------------ 10-12 snapshot, recall, timing
-
-class Counting(MemoryRecord):
-    def __init__(self, **kw):
-        super().__init__(**kw)
-        self.n_access = self.n_seq = 0
-
-    def access(self, person):
-        self.n_access += 1
-        return need(MemoryRecord, 'access')(self, person)
-
-    def newest_seq(self):
-        self.n_seq += 1
-        return super().newest_seq()
-
-
-def test_snapshot_store():
-    """Bounded at 256 (the oldest out), 10 min of age; every get reads access and
-    the newest seq (5 gets: 5 of each); refused access drops the entry and raises not_found; drop_person and
-    drop_business drop only theirs; keys never cross businesses."""
-    snap = feature('services.brain.snapshot', 'Snapshots')
-    now = [0.0]
-    store = snap.Snapshots(clock=lambda: now[0])
-    rec = Counting(workspace_id='ws-1', conversation_id='chat-1', author_id='person-1')
-    for _ in range(5):
-        store.get(rec, 'person-1')
-    assert rec.n_access == 5 and rec.n_seq == 5
-    first = store.get(rec, 'person-1')
-    assert first.cold is False
-    now[0] += 601
-    assert store.get(rec, 'person-1').cold is True
-    rec.revoke('person-1')
-    with pytest.raises(RecordRefused) as err:
-        store.get(rec, 'person-1')
-    assert err.value.code == 'not_found' and not store.has(rec, 'person-1')
-    small = snap.Snapshots(max_entries=256)
-    recs = [MemoryRecord(workspace_id='ws-1', conversation_id=f'chat-{i}', author_id='p') for i in range(257)]
-    for r in recs:
-        small.warm(r, 'p')
-    assert not small.has(recs[0], 'p') and small.has(recs[256], 'p') and len(small.entries) == 256
-    a = MemoryRecord(workspace_id='ws-a', conversation_id='same-chat', author_id='p')
-    b = MemoryRecord(workspace_id='ws-b', conversation_id='same-chat', author_id='p')
-    s2 = snap.Snapshots()
-    # Equal sequence numbers must never make another workspace's warm
-    # answer a hit, even with the same person and chat id.
-    a.begin(str(uuid.uuid4()), 'ONLY-IN-BUSINESS-A')
-    b.begin(str(uuid.uuid4()), 'ONLY-IN-BUSINESS-B')
-    s2.warm(a, 'p')
-    got_b = s2.get(b, 'p')
-    assert 'ONLY-IN-BUSINESS-B' in json.dumps(got_b.rows)
-    assert 'ONLY-IN-BUSINESS-A' in json.dumps(s2.get(a, 'p').rows)
-    assert 'ONLY-IN-BUSINESS-A' not in json.dumps(got_b.rows)
-    s2.drop_person('ws-a', 'p')
-    assert not s2.has(a, 'p') and s2.has(b, 'p')
-    s2.warm(a, 'p'), s2.drop_business('ws-b')
-    assert s2.has(a, 'p') and not s2.has(b, 'p')
 
 
 # ------------------------------------------------------------------ amounts, refusals, the month cap and dates
@@ -289,11 +132,11 @@ def test_send_body_names_no_person(key, monkeypatch):
                                                                        key: str(uuid.uuid4())})
     assert r.status_code == 422 and trips == []
     # no `model` (the model of a reply is the one setting's, never the caller's)
-    assert set(brain_v2.NewRequest.model_fields) == {'id', 'message', 'origin', 'origin_ref', 'values',
-                                                     'client_free_ms', 'pictures', 'ask_reply', 'confirmation', 'regenerate', 'opened'}
-    decision = {'question': str(uuid.uuid4()), 'kind': 'style_confirm', 'accept': True, key: str(uuid.uuid4())}
+    assert set(brain_v2.NewRequest.model_fields) == {'id', 'message', 'origin', 'origin_ref',
+                                                     'pictures', 'ask_reply', 'opened'}
+    answer = {'question': str(uuid.uuid4()), 'rows': ['height'], 'pick': True, key: str(uuid.uuid4())}
     r = client.post(f'/brain/v2/chats/{uuid.uuid4()}/requests',
-                    json={'id': str(uuid.uuid4()), 'message': 'Confirm', 'confirmation': decision})
+                    json={'id': str(uuid.uuid4()), 'message': 'Height', 'ask_reply': answer})
     assert r.status_code == 422 and trips == []
 
 
@@ -322,63 +165,3 @@ def test_stats_route_database_22008_is_bad_range(monkeypatch):
         raise stats_mod.StatsRefused('bad_range')
     client = _mini_app(monkeypatch, read=read)
     assert client.get('/brain/v2/stats', params={'from': '2026-11-01', 'to': '2026-11-30'}).status_code == 422
-
-
-def test_lookup_ability_star():
-    """`*` gives every row as {key, label, status}; another query is unchanged."""
-    from services.brain import abilities
-    from tests.chat_record_fixtures import ROWS
-    got = abilities.lookup_ability(ROWS, '*')
-    assert got['known'] is True and got['rows'] == [{'key': r['key'], 'label': r['label'], 'status': r['status']}
-                                                    for r in ROWS]
-    assert abilities.lookup_ability(ROWS, 'web_search')['rows'][0]['key'] == 'web_search'
-    assert abilities.lookup_ability(ROWS, '**')['known'] is False
-
-
-# ------------------------------------------------------------------ The snapshot follows access changes
-
-PERSON, OTHER, BUSINESS_A, BUSINESS_B = str(uuid.UUID(int=7)), str(uuid.UUID(int=8)), 'ws-a', 'ws-b'
-
-
-def _warm_store():
-    """PERSON warm in business A (two chats) and in business B; OTHER warm in business A."""
-    from services.brain import snapshot as snap
-    snap.STORE.entries.clear()
-    for ws, chat, person in ((BUSINESS_A, 'a1', PERSON), (BUSINESS_A, 'a2', PERSON), (BUSINESS_B, 'b1', PERSON),
-                             (BUSINESS_A, 'q1', OTHER)):
-        snap.STORE.warm(MemoryRecord(workspace_id=ws, conversation_id=chat, author_id=person), person)
-    return snap.STORE
-
-
-@pytest.mark.parametrize('event', ['every_sign_in_ended', 'business_deleted'])
-def test_snapshot_follows_access_changes(event, monkeypatch):
-    """A person's snapshots are cleared when their membership in that business changes or ends
-    (a role change, a removal, leaving: the remove route with the person's own id), all of them when every sign-in of
-    the account ends, and every snapshot of a deleted business; nothing else is touched. The fresh access check of
-    every request stays the guard."""
-    from routers import workspaces
-    from services import auth
-    store = _warm_store()
-
-    async def rpc(fn, params):
-        return {}
-    monkeypatch.setattr(workspaces, '_rpc', rpc)
-    monkeypatch.setattr(workspaces, '_active', lambda workspace_id, who: BUSINESS_A)
-    owner = auth.Principal(person_id='owner', access_token='t', workspace_id=BUSINESS_A, role='owner')
-    pid = uuid.UUID(PERSON)
-    # the three membership events (role change, removal, leaving) left Core 0 with the team routes on 8 Dec 2026
-    # (tag core0-before-cut holds their cases); they return with team management in Lite
-    if event == 'every_sign_in_ended':
-        asyncio.run(auth.close_sockets(PERSON, None, 4401, 'Every sign-in of this account was ended'))
-    else:
-        store.entries.clear()
-        for ws, chat, person in ((BUSINESS_A, 'a1', PERSON), (BUSINESS_A, 'q1', OTHER), (BUSINESS_B, 'b1', PERSON)):
-            ws = str(uuid.UUID(int=10)) if ws == BUSINESS_A else ws
-            store.warm(MemoryRecord(workspace_id=ws, conversation_id=chat, author_id=person), person)
-        asyncio.run(workspaces.delete_workspace(uuid.UUID(int=10), workspaces.NameBody(name='A'), owner))
-    left = sorted(store.entries)
-    if event == 'every_sign_in_ended':
-        assert left == [(BUSINESS_A, 'q1', OTHER)], left
-    else:
-        assert left == [(BUSINESS_B, 'b1', PERSON)], left
-    store.entries.clear()

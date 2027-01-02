@@ -5,7 +5,7 @@
 // note says that a job changed, one read at a time. A change of who may see it clears what is shown at once, before the
 // next answer, and an answer of an earlier read is never drawn after it.
 // The row model of the windows: each row is the item as the read gave it, with `stateWord` = workState.js stateOfItem of
-// THAT item (the one table every screen draws a work's state from, the chat's work line included); the snapshot and its
+// THAT item (the one table every screen draws a job's state from, its card in the chat included); the snapshot and its
 // rows are frozen. The corner counts waiting requests separately from the `running` jobs.
 //   <WorkRecordProvider client={createWorkClient({ backend })}>...</WorkRecordProvider>
 //   const work = useWorkRecord()   -> { got, problem, reread, stop }
@@ -42,15 +42,9 @@ export function createWorkRecord(client) {
   let turn = 0                 // an answer asked for before the list was cleared is never drawn
   let known = false            // read once: from then on the notes keep it
   const subs = new Set()
-  function notUpdated(body) {
+  function notUpdated() {
     // Retain the last recorded states, never a stale amount or permission to act.
-    const source = body || snap.got
-    const missing = body?.unavailable
-    const got = source && shownOf({ ...source, items: source.items.map(row => ({
-      ...row,
-      ...(!body || missing.includes('costs') ? { cost_usd: undefined, budget_usd: undefined, open: undefined } : {}),
-      ...(!body ? { can_stop: false } : {}),
-    })) })
+    const got = snap.got && shownOf({ ...snap.got, items: snap.got.items.map(row => ({ ...row, cost_usd: undefined, can_stop: false })) })
     set({ got, stale: true, problem: null })
   }
   const set = (next) => { snap = Object.freeze(next); for (const f of [...subs]) f() }
@@ -60,13 +54,12 @@ export function createWorkRecord(client) {
     try {
       const body = await client.items()
       if (mine !== turn) return
-      if (!Array.isArray(body?.items) || body.unavailable?.includes('items')) { notUpdated(null); return false }
-      if (body.unavailable?.length) { notUpdated(body); return false }
+      if (!Array.isArray(body?.items)) { notUpdated(); return false }
       set({ got: shownOf(body), problem: null })
     } catch (e) {
       if (mine !== turn) return
       const problem = Object.freeze({ status: e && e.status, code: (e && e.code) || '' })
-      if (!problem.status || problem.status === 429 || problem.status >= 500) { notUpdated(null); return false }
+      if (!problem.status || problem.status === 429 || problem.status >= 500) { notUpdated(); return false }
       set({ got: null, problem })
     }
   }, { wanted: () => subs.size > 0 })

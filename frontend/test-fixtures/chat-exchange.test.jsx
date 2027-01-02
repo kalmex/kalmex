@@ -2,14 +2,14 @@
 // reader) in the HUD's chat mode or on the phone page, drawn from one case of src/hud/chat2/exchangeCaseFakes.mjs. The
 // browser test (src/hud/chat2/exchangeBrowser.mjs) calls `window.__show({ frames, setup, phone })`; only
 // the backend's answers are fixed here. No backend, provider or network call. Not part of the build.
-import React, { useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { KalmexProvider } from '@kalmex/ui/react'
 import '@kalmex/ui/tokens.css'
 import '@kalmex/ui/kit.css'
 import '../src/hud/hud.css'
 import { initI18n, kitMessages } from '../src/shell/i18n/index.js'
-import ChatScreen from '../src/hud/chat2/ChatScreen.jsx'
+import ChatScreen from './own-chat.jsx'
 import { ChatKeep } from '../src/hud/chat2/chatKeep.js'
 import { PHONE } from '../src/shell/phone.js'
 import { c } from '../src/hud/tokens.js'

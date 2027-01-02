@@ -208,8 +208,8 @@ async function* homeSweep(signal, standaloneStage) {
   return problems
 }
 
-// The release runner executes all three files in one process. Legacy single-file checks
-// run their own discovery phase, or draw the CSS edges and fixed cases on their own.
+// One process may be given all three files: then they share one sweep. Started one by one, each file finds the switches
+// itself, or draws the CSS edges and the fixed cases.
 const stageCount = 3
 const files = new Set(process.argv.slice(1).map(file => basename(file)))
 const shared = Array.from({ length: stageCount }, (_, i) => i).every(i => files.has(`homeLayout.browser.${i + 1}.test.mjs`))

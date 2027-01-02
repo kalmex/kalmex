@@ -30,7 +30,7 @@ import threading
 from typing import Any
 
 TENANT_COLUMN = {
-    'workspaces': 'id', 'workspace_members': 'workspace_id', 'workspace_invites': 'workspace_id',
+    'workspaces': 'id', 'workspace_members': 'workspace_id',
     'workspace_access_events': 'workspace_id',
 }
 WORKSPACE_ARGS = ('p_user', 'p_user_id', 'uid', 'p_workspace', 'p_workspace_id')

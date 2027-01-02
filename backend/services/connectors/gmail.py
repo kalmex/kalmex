@@ -19,7 +19,7 @@ import httpx
 
 from services import apart
 from services.agent.connectors import ToolFailed
-from services.connectors import google_tools as tools, store, use
+from services.connectors import arrived, google_tools as tools, store, use
 from services.connectors.base import ConnectorError, NotConnected
 from services.connectors.google import REFUSAL_DETAIL, endpoints
 from services.provider_http import tls
@@ -81,6 +81,7 @@ def _view(message, row):
         'subject': headers.get('subject', '(no subject)'),
         'rfc_message_id': headers.get('message-id', ''),
         'references': headers.get('references', ''),
+        'confirmed': 'SENT' in (message.get('labelIds') or ()) or arrived.confirmed(message.get('payload', {}).get('headers')),
         'snippet': kept(message.get('snippet', '')),
         'body': _plain_text(message.get('payload', {})),
         'attachments': list(_attachments(message.get('payload') or {})),
@@ -107,7 +108,7 @@ async def _search_box(client, ctx, row, query, limit, slots, whole=True):
             try:
                 return await box.request(client, 'GET', f'{api}/messages/{tools.path_id(mid)}',
                                          params={'format': 'full'} if whole else {
-                                             'format': 'metadata', 'metadataHeaders': ['From', 'To', 'Subject', 'Date']})
+                                             'format': 'metadata', 'metadataHeaders': ['From', 'To', 'Subject', 'Date', 'Received', 'ARC-Authentication-Results']})
             except httpx.HTTPError:
                 return None
 
@@ -129,9 +130,7 @@ async def _search_box(client, ctx, row, query, limit, slots, whole=True):
     if failed and not seen:
         await box.fail(failed[-1], f'{len(failed)} of {len(ids)} messages')
     if failed:
-        detail = ', '.join(sorted({str(code) for code in codes}))
-        use.partial(row, service='mail', read=len(seen), asked=len(ids), detail=f'Gmail answered {detail}')
-        logger.warning('Gmail could not read %s of %s messages', len(failed), len(ids))
+        logger.warning('Gmail could not read %s of %s messages (%s)', len(failed), len(ids), ', '.join(sorted({str(code) for code in codes})))
     return MailList(seen, asked=len(ids), failed=len(failed), answers=codes)
 
 
@@ -315,8 +314,7 @@ async def read(ctx, qualified_id: str) -> dict:
     if not message:
         return {}
     view = _view(message, row)
-    # the pictures the mail holds, listed beside its text. Nothing is fetched here: a search or a list never
-    # reaches this function, and a remote picture is fetched only by `read_pictures`, for the one mail asked about
+    # the pictures the mail holds, listed beside its text. Nothing is fetched here, and a remote picture never
     payload = message.get('payload') or {}
     html = _walk(payload, 'text/html')
     parts = _picture_parts(payload)
@@ -362,33 +360,6 @@ def _owned_draft(raw):
         return False
 
 
-def _reply(context, to, text, question):
-    message_id = str(context['rfc_message_id'] or '').strip()
-    if not context['thread_id'] or not re.fullmatch(r'<[^\s<>]+>', message_id):
-        raise ToolFailed('The e-mail has no reply address in its thread.')
-    message = EmailMessage(policy=policy.SMTP)
-    try:
-        original = context['reply_to'] or context['from']
-        requested = [address for _, address in getaddresses([to]) if '@' in address]
-        if requested and any(address.lower() not in question.lower()
-                             and address.lower() not in {a.lower() for _, a in getaddresses([original])}
-                             for address in requested):
-            raise ToolFailed('A different reply address needs to be given by the person asking.')
-        message['To'] = to if requested else original
-        if not message['To'].addresses or message['To'].defects:
-            raise ValueError()
-        subject = context['subject']
-        message['Subject'] = subject if subject.lower().startswith('re:') else f'Re: {subject}'
-        message['In-Reply-To'] = message_id
-        refs = re.findall(r'<[^\s<>]+>', context['references'])
-        message['References'] = ' '.join([r for r in refs if r != message_id] + [message_id])
-        message.set_content(text)
-        message[_MARK] = _digest(message)
-    except (ValueError, TypeError, RecursionError):
-        raise ToolFailed('The e-mail reply headers could not be prepared.') from None
-    return message
-
-
 async def _drafts_in_thread(box, client, url, thread):
     page = None
     while True:
@@ -411,53 +382,6 @@ async def _draft_raw(box, client, url, draft_id):
     if response.status_code == 404:
         return None
     return (response.json().get('message') or {}).get('raw') or ''
-
-
-async def save_reply_draft(ctx, reply_to: str, to: str, text: str) -> dict | None:
-    reason = await asyncio.to_thread(tools.allowed, ctx, tools.DRAFTS)
-    if reason == 'not_connected':
-        return None
-    if reason:
-        raise ToolFailed(tools.owner_only())
-    row, _ = await asyncio.to_thread(tools.parse, reply_to, ctx)
-    if tools.DRAFTS not in (row.get('services') or ()):
-        return None
-    context = await reply_context(ctx, reply_to)
-    if tools.DRAFTS not in (context['row'].get('services') or ()):
-        raise NotConnected('google', tools.DRAFTS)
-    message = _reply(context, to, text, ctx.question or '')
-    thread = context['thread_id']
-    box = await tools.GoogleRequest(ctx, context['row'], tools.DRAFTS).open()
-    body = {'message': {'threadId': thread, 'raw': base64.urlsafe_b64encode(message.as_bytes()).decode('ascii')}}
-    url = f'{endpoints().gmail}/drafts'
-    beside_edit, unchanged, original_raw = False, None, None
-    async with httpx.AsyncClient(verify=tls(), timeout=12) as client:
-        async for draft_id in _drafts_in_thread(box, client, url, thread):
-            raw = await _draft_raw(box, client, url, draft_id)
-            if raw is None:
-                continue
-            if raw and _owned_draft(raw):
-                if unchanged is None:
-                    unchanged, original_raw = draft_id, raw
-            else:
-                beside_edit = True
-        if unchanged:
-            # A person can edit while the other drafts in the thread are being checked.
-            current_raw = await _draft_raw(box, client, url, unchanged)
-            if current_raw != original_raw:
-                beside_edit = beside_edit or current_raw is not None
-                unchanged = None
-        # "saved beside" only when the new draft really goes beside one: an update of Kalmex's own draft is no beside
-        beside_edit = beside_edit and not unchanged
-        dest = f'{url}/{unchanged}' if unchanged else url
-        saved = await box.checked(client, 'PUT' if unchanged else 'POST', dest, 'saving the reply draft',
-                                  json=body, accept=(200, 201))
-    saved_draft = saved.json()
-    if not saved_draft.get('id') or (saved_draft.get('message') or {}).get('threadId') != thread:
-        raise ToolFailed('Gmail did not confirm the reply draft in the requested thread.')
-    return {'mailbox': store.called(row), 'thread_id': tools.qualify(row['id'], thread),
-            'beside_edit': beside_edit}
-
 
 
 # ------------------------------------------------------------------ sending
@@ -695,8 +619,8 @@ async def _deliver(box, client, raw: str, thread: str | None, draft_id: str | No
             raise ToolFailed('Gmail did not confirm the draft update, so nothing was sent.') from None
         if updated.status_code not in (200, 201):
             raise ToolFailed('Gmail refused the draft update, so nothing was sent.')
-        return await box.request(client, 'POST', f'{api}/drafts/send', json={'id': draft_id}, retry_auth=False)
-    return await box.request(client, 'POST', f'{api}/messages/send', json=body, retry_auth=False)
+        return await box.request(client, 'POST', f'{api}/drafts/send', json={'id': draft_id})
+    return await box.request(client, 'POST', f'{api}/messages/send', json=body)
 
 
 def _answer(row, message: dict, content: dict, found: bool = False) -> dict:
@@ -722,7 +646,7 @@ async def _save_message(box, client, raw, thread, row):
         message['threadId'] = thread
     try:
         response = await box.request(client, 'POST', f'{endpoints().gmail}/drafts',
-                                     json={'message': message}, retry_auth=False)
+                                     json={'message': message})
         if 400 <= response.status_code < 500:
             raise ToolFailed('Gmail refused the draft.')
         if response.is_success:
@@ -738,7 +662,7 @@ async def _save_message(box, client, raw, thread, row):
 
 
 async def send_mail(ctx, content: dict, key: str, *, files=(), reply=None, save=False, saved='', approved=None) -> dict:
-    """Send exactly the stored content of an approved card, once (the engine's claim goes round this call). The answer
+    """Send exactly the stored content of an approved card, once (the claim of the action goes round this call). The answer
     is read as what it is: 2xx sent; 4xx not sent (ToolFailed, 429 included: it may be asked again); 5xx or no answer
     is not known (NoAnswer): Sent is searched once for the action's mark, found means sent. Nothing here sends a
     second time."""
@@ -800,27 +724,30 @@ async def send_mail(ctx, content: dict, key: str, *, files=(), reply=None, save=
                          'so nothing was sent.')
     else:
         lost = lost if response is None else f'Gmail answered {response.status_code}'
-    found = await _found_in_sent(ctx, key, [row])
+    found, _ = await _found_in_sent(ctx, key, [row])
     if found:
         return found
     raise NoAnswer(f'{lost}. The message was not found in Sent or the search was unavailable')
 
 
-async def _found_in_sent(ctx, key: str, rows: list[dict]) -> dict | None:
-    """The mail this action sent, found in Sent by its mark (X-Kalmex-Action), or None: searched once, never a send."""
-    api = endpoints().gmail
+async def _found_in_sent(ctx, key: str, rows: list[dict]) -> tuple[dict | None, bool]:
+    """(the mail this action sent, found in Sent by its mark X-Kalmex-Action, whether all of SENT_LOOK was read): searched once, never a send."""
+    api, whole = endpoints().gmail, True
     try:
         if await asyncio.to_thread(tools.allowed, ctx, 'mail'):
-            return None
+            return None, False
         async with httpx.AsyncClient(verify=tls(), timeout=12) as client:
             for row in rows:
                 if 'mail' not in (row.get('services') or ()):
+                    whole = False
                     continue
                 box = await tools.GoogleRequest(ctx, row, 'mail').open()
                 listed = await box.request(client, 'GET', f'{api}/messages', params=SENT_LOOK)
                 if listed.status_code != 200:
+                    whole = False
                     continue
                 ids = [m['id'] for m in listed.json().get('messages') or () if m.get('id')]
+                whole = whole and not listed.json().get('nextPageToken')
                 for offset in range(0, len(ids), 5):
                     got = await asyncio.gather(*(box.request(client, 'GET', f'{api}/messages/{tools.path_id(mid)}',
                                                               params={'format': 'metadata',
@@ -829,22 +756,28 @@ async def _found_in_sent(ctx, key: str, rows: list[dict]) -> dict | None:
                                                  for mid in ids[offset:offset + 5]), return_exceptions=True)
                     for response in got:
                         if isinstance(response, BaseException) or response.status_code != 200:
+                            whole = False
                             continue
                         message = response.json()
                         if _message_id(message) and _headers(message).get(SENT_MARK.lower()) == key:
                             headers = _headers(message)
                             return _answer(row, message, {'to': headers.get('to', ''), 'cc': headers.get('cc', '')},
-                                           found=True)
+                                           found=True), True
     except Exception as exc:  # noqa: BLE001 - not confirmed is the honest answer when Sent cannot be read
         logger.warning('Sent could not be searched (%s)', type(exc).__name__)
-    return None
+        whole = False
+    return None, whole
 
 
-async def find_sent(ctx, key: str) -> dict | None:
-    """Where an earlier engine's send is looked up (connectors.lookup): Sent of every mailbox that can send."""
+async def find_sent(ctx, key: str, mailbox: str) -> dict | None:
+    """Where a send whose end is not known is looked up: Sent of every mailbox that can send. None: all of it was read, that of the mailbox it was
+    to leave from too, and the mail is not there; NoAnswer when that can not be said."""
     rows = [r for r in await asyncio.to_thread(store.rows, ctx.workspace_id, 'google')
             if tools.DRAFTS in (r.get('services') or ())]
-    return await _found_in_sent(ctx, key, rows)
+    found, whole = await _found_in_sent(ctx, key, rows)
+    if not found and not (whole and mailbox in map(store.called, rows)):
+        raise NoAnswer('Sent could not be read to its end.')
+    return found
 
 
 async def draft_now(ctx, saved: dict, key: str, to: str, subject: str, since: int) -> str | None:
@@ -861,7 +794,7 @@ async def draft_now(ctx, saved: dict, key: str, to: str, subject: str, since: in
                 return 'there'
             if got.status_code != 404:
                 return None
-            if await _found_in_sent(ctx, key, [row]):
+            if (await _found_in_sent(ctx, key, [row]))[0]:
                 return 'sent'
             words = ' '.join(re.findall(r'\w+', subject))[:120]
             listed = await box.request(client, 'GET', f'{api}/messages', params={
@@ -1015,66 +948,25 @@ def _remote_pictures(html: str, embedded: set) -> list[dict]:
     return out
 
 
-async def read_pictures(ctx, qualified_id: str, view: dict) -> list[dict]:
-    """Read the pictures of ONE mail the person asked about (embedded and attached ones, then remote ones, at most
-    `max_read` not read before): each one's printed text, the text two independent reads agree on. A remote picture is
-    fetched by page_reader's fetch, which guards the address, with no cookie and no referrer. [{name or alt, printed_text}]
-    or [{.., not_read: reason}]. Never called for a search or a list."""
-    from services import page_reader
-    from services.agent import source_text
-    from services.agent.source_transcription import RULE
-    box, holder = None, asyncio.Lock()
-    slots = asyncio.Semaphore(3)            # a few reads at the same time, never all of a mail's pictures at once
-
-    async def mailbox():
-        nonlocal box
-        async with holder:
-            if box is None:
-                row, mid = await asyncio.to_thread(tools.parse, qualified_id, ctx)
-                box = (await tools.GoogleRequest(ctx, row, 'mail').open(), mid)
-        return box
-
-    async def own(number, part, client):
-        label = part['name']
+def received_local(m: dict, zone) -> str:
+    """When the e-mail arrived, on the business's clock as a plain local date and time with no zone name
+    ('9 Dec 2026, 04:40'): from Gmail's own arrival time (internalDate), else from the date header. The model never
+    converts a header itself. '' when neither can be read."""
+    from datetime import datetime, timezone
+    from email.utils import parsedate_to_datetime
+    from zoneinfo import ZoneInfo
+    try:
+        at = datetime.fromtimestamp(int(m.get('internal_ms')) / 1000, timezone.utc)
+    except (TypeError, ValueError, OverflowError, OSError):
         try:
-            data = base64.urlsafe_b64decode((part.get('data') or '') + '===') if part.get('data') else None
-            if data is None:
-                opened, mid = await mailbox()
-                url = f"{endpoints().gmail}/messages/{tools.path_id(mid)}/attachments/{tools.path_id(part['attachment_id'])}"
-                response = await opened.checked(client, 'GET', url, 'the picture', accept=(200, 404))
-                data = base64.urlsafe_b64decode((response.json().get('data') or '') + '===') if response.status_code == 200 else b''
-            async with slots:
-                return await _read_one(ctx, qualified_id, f'{number}:{part["name"]}', label, part['type'], data, source_text)
-        except Exception:  # noqa: BLE001 - this picture was not read; the answer says so
-            return {'name': label, 'not_read': 'it could not be fetched'}
-
-    async def remote(item):
-        label = item['alt'] or item['address']
-        try:
-            async with slots:
-                got = await asyncio.wait_for(page_reader.fetch(
-                    item['address'], ctx=ctx, resolver=page_reader._resolver(), language=getattr(ctx, 'language', 'en'),
-                    expect=page_reader.opened(item['address']), content_types=RULE['image_types']), page_reader.READ_SECONDS)
-                if got['cut']:
-                    raise ToolFailed('too large')
-                return {**await _read_one(ctx, qualified_id, item['address'], label, got['type'], got['body'], source_text),
-                        'address': item['address']}
-        except Exception:  # noqa: BLE001 - refused address, a failed fetch or a read that did not finish
-            return {'alt': item['alt'], 'address': item['address'], 'not_read': 'it could not be fetched'}
-
-    # ONE budget over all the pictures, the mail's own (embedded, attached) first, then the remote ones: each read is two
-    # paid reads, so the rest are only named, and the person is offered them
-    entries = [('own', n, p) for n, p in enumerate(view.get('_picture_parts') or (), 1)] + [
-        ('remote', 0, i) for i in view.get('_remote_pictures') or ()]
-    chosen, rest = entries[:PICTURES['max_read']], entries[PICTURES['max_read']:]
-    async with httpx.AsyncClient(verify=tls(), timeout=12) as client:
-        done = await asyncio.gather(*(own(n, x, client) if kind == 'own' else remote(x) for kind, n, x in chosen))
-    skipped = [{'name': x['name'], 'not_read': 'not read yet'} if kind == 'own'
-               else {'alt': x['alt'], 'address': x['address'], 'not_read': 'not read yet'} for kind, _, x in rest]
-    return [*done, *skipped]
-
-
-async def _read_one(ctx, mail: str, key: str, label: str, mime: str, data: bytes, source_text) -> dict:
-    got = await source_text.picture(ctx, id=hashlib.sha256(f'{mail}\n{key}'.encode()).hexdigest()[:32], label=label,
-                                    kind='mail picture', mime=mime, data=data)
-    return {'name': label, 'printed_text': got.text}
+            at = parsedate_to_datetime(str(m.get('date') or ''))
+        except (TypeError, ValueError, IndexError):
+            return ''
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+    months = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
+    try:
+        at = at.astimezone(ZoneInfo(str(zone or 'UTC')))
+    except Exception:  # noqa: BLE001 - an unknown zone name: the business's UTC fallback
+        at = at.astimezone(timezone.utc)
+    return f'{at.day} {months[at.month - 1]} {at.year}, {at:%H:%M}'

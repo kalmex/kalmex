@@ -33,7 +33,7 @@ function DocumentPreview({ item, compact = false }) {
         <div dir="auto" style={{ overflowWrap: 'anywhere', fontWeight: 600 }}><Data of="person">{item.name}</Data></div>
         {item.confirm ? <>
           <div style={{ marginBlock: '2px 6px' }}>{t('hud.chat.pdfAsk', { count: item.page_count })}</div>
-          <Button compact variant="ghost" vanish={false} onClick={item.confirm}>{t('hud.chat.pdfYes')}</Button>
+          <Button compact variant="ghost" onClick={item.confirm}>{t('hud.chat.pdfYes')}</Button>
         </> : <div style={{ color: c('slate-light') }}>{item.size != null ? t('hud.chat.fileBytes', { count: item.size }) : t(item.page_count === 1 ? 'hud.chat.pdfPage' : 'hud.chat.pdfPages', { count: item.page_count })}</div>}
       </div>
     </div>

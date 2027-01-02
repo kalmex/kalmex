@@ -1,7 +1,6 @@
 """The login lock: the backend parts without a database (fakes only)."""
 import ast
 import asyncio
-import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -152,39 +151,6 @@ def test_a_database_without_the_touch_is_asked_again_after_a_growing_pause(fake_
     assert auth._TOUCH['wait'] == auth.TOUCH_RETRY_MOST
 
 
-def test_a_socket_token_refresh_is_not_activity(fake_db, monkeypatch):
-    """The token a socket receives is checked passively, like the socket's timer."""
-    from services import auth
-    monkeypatch.setattr(auth, '_ensure_access_watch', lambda: None)
-    seen = []
-    who = auth.Principal(person_id='p1', access_token='old', workspace_id='w1', role='owner')
-
-    def checked(raw, workspace):
-        seen.append(auth._touch_session.get())
-        return auth.Principal(person_id='p1', access_token=raw, workspace_id='w1', role='owner')
-    monkeypatch.setattr(auth, 'authenticate_sync', checked)
-
-    async def run():
-        messages = [{'type': 'websocket.receive', 'text': '{"type": "kalmex.auth", "token": "fresh"}'},
-                    {'type': 'websocket.receive', 'text': 'hello'}]
-
-        async def receive():
-            return messages.pop(0)
-
-        async def send(message):
-            pass
-        access = SimpleNamespace(access_token='old', _client=None)
-        watch = auth.SocketWatch(send, access, who)
-        try:
-            got = await watch.receive(receive)()
-        finally:
-            watch.stop()
-        return got, access.access_token
-    got, token = asyncio.run(run())
-    assert got['text'] == 'hello' and token == 'fresh'
-    assert seen == [False]
-
-
 def test_the_sign_in_body_is_strict():
     from services.security_login import LoginRequest
     for body in ({'email': 'a@b.c'}, {'email': 'a@b.c', 'password': 'x', 'extra': 1},
@@ -202,9 +168,6 @@ def test_the_server_role_call_takes_one_account_hash_and_no_business():
     for bad in ('person@example.com', 'A' * 64, 'a' * 63, None):
         with pytest.raises(ValueError):
             SignInStateRequest(bad)
-    for bad in ('both', '', None, 'HOOK'):
-        with pytest.raises(ValueError):
-            SignInStateRequest(account_key('person@example.com')).after_wrong_password(bad)
     assert 'login' not in CATEGORIES        # no scope name opens the service key for it
 
 
@@ -239,17 +202,7 @@ def test_the_allowlist_entry_is_one_function_reached_from_one_module():
     source = (BACKEND / 'services/supabase_client.py').read_text(encoding='utf-8')
     holders = {n.name for n in ast.parse(source).body if isinstance(n, ast.ClassDef)
                and 'SUPABASE_SERVICE_ROLE_KEY' in ast.get_source_segment(source, n)}
-    assert holders == {'GateCountRequest', 'LedgerRequest', 'ServerFunctionRequest', 'SignInStateRequest',
-                       'VaultRequest'}, holders
-    # the gate's count: one function, reached from the gate check only
-    from services.service_key_allowlist import GATE_FUNCTIONS
-    assert GATE_FUNCTIONS == frozenset({'kalmex_gate_try'})
-    gate_users = {path.relative_to(BACKEND).as_posix() for path in _python_files()
-                  if 'GateCountRequest' in path.read_text(encoding='utf-8')}
-    expected = {'services/supabase_client.py', 'services/service_key_allowlist.py'}
-    if (BACKEND / 'services' / 'site_gate.py').is_file():   # the hosted site's gate, not in the published source
-        expected.add('services/site_gate.py')
-    assert gate_users == expected, gate_users
+    assert holders == {'LedgerRequest', 'ServerFunctionRequest', 'SignInStateRequest', 'VaultRequest'}, holders
 
 
 # ------------------------------------------------------------------ the route, with fakes for the count and the auth service
@@ -270,8 +223,8 @@ class Count:
         Count.log.append(('status', None))
         return SimpleNamespace(data=dict(Count.state))
 
-    def after_wrong_password(self, mode):
-        Count.log.append(('wrong', mode))
+    def after_wrong_password(self):
+        Count.log.append(('wrong', None))
         return SimpleNamespace(data=dict(Count.after))
 
 
@@ -307,7 +260,6 @@ def route(request, monkeypatch):
     monkeypatch.setenv('SUPABASE_URL', 'http://auth.invalid')
     Count.log, Count.down, AuthService.posts, AuthService.answer = [], False, [], None
     Count.state, Count.after = {'tries_left': 10, 'retry_after_seconds': 0}, {'tries_left': 9, 'retry_after_seconds': 0}
-    monkeypatch.delenv('KALMEX_PASSWORD_COUNT', raising=False)
     from services import security_rates            # a fresh window of the one per-address sign-in count
     for kind in security_rates.SIGN_IN:
         monkeypatch.setitem(security_rates.SIGN_IN, kind, security_rates.AddressRate(per_address=60, total=6000))
@@ -345,19 +297,10 @@ def test_our_database_failing_is_not_a_wrong_password(route):
     assert AuthService.posts == []
 
 
-@pytest.mark.parametrize('mode', ['hook', 'route'])
-def test_a_wrong_password_is_401_with_the_count_after_it(route, monkeypatch, mode):
-    monkeypatch.setenv('KALMEX_PASSWORD_COUNT', mode)
+def test_a_wrong_password_is_401_with_the_count_after_it(route):
     AuthService.answer = (400, {'error_code': 'invalid_credentials', 'msg': 'Invalid login credentials'})
     assert route('wrong') == (401, '{"error":"invalid_credentials","tries_left":9,"retry_after_seconds":0}')
-    assert Count.log == [('status', None), ('wrong', mode)]
-
-
-def test_an_unknown_count_mode_sends_no_numbers(route, monkeypatch):
-    monkeypatch.setenv('KALMEX_PASSWORD_COUNT', 'both')
-    AuthService.answer = (400, {'error_code': 'invalid_credentials'})
-    assert route('wrong') == (503, '{"error":"auth_unavailable"}')
-    assert Count.log == [('status', None)]
+    assert Count.log == [('status', None), ('wrong', None)]
 
 
 def test_the_auth_services_own_pause_and_an_unconfirmed_address_do_not_count(route):
@@ -376,7 +319,7 @@ def test_the_auth_services_pause_without_seconds_is_an_account_pause(route):
 def test_the_auth_services_numeric_retry_is_rate_limited(route):
     AuthService.answer = (429, {'error_code': 'over_request_rate_limit'}, {'Retry-After': '12'})
     assert route() == (429, '{"error":"rate_limited","retry_after_seconds":12}')
-    assert ('wrong', 'hook') not in Count.log
+    assert ('wrong', None) not in Count.log
 
 
 def test_the_auth_services_pause_includes_the_account_timer_when_known(route, monkeypatch):

@@ -1,5 +1,5 @@
 // The deck marks its parts with short words (data-day, data-list). Its styles must never reach a part of another screen that carries
-// the same word: on 26 Dec 2026 they pulled the task window's row of days apart, and each of the two was right by itself.
+// the same word.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

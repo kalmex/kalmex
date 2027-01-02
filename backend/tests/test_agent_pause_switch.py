@@ -28,7 +28,6 @@ def test_pause_is_one_database_change():
     assert [x.args for x in c.rpc.call_args_list if x.args[0] != 'kalmex_pause_name'] == [
         ('kalmex_business_pause', {'p_user': WS, 'p_paused': True})]
     c.table.assert_called_with(autonomy.TABLE)
-    assert not [x for x in c.table.call_args_list if x.args and x.args[0] == 'user_settings']
     assert out['paused'] is True and 'background_unconfirmed' not in out
 
 
@@ -41,7 +40,7 @@ def test_resume_only_changes_the_business_pause():
 
 
 def test_a_pause_whose_answer_was_lost_is_asked_again(monkeypatch):
-    """Seen on 14 Dec: the database gave no answer once, and "Pause everything" was lost while the person believed it."""
+    """The database gave no answer once, and "Pause everything" was lost while the person believed it."""
     import httpx
 
     from services import db_retry

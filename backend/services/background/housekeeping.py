@@ -56,7 +56,7 @@ async def expire_usage_reservations():
 @task('rate_counts')
 async def prune_rate_counts():
     """Rate-limit windows older than an hour are dropped. An hour is the longest window of any
-    counter in the table (invites and new-device alerts count per hour; a shorter keep would
+    counter in the table (new-device alerts count per hour; a shorter keep would
     drop the current hour's count and reset those limits; the request counts are per minute)."""
     from services.supabase_client import get_supabase
     return await asyncio.to_thread(lambda: get_supabase().rpc('prune_kalmex_rate_counts', {'p_keep_seconds': 3600}).execute().data or 0)
@@ -96,16 +96,6 @@ async def purge_deck_reads():
     count = await asyncio.to_thread(lambda: get_supabase().rpc('kalmex_deck_reads_purge', {}).execute().data or 0)
     _deck_last[:] = [now]
     return count
-
-
-@task('chat_maps')
-async def prune_chat_maps():
-    from services.agent.maps import KEEP, TABLE
-    from services.supabase_client import get_supabase
-    cutoff = datetime.now(timezone.utc) - timedelta(seconds=KEEP)
-    gone = await asyncio.to_thread(lambda: get_supabase().table(TABLE).delete().lt(
-        'created_at', cutoff.isoformat()).execute().data)
-    return len(gone or [])
 
 
 @task('password_attempts')

@@ -45,7 +45,7 @@ def turn(n, status='done'):
 def test_opening_the_chat_reads_each_thing_once():
     client = Client(turns=[turn(1), turn(2, 'failed')])
     got = chat_history.resume(client, WS, ME)
-    assert sorted(client.reads) == ['kalmex_chat_page', 'kalmex_chat_sessions', 'kalmex_chat_turns', 'kalmex_result_list']
+    assert sorted(client.reads) == ['kalmex_chat_page', 'kalmex_chat_turns', 'kalmex_result_list']
     assert client.calls == [('kalmex_chat_page', {'p_user': WS, 'p_scope': 'mine', 'p_person': ME, 'p_limit': 1, 'p_offset': 0})]
     assert got['thread']['message_count'] == got['page']['message_count'] == 4 == len(got['page']['messages'])
 

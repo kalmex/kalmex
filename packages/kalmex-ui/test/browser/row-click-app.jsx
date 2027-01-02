@@ -10,7 +10,7 @@ window.confirmed = 0;
 function Trash() {
   const [open, setOpen] = useState(false);
   return <span>
-    <IconButton icon="trash" vanish={false} label="Remove" data-testid="trash" onClick={() => setOpen(true)} />
+    <IconButton icon="trash" label="Remove" data-testid="trash" onClick={() => setOpen(true)} />
     {open && <Dialog id="confirm" title="Remove this row?" onClose={() => setOpen(false)}>
       <Button variant="main" data-testid="confirm" onClick={() => { window.confirmed += 1; setOpen(false); }}>Remove</Button>
     </Dialog>}

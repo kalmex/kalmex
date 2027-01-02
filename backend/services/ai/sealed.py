@@ -1,7 +1,6 @@
 """Model-written text stays opaque until an explicitly allowed consumer reads it."""
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable
 
 
@@ -103,15 +102,5 @@ def open_tree(value):
     return value
 
 
-def loads(value: ModelText | str, **options):
-    """Read model JSON while keeping its strings sealed."""
-    return seal_tree(json.loads(open_text(value), **options))
-
-
 def word_count(value: ModelText | str) -> int:
     return len(open_text(value).split())
-
-
-def open_for_test(value):
-    """Compare a synthetic or diagnostic result to a fixture."""
-    return open_tree(value)

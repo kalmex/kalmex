@@ -1,11 +1,6 @@
-"""Receipt truth, offline: a scripted model (no AI call), fake connections,
-the in-memory store with the database's rules for opening an action, and stand-ins of the data API.
+"""What names an action on its receipt, and which tags of the ledger a caller may read. Offline: stand-ins of the data API.
 
-  claim  an automatic action of a chat turn is put on record before the provider is asked, and that record is its
-      claim: a reply that is no longer the working one does not start its next action, a second reply does not
-      start exactly the same action while the first has no answer, and an action whose record cannot be written is
-      not carried out at all (services/agent/gate.py `_started`, services/agent/store.py `ActionNotStarted`). The
-      same rules in the database, with two real connections, are in db/tests/test_receipt_cost_readers.py.
+  hash   a receipt holds the name of exactly the action it is about.
   tags   one malformed tag on a ledger page never makes the other tags of the page readable.
   pages  every page of GET /usage/ledger shows only the tags its caller may read, not only the first.
 """
@@ -14,90 +9,19 @@ from __future__ import annotations
 import asyncio
 import uuid
 
-import pytest
 from postgrest.exceptions import APIError
 
 from services.agent import receipts
 from services.agent.gate import content_hash
-from services.agent.store import ChatRecords
-from tests.test_receipt_truth import RUTH, World
 from tests.older_rows import by_rule
 
-BLOCK = {'title': 'Visit Ruth', 'start': '2026-11-25T10:00:00', 'end': '2026-11-25T11:00:00'}
-MAIL = {'to': [RUTH], 'subject': 'Visit', 'text': 'Hi Ruth, we come to fix it.'}
+MAIL = {'to': ['ruth.bendavid@example.com'], 'subject': 'Visit', 'text': 'Hi Ruth, we come to fix it.'}
 
 
-@pytest.fixture
-def always(monkeypatch):
-    from tests.agent_fakes import reads_declared_own
-    reads_declared_own(monkeypatch, 'search_crm')     # Ruth's address is looked up in the CRM; the subject is receipts
-    w = World(modes={'record': 'auto', 'send': 'auto'}, known=(RUTH,))   # Ruth: written to before, approved
-    yield w
-    w.close()
-
-
-# ------------------------------------------------------------------ A reply that is no longer the working one
-
-
-def test_once_the_first_has_its_answer_the_same_action_may_be_opened_again(always):
-    from services.agent.store import ActionNotStarted
-    store, tid = always.store, str(uuid.uuid4())
-    store.turns[tid] = {'id': tid, 'message': 'x', 'reply': '', 'status': 'working', 'metrics': {},
-                        'created_at': '2026-11-14T08:00:00+00:00'}
-    opening = {'kind': 'send', 'status': 'running', 'action': 'Send', 'summary': 'x',
-               'detail': {'tool': 'send_email', 'content': MAIL, 'allowed_by': by_rule('send'), 'claim': True}}
-    store.receipt(f'turn:{tid}:a', opening, turn_id=tid)
-    with pytest.raises(ActionNotStarted) as refused:
-        store.receipt(f'turn:{tid}:b', opening, turn_id=tid)
-    assert refused.value.why == 'in_flight'
-    store.receipt(f'turn:{tid}:a', {**opening, 'status': 'done', 'detail': {**opening['detail'], 'outcome': 'sent'}},
-                  turn_id=tid)
-    assert store.receipt(f'turn:{tid}:b', opening, turn_id=tid)['status'] == 'running'
-
-
-# ------------------------------------------------------------------ Not on record, not started
-
-
-class Refusing:
-    """A client whose receipt writer answers with this PostgREST error."""
-
-    def __init__(self, error):
-        self.error = error
-
-    def rpc(self, *_):
-        return self
-
-    def execute(self):
-        raise APIError(self.error)
-
+# ------------------------------------------------------------------ the action a receipt names
 
 OPENING = {'kind': 'send', 'status': 'running', 'action': 'Send', 'summary': 'x',
            'detail': {'tool': 'send_email', 'content': MAIL, 'allowed_by': by_rule('send'), 'claim': True}}
-
-
-IN_FLIGHT_INDEX = 'kalmex_agent_receipts_one_action_started'      # 20261114100200_agent_action_claim.sql
-
-
-@pytest.mark.parametrize('error,why', [
-    ({'code': '55000', 'message': 'this reply is no longer the working one, so the action was not started',
-      'hint': 'turn not working', 'details': None}, 'turn_not_working'),
-    ({'code': '23505', 'message': f'duplicate key value violates unique constraint "{IN_FLIGHT_INDEX}"',
-      'hint': None, 'details': 'Key (user_id, ...) already exists.'}, 'in_flight'),
-])
-def test_the_database_store_tells_why_an_opening_was_refused(error, why):
-    from services.agent.store import ActionNotStarted
-    store = ChatRecords(Refusing(error), 'ws', 'owner', 'c1')
-    with pytest.raises(ActionNotStarted) as got:
-        store.receipt('turn:t:c1', OPENING, turn_id='t')
-    assert got.value.why == why
-    # the same error on any other write is the error itself (nothing else is an opening)
-    with pytest.raises(APIError):
-        store.receipt('turn:t:c1', {**OPENING, 'status': 'done', 'detail': {**OPENING['detail'], 'outcome': 'sent'}},
-                      turn_id='t')
-    other = ChatRecords(Refusing({'code': '23505', 'message': 'duplicate key value violates unique constraint "other"',
-                              'hint': None, 'details': None}), 'ws', 'owner', 'c1')
-    with pytest.raises(APIError):
-        other.receipt('turn:t:c1', OPENING, turn_id='t')
 
 
 def test_the_claim_is_the_hash_of_exactly_the_action():

@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import os
 import time
-import uuid
 
 import httpx
 import psycopg
@@ -24,8 +23,7 @@ import pytest
 
 from db.tests import chat_fakes
 from db.tests.chat_stream_fakes import business_with_a_key
-from db.tests.chat_stream_helpers import ended, headers, new_chat, read, send
-from db.tests.test_staging_grants import apply_staging_rights
+from db.tests.chat_stream_helpers import ended, new_chat, read, send
 
 REAL = os.environ.get('KALMEX_LOCAL_PROOF_REAL') == '1'
 MODEL_NAME = os.environ.get('KALMEX_LOCAL_PROOF_MODEL', 'qwen3.5:2b')
@@ -53,7 +51,6 @@ def world(app_stack, request):
     owner, ws = business_with_a_key(s, 'Local chat business')
     member = s.sign_up()
     with psycopg.connect(s.stack.dsn(), autocommit=True) as c:
-        apply_staging_rights(c)
         c.execute("insert into public.workspace_members (workspace_id, user_id, role) values (%s, %s, 'member')",
                   (ws, member.user_id))
     from db.tests.test_conversation_db import ConversationModel

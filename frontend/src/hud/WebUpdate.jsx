@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { Button, Cluster, List, QuietButton, Text, WindowFoot } from '@kalmex/ui/react'
 import { useTranslation } from 'react-i18next'
-import { currentApp, latestWeb, webBuild } from '../lib/appVersion.js'
+import { latestWeb, webBuild } from '../lib/appVersion.js'
 import NEWS from '../../news.json'
 import { transferDrafts, useChatStore } from './chat2/chatKeep.js'
 import { getActivity } from './activity.js'
+import { holdsPage } from '../lib/pageFile.js'
 
 function occupied() {
   if (getActivity().state !== 'idle' || navigator.mediaSession?.playbackState === 'playing') return true
   const windows = '[role="dialog"], [role="alertdialog"], [role="menu"], .k-pop, .k-win [data-k-close], [data-hud="windows"] > *'
   const running = '[aria-busy="true"], [data-state="streaming"], [data-state="sending"], [data-recording="true"]'
   if (document.querySelector(windows) || document.querySelector(running)) return true
-  return [...document.querySelectorAll('input, textarea, [contenteditable="true"], audio, video')].some(el => {
-    if (el.matches('audio, video')) return !el.paused
+  return [...document.querySelectorAll('audio, video')].some(el => !el.paused) || typing()
+}
+/** A field on the screen holds words or files. */
+function typing() {
+  return [...document.querySelectorAll('input, textarea, [contenteditable="true"]')].some(el => {
     if (el.type === 'file') return !!el.files?.length
     if (el.matches('[type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"]')) return false
     return el.getClientRects().length && (el.value || el.isContentEditable && el.textContent)
@@ -30,21 +34,37 @@ export default function WebUpdate({ scope, build = webBuild }) {
   const [open, setOpen] = useState(false)
   const hasFiles = useSyncExternalStore(store.subscribe,
     () => !!available && store.writing().attached)
-  const reload = useCallback((id, automatic) => {
-    const { drafts, attached } = store.writing()
-    if (attached) return
-    if (automatic && (drafts.length || occupied())) return
+  // why: 'pressed', 'idle' (the person comes back and does nothing here), 'gone' (a file of this version is needed and not there any more)
+  const reload = useCallback((id, why) => {
+    const { drafts, attached, forms } = store.writing()
+    if (attached) return false
+    if (why !== 'pressed' && forms) return false
+    if (why === 'idle' && (drafts.length || occupied())) return false
+    if (why === 'gone' && typing()) return false
     try {
       const key = 'kalmex.update.tried.' + id
-      if (sessionStorage.getItem(key)) return
+      if (sessionStorage.getItem(key)) return false
       if (drafts.length) transferDrafts(scope, drafts)
-      sessionStorage.setItem(key, automatic ? 'itself' : '1')
-    } catch { return } // Without tab storage we cannot guarantee a safe transfer or a single attempt.
+      sessionStorage.setItem(key, why === 'pressed' ? '1' : 'itself')
+    } catch { return false } // Without tab storage we cannot guarantee a safe transfer or a single attempt.
     location.reload()
+    return true
   }, [scope, store])
 
+  useEffect(() => holdsPage({
+    renew(latest) {
+      if (reload(latest.id, 'gone')) return true
+      if (!tried(latest.id)) setAvailable(latest)
+      return false
+    },
+    carry() {
+      const { drafts } = store.writing()
+      try { if (drafts.length) transferDrafts(scope, drafts) } catch { /* no tab storage */ }
+    },
+  }), [reload, scope, store])
+
   useEffect(() => {
-    if (!build || currentApp().platform !== 'web') return
+    if (!build) return
     let pending
     async function check(returned) {
       pending?.abort()
@@ -61,7 +81,7 @@ export default function WebUpdate({ scope, build = webBuild }) {
         }
       } catch { return }
       setAvailable(latest)
-      if (returned) reload(id, true)
+      if (returned) reload(id, 'idle')
     }
     const back = () => check(true)
     const timer = setInterval(() => check(false), 600000)
@@ -84,7 +104,7 @@ export default function WebUpdate({ scope, build = webBuild }) {
         <Text>{t(available ? 'app.versionReady' : 'app.versionTaken')}</Text>
         {open && news.length ? <div data-testid="web-news"><List>{news.map(line => <li key={line}>{line}</li>)}</List></div> : null}
         <WindowFoot plain away={news.length ? <QuietButton aria-expanded={open} onClick={() => setOpen(v => !v)}>{t('app.whatsNew')}</QuietButton> : null}>
-          {available ? <Button variant="main" compact disabled={hasFiles} onClick={() => reload(available.id, false)}>{t('app.error.reload')}</Button>
+          {available ? <Button variant="main" compact disabled={hasFiles} onClick={() => reload(available.id, 'pressed')}>{t('app.error.reload')}</Button>
             : <Button variant="main" compact onClick={done}>{t('app.gotIt')}</Button>}
         </WindowFoot>
       </div>

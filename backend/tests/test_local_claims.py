@@ -1,4 +1,4 @@
-"""A small model says "I've added the task" and calls no tool (fresh installation, 27 Dec 2026): it is asked once more, and what it says then
+"""A small model says "I've added the task" and calls no tool: it is asked once more, and what it says then
 stands only beside the plain line that nothing was changed."""
 import asyncio
 from types import SimpleNamespace

@@ -3,8 +3,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createSettingsClient, loadLocale, startSettings } from './settingsClient.js'
-import { businessFormats, createFormats } from '../i18n/format.js'
-import { localeSettings, resetLocale, setPersonLanguage } from '../../lib/format.js'
+import { businessFormats, createFormats, formatsFor } from '../i18n/format.js'
+import { pseudoLong } from '../i18n/pseudo.js'
+import { testLanguages } from '../i18n/testLanguages.js'
+import { localeSettings, resetLocale } from '../../lib/format.js'
 
 // without the direction marks and narrow spaces Intl puts around numbers
 const plain = (s) => String(s).replace(/[\u200e\u200f\u061c]/g, '').replace(/[\u00a0\u202f]/g, ' ').trim()
@@ -31,7 +33,7 @@ test('every settings request goes through the backend client: business routes na
   await c.saveConnections({ TWILIO_AUTH_TOKEN: 'x' })
   await c.removeConnection('TWILIO_AUTH_TOKEN')
   await c.preferences()
-  await c.savePreferences({ language: 'en' })
+  await c.savePreferences({ layout: {} })
   assert.deepEqual(backend.calls.map((x) => `${x.method} ${x.path} ${x.workspace ? 'business' : 'person'}`), [
     'GET /workspace/settings business', 'PUT /workspace/settings business', 'GET /workspace/connections business',
     'PUT /workspace/connections business', 'DELETE /workspace/connections/TWILIO_AUTH_TOKEN business',
@@ -41,12 +43,11 @@ test('every settings request goes through the backend client: business routes na
 
 test('the loaded settings drive the clock, the date line, the hour and money (New York, US dollars)', async () => {
   resetLocale()
-  setPersonLanguage('en')
-  const backend = fakeBackend({ 'GET /workspace/settings': { settings: { timezone: 'America/New_York', currency: 'USD', language: 'en', week_start: 'sunday' } } })
+  const backend = fakeBackend({ 'GET /workspace/settings': { settings: { timezone: 'America/New_York', currency: 'USD', week_start: 'sunday' } } })
   const view = await loadLocale(createSettingsClient({ backend }))
   assert.equal(view.settings.timezone, 'America/New_York')
   assert.equal(localeSettings().timezone, 'America/New_York')
-  // 02:30 UTC on Sat 31 Oct is still Friday 22:30 in New York
+  // half past two in the morning in UTC is still the evening before in New York
   const at = new Date('2026-10-31T02:30:00Z')
   const f = businessFormats({ language: 'en', settings: { ...localeSettings(), country: 'US' }, country: 'IL' })
   assert.equal(f.business, true)
@@ -64,7 +65,8 @@ test('the loaded settings drive the clock, the date line, the hour and money (Ne
   const browser = createFormats({ language: 'en', country: 'IL', timeZone: 'Asia/Kolkata' })
   assert.equal(plain(browser.time(at)), '08:00')
   assert.equal(browser.hour(at), 8)
-  // test languages keep their marked words on the date line
+  // a test language marks the words of the date line
+  testLanguages['en-XA'] = { words: pseudoLong }
   assert.notEqual(businessFormats({ language: 'en-XA', settings: { timezone: 'America/New_York', currency: 'USD', country: 'US' } }).weekdayDate(at), f.weekdayDate(at))
   resetLocale()
 })
@@ -107,4 +109,14 @@ test('a Region save retries a conflict once and leaves validation errors to the 
   assert.deepEqual(await c.saveRegionSettings(changes), { settings: changes })
   await assert.rejects(c.saveRegionSettings(changes), { status: 422 })
   assert.deepEqual(calls, Array.from({ length: 3 }, () => ['/workspace/settings', changes]))
+})
+
+test('formatsFor uses the business\'s own settings once they are loaded, never those of another business', () => {
+  const at = '2026-11-19T21:30:00Z'
+  const workspace = { id: 'ws1', country: 'US' }
+  const settings = { country: 'IL', timezone: 'Asia/Jerusalem', currency: 'ILS' }
+  const loaded = formatsFor({ language: 'en', workspace, locale: settings, localeFor: 'ws1' })
+  assert.equal(loaded.time(at), businessFormats({ language: 'en', settings, country: 'IL' }).time(at))
+  assert.equal(loaded.currency, 'ILS')
+  assert.equal(formatsFor({ language: 'en', workspace, locale: settings, localeFor: 'another' }).country, 'US')
 })

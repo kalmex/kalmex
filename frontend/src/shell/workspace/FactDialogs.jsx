@@ -35,7 +35,7 @@ export function CorrectDialog({ fact, client, onDone, onClose }) {
         </FormRow>
         <Problems items={problems} />
         <WindowFoot plain away={<QuietButton onClick={exit.close}>{t('ws.facts.cancel')}</QuietButton>}>
-          <Button type="submit" variant="main" vanish={false} disabled={busy} aria-busy={busy ? 'true' : undefined}>{t('ws.facts.save')}</Button>
+          <Button type="submit" variant="main" disabled={busy} aria-busy={busy ? 'true' : undefined}>{t('ws.facts.save')}</Button>
         </WindowFoot>
       </form>
     </Dialog>
@@ -71,7 +71,7 @@ export function ForgetDialog({ fact, client, onDone, onClose }) {
         {copies ? <Text>{t('ws.facts.forgetOne', { ...copies, fact: factText(fact) })}</Text>
           : !problems.length && <Hint>{t('ws.facts.loading')}</Hint>}
         <WindowFoot plain away={<QuietButton onClick={onClose}>{t('ws.facts.forgetNo')}</QuietButton>}>
-          <Button variant="main" vanish={false} disabled={busy || !copies} aria-busy={busy ? 'true' : undefined} onClick={forget}>{t('ws.facts.forgetYes')}</Button>
+          <Button variant="main" disabled={busy || !copies} aria-busy={busy ? 'true' : undefined} onClick={forget}>{t('ws.facts.forgetYes')}</Button>
         </WindowFoot>
       </Stack>
     </Dialog>

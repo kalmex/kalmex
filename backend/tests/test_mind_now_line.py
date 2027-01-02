@@ -1,4 +1,4 @@
-"""A key added in the middle of a chat counts for the next message (seen in use, 27 Dec 2026)."""
+"""A key added in the middle of a chat counts for the next message."""
 import asyncio
 from types import SimpleNamespace
 
@@ -6,7 +6,7 @@ from services.brain import abilities
 from services.mind import can, words
 
 
-def line(monkeypatch, *, draws, searches, mail, google=False):
+def line(monkeypatch, *, draws, searches, mail, google=False, modes=None):
     async def draw(ctx):
         return draws
 
@@ -16,7 +16,7 @@ def line(monkeypatch, *, draws, searches, mail, google=False):
     monkeypatch.setattr(can, '_searches', lambda: searches)
     monkeypatch.setattr(abilities, 'build', build)
     monkeypatch.setattr(can, 'google_alone', lambda workspace: google)
-    return asyncio.run(can.now_line(SimpleNamespace(workspace_id='w', person_id='p')))
+    return asyncio.run(can.now_line(SimpleNamespace(workspace_id='w', person_id='p', modes=modes or {})))
 
 
 def test_what_works_now_is_said_with_its_tool(monkeypatch):
@@ -24,6 +24,14 @@ def test_what_works_now_is_said_with_its_tool(monkeypatch):
     assert 'Works: pictures (create_picture).' in got and 'Not set up: web search, reading and sending mails (write_draft' in got
     assert 'search_mail' in line(monkeypatch, draws=False, searches=False, mail=True)
     assert 'Works' not in line(monkeypatch, draws=False, searches=False, mail=False)
+
+
+def test_what_is_switched_off_is_no_missing_account(monkeypatch):
+    got = line(monkeypatch, draws=True, searches=True, mail=True, modes={'read': 'off'})
+    assert 'Works: pictures (create_picture).' in got and 'Not set up' not in got
+    assert 'Switched off in What Kalmex may do: web search, mails, the calendar.' in got
+    got = line(monkeypatch, draws=True, searches=True, mail=False, modes={'draft': 'off'})
+    assert 'Switched off in What Kalmex may do: pictures.' in got and 'write_draft' not in got
 
 
 def test_an_earlier_refusal_is_found_in_the_kept_reads():

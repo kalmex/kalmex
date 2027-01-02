@@ -1,11 +1,7 @@
 // node src/lib/sendSteps.test.mjs - a callback must survive the arguments its caller REALLY passes.
 //
-// 2026-09-18: the chat's file had `function handleVoiceSend(text, { trusted = false } = {})` and handed it
-// to the chat panel as `onSend`. The panel calls `onSend(text, frame)` and `frame` is null when no
-// picture is attached. A default value only covers `undefined`; destructuring null THROWS before
-// the first line of the function. Every sentence spoken with the chat closed vanished, the build
-// and every guard passed, and only the owner's numbered trace (it stopped between steps 4 and 5)
-// showed where.
+// `function send(text, { trusted = false } = {})` handed on as `onSend` and called as `onSend(text, null)` throws before its
+// first line: a default value only covers `undefined`. The build and every other check pass.
 //
 // The rule: a function handed to a component as an `on...` callback must not destructure any
 // parameter after the first in its signature - the caller owns those arguments and may pass null.

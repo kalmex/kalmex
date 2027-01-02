@@ -29,16 +29,6 @@ def _chat(c, ws, author, shared=True):
     return chat
 
 
-def _schedule(c, ws, chat, author, request):
-    approval, = c.execute("insert into public.kalmex_chat_approvals (user_id, conversation_id, author_id, kind, "
-                          "title, expires_at) values (%s, %s, %s, 'agent.create_scheduled_job', 'Morning mail', "
-                          "now() + interval '1 day') returning id", (ws, chat, author)).fetchone()
-    schedule, = c.execute("insert into public.kalmex_agent_schedules (user_id, conversation_id, author_id, "
-                          "approval_id, title, request, rule) values (%s, %s, %s, %s, 'Morning mail', %s, '{}') "
-                          "returning id", (ws, chat, author, approval, request)).fetchone()
-    return str(schedule)
-
-
 def _hint(r):
     try:
         return (r.json() or {}).get('hint')
@@ -58,8 +48,6 @@ def test_a_run_has_only_the_authority_of_whoever_wrote_its_job(app_stack, google
         her_chat = _chat(c, wa, member.user_id)                       # her own chat, shared with the team
         her_other_chat = _chat(c, wa, member.user_id, shared=False)
         owner_chat = _chat(c, wa, a.user_id)                          # the owner's chat with a repeated request
-        schedule = _schedule(c, wa, owner_chat, a.user_id, 'Sum up my new mail')
-        her_schedule = _schedule(c, wa, her_chat, member.user_id, 'List the open tasks')
         # an older job of the owner's with no chat (a finished one), as the business's work outside any thread
         old_owner_job = str(uuid.uuid4())
         c.execute("insert into public.kalmex_jobs (id, user_id, kind, request, context, status, author_id) values "
@@ -70,9 +58,8 @@ def test_a_run_has_only_the_authority_of_whoever_wrote_its_job(app_stack, google
                   "(%s, %s, 'agent_task', 'Owner work', %s, 'waiting', %s)",
                   (owner_queued, wa, Jsonb({'conversation_id': owner_chat}), a.user_id))
 
-    seen_schedule = _rest(s, 'GET', f'kalmex_agent_schedules?id=eq.{schedule}&select=id,author_id', member.token)
-    assert seen_schedule.status_code == 200 and seen_schedule.json(), 'she can see his schedule (its chat is shared)'
-
+    # ids a job of an earlier version could name
+    schedule, her_schedule = str(uuid.uuid4()), str(uuid.uuid4())
     w = {}
     # Her own job of kind agent_run naming the owner's schedule, her own words, her own shared chat
     a1 = str(uuid.uuid4())

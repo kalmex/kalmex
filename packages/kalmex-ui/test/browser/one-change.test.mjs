@@ -62,8 +62,8 @@ test("no colors or glass are written in the screens", () => {
 async function inspect(page) {
   return page.evaluate(() => {
     const cs = (el, p) => getComputedStyle(el).getPropertyValue(p).trim();
-    const winStops = [...document.querySelectorAll(".k-win:not(.k-tone-gold) > svg.k-fr linearGradient stop:first-child")].map((s) => getComputedStyle(s).stopColor);
-    const labels = [...document.querySelectorAll(".k-win:not(.k-tone-gold) .k-win__bar .k-label, .k-section__head .k-label")].filter((l) => l.offsetParent).map((l) => getComputedStyle(l).color);
+    const winStops = [...document.querySelectorAll(".k-win > svg.k-fr linearGradient stop:first-child")].map((s) => getComputedStyle(s).stopColor);
+    const labels = [...document.querySelectorAll(".k-win .k-win__bar .k-label, .k-section__head .k-label")].filter((l) => l.offsetParent).map((l) => getComputedStyle(l).color);
     const chipDots = [...document.querySelectorAll(".k-chip:not([class*='--'])")].filter((c) => c.offsetParent).map((c) => getComputedStyle(c, "::before").backgroundColor);
     const glass = [...document.querySelectorAll(".k > .k-in")].filter((n) => n.offsetParent).map((n) => getComputedStyle(n).backdropFilter);
     const winEdges = [...document.querySelectorAll(".k-win > svg.k-fr > path.k-edge, .k-panel > svg.k-fr > path.k-edge")].filter((p) => p.closest(".k").offsetParent).map((p) => +getComputedStyle(p).opacity);
@@ -73,25 +73,19 @@ async function inspect(page) {
   });
 }
 
-test("every screen shows the new cyan, the new glass blur and the new light strength", async () => {
+test("the page shows the new cyan, the new glass blur and the new light strength", async () => {
   const { page } = await openDemo(browser, { pkgDir: copy, viewport: { width: 1280, height: 900 } });
   await page.mouse.move(0, 0);
-  const screens = [["home", ""], ["center", "#center=money"]];
-  for (const [name, hash] of screens) {
-    if (hash) { await page.evaluate((h) => { location.hash = h; }, hash); await page.waitForTimeout(500); }
-    const r = await inspect(page);
-    const pink = "rgb(255, 61, 240)";
-    if (name === "home") {
-      assert.ok(r.winStops.length >= 6 && r.winStops.every((c) => c === pink), `edges: ${r.winStops}`);
-      assert.ok(r.chipDots.length >= 1 && r.chipDots.every((c) => c === pink), `chip dots: ${r.chipDots}`);
-      assert.ok(r.btnEdges.length >= 3 && r.btnEdges.every((o) => Math.abs(o - 0.55 * 0.35) < 0.002), `button edges: ${r.btnEdges}`);
-      assert.ok(r.backs.every((o) => Math.abs(o - 0.28 * 0.35) < 0.002), `backlights: ${r.backs}`);
-    }
-    assert.ok(r.labels.length >= 1 && r.labels.every((c) => c === pink), `${name} labels: ${r.labels}`);
-    assert.ok(r.glass.length >= 2 && r.glass.every((f) => f.includes(`blur(${NEW.blur})`)), `${name} glass: ${r.glass.slice(0, 3)}`);
-    assert.ok(r.winEdges.length >= 1 && r.winEdges.every((o) => Math.abs(o - 0.5 * 0.35) < 0.002), `${name} edges: ${r.winEdges}`);
-    await shot(page, `t6-after-${name}`);
+  const r = await inspect(page);
+  const pink = "rgb(255, 61, 240)";
+  for (const [what, found, want] of [["edges", r.winStops, pink], ["labels", r.labels, pink], ["chip dots", r.chipDots, pink]]) {
+    assert.ok(found.length >= 1 && found.every((c) => c === want), `${what}: ${found}`);
   }
+  assert.ok(r.btnEdges.length >= 3 && r.btnEdges.every((o) => Math.abs(o - 0.55 * 0.35) < 0.002), `button edges: ${r.btnEdges}`);
+  assert.ok(r.backs.every((o) => Math.abs(o - 0.28 * 0.35) < 0.002), `backlights: ${r.backs}`);
+  assert.ok(r.glass.length >= 2 && r.glass.every((f) => f.includes(`blur(${NEW.blur})`)), `glass: ${r.glass.slice(0, 3)}`);
+  assert.ok(r.winEdges.length >= 1 && r.winEdges.every((o) => Math.abs(o - 0.5 * 0.35) < 0.002), `window edges: ${r.winEdges}`);
+  await shot(page, "one-change-after");
   await page.context().close();
 });
 
@@ -125,6 +119,6 @@ test("before, for comparison", async () => {
   assert.ok(r.winStops.every((c) => c === "rgb(31, 212, 255)"));
   assert.ok(r.glass.every((f) => f.includes("blur(36px)")));
   assert.ok(r.winEdges.every((o) => Math.abs(o - 0.5) < 0.002));
-  await shot(page, "t6-before-home");
+  await shot(page, "one-change-before");
   await page.context().close();
 });

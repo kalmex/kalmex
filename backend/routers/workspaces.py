@@ -1,15 +1,13 @@
 """The signed-in person's businesses.
 
 One workspace per business. A person may belong to several with one login and switch between them
-on screen (POST /workspaces/switch, or the X-Kalmex-Workspace header on every call) or by a spoken
-or typed command (POST /workspaces/command). Every change goes through a database function that
+on screen (POST /workspaces/switch, or the X-Kalmex-Workspace header on every call). Every change goes through a database function that
 checks the caller's role with the caller's own token.
 
     GET    /account/me                                   who I am, my businesses, the active one
     GET    /workspaces                                   my businesses with my role in each
     POST   /workspaces                {name}             create a business (I become its owner)
     POST   /workspaces/switch         {workspace_id}     make it my active business
-    POST   /workspaces/command        {text}             'switch to the padel club'
     GET    /workspaces/{id}                              the active business
     PATCH  /workspaces/{id}           {name}             rename (admin)
     DELETE /workspaces/{id}           {name}             the owner deletes the business, its name typed as confirmation;
@@ -36,7 +34,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from services.refusals import Refused
 from services.auth import Principal, current_principal
 from services.supabase_client import get_supabase
-from services import workspace_switch
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=['workspaces'])
@@ -66,11 +63,6 @@ class CreateBody(NameBody):
 class SwitchBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
     workspace_id: UUID
-
-
-class CommandBody(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    text: str = Field(min_length=1, max_length=200)
 
 
 async def _rpc(fn: str, params: dict):
@@ -115,7 +107,7 @@ async def me(who: Principal = Depends(current_principal)):
             'active': ({'id': who.workspace_id, 'name': who.workspace_name, 'role': who.role}
                        if who.workspace_id else None),
             'live_after': live_after,             # every list the app reads comes after this: what changes from here on has a note
-            'workspaces': mine, 'two_step': reads.settings_security(None, who.workspace_id, 'screen', who=who)}
+            'workspaces': mine, 'two_step': reads.settings_security(who)}
 
 
 @router.get('/workspaces')
@@ -162,13 +154,10 @@ async def delete_workspace(workspace_id: UUID, body: NameBody, who: Principal = 
     """The owner deletes a business of theirs, the open one or another (the name typed as confirmation;
     Deleting lives in the business switcher's list). The database checks that the
     signed-in person owns THAT business and that the name matches; every member loses the business at
-    once (their sockets close on the next check)."""
+    once (their live lines close within a second)."""
     if str(workspace_id) == who.workspace_id and not who.has_role('owner'):
         raise Refused(403, 'business_owner_required', 'Only an owner can delete a business')
-    got = await _rpc('kalmex_delete_workspace', {'p_workspace': str(workspace_id), 'p_name': body.name})
-    from services.brain import snapshot          # every member loses the business: its snapshots go too
-    snapshot.business_ended(str(workspace_id))
-    return got
+    return await _rpc('kalmex_delete_workspace', {'p_workspace': str(workspace_id), 'p_name': body.name})
 
 
 @router.post('/workspaces/{workspace_id}/restore')
@@ -181,22 +170,6 @@ async def restore_workspace(workspace_id: UUID, who: Principal = Depends(current
 @router.post('/workspaces/switch')
 async def switch(body: SwitchBody, who: Principal = Depends(current_principal)):
     return {'active': await _switch(str(body.workspace_id))}
-
-
-@router.post('/workspaces/command')
-async def command(body: CommandBody, who: Principal = Depends(current_principal)):
-    name = workspace_switch.parse(body.text)
-    if not name:
-        return {'handled': False}
-    found = workspace_switch.pick(name, await _my_workspaces())
-    if 'match' in found:
-        active = await _switch(str(found['match']['id']))
-        return {'handled': True, 'active': active, 'reply': f"Switched to {active['name']}."}
-    if 'ambiguous' in found:
-        options = [{'id': str(w['id']), 'name': w['name']} for w in found['ambiguous']]
-        return {'handled': True, 'choices': options,
-                'reply': 'Which one: ' + ' or '.join(o['name'] for o in options) + '?'}
-    return {'handled': True, 'reply': f'You do not belong to a business called "{name}".'}
 
 
 @router.get('/workspaces/{workspace_id}')

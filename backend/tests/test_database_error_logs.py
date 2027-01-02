@@ -18,8 +18,8 @@ def test_a_database_error_is_logged_with_its_code_and_message_never_the_row(erro
         raise failed
     except APIError:
         record = logging.LogRecord('kalmex.errors', logging.ERROR, __file__, 1, 'unhandled: %s', (failed,), sys.exc_info())
-    texts = [failure_text(failed), logs.JsonFormatter().format(record), logs.EuCopyFormatter().format(record),
+    texts = [failure_text(failed), logs.JsonFormatter().format(record),
              logs.clean(str(failed)[:90])]                      # cut short by its caller: the open end goes too
     for text in texts:
         assert 'private' not in text and 'Dana' not in text, text
-    assert all(error['code'] in text and 'violates check' in text for text in texts[:3])
+    assert all(error['code'] in text and 'violates check' in text for text in texts[:2])

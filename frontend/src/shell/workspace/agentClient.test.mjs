@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createAgentClient } from './agentClient.js'
 import { checkScreens } from '../../../../packages/kalmex-ui/scripts/check-screens.mjs'
-import { WAITING_FOR_THE_LANGUAGE_SYSTEM } from '../i18n/englishOnly.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const locale = (name) => JSON.parse(readFileSync(join(HERE, '../i18n/locales', name), 'utf8'))
@@ -23,23 +22,16 @@ test('the settings client calls the settings, mode, pause and resume routes', as
   await assert.rejects(refused.setMode('delete', 'auto'), /Owners and admins only/)
 })
 
-test('every word of the agent screens and cards is in English and Hebrew', () => {
+test('every word of the agent screen is in the words file, and no other', () => {
   const en = locale('en.json')
-  const he = locale('he.json')
-  const ours = Object.keys(en).filter(k => k.startsWith('ws.agent.') || k.startsWith('chat.receipt.') || k.startsWith('chat.card.field.') || k === 'ws.biz.agent')
-  // every key the agent window reads by name has its English words (and, below, its Hebrew or its place on the waiting list)
+  const ours = Object.keys(en).filter(k => k.startsWith('ws.agent.'))
   const source = readFileSync(join(HERE, './AgentWindow.jsx'), 'utf8')
-  const read = [...new Set([...source.matchAll(/\bt\('((?:ws\.agent|chat\.receipt|chat\.card\.field)\.[\w.]+)'/g)].map((m) => m[1]))]
+  const read = [...new Set([...source.matchAll(/\bt\('(ws\.agent\.[\w.]+)'/g)].map((m) => m[1]))]
   const kinds = ['read', 'draft', 'record', 'delete', 'send', 'post']      // the kinds of services/agent/kinds.py; post: added tools
   const modeKeys = ['off', 'ask', 'auto'].map(mode => `ws.agent.mode.${mode}`)
   for (const kind of kinds) read.push(`ws.agent.kind.${kind}`)
   read.push(...modeKeys)
-  assert.deepEqual(read.toSorted(), ours.filter(k => k.startsWith('ws.agent.')).toSorted(),
-    'the settings window and its English words cover exactly the same keys')
-  assert.ok(ours.length > 0)
-  // the English-only keys waiting for the language system show their English sentence
-  const waiting = new Set(WAITING_FOR_THE_LANGUAGE_SYSTEM)
-  for (const k of ours) assert.ok(he[k] && he[k] !== en[k] || /\{\{/.test(en[k]) || (waiting.has(k) && !(k in he)), `Hebrew for ${k}`)
+  assert.deepEqual(read.toSorted(), ours.toSorted(), 'the window and its words cover exactly the same keys')
 })
 
 test('agent settings, approval cards, table and list bodies, and the chat list use kit parts', () => {

@@ -5,9 +5,7 @@ import { refusalOf } from '../backend/refusal.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { WAITING_FOR_THE_LANGUAGE_SYSTEM } from '../i18n/englishOnly.js'
-import { createFactsClient, viewsFor, chipOf, datesOf, originOf, reasonKey, groupByPerson, correctionKey,
-  modeKey } from './factsClient.js'
+import { createFactsClient, viewsFor, chipOf, datesOf, originOf, reasonKey, groupByPerson, correctionKey } from './factsClient.js'
 
 function fakeBackend(answers = {}) {
   const calls = []
@@ -59,12 +57,6 @@ test('an expired forget asks the person to start again', async () => {
     && refusalOf((k) => k, e, 'ws.facts.failed', { codes: { unavailable: 'chat.outcome.unavailable', not_found: 'chat.outcome.unavailable', role_required: 'ws.facts.notAllowed' } }).key === 'ws.facts.forgetFailed')
 })
 
-test('the window says how the business keeps facts', () => {
-  assert.equal(modeKey('when_asked'), 'ws.facts.mode.whenAsked')
-  assert.equal(modeKey('automatic'), 'ws.facts.mode.automatic')
-  assert.equal(modeKey('off'), '')
-})
-
 test('members never get the shared view; owners and admins do', () => {
   assert.deepEqual(viewsFor('member'), ['business', 'mine', 'waiting'])
   assert.deepEqual(viewsFor('admin'), ['business', 'mine', 'shared', 'waiting'])
@@ -90,18 +82,14 @@ test('chips, dates, reasons and origins', () => {
     .map((g) => [g.name, g.facts.length]), [['Ada', 1], ['Tal', 2]])
 })
 
-test('every text of the window is in both languages', () => {
-  const read = (lang) => JSON.parse(readFileSync(new URL(`../i18n/locales/${lang}.json`, import.meta.url), 'utf8'))
-  const en = read('en'), he = read('he')
+test('every text of the window is in the words file', () => {
+  const en = JSON.parse(readFileSync(new URL('../i18n/locales/en.json', import.meta.url), 'utf8'))
   const window = readFileSync(new URL('./FactsWindow.jsx', import.meta.url), 'utf8') +
     readFileSync(new URL('./FactReview.jsx', import.meta.url), 'utf8') +
     readFileSync(new URL('./factsClient.js', import.meta.url), 'utf8')
   const keys = new Set([...window.matchAll(/'(ws\.(?:facts|biz)\.[A-Za-z_.]+)'/g)].map((m) => m[1]))
   for (const v of ['business', 'mine', 'shared', 'waiting']) { keys.add(`ws.facts.view.${v}`); keys.add(`ws.facts.empty.${v}`) }
   keys.add('ws.facts.count_one'); keys.add('ws.facts.count_other')
-  const has = (d, k) => k in d || (`${k}_one` in d && `${k}_other` in d)
-  // an English-only key waiting for the language system (englishOnly.js) shows its English sentence
-  const waiting = new Set(WAITING_FOR_THE_LANGUAGE_SYSTEM)
-  const missing = [...keys].filter((k) => !k.endsWith('.') && (!has(en, k) || (!has(he, k) && !waiting.has(k))))
+  const missing = [...keys].filter((k) => !k.endsWith('.') && !(k in en) && !(`${k}_one` in en && `${k}_other` in en))
   assert.deepEqual(missing, [])
 })

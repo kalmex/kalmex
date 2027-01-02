@@ -1,13 +1,12 @@
 """Every e-mail is a dark design that must survive a mail app's dark mode. Rules checked on every
 template the generator writes (Supabase auth mails, Core 0 notices) and on the mails the backend renders itself."""
 import re
-from datetime import datetime, timezone
 from html.parser import HTMLParser
 
 import pytest
 
-from services import mailer
-from services.email_templates import notification_templates, render, supabase_templates
+from services.email_templates import render
+from tools.email_templates import notification_templates, supabase_templates
 
 ADDRESS = 'person@example.test'
 
@@ -110,5 +109,5 @@ def test_plant_an_old_grey_in_one_template_is_caught():
     assert 'text colour #b9c8d6' in problems(html)
     html = re.sub(r'background-image:radial-gradient\(90% 46%.*?#04090f 100%\);', '', every_template()['mfa-unenrolled.html'], count=1)
     assert any(p.startswith('dark surface without gradient') for p in problems(html))
-    html = every_template()['invite.html'].replace('<meta name="color-scheme" content="light only">', '')
+    html = every_template()['magic-link.html'].replace('<meta name="color-scheme" content="light only">', '')
     assert 'no light-only meta' in problems(html)

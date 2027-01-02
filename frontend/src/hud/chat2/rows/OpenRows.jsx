@@ -1,9 +1,6 @@
-// The documents of an answer as document cards (a report or a long
-// work result is a document card: its title, its first lines, Open, Copy, PDF, Share), inside the request's exchange window. Each
+// The documents of an answer as document cards (a report is a document card: its title, its first lines, Open, Copy, PDF, Share), inside the request's exchange window. Each
 // card reads its saved result (GET /history/results/{id}, the same read as the History screen's result view and
 // the Open dialog): the first lines, Open and Share (PDF, JPG, the business-only link) all come from that one document.
-import { SearchProof } from '../SearchProof.jsx'
-import { useResultVisit, visitResult } from '../../../components/history/useResultVisit.js'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Data, Dialog, Hint, Note, WindowFoot, QuietButton } from '@kalmex/ui/react'
@@ -99,7 +96,6 @@ export function ResultView({ backend, resultId, onClose }) {
   const { t } = useTranslation()
   const { open } = usePlaces()
   const [result, setResult] = useState(null)
-  const report = useResultVisit(result?.mine && result.work_id, work => visitResult(backend, work))
   const [failed, setFailed] = useState(false)
   const [gone, setGone] = useState(null)       // the one outcome of a Result that cannot be given (lib/chatOutcome.js)
   useEffect(() => {
@@ -125,9 +121,8 @@ export function ResultView({ backend, resultId, onClose }) {
           <Cluster>
             <DocumentActions viewer id={resultId} doc={result} title={t('hud.chat2.document')} backend={backend} onRead={setResult} />
           </Cluster>
-          <div ref={report} data-testid="chat2-document-text" dir="auto">
+          <div data-testid="chat2-document-text" dir="auto">
             <Markdown of="model" text={String(result.answer || '')} />
-            <SearchProof result={result} backend={backend} />
           </div>
         </ClientScope>
         : <Hint>{t('hud.chat2.loading')}</Hint>}

@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import socket
 import uuid
 
@@ -58,7 +57,6 @@ def world(app_stack, closed_network):
     google = h.standin(s)
     a, wa = s.owner_with_workspace('Connections A')
     b, wb = s.owner_with_workspace('Connections B')
-    h.enable(s, wa, wb)
     mark = uuid.uuid4().hex[:8]
     ea, eb = f'a-{mark}@example.test', f'b-{mark}@example.test'
     h.account(google, ea)
@@ -403,12 +401,6 @@ def test_provider_listing_uses_keys_for_every_workspace_role(world, monkeypatch)
 def report(w, final=False):
     rows = {k: {'checks': v[0], 'held': v[1], 'problems': v[2][:5]} for k, v in w['counts'].items()}
     print('\n[connections isolation]', json.dumps(rows, indent=1))
-    if final and os.getenv('KALMEX_WRITE_EVIDENCE') == '1':
-        h.evidence('test-6-isolation.json', {
-            'what': 'test 6: A and B each connect a different account; B calls every connection route (from the route '
-                    'inventory) and every connection function with A ids, and runs its jobs', 'checks': rows,
-            'total': sum(v[0] for v in w['counts'].values()), 'held': sum(v[1] for v in w['counts'].values()),
-            'pass': all(v[0] == v[1] for v in w['counts'].values())})
     bad = {k: v[2] for k, v in w['counts'].items() if v[0] != v[1]}
     # a string, so pytest prints it whole: every failed check by name (the mutation check reads the names)
     assert not bad, json.dumps({k: [str(x)[:100] for x in v[:2]] for k, v in bad.items()})

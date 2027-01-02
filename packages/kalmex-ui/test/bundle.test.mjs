@@ -17,8 +17,7 @@ test("the plain-script build exposes the same parts as the modules", () => {
   vm.createContext(ctx);
   vm.runInContext(bundle(), ctx);
   assert.deepEqual(Object.keys(ctx.KalmexUI).sort(), Object.keys(kit).sort());
-  const L = ctx.KalmexUI.settle([{ id: "a", x: 0, y: 3, w: 2, h: 2 }]);
-  assert.equal(L[0].y, 0);
+  assert.equal(ctx.KalmexUI.dirFor("he"), "rtl", "and they work");
 });
 
 test("loading the kit touches no page (safe for server rendering)", () => {

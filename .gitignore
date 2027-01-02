@@ -25,21 +25,7 @@ frontend/playwright-report/
 
 # Local check transcripts (may contain machine paths).
 .*.log
-.vercel/
 .local-checks/
 
-# Offline results-view production fixture.
-/frontend/dist-results-test/
 /backups/
 /.self-host/
-
-# Screenshots, logs and run output under docs/evidence stay outside the repository.
-/docs/evidence/**/*.png
-/docs/evidence/**/*.jpg
-/docs/evidence/**/*.jpeg
-/docs/evidence/**/*.webp
-/docs/evidence/**/*.log
-/docs/evidence/**/*.txt
-/docs/evidence/**/*.jsonl
-/docs/evidence/**/*.webm
-/docs/evidence/**/*.mp4

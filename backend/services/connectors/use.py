@@ -1,11 +1,10 @@
 """Using a connection: a valid access token, at most one refresh, and check at use.
 
     from services.connectors import use
-    conn = use.pick(workspace_id, 'google', 'mail')          # the business's connection for that service
-    token = use.access_token(workspace_id, conn)             # blocking; run it off the event loop
+    token = use.access_token(workspace_id, conn)             # conn: the row of the connection (store.rows); blocking; run it off the event loop
     use.unauthorized(workspace_id, conn, token)              # the provider answered 401 to this token
 
-Callers get a token, or ConnectionNeedsReconnect / ConnectionUnavailable / NotConnected: never an empty
+Callers get a token, or ConnectionNeedsReconnect / ConnectionUnavailable: never an empty
 result in place of an answer, so "no mail" is never said for a mailbox Kalmex could not read.
 
 - A connection that needs reconnecting is answered at once, without calling the provider: the account itself (its
@@ -17,13 +16,10 @@ result in place of an answer, so "no mail" is never said for a mailbox Kalmex co
 - A refresh the provider refuses (invalid_grant) marks the connection needs_reconnect at that moment; one
   that cannot reach the provider, or that it refuses for a reason signing in again does not fix (a rate
   limit, its API switched off, an administrator's policy), counts a failure with that reason (the third in
-  a row shows a problem).
+  a row shows a problem). The calls of one moment that fail together are one failure.
 - A refreshed token the database could not store is never used (a provider that rotates refresh tokens
   would lose the new one otherwise): the caller gets ConnectionUnavailable at once and the lease is let go,
   so another process does not wait out the 30 s lease.
-- Every problem met during a chat turn is collected (`collect()`), so the turn's answer says so; a read
-  that got only part of what it asked for is collected too (`partial()`), so the answer says it is not
-  complete.
 """
 from __future__ import annotations
 
@@ -31,13 +27,11 @@ import logging
 import threading
 import time
 import uuid
-from contextlib import contextmanager
-from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from services.connectors import registry, store
-from services.connectors.base import (ConnectionNeedsReconnect, ConnectionUnavailable, NeedsReconnect, NotConnected,
+from services.connectors.base import (ConnectionNeedsReconnect, ConnectionUnavailable, NeedsReconnect,
                                       ProviderUnavailable, account_lost, for_business)
 
 logger = logging.getLogger(__name__)
@@ -46,11 +40,10 @@ HOLDER = str(uuid.uuid4())          # this process, for the refresh lease
 EARLY = timedelta(seconds=120)      # refresh this long before the access token expires
 WAIT_SECONDS = 30.0                 # how long a caller waits for another process's refresh
 LEASE_SECONDS = 30
+MOMENT = timedelta(seconds=10)      # calls that fail within it met the same silence of the provider
 
 _locks: dict[tuple[str, str], threading.Lock] = {}
 _locks_guard = threading.Lock()
-_problems: ContextVar[Optional[list]] = ContextVar('kalmex_connection_problems', default=None)
-_service: ContextVar[str] = ContextVar('kalmex_connection_service', default='')
 
 
 def _lock(workspace_id, connection_id) -> threading.Lock:
@@ -75,61 +68,25 @@ def _fresh(row: dict) -> bool:
     return bool(exp and exp - EARLY > datetime.now(timezone.utc))
 
 
-# ------------------------------------------------------------------ the problems of one chat turn
-
-@contextmanager
-def collect():
-    """Collect the connection problems met while this block runs (a chat turn). Nested blocks share one list."""
-    if _problems.get() is not None:
-        yield _problems.get()
-        return
-    token = _problems.set([])
-    try:
-        yield _problems.get()
-    finally:
-        _problems.reset(token)
-
-
-def problems() -> list:
-    return list(_problems.get() or [])
-
-
-def record(error) -> None:
-    box = _problems.get()
-    info = getattr(error, 'info', None)
-    if box is None or info is None:
-        return
-    kind = 'needs_reconnect' if isinstance(error, ConnectionNeedsReconnect) else 'unavailable'
-    _add(box, {**info.as_dict(), 'kind': kind, 'service': _service.get()})
-
-
-def _add(box: list, item: dict) -> None:
-    if not any(x['connection_id'] == item['connection_id'] and x['kind'] == item['kind'] for x in box):
-        box.append(item)
-
-
-def partial(row: dict, *, service: str, read: int, asked: int, detail: str) -> None:
-    """A read of this connection got `read` of the `asked` items (the others failed at the provider): the
-    turn's answer says the result is not complete (kind 'partial'; no Reconnect, the connection is fine)."""
-    box = _problems.get()
-    if box is None:
-        return
-    _add(box, {**store.info(row).as_dict(), 'kind': 'partial', 'service': service, 'read': int(read),
-               'asked': int(asked), 'detail': detail[:200]})
+def _count(ws: str, cid: str, reason: str, detail: str) -> bool:
+    """A moment without an answer is one failure, however many calls it met. False: this one is counted already. The caller holds
+    the connection's lock."""
+    now = store.row(ws, cid) or {}
+    last = _parse(now.get('checked_at')) if int(now.get('failures') or 0) else None
+    if last and abs(datetime.now(timezone.utc) - last) < MOMENT:
+        return False
+    store.set_status(ws, cid, 'unavailable', reason, detail, HOLDER)
+    return True
 
 
 def _needs(row: dict, reason: str = '', detail: str = '') -> ConnectionNeedsReconnect:
     r = dict(row, status='needs_reconnect', status_reason=reason or row.get('status_reason'),
              status_detail=detail or row.get('status_detail'))
-    err = ConnectionNeedsReconnect(store.info(r))
-    record(err)
-    return err
+    return ConnectionNeedsReconnect(store.info(r))
 
 
 def _unavailable(row: dict, detail: str, reason: str = 'provider_unavailable') -> ConnectionUnavailable:
-    err = ConnectionUnavailable(store.info(dict(row, status_reason=reason, status_detail=detail)))
-    record(err)
-    return err
+    return ConnectionUnavailable(store.info(dict(row, status_reason=reason, status_detail=detail)))
 
 
 # ------------------------------------------------------------------ choosing a connection
@@ -139,19 +96,10 @@ def state(row: dict, service: str) -> str:
     return registry.adapter(row['provider']).service_state(row, service)[0]
 
 
-def pick(workspace_id: str, provider: str, service: str, connection_id: Optional[str] = None) -> dict:
-    """The business's connection for this service: the named one, else the first whose service is connected, else
-    the first that holds the service at all (so the caller learns it needs reconnecting). NotConnected when the
-    business holds none."""
-    rows = [r for r in store.rows(workspace_id, provider) if service in (r.get('services') or [])]
-    if connection_id:
-        rows = [r for r in rows if str(r['id']) == str(connection_id)]
-    if not rows:
-        raise NotConnected(provider, service)
-    for r in rows:
-        if state(r, service) == 'connected':
-            return r
-    return rows[0]
+def lost(row: dict, service: str) -> ConnectionNeedsReconnect | None:
+    """What is said of a service of this connection that needs a new sign-in, None while it does not."""
+    status, reason, detail = registry.adapter(row['provider']).service_state(row, service)
+    return _needs(row, reason, detail) if status == 'needs_reconnect' else None
 
 
 def held_services(workspace_id: Optional[str], provider: str) -> set[str]:
@@ -172,23 +120,14 @@ def holds(workspace_id: Optional[str], provider: str, service: str) -> bool:
 # ------------------------------------------------------------------ the access token
 
 def access_token(workspace_id: str, row: dict, *, force_refresh: bool = False, service: str = '') -> str:
-    """A valid access token of this connection (blocking). `service` names what it is used for ('mail'),
-    for the sentence a chat answer says when it cannot be used."""
-    token = _service.set(service or _service.get())
-    try:
-        return _access_token(workspace_id, row, force_refresh=force_refresh)
-    finally:
-        _service.reset(token)
-
-
-def _access_token(workspace_id: str, row: dict, *, force_refresh: bool = False) -> str:
+    """A valid access token of this connection (blocking). `service` names what it is used for ('mail'): a permission the
+    account has not given for it is said before the provider is asked."""
     ws, cid = str(workspace_id), str(row['id'])
     current = store.row(ws, cid) or {}
     if not current:
         raise _needs(row, 'gone', 'the connection was removed')
     if account_lost(current):
         raise _needs(current)
-    service = _service.get()
     if service and registry.adapter(current['provider']).missing([service], current.get('scopes') or ()):
         # the account has not granted this service's permission: only this service needs reconnecting
         raise _needs(current, 'scope_missing', 'a permission Kalmex needs was not given')
@@ -264,7 +203,8 @@ def _refresh_as_holder(ws: str, cid: str, row: dict) -> str:
         logger.info('connection %s needs reconnecting (%s)', cid, exc.reason)
         raise _needs(row, exc.reason, exc.detail) from None
     except ProviderUnavailable as exc:
-        store.set_status(ws, cid, 'unavailable', exc.reason, exc.detail, HOLDER)
+        if not _count(ws, cid, exc.reason, exc.detail):
+            _let_go(ws, cid)
         raise _unavailable(row, exc.detail, exc.reason) from None
     sealed_access = store.seal(ws, cid, 'access', grant.access_token)
     sealed_refresh = store.seal(ws, cid, 'refresh', grant.refresh_token) if grant.refresh_token else None
@@ -290,14 +230,10 @@ def unauthorized(workspace_id: str, row: dict, token: str, service: str = '') ->
     return access_token(workspace_id, row, force_refresh=True, service=service)
 
 
-def refused(workspace_id: str, row: dict, reason: str, detail: str, service: str = ''):
+def refused(workspace_id: str, row: dict, reason: str, detail: str):
     """The provider kept refusing a fresh token (401) or a permission is missing (403): needs reconnecting."""
     store.set_status(workspace_id, row['id'], 'needs_reconnect', reason, detail, HOLDER)
-    token = _service.set(service)
-    try:
-        raise _needs(row, reason, detail)
-    finally:
-        _service.reset(token)
+    raise _needs(row, reason, detail)
 
 
 def lost_permission(workspace_id: str, row: dict, services, token: str) -> None:
@@ -323,11 +259,7 @@ def service_refused(workspace_id: str, row: dict, reason: str, detail: str, serv
     Its scopes leave what the account has granted (lost_permission); the account's state and its other services are
     left as they are, whatever number of services the connection holds."""
     lost_permission(workspace_id, row, [service], token)
-    token = _service.set(service)
-    try:
-        raise _needs(row, reason, detail)
-    finally:
-        _service.reset(token)
+    raise _needs(row, reason, detail)
 
 
 def worked(workspace_id: str, row: dict):
@@ -336,12 +268,9 @@ def worked(workspace_id: str, row: dict):
         store.set_status(workspace_id, row['id'], 'connected', '', '', HOLDER)
 
 
-def unreachable(workspace_id: str, row: dict, detail: str, service: str = '', reason: str = 'provider_unavailable'):
+def unreachable(workspace_id: str, row: dict, detail: str, reason: str = 'provider_unavailable'):
     """The provider did not answer, or refused for a reason signing in again does not fix (`reason`, one of
     base.PROBLEMS): a counted failure, and the caller gets ConnectionUnavailable."""
-    store.set_status(workspace_id, row['id'], 'unavailable', reason, detail, HOLDER)
-    token = _service.set(service)
-    try:
-        raise _unavailable(row, detail, reason)
-    finally:
-        _service.reset(token)
+    with _lock(workspace_id, row['id']):
+        _count(str(workspace_id), str(row['id']), reason, detail)
+    raise _unavailable(row, detail, reason)

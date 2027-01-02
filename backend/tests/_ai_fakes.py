@@ -16,7 +16,7 @@ from pathlib import Path
 import httpx
 
 from services import ai
-from services.ai import conformance
+from tests import ai_conformance as conformance
 
 FIXTURES = Path(__file__).with_name('fixtures') / 'ai'
 MODELS = {'anthropic': 'claude-haiku-5-5', 'openai': 'gpt-6-luna', 'google': 'gemini-3.8-flash'}

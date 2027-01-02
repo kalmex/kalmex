@@ -3,16 +3,12 @@
 A link is opened only when the ledger of the turn or the job holds it. Every entry keeps where it came from:
 
   person   a link in a message the person wrote, taken from its stored row       add_person_message(PersonMessage)
+  search   the address of a result of the search, or a page read here          add_search_link(url)
   page     an exact HTTPS anchor or sitemap entry from a read          add_page_link(url, page, label)
 
 A page can offer whole addresses from its own site. The model cannot insert private data into an offered address:
 the ledger compares the entire address and gives the reader only that address. Page prose, a model response, and
 tool arguments never supply an entry. The reader checks the address again before any request.
-
-A released turn keeps the entries it showed from the person or search, plus structured anchors from pages it
-actually read. A later turn takes these entries from stored answers of the same chat, never from reply text.
-Only a checkpoint of the same work can restore which page anchors that work has newly read; a later turn
-cannot renew an anchor by quoting it. Redirect destinations remain local to the work that read them.
 
 How an address is compared. Every address, one that goes into the ledger and one that asks to be
 opened, is read once by the same `address_of` into an `Address`: scheme, host, port, path, query. Two addresses are
@@ -66,8 +62,6 @@ from urllib.parse import urlsplit
 from services.agent import words
 
 PERSON, SEARCH, PAGE = 'person', 'search', 'page'
-SOURCES = (PERSON, SEARCH)
-KEPT = 200                  # entries kept with a job or a checkpoint
 
 
 @dataclass(frozen=True)
@@ -125,8 +119,34 @@ def address_of(text) -> Address | None:
     return address
 
 
+_ESCAPES = re.compile(r'(?:%[0-9A-Fa-f]{2})+')
+_UNRESERVED = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~')
+
+
+def _decode_unreserved(run: str) -> str:
+    """A run of %XX escapes with the letters that need no escaping written out (unreserved ASCII and whole UTF-8
+    characters, such as a Hebrew path); an escaped reserved character (%2F, %3F, %23 ...) stays escaped."""
+    data = bytes(int(run[i + 1:i + 3], 16) for i in range(0, len(run), 3))
+    out, i = [], 0
+    while i < len(data):
+        b = data[i]
+        if b < 0x80:
+            out.append(chr(b) if chr(b) in _UNRESERVED else f'%{b:02X}')
+            i += 1
+            continue
+        size = 2 if b >> 5 == 0b110 else 3 if b >> 4 == 0b1110 else 4 if b >> 3 == 0b11110 else 0
+        try:
+            out.append(data[i:i + size].decode('utf-8') if size else '')
+        except UnicodeDecodeError:
+            size = 0
+        if not size:
+            out.append(f'%{b:02X}')
+            size = 1
+        i += size
+    return ''.join(out)
+
+
 def _read(text) -> Address | None:
-    from services.agent.checks import _ESCAPES, _decode_unreserved
     from services.page_reader import MAX_URL
     if not isinstance(text, str):
         return None
@@ -173,10 +193,12 @@ def _typed_without_scheme(text: str) -> list[Address]:
     return out
 
 
+URL = re.compile(r'https?://[^\s<>()\[\]"\'`]+')
+
+
 def _links_in(text: str) -> list[str]:
     """Every place a text writes a link in full, also inside a word: what is asked about (is it held?). This scan
     is wider than the way in (`_given_in`), so a link that was never given whole is found here and refused."""
-    from services.agent.checks import URL
     out = []
     for u in URL.findall(text or ''):
         u = words.cut(u, words.LINK_CLOSING)
@@ -197,13 +219,15 @@ class TrustedLinks:
         # the addresses the person wrote without http (example.com/menu), each read into an Address when the message
         # was added. The person's for this turn.
         self._typed: dict[Address, str] = {}
-        self._read_anchors: dict[Address, dict] = {}
 
     # ------------------------------------------------------------------ adding
     def add_person_message(self, message: PersonMessage) -> list[str]:
         if not isinstance(message, PersonMessage):
             raise TypeError("only a stored message of the person adds the person's links")
         return self._add_said(message.text, PERSON, message.ref)
+
+    def add_search_link(self, url: str) -> None:
+        self._add(url, SEARCH, 'read here')
 
     def add_page_link(self, url: str, page: str, *, label: str | None = None) -> None:
         if not self.allows(page):
@@ -213,9 +237,7 @@ class TrustedLinks:
             return
         entry = self._anchor(url, page, label)
         if entry is not None:
-            address = address_of(url)
-            self._entries.setdefault(address, entry)
-            self._read_anchors[address] = entry
+            self._entries.setdefault(address_of(url), entry)
 
     @staticmethod
     def _anchor(url, page, label) -> dict | None:
@@ -244,38 +266,6 @@ class TrustedLinks:
             return None
         entry = self._entries.get(want)
         return entry['source'] if entry else self._typed.get(want)
-
-    # ------------------------------------------------------------------ kept as data
-    def dump(self, *, include_typed=False) -> list[dict]:
-        typed = [{'url': address.text(), 'source': source, 'ref': ''}
-                 for address, source in self._typed.items() if include_typed and address not in self._entries]
-        entries = [
-            {**self._read_anchors[address], 'read_here': True}
-            if address in self._read_anchors and entry['source'] == PAGE else dict(entry)
-            for address, entry in self._entries.items()
-        ]
-        return (typed + entries)[-KEPT:]
-
-    @classmethod
-    def load(cls, rows, *, same_work=False) -> 'TrustedLinks':
-        return cls().merge(rows, same_work=same_work)
-
-    def merge(self, rows, *, same_work=False) -> 'TrustedLinks':
-        if isinstance(rows, list):
-            for row in rows[-KEPT:]:
-                if not isinstance(row, dict) or not isinstance(row.get('url'), str):
-                    continue
-                url, source, ref = row['url'], row.get('source'), str(row.get('ref') or '')
-                if source in SOURCES or (same_work and source == PAGE and 'label' not in row):
-                    self._add(url, source, ref)
-                elif source == PAGE:
-                    anchor = self._anchor(url, ref, row.get('label'))
-                    if anchor is not None:
-                        address = address_of(url)
-                        self._entries.setdefault(address, anchor)
-                        if same_work and row.get('read_here') is True:
-                            self._read_anchors[address] = anchor
-        return self
 
     # ------------------------------------------------------------------ inside
     def _add_said(self, text, source: str, ref: str) -> list[str]:

@@ -13,10 +13,31 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
+
+# the lines of the window -> the tools of the chat that do what each says
+DOES = {'search_email': ('search_mail',), 'read_email': ('read_mail',), 'draft_message': ('write_draft', 'save_draft'), 'send_email': ('send_draft',),
+        'get_calendar': ('get_calendar',), 'get_free_busy': ('get_calendar',), 'add_calendar_block': ('add_calendar_block',)}
+# what each line's tools do beside reading, and the words that say so
+ACTS = {'search_email': (),
+        'read_email': (),
+        'draft_message': ('write',),
+        'send_email': ('send',),
+        'get_calendar': (),
+        'get_free_busy': (),
+        'add_calendar_block': ('add',)}
+SAYS = {'send': ('send', 'sends', 'sent', 'sending'),
+        'delete': ('delete', 'deletes', 'deleted', 'remove', 'removes', 'removed'),
+        'change': ('change', 'changes', 'changed', 'edit', 'edits', 'edited'),
+        'label': ('label', 'labels', 'labelled', 'tag', 'tags'),
+        'archive': ('archive', 'archives', 'archived'),
+        'move': ('move', 'moves', 'moved'),
+        'open': ('open', 'opens', 'opened'),
+        'write': ('write', 'writes', 'written', 'draft', 'drafts'),
+        'add': ('add', 'adds', 'added', 'book', 'books')}
+CONDITIONAL = ('without', 'unless', 'except', 'until', 'only if', 'before', 'after')
 
 ROOT = Path(__file__).resolve().parents[2]
 EN = ROOT / 'frontend' / 'src' / 'shell' / 'i18n' / 'locales' / 'en.json'
@@ -75,23 +96,30 @@ def test_a_service_is_listed_only_with_a_live_tool_and_every_live_tool_is_listed
                 assert shown[(provider, key)]['tools'] == live[key]
             else:
                 assert (provider, key) not in shown, f'{provider}.{key} has no live tool and must not be listed'
-    # every listed tool is a tool of the catalog, live through a connection of that provider
-    from services.agent import tools
+    # every line stands for tools the chat has, live through a connection of that provider
+    from services.mind import tools
+    assert {name for s in shown.values() for name in s['tools']} == set(DOES)
+    assert {name for names in DOES.values() for name in names} <= set(tools.TOOLS)
     for (provider, _), s in shown.items():
         for name in s['tools']:
-            assert name in tools.BY_NAME
             assert provider in (config['connectable'].get(name), extends.get(name))
 
 
 def test_the_table_agrees_with_the_code_that_runs_the_tools():
-    """The abilities table names a tool live for a service; the Google tools run exactly those tools for it, and the
-    draft tool saves into Gmail through the drafts permission (google_tools.DRAFTS)."""
+    """A line that acts is of the kind the chat's own tool is, and what writes a mail goes through the drafts permission
+    (google_tools.DRAFTS)."""
     from services.brain import abilities
     from services.connectors import google_tools
+    from services.agent import kinds
+    from services.mind.actions import MODE
     table = {name: service for service, names in abilities.connection_tools('google').items() for name in names}
-    extends = abilities.CONFIG['connection_extends']
-    # the send goes through the drafts permission too (gmail.py), so SERVICE, the map of the reads, does not name it
-    assert {k: v for k, v in table.items() if k not in extends} == {**google_tools.SERVICE, 'send_email': 'mail'}
+    assert set(table) == set(DOES)
+    for name in table:
+        if kinds.KINDS[abilities.connection_kind(name)].outward:
+            assert [MODE[tool] for tool in DOES[name]] == [abilities.connection_kind(name)], name
+        else:
+            assert abilities.connection_kind(name) == ('draft' if name == 'draft_message' else 'read')
+    assert set(google_tools.WRITES) <= set(table) and set(google_tools.WRITES.values()) == {google_tools.DRAFTS}
     assert {n for needs in abilities.CONFIG['connection_needs'].values() for n in needs} == {google_tools.DRAFTS}
 
 
@@ -114,9 +142,9 @@ def test_every_listed_service_and_live_tool_has_its_words_and_no_word_names_more
 
 
 def test_a_service_only_reads_when_none_of_its_live_tools_acts():
-    from services.agent import tools
+    from services.mind.actions import AWAY
     for s in listed().values():
-        assert s['read_only'] == (not any(tools.BY_NAME[n].outward for n in s['tools']))
+        assert s['read_only'] == (not any(tool in AWAY for n in s['tools'] for tool in DOES[n]))
     # Gmail: reads, writes reply drafts and sends an e-mail on an approved card (the send is outward); Calendar adds
     # blocks (outward)
     from services.connectors.google import GMAIL_READ, GoogleAdapter
@@ -126,27 +154,24 @@ def test_a_service_only_reads_when_none_of_its_live_tools_acts():
 
 
 def test_a_line_names_only_the_acts_its_tools_do():
-    """The act words live in data (abilities.json `connection_acts`, one list). A tool's line may name only the acts
-    that tool does; a "never" line is never conditional ("without your yes" implies a path that sends) and denies
+    """A tool's line may name only the acts that tool does (ACTS); a "never" line is never conditional ("without your yes" implies a path that sends) and denies
     only acts no tool of its service does."""
-    from services.brain import abilities
     en = words()
-    acts = abilities.CONFIG['connection_acts']
-    said = lambda text, act: any(re.search(rf"\b{re.escape(w)}\b", text.lower()) for w in acts['words'][act])
+    said = lambda text, act: any(re.search(rf"\b{re.escape(w)}\b", text.lower()) for w in SAYS[act])
     shown = listed()
     for (_, key), s in shown.items():
         done = set()
         for name in s['tools']:
-            assert name in acts['tools'], f'{name}: its acts are not in the list'
-            done |= set(acts['tools'][name])
+            assert name in ACTS, f'{name}: its acts are not in the list'
+            done |= set(ACTS[name])
             for head in ('ws.conn.tool.', 'ws.conn.toolAuto.', 'ws.conn.toolOff.'):
                 line = en.get(head + name)
-                for act in acts['words'] if line else ():
-                    if act not in acts['tools'][name]:
+                for act in SAYS if line else ():
+                    if act not in ACTS[name]:
                         assert not said(line, act), f'{head}{name} names "{act}", which the tool does not do'
         never = en.get(f'ws.conn.never.{key}')
         if never:
-            assert not any(re.search(rf"\b{re.escape(w)}\b", never.lower()) for w in acts['conditional']), \
+            assert not any(re.search(rf"\b{re.escape(w)}\b", never.lower()) for w in CONDITIONAL), \
                 f'ws.conn.never.{key} is conditional: it implies a path that does it'
             for act in done:
                 assert not said(never, act), f'ws.conn.never.{key} denies "{act}", which a tool of it does'
@@ -157,14 +182,14 @@ def test_a_line_names_only_the_acts_its_tools_do():
 def test_an_acting_tool_is_listed_with_how_the_settings_let_it_act(stored, mode):
     """The calendar block's line follows the business's setting for its kind (Change records): the list sends
     the mode the tool runs under now, from the same settings the tool's gate reads (kinds.effective_modes)."""
-    from services.agent import tools
     from services.connectors import registry
+    from services.mind.actions import MODE
     google = next(p for p in registry.providers([], stored) if p['provider'] == 'google')
     by_key = {s['key']: s for s in google['services']}
     assert by_key['calendar']['modes'] == {'add_calendar_block': mode}
     # the Gmail row's one acting tool is the send, whose kind has no automatic mode: it is never listed as automatic
     assert by_key['mail']['modes'] == {'send_email': 'ask'}
-    assert tools.BY_NAME['add_calendar_block'].kind == 'record'
+    assert MODE['add_calendar_block'] == 'record' and MODE['send_draft'] == 'send'
 
 
 def test_every_provider_and_service_the_backend_declares_has_its_name_in_the_words_file():
@@ -266,7 +291,7 @@ def test_every_google_service_is_behind_the_one_door():
     from services import private_account_access as pa
     from services.connectors import google_tools
     from services.tenancy import workspace_context
-    assert set(google_tools.SERVICE.values()) | {google_tools.DRAFTS} <= pa.OWNER_ONLY_SERVICES
+    assert {key for (_, key) in listed()} | {google_tools.DRAFTS} <= pa.OWNER_ONLY_SERVICES
     assert {key for (_, key), s in listed().items() if s['serves'] == 'owner'} == {key for (_, key) in listed()}
     for role in ('owner', 'admin', 'member', None):
         assert pa.serves(role) is (role == 'owner')

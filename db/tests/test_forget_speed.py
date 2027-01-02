@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from db.tests.test_chat_lock_order_db import _f1_answer, _f1_hidden, _f1_remember, roomy, stater_may_erase  # noqa: F401
-from db.tests.test_two_releases_together_db import t5  # noqa: F401
+from db.tests.message_writer import t5  # noqa: F401
+from db.tests.test_chat_lock_order_db import _f1_answer, _f1_hidden, _f1_remember, stater_may_erase  # noqa: F401
 from db.tests.test_request_record import db, new_chat, team  # noqa: F401
 
 pytestmark = pytest.mark.skipif(os.environ.get('KALMEX_FORGET_SPEED') != '1', reason='speed run only when asked')
@@ -35,8 +35,8 @@ def text(rng, plant=None):
 
 
 @pytest.mark.usefixtures('stater_may_erase')
-def test_forget_speed_on_a_big_business(roomy):
-    t = roomy
+def test_forget_speed_on_a_big_business(t5):
+    t = t5
     s, ws, owner, member = t['s'], t['ws'], t['owner'], t['member']
     rng = random.Random(7)
     chats = [new_chat(s, owner, ws) for _ in range(max(10, N // 100))]

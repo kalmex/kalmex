@@ -1,168 +1,150 @@
-"""The speed and cost page on the real database: `kalmex_brain_stats` as owner, admin, member and another business, on
-rows planted with SQL as the database owner (triggers and references off for the planting transaction only), so the
-test depends on no writer function a later piece changes. Fakes only: no model, provider or network call.
-"""
+"""The figures of Settings > Speed and cost on the real database: on planted messages, whose numbers stand beside them, and on messages
+that the program itself answered (the AI is a script), held against their rows by hand."""
 from __future__ import annotations
 
 import json
 import re
-import uuid
 
-import psycopg
 import pytest
 
-from db.tests.test_request_record import as_person, call, db, team  # noqa: F401
+from db.tests import stats_rows as p
+from db.tests.test_mind_db import a_new_minute as a_new_minute, chat, say, sql, world as world  # noqa: PLC0414
+from db.tests.test_request_record import db, rest, team  # noqa: F401
+from db.tools import final_schema
+from services.brain.stats import check
 
 ZONE = 'Pacific/Kiritimati'            # UTC+14: 11:00 UTC on the 10th is the 11th there
-DAY = '2026-11-11'
-ENUMS = {'new', 'old', 'all', 'answer', 'ask', 'cannot', 'control', 'delegate', 'think', 'quick', 'long'}
+DAY, WHOLE = '2026-11-11', ('2026-11-01', '2026-11-30')
 
 
-def _plant(c, ws, cid, author):
-    """New-flow requests (routing.conversation), their answers, a work item, ledger rows; old-flow turns."""
-    made = {}
-    with c.transaction():
-        c.execute('set local session_replication_role = replica')
-        c.execute("insert into public.workspace_settings (user_id, timezone) values (%s, %s) "
-                  "on conflict (user_id) do update set timezone = excluded.timezone", (ws, ZONE))
-        seq = [7000]
-
-        def request(outcome, *, timing=None, reason='conversation_fixed', state='answered', at='2026-11-10 11:00+00',
-                    notes=None, cost=None):
-            rid = str(uuid.uuid4())
-            seq[0] += 1
-            routing = {'conversation': 'claude-sonnet-5-5@low', 'reason': reason}
-            c.execute("insert into public.kalmex_requests (id, user_id, conversation_id, author_id, seq, message, state, "
-                      "outcome, routing, timing, created_at) values (%s, %s, %s, %s, %s, 'Hello SECRET-77', %s, %s, "
-                      "%s::jsonb, %s::jsonb, %s::timestamptz)",
-                      (rid, ws, cid, author, seq[0], state, outcome, json.dumps(routing), json.dumps(timing or {}), at))
-            if outcome in ('answer', 'ask') and state == 'answered':
-                c.execute("insert into public.kalmex_request_answers (request_id, user_id, conversation_id, kind, text, "
-                          "written_by, notes) values (%s, %s, %s, %s, 'Words of writer A', 'conversation', %s::jsonb)",
-                          (rid, ws, cid, outcome, json.dumps(notes or [])))
-            if cost is not None:
-                c.execute("insert into public.kalmex_usage_ledger (id, user_id, provider, feature, build, specialist, "
-                          "status, basis, estimate_usd, cost_usd, settled_at) values (%s, %s, 'anthropic', "
-                          "'conversation', %s, 'conversation', 'settled', 'measured', %s, %s, now())",
-                          (str(uuid.uuid4()), ws, f'turn:{rid}', cost, cost))
-            return rid
-
-        made['answers'] = [request('answer', timing={'first_words': fw, 'committed': fw + 400, 'cold': i == 0},
-                                   notes=[{'n': 1}] if i == 0 else [], cost=0.01 * (i + 1),
-                                   reason='stepped_up_rule' if i == 3 else 'conversation_fixed')
-                           for i, fw in enumerate((500, 700, 900, 1100))]
-        made['asks'] = [request('ask', timing={'first_words': 600}) for _ in range(2)]
-        made['untimed'] = [request('cannot') for _ in range(3)]               # no timing yet: no data, never zero
-        made['late'] = request('answer', timing={'first_words': 800}, at='2026-11-11 10:30+00')   # the 12th there
-        rid = request('delegate', state='working', timing={'first_words': 650})
-        c.execute("insert into public.kalmex_work_items (id, user_id, request_id, conversation_id, author_id, kind, "
-                  "executor, title, state, budget_usd, created_at, finished_at, item_number) values (%s, %s, %s, %s, %s, "
-                  "'quick', 'inline', 'Solar tender search', 'done', 0.5, '2026-11-10 11:00+00', '2026-11-10 11:00:30+00', "
-                  "(select coalesce(max(z.item_number), 0) + 1 from public.kalmex_work_items z "
-                  "where z.conversation_id = %s))",
-                  (str(uuid.uuid4()), ws, rid, cid, author, cid))
-        made['delegate'] = rid
-        # A figure is held back from a caller who is not the author when fewer than 3 requests decide
-        # it; three more 30 s work items (on the untimed requests) let the admin see the work figures the owner sees.
-        for untimed in made['untimed']:
-            c.execute("insert into public.kalmex_work_items (id, user_id, request_id, conversation_id, author_id, kind, "
-                      "executor, title, state, budget_usd, created_at, finished_at, item_number) values (%s, %s, %s, %s, %s, "
-                      "'quick', 'inline', 'Solar tender search', 'done', 0.5, '2026-11-10 11:00+00', "
-                      "'2026-11-10 11:00:30+00', (select coalesce(max(z.item_number), 0) + 1 from public.kalmex_work_items z "
-                      "where z.conversation_id = %s))",
-                      (str(uuid.uuid4()), ws, untimed, cid, author, cid))
-        for i, total in enumerate((2000, 4000, 6000)):
-            c.execute("insert into public.kalmex_chat_turns (id, user_id, conversation_id, message, reply, status, "
-                      "metrics, created_at, author_id) values (%s, %s, %s, 'Hello SECRET-77', 'Words of writer B', %s, "
-                      "%s::jsonb, '2026-11-10 11:00+00', %s)",
-                      (str(uuid.uuid4()), ws, cid, 'failed' if i == 2 else 'done', json.dumps(
-                          {'path': 'agent', 'estimated_cost_usd': 0.02, 'total_ms': total,
-                           'stages': {'first_text_ms': 1000 + i * 100, 'total_ms': total}}), author))
-        # a request's own mirror turn: never counted as a turn of the earlier chat
-        c.execute("insert into public.kalmex_chat_turns (id, user_id, conversation_id, message, reply, status, metrics, "
-                  "created_at, author_id) values (%s, %s, %s, 'm', 'r', 'done', '{\"total_ms\": 99}'::jsonb, "
-                  "'2026-11-10 11:00+00', %s)", (made['answers'][0], ws, cid, author))
-        # Keep every planted request's foreign key valid after replication mode ends.
-        # The one explicit mirror above still tests exclusion; these have no measured figures.
-        ids = [rid for group in made.values() for rid in (group if isinstance(group, list) else [group])]
-        c.execute("insert into public.kalmex_chat_turns (id,user_id,conversation_id,message,reply,status,metrics,"
-                  "created_at,author_id) select r.id,r.user_id,r.conversation_id,'m','r','done','{}'::jsonb,"
-                  "r.created_at,r.author_id from public.kalmex_requests r where r.id = any(%s::uuid[]) "
-                  "and not exists (select 1 from public.kalmex_chat_turns t where t.id = r.id)", (ids,))
+def plant(c, ws, author, cid):
+    """Seven messages on one day of the business, two on the next day, one alone on another; and three that do not count."""
+    p.setup(c, ws, ZONE)
+    at = '2026-11-10 11:00+00'
+    made = [p.request(c, ws, author, cid=cid, at=at, first=first, complete=first + 400, notes=[{'n': 1}] if n == 0 else [], cost=0.01 * (n + 1),
+                      reason='fallback' if n == 3 else 'conversation_fixed') for n, first in enumerate((500, 700, 900, 1100))]
+    made += [p.request(c, ws, author, cid=cid, at=at, outcome='ask', first=600, complete=800) for _ in range(2)]
+    made.append(p.request(c, ws, author, cid=cid, at=at, outcome='failed'))
+    made.append(p.request(c, ws, author, cid=cid, at='2026-11-11 10:30+00', first=800, complete=2000))                    # the 12th there
+    made.append(p.request(c, ws, author, cid=cid, at='2026-11-11 10:30+00', outcome='failed'))
+    made.append(p.request(c, ws, author, cid=cid, at='2026-11-20 09:00+00', outcome='ask', first=650, complete=700, cost=0.5))
+    p.request(c, ws, author, cid=cid, at=at, outcome='received')                                 # still being answered
+    p.request(c, ws, author, cid=cid, at=at, origin='schedule', first=1, complete=1)             # the report of a job
+    p.request(c, ws, author, cid=cid, at='2026-12-20 09:00+00', first=9, complete=9)             # another month
     return made
 
 
-def _stats(c, person, ws, day_from='2026-11-01', day_to='2026-11-30'):
-    with as_person(c, person, ws):
-        return call(c, 'kalmex_brain_stats', ws, day_from, day_to)
+def test_each_figure_is_the_one_of_its_rows(team):
+    s, ws, owner = team['s'], team['ws'], team['owner']
+    with db(s) as c, c.transaction(force_rollback=True):
+        made = plant(c, ws, owner.user_id, team['owner_chat'])
+        got = p.stats(c, owner, ws, *WHOLE)
+        empty = p.stats(c, owner, ws, '2026-10-01', '2026-10-02')
+        admin = p.stats(c, team['admin'], ws, *WHOLE)
+    assert check(got) == got and check(empty) == empty
+    assert [p.cell(admin, *of) for of in ((None,), (DAY, 'answer'))] == [p.cell(got, *of) for of in ((None,), (DAY, 'answer'))]
+    nothing = {'day': None, 'outcome': 'all', 'small': False, **dict.fromkeys(p.KEYS), 'count': 0}
+    assert empty == {'from': '2026-10-01', 'to': '2026-10-02', 'rows': [nothing]}
+    assert p.cell(got, DAY, 'answer') == {
+        'day': DAY, 'outcome': 'answer', 'small': False, 'count': 4, 'first_words_ms_p50': 700, 'first_words_ms_p90': 1100,
+        'complete_ms_p50': 1100, 'complete_ms_p90': 1500, 'fallback_share': 0.25, 'failed_share': 0, 'note_share': 0.25,
+        'usd_total': 0.1, 'usd_mean': 0.025}
+    day = p.cell(got, DAY)
+    assert day['count'] == 7 and day['failed_share'] == 0.1429 and day['note_share'] == 0.1667, 'the failed one counts and has no answer'
+    assert (day['first_words_ms_p50'], day['complete_ms_p50']) == (600, 900)
+    asks = p.cell(got, DAY, 'ask')
+    assert (asks['count'], asks['small'], asks['usd_total'], p.shown(asks)) == (2, True, None, [])
+    alone = p.cell(got, '2026-11-20', 'ask')
+    assert (alone['count'], alone['small'], alone['usd_total'], p.shown(alone)) == (1, True, 0.5, [])
+    assert p.cell(got, '2026-11-12')['count'] == 2
+    whole = p.cell(got, None)
+    assert whole['count'] == 10 and whole['usd_total'] == 0.6 and whole['usd_mean'] == 0.12 and whole['failed_share'] == 0.2
+    days = [r['day'] for r in got['rows']]
+    assert days == sorted(days, key=lambda d: d or ''), 'the whole range, then day after day'
+    text = json.dumps(got)
+    assert not [x for x in ('PLANT-9', *made) if x in text]
+    assert all(re.fullmatch(r'\d{4}-\d\d-\d\d|all|answer|ask', v) for r in got['rows'] for v in r.values() if isinstance(v, str))
 
 
-def _refused(fn) -> str | None:
-    try:
-        fn()
-    except psycopg.Error as exc:
-        return exc.sqlstate
-    return None
+def test_what_the_program_writes_is_what_the_page_shows(world):
+    """Messages through the real chat: three answers, one with a note, a question, one that failed."""
+    w = world
+    sql(w, 'delete from public.kalmex_usage_ledger where user_id = %s', w['ws'])
+    cid = chat(w)
+    w['ai'].wait = 0.1                            # between two pieces of a text: complete comes after the first word
+    say(w, cid, 'Hello', 'Good morning.')
+    say(w, cid, 'What do I have to do?', [('get_tasks', {})], 'Nothing today.')
+    say(w, cid, 'Where do I see my costs?', [('open_page', {'page': 'usage'})], 'Here they are.')
+    say(w, cid, 'Plan my day', [('ask_choices', {'questions': [{'question': 'When do you start?', 'options': ['8', '9']}]})], 'One thing first.')
+    w['ai'].lines.extend(RuntimeError('gone') for _ in range(8))
+    say(w, cid, 'And now?')
+    w['ai'].lines.clear()
+    w['ai'].wait = 0.0
+    rows = sql(w, "select r.state, r.outcome, (r.routing ->> 'first_word_ms')::int, (r.timing ->> 'committed')::int, "
+                  "coalesce(jsonb_array_length(a.notes), 0) > 0, r.routing ->> 'reason', (select sum(l.cost_usd) from kalmex_usage_ledger l "
+                  "where l.build = 'turn:' || r.id and l.status in ('settled', 'expired')) "
+                  'from kalmex_requests r left join kalmex_request_answers a on a.request_id = r.id where r.user_id = %s', w['ws'])
+    assert sorted((state, outcome) for state, outcome, *_ in rows) == [
+        ('answered', 'answer'), ('answered', 'answer'), ('answered', 'answer'), ('answered', 'ask'), ('failed', None)]
+    today, = sql(w, "select kalmex_private.local_day(now(), kalmex_private.workspace_zone(%s))::text", w['ws'])
+    got = w['api'].get('/brain/v2/stats', headers=w['h'], params={'from': today[0], 'to': today[0]}).json()
+    first, complete = (sorted(r[n] for r in rows if r[n] is not None) for n in (2, 3))
+    costs = [float(r[6]) for r in rows if r[6] is not None]
+    assert len(first) == 4 and len(complete) == 4 and len(costs) >= 4
+    assert all(r[3] - r[2] >= 100 for r in rows if r[2] is not None), 'the first word comes before the last'
+    nth = lambda values, share: values[-(-len(values) * share // 100) - 1]                       # noqa: E731 - the measured value, never one between
+    assert p.cell(got, None) == {
+        'day': None, 'outcome': 'all', 'small': False, 'count': 5, 'first_words_ms_p50': nth(first, 50), 'first_words_ms_p90': nth(first, 90),
+        'complete_ms_p50': nth(complete, 50), 'complete_ms_p90': nth(complete, 90),
+        'fallback_share': sum(r[5] == 'fallback' for r in rows) / 5, 'failed_share': 0.2, 'note_share': sum(r[4] for r in rows) / 4,
+        'usd_total': pytest.approx(sum(costs)), 'usd_mean': pytest.approx(sum(costs) / len(costs), abs=1e-6)}
+    assert p.cell(got, None, 'answer')['count'] == 3 and p.cell(got, today[0], 'ask')['count'] == 1
 
 
-def _strings(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for v in value.values():
-            yield from _strings(v)
-    elif isinstance(value, list):
-        for v in value:
-            yield from _strings(v)
+PLANTS = [
+    ('role', 'if not kalmex_private.sees_business_totals(p_user)', 'if false'),
+    ('small', 'n < v_small small', 'n < 2 small'),
+    ('median', 'percentile_disc(array[.5, .9])', 'percentile_disc(array[.9, .9])'),
+    ('day', 'local_day(r.created_at, v_zone) d', 'local_day(r.created_at, v_zone) + 1 d'),
+    ('cost', 'sum(l.cost_usd) cost', 'sum(l.cost_usd) * 2 cost'),
+    ('mean', 'avg(cost) mean', 'sum(cost) mean'),
+    ('failed', "r.state in ('answered', 'failed')", "r.state = 'answered'"),
+    ('job', "r.origin <> 'schedule'", 'true'),
+    ('missing', "then (r.routing -> 'first_word_ms')::float8 end", "then (r.routing -> 'first_word_ms')::float8 else 0 end"),
+]
 
 
-def test_stats_on_the_database(team):
-    """Proves: owner and admin get numbers, a member and another
-    business are refused 42501; days are the business's own (a request at 11:00 UTC on the 10th counts on the 11th in
-    UTC+14); percentiles are measured values; shares and cost per request; a cell of 1 or 2 requests shows only count
-    and cost; a point nobody measured is null, never zero; the earlier chat's turns beside, never counting a request of
-    today; only dates and the closed enums as strings; the range rule refused with 22023."""
-    s, ws, owner, admin, member = team['s'], team['ws'], team['owner'], team['admin'], team['member']
-    with db(s) as c:
-        if c.execute("select to_regprocedure('public.kalmex_brain_stats(uuid,date,date)')").fetchone()[0] is None:
-            pytest.fail('feature missing: public.kalmex_brain_stats(uuid, date, date)')
-        made = _plant(c, ws, team['owner_chat'], owner.user_id)
-        got = _stats(c, owner, ws)
-        assert _stats(c, admin, ws) == got
-        assert _refused(lambda: _stats(c, member, ws)) == '42501'
-        assert _refused(lambda: _stats(c, team['other'], ws)) == '42501'
-        assert _refused(lambda: _stats(c, owner, ws, '2026-11-30', '2026-11-01')) == '22023'
-        assert _refused(lambda: _stats(c, owner, ws, '2026-08-01', '2026-11-30')) == '22023'
-        empty = _stats(c, owner, ws, '2026-10-01', '2026-10-02')
-    assert set(got) == {'from', 'to', 'rows'} and (got['from'], got['to']) == ('2026-11-01', '2026-11-30')
-    for text in _strings(got):
-        assert text in ENUMS or re.fullmatch(r'\d{4}-\d{2}-\d{2}', text), text
-    flat = json.dumps(got)
-    for planted in ('SECRET-77', 'Words of writer', 'Solar tender', made['delegate']):
-        assert planted not in flat, planted
-    cells = {(r['flow'], r['day'], r['outcome']): r for r in got['rows']}
-    answers = cells[('new', DAY, 'answer')]
-    assert answers['count'] == 4 and answers['small'] is False
-    assert (answers['first_words_ms_p50'], answers['first_words_ms_p90']) == (700, 1100)
-    assert (answers['complete_ms_p50'], answers['complete_ms_p90']) == (1100, 1500)
-    assert answers['cold_share'] == 0.25 and answers['note_share'] == 0.25 and answers['stepped_rule_share'] == 0.25
-    assert answers['usd_total'] == pytest.approx(0.10) and answers['usd_mean'] == pytest.approx(0.025)
-    assert answers['begin_ms_p50'] is None and answers['composer_free_ms_p90'] is None
-    asks = cells[('new', DAY, 'ask')]
-    assert asks['count'] == 2 and asks['small'] is True and asks['first_words_ms_p50'] is None
-    untimed = cells[('new', DAY, 'cannot')]
-    assert untimed['count'] == 3 and untimed['small'] is False and untimed['first_words_ms_p50'] is None
-    assert untimed['usd_total'] is None and untimed['failed_share'] == 0
-    assert cells[('new', '2026-11-12', 'answer')]['count'] == 1
-    quick = cells[('new', DAY, 'quick')]
-    assert quick['count'] == 1 and quick['small'] is True
-    total = cells[('new', None, 'all')]
-    assert total['count'] == 11 and total['work_done_ms_p50'] == 30000 and total['work_stopped_share'] == 0
-    old = cells[('old', None, 'all')]
-    assert old['count'] == 3 and old['failed_share'] == pytest.approx(0.3333, abs=1e-4)
-    assert (old['first_words_ms_p50'], old['complete_ms_p90']) == (1100, 6000)
-    assert old['usd_total'] == pytest.approx(0.06) and old['begin_ms_p50'] is None
-    assert not [k for k in cells if k[0] == 'old' and k[2] != 'all']
-    ecells = {(r['flow'], r['day'], r['outcome']): r for r in empty['rows']}
-    assert set(ecells) == {('new', None, 'all'), ('old', None, 'all')}
-    assert all(r['count'] == 0 and r['first_words_ms_p50'] is None for r in ecells.values())
+@pytest.mark.parametrize('name, original, wrong', PLANTS, ids=[x[0] for x in PLANTS])
+def test_a_mistake_planted_in_the_function_is_seen(team, name, original, wrong):
+    s, ws = team['s'], team['ws']
+    with db(s) as c, c.transaction(force_rollback=True):
+        plant(c, ws, team['member'].user_id, team['member_chat'])
+        right = p.stats(c, team['owner'], ws, *WHOLE)
+        assert p.refusal(lambda: p.stats(c, team['member'], ws, *WHOLE))[0] == '42501'
+        source = final_schema.function('kalmex_private.kalmex_brain_stats').replace('CREATE FUNCTION', 'create or replace function', 1)
+        assert original in source, name
+        c.execute(source.replace(original, wrong))
+        if name == 'role':
+            assert p.refusal(lambda: p.stats(c, team['member'], ws, *WHOLE)) is None
+        else:
+            assert p.stats(c, team['owner'], ws, *WHOLE) != right, name
+
+
+def test_only_charges_of_this_business_that_are_settled_count(team):
+    s, ws = team['s'], team['ws']
+    with db(s) as c, c.transaction(force_rollback=True):
+        rid = plant(c, ws, team['member'].user_id, team['member_chat'])[0]
+        before = p.cell(p.stats(c, team['owner'], ws, *WHOLE), None)['usd_total']
+        for business, status, cost in ((ws, 'reserved', 99), (ws, 'expired', 0.005), (team['other_ws'], 'settled', 77)):
+            p.charge(c, business, rid, cost, status)
+        assert p.cell(p.stats(c, team['owner'], ws, *WHOLE), None)['usd_total'] - before == pytest.approx(0.005)
+        for day_from, day_to in ((None, '2026-11-30'), ('2026-11-30', '2026-11-01'), ('2026-08-01', '2026-11-30'), ('-infinity', 'infinity')):
+            assert p.refusal(lambda: p.stats(c, team['owner'], ws, day_from, day_to))[0] == '22023'  # noqa: B023
+
+
+def test_who_gets_them_through_the_data_api(team):
+    s, ws = team['s'], team['ws']
+    payload = {'p_user': ws, 'p_from': WHOLE[0], 'p_to': WHOLE[1]}
+    for who, status in (('owner', 200), ('admin', 200), ('member', 403), ('other', 403)):
+        answer = rest(s, team[who], ws, 'rpc/kalmex_brain_stats', 'POST', json=payload)
+        assert answer.status_code == status and ('rows' in answer.json()) is (status == 200), (who, answer.text)

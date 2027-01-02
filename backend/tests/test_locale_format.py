@@ -1,11 +1,9 @@
 """The one formatting helper (services/locale_format.py): times and money in the ACTIVE
 workspace's settings, never in a hard-coded zone or currency.
 
-A New York / US dollar business and a Jerusalem / shekel business (the existing one, which counts in
-dollars) must each get their own clock and money, and a schedule must stay on its wall-clock time on
+A New York / US dollar business and a Jerusalem / shekel business must each get their own clock and money, and a schedule must stay on its wall-clock time on
 both sides of a clock change (the US changes on 1 Nov 2026 and 14 Mar 2027).
 """
-from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
 from pathlib import Path
@@ -13,15 +11,12 @@ from pathlib import Path
 import pytest
 
 from services import locale_format as lf
-from services import workspace_settings
 from services.workspace_settings import Settings
-from tests.workspace_helpers import use_workspace
+from tests.workspace_helpers import use_settings, use_workspace
 
 UTC = timezone.utc
 NY = Settings(workspace_id='ny', timezone='America/New_York', currency='USD', language='en')
-JLM = Settings(workspace_id='jlm', timezone='Asia/Jerusalem', currency='ILS', report_currency='USD',
-               language='he')
-JLM_EN = replace(JLM, language='en')
+JLM = Settings(workspace_id='jlm', timezone='Asia/Jerusalem', currency='ILS', language='en')
 
 
 @pytest.fixture
@@ -29,8 +24,7 @@ def workspace(monkeypatch):
     """Act as a workspace with these settings for this test only."""
     def use(**values):
         use_workspace(monkeypatch, 'ws-test')
-        monkeypatch.setitem(workspace_settings._pinned, 'ws-test',
-                            replace(workspace_settings.DEFAULT, workspace_id='ws-test', saved=True, **values))
+        use_settings(monkeypatch, 'ws-test', **values)
     return use
 
 
@@ -42,11 +36,8 @@ def utc(*parts):
 
 def test_same_instant_in_new_york_and_jerusalem():
     instant = utc(2026, 10, 24, 12, 0)
-    assert lf.fmt_time(instant, NY) == '08:00'
-    assert lf.fmt_time(instant, JLM) == '15:00'
     assert lf.fmt_datetime(instant, NY) == '24 Oct 2026, 08:00'
-    assert lf.fmt_datetime(instant, NY, with_zone=True) == '24 Oct 2026, 08:00'
-    assert lf.fmt_datetime(instant, JLM_EN, with_zone=True) == '24 Oct 2026, 15:00'
+    assert lf.fmt_datetime(instant, JLM) == '24 Oct 2026, 15:00'
     # late evening in New York is already tomorrow in Jerusalem
     late = utc(2026, 10, 24, 23, 30)
     assert lf.to_local(late, NY).date() == date(2026, 10, 24)
@@ -63,27 +54,19 @@ def test_naive_values_are_utc_and_strings_parse():
 
 
 def test_outside_any_workspace_the_defaults_table_applies():
-    assert lf.zone_name() == 'UTC' and lf.zone_label() == 'UTC'
-    assert lf.currency() == 'USD' and lf.report_currency() == 'USD'
+    assert lf.zone().key == 'UTC'
+    assert lf.currency() == 'USD'
 
 
 def test_the_active_workspace_answers(workspace):
     workspace(timezone='America/New_York', currency='USD')
-    assert lf.zone_name() == 'America/New_York' and lf.zone_label() == 'New York time'
+    assert lf.zone().key == 'America/New_York'
     assert lf.now().utcoffset() in (timedelta(hours=-4), timedelta(hours=-5))
     assert lf.fmt_money(12.5) == '$12.50'
-    workspace(timezone='Asia/Jerusalem', currency='ILS', report_currency='USD')
-    assert lf.zone_label(language='en') == 'Jerusalem time'
-    assert lf.currency() == 'ILS' and lf.report_currency() == 'USD'
+    workspace(timezone='Asia/Jerusalem', currency='ILS')
+    assert lf.zone().key == 'Asia/Jerusalem'
+    assert lf.currency() == 'ILS'
     assert lf.fmt_money(350, compact=True) == '₪350'
-
-
-def test_workspace_zone_tzinfo_follows_the_active_workspace(workspace):
-    instant = utc(2026, 11, 2, 14, 0)
-    workspace(timezone='America/New_York')
-    assert instant.astimezone(lf.WORKSPACE_ZONE).hour == 9
-    workspace(timezone='Asia/Jerusalem')
-    assert instant.astimezone(lf.WORKSPACE_ZONE).hour == 16
 
 
 # ------------------------------------------------------------------ clock changes
@@ -94,7 +77,7 @@ def test_at_local_across_the_autumn_change():
     assert lf.at_local('2026-11-02', '09:00', NY) == utc(2026, 11, 2, 14, 0)
     # 01:30 happens twice on 1 Nov: the first one (still EDT)
     assert lf.at_local(date(2026, 11, 1), '01:30', NY) == utc(2026, 11, 1, 5, 30)
-    # Jerusalem changes a week earlier (25 Oct 2026)
+    # Jerusalem changes a week earlier
     assert lf.at_local(date(2026, 10, 24), '09:00', JLM) == utc(2026, 10, 24, 6, 0)
     assert lf.at_local(date(2026, 10, 26), '09:00', JLM) == utc(2026, 10, 26, 7, 0)
 
@@ -105,7 +88,7 @@ def test_at_local_across_the_spring_change():
     # 02:30 does not exist on 14 Mar 2027: it moves forward by the gap, to 03:30 EDT
     gap = lf.at_local(date(2027, 3, 14), '02:30', NY)
     assert gap == utc(2027, 3, 14, 7, 30)
-    assert lf.fmt_time(gap, NY) == '03:30'
+    assert lf.fmt_datetime(gap, NY).endswith(', 03:30')
     assert lf.at_local(date(2027, 3, 14), '01:59', NY) == utc(2027, 3, 14, 6, 59)
 
 
@@ -124,20 +107,13 @@ def test_wall_clock_round_trip():
 
 # ------------------------------------------------------------------ money
 
-@pytest.mark.parametrize('code,en,he', [
-    ('USD', '$1,234.50', '1,234.50 $'),
-    ('ILS', '₪1,234.50', '1,234.50 ₪'),
-    ('EUR', '€1,234.50', '1,234.50 €'),
-    ('CHF', 'CHF 1,234.50', '1,234.50 CHF'),
-])
-def test_fmt_money_in_english_and_hebrew(code, en, he):
-    assert lf.fmt_money(1234.5, code, NY, language='en') == en
-    assert lf.fmt_money(1234.5, code, NY, language='he') == he
+@pytest.mark.parametrize('code,shown', [('USD', '$1,234.50'), ('ILS', '₪1,234.50'), ('EUR', '€1,234.50'), ('CHF', 'CHF 1,234.50')])
+def test_fmt_money_puts_the_sign_first(code, shown):
+    assert lf.fmt_money(1234.5, code, NY) == shown
 
 
 def test_fmt_money_yen_has_no_decimals_and_signs():
-    assert lf.fmt_money(1234, 'JPY', NY, language='en') == '¥1,234'
-    assert lf.fmt_money(1234, 'JPY', NY, language='he') == '1,234 ¥'
+    assert lf.fmt_money(1234, 'JPY', NY) == '¥1,234'
     assert lf.decimals('JPY') == 0 and lf.decimals('USD') == 2
     assert lf.fmt_money(-5, 'USD', NY) == '-$5.00'
     assert lf.fmt_money(350, 'ILS', NY, compact=True) == '₪350'
@@ -153,52 +129,25 @@ def test_one_rounding_rule_with_the_web_app_halves_away_from_zero():
                        .read_text(encoding='utf-8'))['cases']
     assert len(cases) >= 10
     for code, amount, shown in cases:
-        assert lf.fmt_money(amount, code, NY, language='en') == shown, (code, amount)
+        assert lf.fmt_money(amount, code, NY) == shown, (code, amount)
     assert str(lf.round_money(2.5, 0)) == '3' and str(lf.round_money(-0.5, 0)) == '-1'
 
 
 def test_money_defaults_to_the_workspace_currency():
     assert lf.fmt_money(20, settings=NY) == '$20.00'
-    assert lf.fmt_money(20, settings=JLM) == '20.00 ₪'                    # a Hebrew workspace
-    assert lf.fmt_money(20, settings=JLM_EN) == '₪20.00'
-    assert lf.sign(settings=NY) == '$' and lf.sign(settings=JLM) == '₪'
-    assert lf.currency(JLM) == 'ILS' and lf.report_currency(JLM) == 'USD'
-    assert lf.report_currency(NY) == 'USD'
-    assert lf.money_word(1, 'USD', NY) == 'dollar' and lf.money_word(2, 'USD', NY) == 'dollars'
-    assert lf.money_word(2, 'ILS', JLM) == 'שקלים'
-    assert lf.money_word(3, 'XYZ', NY) == 'XYZ'
-
-
-@pytest.mark.parametrize('text,code', [
-    ('$', 'USD'), ('₪', 'ILS'), ('€', 'EUR'), ('£', 'GBP'), ('¥', 'JPY'),
-    ('usd', 'USD'), ('US$', 'USD'), ('dollars', 'USD'), ('NIS', 'ILS'), ('nis', 'ILS'),
-    ('shekels', 'ILS'), ('ILS', 'ILS'), ('ש"ח', 'ILS'), ('שקלים', 'ILS'), ('euros', 'EUR'),
-    ('yen', 'JPY'), ('  gbp ', 'GBP'),
-])
-def test_known_code_reads_signs_and_aliases(text, code):
-    assert lf.known_code(text) == code
-
-
-def test_known_code_unknown():
-    assert lf.known_code('') is None and lf.known_code('tennis') is None and lf.known_code('XYZ') is None
+    assert lf.fmt_money(20, settings=JLM) == '₪20.00'
+    assert lf.currency(JLM) == 'ILS' and lf.currency(NY) == 'USD'
 
 
 # ------------------------------------------------------------------ the model's "now" line
 
 def test_model_stamp_names_no_zone_and_no_country():
-    """Seen in use, 9 Dec: Kalmex never names a time zone. The model is given the local time only, so it has none to repeat."""
+    """Seen in use: Kalmex never names a time zone. The model is given the local time only, so it has none to repeat."""
     ny = lf.model_stamp(NY)
-    jlm = lf.model_stamp(JLM)                    # English month names even in a Hebrew workspace
+    jlm = lf.model_stamp(JLM)                    # English month names
     for line in (ny, jlm):
         for word in ('New York', 'America/', 'Jerusalem', 'Asia/', 'UTC', 'GMT', 'local time', '+0', '-0'):
             assert word not in line, (word, line)
     assert any(m in jlm for m in ('January', 'February', 'March', 'April', 'May', 'June', 'July',
                                   'August', 'September', 'October', 'November', 'December'))
     assert 'Israel' not in jlm and 'Israel' not in ny
-    assert lf.zone_label(Settings()) == 'UTC'
-
-
-# ------------------------------------------------------------------ schedules
-
-DAILY_9 = {'trigger': {'type': 'cadence', 'schedule': {'freq': 'daily', 'time': '09:00'}},
-           'cadence': 'daily (09:00)'}

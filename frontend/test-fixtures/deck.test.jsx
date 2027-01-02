@@ -3,6 +3,7 @@
 //                                 numbers of the deck before it (it was closed and is opened again)
 //   window.answers                { today, mails }: what the next read answers; an Error's name refuses it
 //   window.release()              lets the answers held by `hold` go
+//   window.tellAi(state)          the state of the AI, when `ai` is 'late'
 //   window.calls                  every change the deck asked the backend for: [method, path]
 //   window.went()                 the address the deck was left for, or the windows opened over it
 import { flushSync } from 'react-dom'
@@ -17,9 +18,9 @@ import '@fontsource/sora/600.css'
 import '@fontsource/heebo/hebrew-400.css'
 import '@kalmex/ui/tokens.css'
 import '@kalmex/ui/kit.css'
-import { useEffect } from 'react'
-import { KalmexProvider, useKalmex } from '@kalmex/ui/react'
+import { KalmexProvider } from '@kalmex/ui/react'
 import { initI18n, kitMessages } from '../src/shell/i18n/index.js'
+import { offerTestLanguages } from '../src/shell/i18n/pseudo.js'
 import { setFlagFetcher } from '../src/lib/flags.js'
 import { setLocaleSettings } from '../src/lib/format.js'
 import { AuthProvider, useAuth } from '../src/shell/auth/AuthProvider.jsx'
@@ -27,7 +28,8 @@ import { WorkspaceContext } from '../src/shell/workspace/WorkspaceProvider.jsx'
 import { Places, usePlaces } from '../src/shell/places/Places.jsx'
 import DeckScreen from '../src/shell/deck/DeckScreen.jsx'
 
-const i18n = initI18n({ language: 'en', withTest: true })
+offerTestLanguages()
+const i18n = initI18n()
 setLocaleSettings({ timezone: 'UTC' })
 setFlagFetcher(async () => Response.json({ flags: { connections: 'on' } }))
 const user = { id: 'p1' }
@@ -56,7 +58,7 @@ function newBackend(ai) {
     }
     if (path === '/deck/today') return read('today')
     if (path === '/deck/mails') return read('mails')
-    if (path === '/ai/state') return ai || { state: 'works', can_add_key: true }
+    if (path === '/ai/state') return ai === 'late' ? new Promise(resolve => { window.tellAi = resolve }) : ai || { state: 'works', can_add_key: true }
     return silent()
   }, request: silent }
 }
@@ -64,8 +66,6 @@ function newBackend(ai) {
 function Watch() {
   const { path } = usePlaces(), { pathname, search } = useLocation()
   window.went = () => path.at(-1)?.name || pathname + search
-  const { prefs, setPrefs } = useKalmex()          // as the app does it (App.jsx LanguageToKit)
-  useEffect(() => { if (prefs && prefs.lang !== i18n.language) setPrefs({ lang: i18n.language, dir: 'auto' }) }, [prefs, setPrefs])
   return null
 }
 
@@ -83,7 +83,7 @@ window.__show = async ({ today, mails, phone = false, landing = false, ai, langu
   const deck = <DeckScreen computer={!phone} landing={landing} />
   // drawn before the test goes on, so no press lands on the deck before this one
   flushSync(() => root.render(
-    <KalmexProvider key={++version} person={user.id} messages={kitMessages(i18n.t.bind(i18n))}>
+    <KalmexProvider key={++version} person={user.id} lang={i18n.language} messages={kitMessages(i18n.t.bind(i18n))}>
       <AuthProvider client={auth}>
         <WorkspaceContext.Provider value={{ workspace, workspaces: [workspace], ready: true, backend, settings, client, formats: answers({}) }}>
           <MemoryRouter initialEntries={[landing ? '/' : '/deck']}><Places scope="p1:w1"><Watch /><Routes>

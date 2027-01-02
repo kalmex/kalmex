@@ -1,37 +1,15 @@
-// Chat history: the pure logic behind the history screen, shared with the HUD chat
-// mode. No network and no React here, so every rule is tested on its own (historyThread.test.mjs).
+// Chat history: the pure logic behind the history screen, shared with the chats window. No network and no React
+// here, so every rule is tested on its own (historyThread.test.mjs).
 //
 // - Pages arrive newest first; older pages are put in front. A message id appears once, however the
 //   pages overlap or repeat, and the order is the stored order.
 // - A reply that did not finish is never shown as an answer: it is the plain reason and, for its
 //   author, a Retry.
-// - The words of the screen live in the words files (history.* keys, shell/i18n/history.js); Hebrew turns the
-//   screen right to left.
-
-import { historyLanguages, historyText } from '../shell/i18n/history.js'
 import { formatMoneyByKind, formatDateTime } from './format.js'
 
-const RTL = new Set(['he', 'iw', 'ar', 'fa', 'ur', 'yi'])
-
-export function langOf(value) {
-  const base = String(value || 'en').toLowerCase().split(/[-_]/)[0]
-  return historyLanguages.includes(base) ? base : 'en'
-}
-
-export function dirOf(lang) {
-  return RTL.has(String(lang || '').toLowerCase().split(/[-_]/)[0]) ? 'rtl' : 'ltr'
-}
-
-// t('messages', { count: 3 }, 'he') - unknown keys fall back to English, then to the key.
-export function t(key, vars = {}, lang = 'en') {
-  const text = historyText(key, langOf(lang)) ?? (key.startsWith('kinds.') ? '' : key)
-  return String(text).replace(/\{(\w+)\}/g, (m, k) => (vars[k] == null ? m : String(vars[k])))
-}
-
-// A chat without a title of its own yet is stored as 'New chat' (the database's placeholder): it shows in
-// the screen's language (the stored value is matched as it is, never drawn).
-export function titleOf(title, lang = 'en') {
-  return ownTitle(title) || t('untitled', {}, lang)
+/** A chat's title in words: a chat without one of its own yet is stored as 'New chat' (the database's placeholder). */
+export function titleOf(t, title) {
+  return ownTitle(title) || t('history.untitled')
 }
 
 /** The title a chat was given ('' for none yet): someone's data, drawn by the chat title part (ChatTitle.jsx). */
@@ -40,8 +18,7 @@ export function ownTitle(title) {
   return !s || s === 'New chat' ? '' : s
 }
 
-// One time and one money format for the whole app (lib/format.js): the business's time zone, the person's
-// language. `lang` stays in the signatures for the callers; the shell sets the language for lib/format.js.
+// One time and one money format for the whole app (lib/format.js), in the business's time zone.
 export function formatWhen(value) {
   return value ? formatDateTime(value) : ''
 }

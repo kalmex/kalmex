@@ -12,9 +12,9 @@ import psycopg
 
 import httpx
 
-from db.tests import chat_fakes
+from db.tests import chat_fakes, chat_state
 from db.tests.chat_stream_fakes import KEYS
-from db.tests.planner_fakes import wait_for
+from db.tests.chat_record_helpers import wait_for
 from db.tests.test_conversation_db import ConversationModel, outcome_block
 
 MOCK_REPLY = 'Hello from the mocked model. Kalmex is running on a fresh database.'
@@ -30,8 +30,6 @@ def test_health_check(app_stack):
 def test_sign_up_and_one_chat_with_a_mocked_ai(app_stack):
     # sign-up through the Supabase Auth API shape, then the first business
     person = app_stack.sign_up()
-    r = app_stack.call('POST', '/auth/verify', json={'token': person.token})
-    assert r.status_code == 200 and r.json() == {'valid': True, 'user_id': person.user_id}, r.text
     ws = app_stack.new_workspace(person, 'Smoke test business')
 
     # the business's own AI key, as the owner adds it in Settings (the chat runs on the business's own keys)
@@ -67,5 +65,4 @@ def test_sign_up_and_one_chat_with_a_mocked_ai(app_stack):
         turns = c.execute('select count(*) from public.kalmex_chat_turns where user_id=%s', (ws,)).fetchone()[0]
         sessions = c.execute('select count(*) from public.kalmex_chat_sessions where user_id=%s', (ws,)).fetchone()[0]
     assert turns == 1 and sessions == 1
-    snap = app_stack.call('GET', f'/brain/v2/chats/{cid}/state', person.token, ws)
-    assert snap.status_code == 200 and MOCK_REPLY in json.dumps(snap.json())
+    assert MOCK_REPLY in json.dumps(chat_state.built(person.token, ws, cid))

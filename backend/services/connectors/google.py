@@ -34,7 +34,7 @@ from services.provider_http import tls
 
 # On an own server every Google account may bring its own app (Google's personal use lets in only the account that made the app), and
 # a lasting token works only with the app it came from. So the two are kept as one sealed value: a second account with a second app
-# never touches the first. A token kept before 27 Dec 2026 stands alone; it takes the business's app with it at its next renewal.
+# never touches the first. A token kept by an earlier version stands alone; it takes the business's app with it at its next renewal.
 WITH_APP = 'kalmex-app:'
 _app: ContextVar[tuple | None] = ContextVar('google_app', default=None)
 
@@ -89,14 +89,13 @@ class Endpoints:
     userinfo: str
     gmail: str
     calendar: str
-    drive: str
 
 
 REAL = Endpoints(auth='https://accounts.google.com/o/oauth2/v2/auth', token='https://oauth2.googleapis.com/token',
                  revoke='https://oauth2.googleapis.com/revoke',
                  userinfo='https://openidconnect.googleapis.com/v1/userinfo',
                  gmail='https://gmail.googleapis.com/gmail/v1/users/me',
-                 calendar='https://www.googleapis.com/calendar/v3', drive='https://www.googleapis.com/drive/v3')
+                 calendar='https://www.googleapis.com/calendar/v3')
 
 
 def _local(base: str) -> bool:
@@ -111,7 +110,7 @@ def endpoints() -> Endpoints:
     if base and _local(base):
         return Endpoints(auth=f'{base}/o/oauth2/v2/auth', token=f'{base}/token', revoke=f'{base}/revoke',
                          userinfo=f'{base}/v1/userinfo', gmail=f'{base}/gmail/v1/users/me',
-                         calendar=f'{base}/calendar/v3', drive=f'{base}/drive/v3')
+                         calendar=f'{base}/calendar/v3')
     return REAL
 
 
@@ -168,9 +167,9 @@ def refusal(status: int, body) -> str:
 REFUSAL_DETAIL = {
     'scope_missing': 'a permission Kalmex needs was taken away',
     'rate_limited': 'Google is limiting how often Kalmex may ask; Kalmex tries again later',
-    'api_disabled': "the Google service is switched off for Kalmex's app; Kalmex's team must switch it on",
+    'api_disabled': 'the Google service is switched off in the Google Cloud project of the app',
     'blocked_by_admin': "the account's administrator does not allow Kalmex",
-    'app_refused': "Google refused Kalmex's app",
+    'app_refused': 'Google refused the client ID or the client secret',
     'provider_refused': 'Google refused the request',
     'provider_unavailable': 'Google did not answer',
 }

@@ -19,7 +19,6 @@ from __future__ import annotations
 import copy
 from datetime import date
 
-import pytest
 
 from services.ai import catalog, model_view, selection
 from tests.memory_record import MemoryRecord
@@ -38,7 +37,7 @@ def measured_catalogue(extra=None) -> catalog.Catalogue:
     measured['models'][SONNET]['conversation']['token_mix'] = dict(MIX)
     for model, figures in (extra or {}).items():
         measured['models'].setdefault(model, {})['conversation'] = {
-            'measured_on': '2026-11-29', 'effort': 'low', 'evidence': 'test', 'phases': ['new'], 'partial': False,
+            'measured_on': '2026-11-29', 'effort': 'low', 'evidence': 'test', 'partial': False,
             **figures}
     return catalog.Catalogue({'models': base.models, 'providers': base.providers}, measured, base.ratings,
                              base.kinds_doc, base.rules)
@@ -85,14 +84,14 @@ def test_line_7_opus_on_replies_is_made_for_long_work_and_twice_the_cost_to_the_
     assert dearer['cost'] == round(catalog.cost(OPUS, usage, on=DAY), 6)
     assert dearer['ref_cost'] == round(catalog.cost(SONNET, usage, on=DAY), 6)
     assert round(dearer['cost'], 2) == round(catalog.cost(OPUS, usage, on=DAY), 2), 'to the cent'
-    assert 'not_tested' in codes(got), 'Opus was never measured on the reply prompt: W5, never a speed figure'
+    assert 'not_tested' in codes(got), 'Opus was never measured on the reply prompt: never a speed figure'
     assert 'slower' not in codes(got)
 
 
 def test_before_r_m1_reply_costs_are_not_invented():
-    """The real catalogue has no token mix per reply (the 22 Nov run recorded none): no cost warning, no cost figure."""
+    """The real catalogue has no token mix per reply: no cost warning, no cost figure."""
     got = catalog.default().warnings('conversation', OPUS, SONNET, on=DAY)
-    assert codes(got) == ['heavy_for_replies', 'not_tested', 'not_rated']
+    assert codes(got) == ['heavy_for_replies', 'not_tested']
     assert catalog.default().typical_cost(OPUS, 'conversation', DAY) is None
 
 
@@ -123,7 +122,7 @@ def test_w4_a_light_model_on_jobs_and_w1j_a_dearer_job():
     fable = cat.warnings('jobs', FABLE, OPUS, on=DAY)
     dearer = next(w for w in fable if w['code'] == 'dearer_job')
     usage, provisional = cat.typical_usage('jobs')
-    assert not provisional, 'the job cost uses the measured planner estimate'
+    assert not provisional, 'the job cost uses the measured estimate'
     assert dearer['cost'] == cat.typical_cost(FABLE, 'jobs', DAY) and dearer['ratio'] == 2.5
 
 
@@ -135,7 +134,7 @@ def test_w7_retiring_and_w9_a_price_change_within_30_days():
     change = next(w for w in got if w['code'] == 'price_change')
     assert change['date'] == '2027-01-01' and change['cost'] == cat.typical_cost(flash, 'jobs', date(2027, 1, 1))
     assert 'price_change' not in codes(cat.warnings('jobs', flash, OPUS, on=date(2026, 10, 1))), 'over 30 days away'
-    # a retired model (Gemini 4 Argon since 15 Dec) has no warnings, only its reason
+    # a retired model (Gemini 4 Argon) has no warnings, only its reason
     assert cat.warnings('jobs', 'gemini-4-argon', OPUS, on=soon) == []
 
 
@@ -160,15 +159,6 @@ def test_a_model_that_cannot_do_the_kind_has_no_warnings_only_its_reason():
     assert catalog.default().warnings('search', 'gemini-4-hydrogen', SONNET, on=DAY) == []
 
 
-@pytest.mark.needs_source('tools/guards/model_catalogue.py')
-def test_gm3_warnings_never_read_a_name():
-    import sys
-    from pathlib import Path
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools' / 'guards'))
-    import model_catalogue
-    assert model_catalogue.gm3(measured_catalogue()) == []
-
-
 # ------------------------------------------------------------------ the view
 
 def test_catalogue_without_keys_but_selection_only_with_keys():
@@ -190,7 +180,7 @@ def test_catalogue_without_keys_but_selection_only_with_keys():
     assert catalog.default().kinds_shown(features) == CORE0, 'Core 0: Replies, Background jobs, Web search'
     only_openai = view(record(key_names={'OPENAI_API_KEY'}))
     assert all(rows[m]['provider'] == 'openai' for m in kind(only_openai, 'conversation')['rows'])
-    assert 'gpt-6.2-sol' in kind(only_openai, 'conversation')['quick_models']       # OpenAI is tried since 15 Dec 2026
+    assert 'gpt-6.2-sol' in kind(only_openai, 'conversation')['quick_models']       # OpenAI is tried
 
 
 def test_line_6_the_quick_select_lists_the_light_models_the_person_may_choose_tested_or_not():
@@ -213,13 +203,10 @@ def test_line_9_a_member_with_the_starting_rule_may_choose_only_the_business_def
     r = record(roles={'person-2': 'member'})
     member = view(r, person='person-2', chat=None)
     conv = kind(member, 'conversation')
-    assert member['manages'] is False and conv['levels'] == ['person'], 'no business level, no allowance for members'
+    assert member['manages'] is False and conv['levels'] == ['person'], 'no business level for members'
     allowed = [m for m, row in conv['rows'].items() if row['why'] is None and row['refused']['person'] is None]
     assert allowed == [SONNET], 'only what the business gives (Kalmex recommendation here)'
     assert conv['rows'][OPUS]['refused']['person'] == 'not_allowed'
-    r.model_allowance['conversation'] = {'mode': 'any', 'models': []}
-    conv = kind(view(r, person='person-2', chat=None), 'conversation')
-    assert conv['rows'][OPUS]['refused']['person'] is None
 
 
 def test_a_kind_no_reader_honours_shows_no_control():
@@ -317,7 +304,6 @@ def test_chat_state_reads_the_last_reply_and_its_measured_tokens():
 
 def test_get_models_reads_with_the_persons_own_token_once_per_kind_shown(monkeypatch):
     from routers import models as route
-    from services.registry import reads
     r = record()
     calls = []
 
@@ -343,15 +329,14 @@ def test_get_models_reads_with_the_persons_own_token_once_per_kind_shown(monkeyp
     assert [c[1] for c in calls] == list(CORE0) and all(c[0] == selection.FUNCTION and c[2] == 'chat-1' for c in calls)
     assert [k['kind'] for k in v['kinds']] == list(CORE0)
     # every kind of Core 0 has its runtime reader (its registry key live), so every one is a choice
-    assert [k['kind'] for k in v['kinds'] if k['honoured']] == reads.honoured_model_kinds() == list(CORE0)
+    assert [k['kind'] for k in v['kinds'] if k['honoured']] == list(model_view.HONOURED) == list(CORE0)
     assert 'ai_provider_models' in db.used, 'the retiring dates'
     assert 'kalmex_model_moves' in db.used and v['moved'] == [], "the mover's notices, with the person's token"
 
 
 def test_get_models_is_a_workspace_route_of_the_person():
-    from services.auth import ROUTE_RULES, ROLE_RULES
-    assert ROUTE_RULES['GET /models'] == {'kind': 'workspace'}
-    assert 'GET /models' not in ROLE_RULES, 'every member reads it; what they may choose is in the view'
+    from services.auth import route_rule
+    assert route_rule('GET', '/models') == {'kind': 'workspace'}, 'every member reads it; what they may choose is in the view'
 
 
 def test_one_path_the_old_chat_mode_route_is_gone():
@@ -364,19 +349,6 @@ def test_one_path_the_old_chat_mode_route_is_gone():
         if f.suffix in ('.js', '.jsx', '.mjs') and 'node_modules' not in f.parts:
             text = f.read_text(encoding='utf-8')
             assert '/ai/chat-mode' not in text and 'ChatModeButton' not in text.replace("'ChatModeButton'", ''), f
-
-
-@pytest.mark.parametrize('level', ['chat', 'person', 'business'])
-def test_every_write_route_has_its_screen_caller(level):
-    """Each writable model selection level has a screen caller."""
-    import json
-    from pathlib import Path
-    root = Path(__file__).resolve().parents[2]
-    reg = json.loads((root / 'backend/services/registry/stores.json').read_text(encoding='utf-8'))
-    assert not [e for e in reg['open'] if e.get('guard') == 'G8' and str(e.get('route', '')).startswith(
-        ('PUT /models', 'DELETE /models'))]
-    client = (root / 'frontend/src/shell/workspace/modelsClient.js').read_text(encoding='utf-8')
-    assert {'chat': '`/models/chats/', 'person': '`/models/mine/', 'business': '`/models/business/'}[level] in client
 
 
 def test_the_screens_fixture_is_what_the_backend_builds():
@@ -422,8 +394,6 @@ def test_a_members_quick_select_lists_only_what_the_business_allows():
     v = view(r, person='person-2', chat='chat-2', cat=measured)
     assert kind(v, 'conversation')['levels'] == ['chat', 'person'] and v['manages'] is False
     assert kind(v, 'conversation')['quick_models'] == [SONNET], 'only what the business gives'
-    r.model_allowance['conversation'] = {'mode': 'any', 'models': []}
-    assert kind(view(r, person='person-2', chat='chat-2', cat=measured), 'conversation')['quick_models'] == [SONNET, HAIKU, NEWEST]
 
 
 # ------------------------------------------------------------------ the figures this business measured
@@ -452,7 +422,7 @@ def test_measured_models_reads_the_rpc_with_the_workspace_and_never_invents_on_f
 
 
 def test_a_key_without_credit_is_still_there():
-    """The read leaves out a company that just refused its key: on 26 Dec 2026 the window then offered "Add key" for two keys that were there."""
+    """The read leaves out a company that just refused its key: the window then offered "Add key" for two keys that were there."""
     held = lambda **kw: {p['provider']: p['held'] for p in view(record(key_names={'GOOGLE_API_KEY'}), **kw)['providers']}  # noqa: E731
     assert held(refused={'openai': 'no_credit'}) == {'anthropic': False, 'openai': True, 'google': True}
     assert held() == {'anthropic': False, 'openai': False, 'google': True}

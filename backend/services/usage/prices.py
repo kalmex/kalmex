@@ -3,7 +3,7 @@ catalog), everything else from prices.json next to this file (dated, each provid
 
     from services.usage import prices
     prices.token_cost('claude-haiku-5-5', input_tokens=1200, output_tokens=300)   # US dollars or None
-    prices.audio_cost('deepgram', 'nova-3', seconds=61.2)                          # (dollars, exact?)
+    prices.tool_cost('openai:web_search', 2)                                       # US dollars
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def tool(name: str) -> dict:
 
 
 def defaults() -> dict:
-    """The numbers the meter and a work's reservation use when a call names none (prices.json meter_defaults)."""
+    """The numbers the meter uses when a call names none (prices.json meter_defaults)."""
     return table()['meter_defaults']
 
 
@@ -42,19 +42,6 @@ def search_request(provider_name: str, depth=None) -> tuple[int, float]:
     api = defaults()['search_api'][provider_name]
     credits = int(api['credits'].get(str(depth or 'basic'), api['credits']['basic']))
     return credits, credits * float(api['per_credit'])
-
-
-def example_request() -> dict:
-    """The size of the example request a price answer is worked for (tokens in and out), from the dated table: the
-    chat's price read (services/registry/reads.py prices_outside) says this size with the figure."""
-    got = table()['example_request']
-    return {'input_tokens': int(got['input_tokens']), 'output_tokens': int(got['output_tokens'])}
-
-
-def not_prices() -> tuple:
-    """The keys of the table that hold a number named like a price but are not a provider's price (Kalmex's own
-    charging fallback, its own image estimate): never listed as a price."""
-    return tuple(table().get('not_prices') or ())
 
 
 def model_rates(model: str, input_tokens: int = 0) -> dict | None:
@@ -118,35 +105,23 @@ def upper_rates(provider_name: str, model: str, input_tokens: int = 0, cache: st
     return rates['input'] * max(1.0, mult) / 1e6, rates['output'] / 1e6
 
 
-def audio_cost(provider_name: str, model: str, *, seconds: float, streaming: bool = False) -> tuple[float, bool]:
-    p = provider(provider_name)
-    if provider_name == 'deepgram':
-        rates = p.get('streaming_per_minute' if streaming else 'prerecorded_per_minute') or {}
-        rate = rates.get(model)
-        exact = rate is not None
-        rate = rate if rate is not None else max(rates.values() or [0.0065])
-        return round(seconds / 60.0 * rate, 8), exact
-    if provider_name == 'elevenlabs':
-        rate = (p.get('stt_per_hour') or {}).get(model)
-        exact = rate is not None
-        return round(seconds / 3600.0 * (rate if rate is not None else 0.39), 8), exact
-    return 0.0, False
-
-
-def characters_cost(provider_name: str, model: str, characters: int) -> tuple[float, bool]:
-    rates = provider(provider_name).get('tts_per_1k_characters') or {}
-    rate = rates.get(model)
-    exact = rate is not None
-    rate = rate if rate is not None else max(rates.values() or [0.08])
-    return round(characters / 1000.0 * rate, 8), exact
-
-
-def video_cost(model: str, seconds: float, audio: bool = False) -> tuple[float, bool]:
-    rates = provider('fal').get('per_second') or {}
-    rate = rates.get(model + (':audio' if audio else '')) or rates.get(model)
-    exact = rate is not None
-    return round(seconds * (rate if rate is not None else max(rates.values() or [0.2])), 8), exact
-
-
 def tool_cost(name: str, calls: int) -> float:
     return round(float(tool(name).get('per_call') or 0.0) * max(0, int(calls)), 8)
+
+
+def search_cost(model: str, searches: int, *, output: int = 0, start: int = 0, kept: bool = False) -> float:
+    """The most a call costs in which the company's own model searches the web so often: the searches, what they bring, `start` tokens that
+    stand before them, and `output` tokens it writes. Priced like the bill itself (catalog.cost). Where the model reads everything again
+    with each search, what is there already comes out of the company's cache, which such a request has to ask for; each time the call is
+    handed back and sent again it is paid as new. `kept`: the cache still holds all of it, as it does when nothing waits in between."""
+    from services.ai import catalog
+    from services.ai.types import Usage
+    name = f'{catalog.model_info(model).provider}:web_search'
+    one = tool(name)
+    brought = searches * one['tokens']
+    if not one.get('reads_again'):
+        return catalog.cost(model, Usage(input_tokens=start + brought, output_tokens=output)) + tool_cost(name, searches)
+    sent_again = 0 if kept else sum(start + n * one['tokens'] for n in range(one['rounds'], searches + 1, one['rounds']))
+    write = brought + (0 if kept else start) + sent_again
+    read = searches * start + one['tokens'] * searches * (searches + 1) // 2 + (start if kept else 0)
+    return catalog.cost(model, Usage(input_tokens=write + read, output_tokens=output, cache_read_tokens=read, cache_write_tokens=write)) + tool_cost(name, searches)
